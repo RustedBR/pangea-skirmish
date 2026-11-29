@@ -95,11 +95,103 @@ public class CollisionTests
         grid.Collision.SetZLevel(2, 2, 1);
         grid.Collision.SetZLevel(3, 2, 2);
         Assert.IsTrue(grid.CanStepBetween(new Vector2Int(2, 2), new Vector2Int(3, 2))); // Δ1 = rampa
+        grid.Collision.SetZLevel(3, 2, 3);
+        Assert.IsTrue(grid.CanStepBetween(new Vector2Int(2, 2), new Vector2Int(3, 2))); // Δ2 = ainda atravessa (GDD-029)
         grid.Collision.SetZLevel(3, 2, 4);
         Assert.IsFalse(grid.CanStepBetween(new Vector2Int(2, 2), new Vector2Int(3, 2))); // Δ3 = parede
         grid.Collision.SetZLevel(3, 2, 1);
         grid.Collision.SetWalkable(3, 2, false);
         Assert.IsFalse(grid.CanStepBetween(new Vector2Int(2, 2), new Vector2Int(3, 2))); // chão sólido
+        Object.DestroyImmediate(grid.gameObject);
+    }
+
+    // ── GDD-029: sobreposição na ação + empurrão no planejamento ──
+
+    [Test]
+    public void Overlap_EqualSizes_BothMoveHalf()
+    {
+        var bodies = new List<OverlapResolver.Body> { new OverlapResolver.Body(new Vector2Int(10, 10), 9), new OverlapResolver.Body(new Vector2Int(16, 10), 9) };
+        var r = OverlapResolver.Separate(bodies, (i, a) => true, 32);
+        Assert.AreEqual(new Vector2Int(8, 10), r[0]);   // sobreposição de 3 colunas: 2 para um lado, 1 para o outro
+        Assert.AreEqual(new Vector2Int(17, 10), r[1]);
+        Assert.LessOrEqual(r[0].x + 9, r[1].x);
+    }
+
+    [Test]
+    public void Overlap_BiggerMovesLess()
+    {
+        var bodies = new List<OverlapResolver.Body> { new OverlapResolver.Body(new Vector2Int(10, 10), 18), new OverlapResolver.Body(new Vector2Int(22, 14), 9) };
+        var r = OverlapResolver.Separate(bodies, (i, a) => true, 32);
+        int bigMoved = Mathf.Abs(r[0].x - 10) + Mathf.Abs(r[0].y - 10);
+        int smallMoved = Mathf.Abs(r[1].x - 22) + Mathf.Abs(r[1].y - 14);
+        Assert.Less(bigMoved, smallMoved);
+        Assert.LessOrEqual(r[0].x + 18, r[1].x);
+    }
+
+    [Test]
+    public void Overlap_BlockedSide_OtherTakesAll()
+    {
+        var bodies = new List<OverlapResolver.Body> { new OverlapResolver.Body(new Vector2Int(0, 0), 9), new OverlapResolver.Body(new Vector2Int(4, 0), 9) };
+        var r = OverlapResolver.Separate(bodies, (i, a) => a.x >= 0 && a.y >= 0, 32);  // unidade 0 colada na borda
+        Assert.AreEqual(new Vector2Int(0, 0), r[0]);
+        Assert.AreEqual(new Vector2Int(9, 0), r[1]);
+    }
+
+    [Test]
+    public void Overlap_ThreeStacked_AllSeparated()
+    {
+        var bodies = new List<OverlapResolver.Body> { new OverlapResolver.Body(new Vector2Int(30, 30), 9), new OverlapResolver.Body(new Vector2Int(31, 30), 9), new OverlapResolver.Body(new Vector2Int(32, 31), 9) };
+        var r = OverlapResolver.Separate(bodies, (i, a) => true, 64);
+        for (int i = 0; i < 3; i++)
+            for (int j = i + 1; j < 3; j++)
+                Assert.IsFalse(GridManager.FootprintsOverlap(r[i], 9, r[j], 9), $"{i} e {j} ainda sobrepostos");
+    }
+
+    [Test]
+    public void Overlap_RandomPiles_NeverLeftOverlapping()
+    {
+        var rng = new System.Random(1);
+        int[] sizes = { 9, 9, 9, 4, 18 };
+        for (int t = 0; t < 1000; t++)
+        {
+            int n = rng.Next(2, 7);
+            var bodies = new List<OverlapResolver.Body>();
+            for (int i = 0; i < n; i++)
+                bodies.Add(new OverlapResolver.Body(new Vector2Int(rng.Next(40, 56), rng.Next(40, 56)), sizes[rng.Next(sizes.Length)]));
+            var r = OverlapResolver.Separate(bodies, (i, a) => true, 32);
+            for (int i = 0; i < n; i++)
+                for (int j = i + 1; j < n; j++)
+                    Assert.IsFalse(GridManager.FootprintsOverlap(r[i], bodies[i].Size, r[j], bodies[j].Size), $"caso {t}: {i} e {j} sobrepostos");
+        }
+    }
+
+    // ── GDD-029: expansão do mapa ──
+
+    [Test]
+    public void Expansion_OnlyTriggeredSide()
+    {
+        var s = MapExpansion.Plan(90, 90, new[] { (new Vector2Int(78, 40), 9) }, 9, 9);
+        Assert.AreEqual(9, s.Right);
+        Assert.AreEqual(0, s.Left); Assert.AreEqual(0, s.Up); Assert.AreEqual(0, s.Down);
+        Assert.IsFalse(MapExpansion.Plan(90, 90, new[] { (new Vector2Int(40, 40), 9) }, 9, 9).Any);
+    }
+
+    [Test]
+    public void Expansion_StripCopiesBorderHeight()
+    {
+        var grid = new GameObject("g").AddComponent<GridManager>();
+        grid.width = 20; grid.height = 20;
+        grid.Build();
+        grid.SetCell(19, 5, grid.GetTerrainName(19, 5), 2, "");
+        var u = TestKit.Unit("U", new Vector2Int(10, 5));
+        u.Init(grid, new Vector2Int(10, 5), Color.white, "");
+        var units = new List<Unit> { u };
+        bool grew = MapExpansion.ExpandIfNeeded(grid, units, null);
+        Assert.IsTrue(grew);
+        Assert.Greater(grid.width, 20);
+        Assert.AreEqual(2, grid.GetHeight(grid.width - 1, 5 + 9), "faixa nova não seguiu a altura da borda"); // grid 20x20 também cresce para baixo (+9)
+        Assert.AreEqual(new Vector2Int(10, 14), u.anchor, "unidade não foi deslocada junto com a faixa de baixo");
+        Object.DestroyImmediate(u.gameObject);
         Object.DestroyImmediate(grid.gameObject);
     }
 }

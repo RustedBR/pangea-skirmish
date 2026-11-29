@@ -590,8 +590,16 @@ namespace PangeaSkirmish
         public Color hoverCursorColor = new Color(1f, 0.95f, 0.4f, 0.40f);
         [Tooltip("Altura máxima ao empilhar tiles no Sandbox (empilhar 4 full tiles = 8 de altura).")]
         public int maxTileHeight = 8;
-        [Tooltip("Diferença máxima de altura que uma unidade pode subir/descer sem rampa (parede de altura, Regra b).")]
-        public int maxStepClimb = 1;
+        [Tooltip("Diferença máxima de altura que uma unidade pode subir/descer por passo; acima disso é parede (GDD-029: Δ≤2).")]
+        public int maxStepClimb = 2;
+        [Tooltip("GDD-029: unidades podem se sobrepor na fase de ação e se empurram para fora ao entrar no planejamento.")]
+        public bool unitsOverlapInAction = true;
+        [Tooltip("GDD-029: limite de passadas do empurrão que separa unidades sobrepostas.")]
+        public int overlapPushMaxPasses = 32;
+        [Tooltip("GDD-029: distância (tiles) da borda que dispara a expansão do mapa.")]
+        public int mapExpandTrigger = 9;
+        [Tooltip("GDD-029: largura (tiles) da faixa nova criada na expansão do mapa.")]
+        public int mapExpandWidth = 9;
         [Tooltip("Tamanho máximo do mapa (lado maior) permitido no Sandbox.")]
         public int maxMapSize = 50;
 
