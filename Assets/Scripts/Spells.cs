@@ -159,7 +159,7 @@ namespace PangeaSkirmish
               desc: "~{amount} de dano de Terra. Se o alvo estiver andando, cancela o passo seguinte."),
             E("Gust",       "Rajada",         Air, 1, 1, 1, 0, SpellEffect.Push, 1, 0f, push: 1,
               desc: "~{amount} de dano de Ar e empurra {push} tile para longe (+1 com INT 8 ou mais)."),
-            E("ArcaneSight","Visão arcana",   Magic, 1, 1, -1, 0, SpellEffect.Foresight, dur: 2,
+            E("ArcaneSight","Visão arcana",   Magic, 1, 1, -1, 0, SpellEffect.Foresight, dur: 1,
               desc: "Por {dur}, vê a fila inimiga 2 ticks além do normal."),
 
             // ---- Elemental pares (GDD-019 §3.2): Mana ----

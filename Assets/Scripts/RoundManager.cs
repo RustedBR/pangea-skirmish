@@ -161,6 +161,11 @@ namespace PangeaSkirmish
         private IEnumerator StartRound()
         {
             _round++;
+            // GDD-029: quem terminou a ação sobreposto se empurra para fora, e o mapa cresce no lado
+            // de que alguém chegou perto da borda — sempre aqui, na entrada do planejamento.
+            if (_grid != null && Tuning.Get().unitsOverlapInAction)
+                OverlapResolver.ResolveUnits(_grid, _units, (u, from, to) => _hud.LogAction($"<> {u.unitName} empurrado", u));
+            if (_grid != null) MapExpansion.ExpandIfNeeded(_grid, _units, _tileFx);
             // GDD-028: sincroniza a colisão real (unidades vivas + muralhas) no início de cada round.
             if (_grid != null) UnitCollisionBridge.SyncAll(_grid);
             // Reações renovam por "round de ticks" (ver AdvanceGlobalTick), não por ponto de decisão.
@@ -1375,8 +1380,10 @@ namespace PangeaSkirmish
                 if (!moves.Exists(m => m.u == u)) occupied.Add((u.anchor, u.stats.Footprint));
             }
 
-            // Detecta colisão entre os que se movem
+            // Detecta colisão entre os que se movem. GDD-029: com sobreposição na ação ligada,
+            // ninguém é bloqueado aqui; o empurrão acontece na entrada do planejamento.
             bool hasCollision = false;
+            if (!Tuning.Get().unitsOverlapInAction)
             foreach (var (u, dest, _) in moves)
             {
                 foreach (var (oAnchor, ofp) in occupied)
@@ -1386,7 +1393,7 @@ namespace PangeaSkirmish
                 }
                 if (hasCollision) break;
             }
-            if (!hasCollision)
+            if (!hasCollision && !Tuning.Get().unitsOverlapInAction)
             {
                 for (int i = 0; i < moves.Count && !hasCollision; i++)
                 for (int j = i + 1; j < moves.Count; j++)

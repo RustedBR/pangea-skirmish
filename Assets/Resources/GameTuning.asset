@@ -370,7 +370,7 @@ MonoBehaviour:
   paintPreviewColor: {r: 0.3, g: 1, b: 0.3, a: 0.5}
   hoverCursorColor: {r: 1, g: 0.95, b: 0.4, a: 0.4}
   maxTileHeight: 3
-  maxStepClimb: 1
+  maxStepClimb: 2
   maxMapSize: 50
   sfxVolume: 1
   musicVolume: 0.799

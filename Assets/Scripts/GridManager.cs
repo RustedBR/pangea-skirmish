@@ -1398,6 +1398,8 @@ namespace PangeaSkirmish
                 var anchor = new Vector2Int(from.x + dx, from.y + dy);
                 if (!IsAnchorInBounds(anchor, selfFootprint)) continue;
                 bool blocked = false;
+                // GDD-029: com sobreposição na ação, terminar em cima de outra unidade é permitido.
+                if (blockerUnits != null && !Tuning.Get().unitsOverlapInAction)
                 foreach (var u in blockerUnits)
                 {
                     if (u.anchor == from) continue;
@@ -1464,7 +1466,7 @@ namespace PangeaSkirmish
             return "";
         }
 
-        private int MaxStepClimb => RuntimeTuning.Active != null ? RuntimeTuning.Active.maxStepClimb : 1;
+        private int MaxStepClimb => Tuning.Get().maxStepClimb;
 
         public List<Vector2Int> GetReachableAnchors(Vector2Int from, int budget, IEnumerable<Vector2Int> blockers)
         {

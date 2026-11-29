@@ -199,11 +199,14 @@ namespace PangeaSkirmish
                 : null;
             L.Add(chain);
 
-            // 2.4/2.5: terreno real — cada passo sobe no máximo 1 de altura (maxStepClimb). O alcance (BFS) só
+            // 2.4/2.5: terreno real — cada passo sobe no máximo maxStepClimb (GDD-029: 2) de altura. O alcance (BFS) só
             // inclui casas com um caminho de passos legais. As células voltam ao normal ao sair de cada lição.
             Vector2Int climbStart = Vector2Int.zero, climbStep = Vector2Int.zero, climbTop = Vector2Int.zero;
             (string terrain, int h, string obj) climbStepOrig = ("", 0, ""), climbTopOrig = ("", 0, "");
             bool climbBuilt = false;
+            int climbMax = Mathf.Max(1, Tuning.Get().maxStepClimb);   // passo máximo
+            int climbTopH = climbMax + 1;                               // mirante: 1 acima do que um passo alcança
+            int climbStepH = 1;                                         // degrau: do chão ao degrau e do degrau ao mirante cabem num passo
             System.Action climbRestore = () =>
             {
                 if (!climbBuilt || d.Grid == null) return;
@@ -211,7 +214,7 @@ namespace PangeaSkirmish
                 d.Grid.SetCell(climbTop.x, climbTop.y, climbTopOrig.terrain, climbTopOrig.h, climbTopOrig.obj);
                 climbBuilt = false;
             };
-            // Monta o mirante (altura 2) e, se withStep, o degrau (altura 1) colado no herói.
+            // Monta o mirante (climbTopH) e, se withStep, o degrau (climbStepH) colado no herói.
             System.Action<bool> climbBuild = withStep =>
             {
                 climbRestore();
@@ -221,8 +224,8 @@ namespace PangeaSkirmish
                 climbTop = climbStart + new Vector2Int(0, 2);
                 climbStepOrig = (d.Grid.GetTerrainName(climbStep.x, climbStep.y), d.Grid.GetHeight(climbStep.x, climbStep.y), d.Grid.GetObjectName(climbStep.x, climbStep.y));
                 climbTopOrig = (d.Grid.GetTerrainName(climbTop.x, climbTop.y), d.Grid.GetHeight(climbTop.x, climbTop.y), d.Grid.GetObjectName(climbTop.x, climbTop.y));
-                if (withStep) d.Grid.SetCell(climbStep.x, climbStep.y, climbStepOrig.terrain, 1, climbStepOrig.obj);
-                d.Grid.SetCell(climbTop.x, climbTop.y, climbTopOrig.terrain, 2, climbTopOrig.obj);
+                if (withStep) d.Grid.SetCell(climbStep.x, climbStep.y, climbStepOrig.terrain, climbStepH, climbStepOrig.obj);
+                d.Grid.SetCell(climbTop.x, climbTop.y, climbTopOrig.terrain, climbTopH, climbTopOrig.obj);
                 climbBuilt = true;
             };
             System.Func<bool> topInReach = () =>
@@ -232,22 +235,22 @@ namespace PangeaSkirmish
                 return reach.Contains(climbTop);
             };
 
-            // 2.4: penhasco — um mirante de altura 2 sem degrau fica FORA da área verde.
+            // 2.4: penhasco — um mirante alto demais para um passo, sem degrau, fica FORA da área verde.
             var cliff = new TutorialLesson("cliff", 2, "Altura do terreno", "Terreno: altura máxima por passo",
-                "Aperte <b>Andar</b> (tecla 1 ou toque) e olhe a área verde. O bloco alto ao lado tem <b>2</b> de altura, e cada passo sobe no máximo <b>1</b>.", "", "abtn-move");
+                $"Aperte <b>Andar</b> (tecla 1 ou toque) e olhe a área verde. O bloco alto ao lado tem <b>{climbTopH}</b> de altura, e cada passo sobe no máximo <b>{climbMax}</b>.", "", "abtn-move");
             cliff.setup = () => { ClearPlan(d); climbBuild(false); };
             cliff.onExit = () => climbRestore();
             cliff.gate = () => d.Planner != null && d.Planner.Mode == PlanMode.MovePicking;
-            cliff.assertion = () => topInReach() ? "o bloco de altura 2 apareceu no alcance sem degrau (GetReachableAnchors não respeitou maxStepClimb)" : null;
+            cliff.assertion = () => topInReach() ? $"o bloco de altura {climbTopH} apareceu no alcance sem degrau (GetReachableAnchors não respeitou maxStepClimb)" : null;
             cliff.feedbackFn = () => d.PlayerUnit != null
-                ? $"O bloco de altura <b>2</b> ficou <b>fora</b> da área verde: do chão (altura 0) o passo máximo é 1. Sua andada alcança até <b>{d.PlayerUnit.EffectiveMoveStep}</b> passos, mas só por caminhos que sobem de 1 em 1."
+                ? $"O bloco de altura <b>{climbTopH}</b> ficou <b>fora</b> da área verde: do chão (altura 0) o passo máximo é {climbMax}. Sua andada alcança até <b>{d.PlayerUnit.EffectiveMoveStep}</b> passos, mas só por caminhos que sobem até {climbMax} por passo."
                 : null;
             L.Add(cliff);
 
             // 2.5: degrau — agora existe um caminho de passos legais, e o mirante entra no alcance.
             int climbRounds0 = 0;
             var climb = new TutorialLesson("climb", 2, "Suba pelo degrau", "Terreno: degrau (maxStepClimb)",
-                "Agora há um <b>degrau</b> (altura 1) antes do mirante. Use <b>Andar</b> (tecla 1 ou toque), clique no mirante e <b>Confirme</b> (Enter): você sobe pelo degrau.", "", "abtn-move");
+                $"Agora há um <b>degrau</b> (altura {climbStepH}) antes do mirante. Use <b>Andar</b> (tecla 1 ou toque), clique no mirante e <b>Confirme</b> (Enter): você sobe pelo degrau.", "", "abtn-move");
             climb.setup = () => { ClearPlan(d); climbBuild(true); climbRounds0 = d.RoundsResolved; };
             climb.onExit = () => climbRestore();
             climb.steps = new[] { "Andar até o mirante", "Confirmar o round" };
@@ -262,28 +265,31 @@ namespace PangeaSkirmish
                 if (d.Grid.CanStepBetween(climbStart, climbTop)) return "o passo direto do chão ao mirante não foi bloqueado";
                 return null;
             };
-            climb.feedbackFn = () => "Do chão ao mirante a diferença é <b>2</b>, mas pelo degrau cada passo sobe <b>1</b>: o caminho existe e o mirante entrou na área verde. Descer segue a mesma regra.";
+            climb.feedbackFn = () => $"Do chão ao mirante a diferença é <b>{climbTopH}</b>, mas pelo degrau cada passo sobe no máximo <b>{climbMax}</b>: o caminho existe e o mirante entrou na área verde. Descer segue a mesma regra.";
             L.Add(climb);
 
-            // ── Colisão (GDD-028 fase 4): unidades e terreno bloqueiam passagem de verdade ──
-            Vector2Int colHerói = Vector2Int.zero, colFera = Vector2Int.zero;
-            bool unitBlocked = false, wallBlocked = false; Vector2Int colWall = Vector2Int.zero;
-            var colUnit = new TutorialLesson("colUnit", 2, "Unidades bloqueiam", "Colisão de unidades",
-                "Unidades ocupam seu footprint no grid e bloqueiam a passagem. Veja o herói registrar sua posição: a célula da fera deixa de estar livre e o passo é recusado.",
-                "Colisão de unidade registrada e passo recusado.");
+            // ── Colisão (GDD-029): unidades se sobrepõem na ação e se empurram no planejamento; terreno bloqueia ──
+            bool unitPushed = false, wallBlocked = false; Vector2Int colWall = Vector2Int.zero;
+            var colUnit = new TutorialLesson("colUnit", 2, "Unidades se empurram", "Colisão de unidades",
+                "Na fase de ação as unidades podem ficar umas sobre as outras. Quando o planejamento começa, cada par sobreposto se afasta: as duas andam, e a maior anda menos. Veja o herói ser posto em cima da fera e os dois se separarem.",
+                "Sobreposição desfeita pelo empurrão.");
             colUnit.kind = TutorialLessonKind.Demo;
             colUnit.demo = () =>
             {
+                unitPushed = false;
                 if (d.Grid == null || d.PlayerUnit == null || d.Fera == null) return;
-                var col = d.Grid.Collision; colHerói = d.PlayerUnit.anchor; colFera = d.Fera.anchor;
+                int fp = d.PlayerUnit.stats.Footprint;
+                var over = d.Fera.anchor + new Vector2Int(Mathf.Max(1, fp / 3), 0);
+                if (!d.Grid.IsAnchorInBounds(over, fp)) over = d.Fera.anchor - new Vector2Int(Mathf.Max(1, fp / 3), 0);
+                d.PlayerUnit.TeleportTo(over);
+                bool wasOverlapping = GridManager.FootprintsOverlap(d.PlayerUnit.anchor, fp, d.Fera.anchor, d.Fera.stats.Footprint);
+                OverlapResolver.ResolveUnits(d.Grid, new List<Unit> { d.PlayerUnit, d.Fera });
                 UnitCollisionBridge.SyncAll(d.Grid);
-                // ignore = jogador (não a fera): queremos provar que a fera bloqueia para quem tenta entrar.
-                unitBlocked = !col.IsFootprintFree(colFera, d.Fera.stats.Footprint, d.PlayerUnit)
-                              && !UnitCollisionBridge.CanOccupy(d.Grid, colFera, d.PlayerUnit.stats.Footprint, d.PlayerUnit);
+                unitPushed = wasOverlapping && !GridManager.FootprintsOverlap(d.PlayerUnit.anchor, fp, d.Fera.anchor, d.Fera.stats.Footprint);
             };
-            colUnit.gate = () => unitBlocked && d.Grid != null && d.Grid.Collision.OccupantAt(colFera.x, colFera.y) != null;
-            colUnit.assertion = () => colUnit.gate() ? null : "colisão de unidade não registrada no grid";
-            colUnit.feedbackFn = () => $"Cada unidade ocupa <b>{d.PlayerUnit.stats.Footprint}×{d.PlayerUnit.stats.Footprint} células</b>. A fera bloqueia as dela: você precisa contornar, não pode passar por cima.";
+            colUnit.gate = () => unitPushed;
+            colUnit.assertion = () => colUnit.gate() ? null : "o empurrão não desfez a sobreposição herói/fera";
+            colUnit.feedbackFn = () => $"Cada unidade ocupa <b>{d.PlayerUnit.stats.Footprint}×{d.PlayerUnit.stats.Footprint} células</b>. Na ação vocês podem se cruzar; no planejamento a sobreposição é desfeita e ninguém toma dano por isso.";
             L.Add(colUnit);
 
             var colWallLesson = new TutorialLesson("colWall", 2, "Terreno bloqueia", "Colisão de terreno",
