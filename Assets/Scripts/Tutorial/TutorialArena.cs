@@ -184,6 +184,7 @@ namespace PangeaSkirmish
             u.furyReady = 0f;
             u.stoneSkinTicks = 0;
             u.stoneSkinMult = 1f;
+            u.magicShieldTicks = 0; u.magicShieldMult = 1f; u.flowTicks = 0;
             u.curveReady = false;
             u.trueAimCrit = 0f;
             u.burningTicks = 0;

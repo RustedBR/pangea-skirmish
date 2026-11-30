@@ -16,7 +16,9 @@ public class CombatRulesTests
         WeaponDef.ApplyTo(st, WeaponCatalog.Get("IronSword"), _t);
         Assert.IsTrue(st.strScalesDamage);
         Assert.AreEqual(1f, _t.statFormulas.dmgPctPerAttr, 1e-4f, "GDD-028 1:1: STR 1 ponto = +1 dano/tile (sem fração)");
-        Assert.AreEqual(WeaponCatalog.Get("IronSword").damage + 10f, st.DamagePerTile, 0.05f);   // GDD-028: arma + STR (1:1 aditivo); 80% de 1 mão em ApplyTo
+        // 2026-11-29: o golpe CHEIO (forma inteira no alvo) vale arma + STR; o valor por tile é ele ÷ células da forma.
+        Assert.AreEqual(WeaponCatalog.Get("IronSword").damage + 10, st.PhysicalDamage);
+        Assert.AreEqual((WeaponCatalog.Get("IronSword").damage + 10f) / st.ShapeCells, st.DamagePerTile, 0.01f);
     }
 
     [Test]
@@ -26,7 +28,8 @@ public class CombatRulesTests
         WeaponDef.ApplyTo(st, WeaponCatalog.Get("LongBow"), _t);
         Assert.IsTrue(st.dexScalesDamage);
         Assert.AreEqual(1f, _t.statFormulas.dexDmgPctPerAttr, 1e-4f, "GDD-028 1:1: DEX 1 ponto = +1 dano/tile (sem fração)");
-        Assert.AreEqual(WeaponCatalog.Get("LongBow").damage + 10f, st.DamagePerTile, 0.05f);
+        Assert.AreEqual(WeaponCatalog.Get("LongBow").damage + 10, st.PhysicalDamage);
+        Assert.AreEqual((WeaponCatalog.Get("LongBow").damage + 10f) / st.ShapeCells, st.DamagePerTile, 0.01f);
     }
 
     [Test]
@@ -64,7 +67,7 @@ public class CombatRulesTests
         Assert.AreEqual(2, Unit.ReactionCost(ReactionKind.Dodge), "esquivar");
         Assert.AreEqual(1, Unit.ReactionCost(ReactionKind.Block), "bloquear");
         Assert.AreEqual(3, Unit.ReactionCost(ReactionKind.CounterAttack), "contra-atacar");
-        Assert.AreEqual(1, Unit.ReactionCost(ReactionKind.TrueAim), "olho certeiro");
+        Assert.AreEqual(1, Unit.ReactionCost(ReactionKind.HitAgain), "olho certeiro");
         Assert.AreEqual(1f, _t.aooDamageMult, 1e-4f, "GDD-028: contra-ataque com 100% do dano");
         Assert.AreEqual(0.60f, _t.trueAimCritBonus, 1e-4f);
     }

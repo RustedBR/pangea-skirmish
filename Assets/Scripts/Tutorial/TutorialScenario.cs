@@ -352,27 +352,7 @@ namespace PangeaSkirmish
             L.Add(breathe);
 
             int aimRounds0 = 0;
-            var aim = new TutorialLesson("aim", 3, "Mirar livre", "Mirar livre",
-                "<b>Mirar livre</b> (tecla 3 ou toque) deixa você escolher os tiles do golpe. Escolha o tile da fera e <b>Confirme</b> (Enter). Dá mais dano e mais acerto, mas só pega inimigos.", "", "abtn-aim");
-            aim.steps = new[] { "Escolher Mirar livre e o tile da fera", "Confirmar o round" };
-            aim.stepsDone = () => d.RoundsResolved > aimRounds0 ? 2 : d.PlayerUnit != null && d.PlayerUnit.plannedAttacks.Exists(a => a.Mode == AttackMode.Tile) ? 1 : 0;
-            bool aimedTile = false;
-            aim.setup = () =>
-            {
-                ClearPlan(d); KeepFeraAlive(d); aimRounds0 = d.RoundsResolved; aimedTile = false;
-                // Fera colada no herói: a forma da arma só alcança quem está perto.
-                if (d.PlayerUnit != null && d.Fera != null) d.Fera.TeleportTo(d.PlayerUnit.anchor + new Vector2Int(2, 0));
-            };
-            aim.gate = () =>
-            {
-                if (d.PlayerUnit != null && d.PlayerUnit.plannedAttacks.Exists(a => a.Mode == AttackMode.Tile)) aimedTile = true;
-                return aimedTile && d.RoundsResolved > aimRounds0;
-            };
-            aim.onWrong = () => d.PlayerUnit != null && d.PlayerUnit.plannedAttacks.Exists(a => a.Mode == AttackMode.Unit)
-                ? "Isso foi um Atacar comum. Use <b>Mirar livre</b> (tecla 3) e escolha o tile." : null;
-            aim.assertion = () => aimedTile ? null : "nenhum ataque de Mirar livre foi planejado";
-            aim.feedbackFn = () => $"Mirar livre custa o mesmo tick de um ataque comum. Quando a fera estiver fora do tile escolhido, o golpe erra: por isso o jogador posiciona a forma.";
-            L.Add(aim);
+            // Lição "Mirar livre" saiu (2026-11-29): a mira livre virou a reação Hit Again.
 
             // ── Capítulo 4: Reações ─────────────────────────────────────────────
             // A fera VOLTA a atacar (BeastIdle só vale até o Cap. 3): a janela REAGIR abre de verdade.
@@ -476,12 +456,7 @@ namespace PangeaSkirmish
             posture.feedbackFn = () => d.PlayerUnit != null ? $"Postura <b>{PostureRules.Name(d.PlayerUnit.plannedPosture)}</b> escolhida. Ela vale a partir do próximo round que você confirmar." : null;
             L.Add(posture);
 
-            var defReact = new TutorialLesson("defreaction", 4, "Reação padrão", "Reação padrão",
-                "Quando alguém age contra você, abre a janela de reação. Se o tempo acabar, vale a <b>Reação padrão</b>. Escolha uma (tecla 9 ou toque).", "", "abtn-reaction");
-            defReact.setup = () => { if (d.PlayerUnit != null) d.PlayerUnit.defaultReaction = ReactionKind.None; d.Planner?.RebuildActionBar(); };
-            defReact.gate = () => d.PlayerUnit != null && d.PlayerUnit.defaultReaction != ReactionKind.None;
-            defReact.feedbackFn = () => d.PlayerUnit != null ? $"Reação padrão: <b>{PlanningController.ReactionName(d.PlayerUnit.defaultReaction)}</b>, custa <b>{Unit.ReactionCost(d.PlayerUnit.defaultReaction)} de Stamina</b>. Só 1 reação por round." : null;
-            L.Add(defReact);
+            // Lição "Reação padrão" saiu (2026-11-29): não existe mais reação padrão.
 
             // 4.3: Interpor — a fera ataca o ALIADO ferido; você chega colado e recebe o golpe no lugar dele.
             // Regra do jogo (RoundManager.FindInterceptors): qualquer aliado que alcance, com uma andada, um tile colado ao

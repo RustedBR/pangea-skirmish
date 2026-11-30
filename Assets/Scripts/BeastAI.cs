@@ -31,7 +31,14 @@ namespace PangeaSkirmish
             if (self == null || self.IsDead || grid == null) return;
             var target = NearestHostile(self, units, self.anchor);
             if (target == null) { self.ResetPlan(); return; } // sem alvo: fila vira "Esperar"
-            IntentBuilder.Charge(self, target, units, grid, maxMoves: 1, maxAttacks: 1);
+            // 2026-11-29: o round é planejado inteiro de uma vez, então 1 andada por round deixava a fera
+            // parada. Agora ela persegue com todas as andadas que cabem até o alcance e enche o resto de golpes
+            // (o golpe planejado fora do alcance espera o alvo entrar, até o fim do round).
+            // 2026-11-29: magias físicas (Pele de pedra/Escudo mágico pelo dano do round anterior, Salto/Fluxo
+            // para fechar distância, Fúria antes do golpe). O dano registrado zera a cada plano.
+            bool hitPhys = self.physDamageTaken > 0, hitMag = self.magicDamageTaken > 0;
+            self.physDamageTaken = 0; self.magicDamageTaken = 0;
+            IntentBuilder.BeastCharge(self, target, units, grid, hitPhys, hitMag);
         }
 
         private static int Gap(Vector2Int from, int fp, Unit target) =>
@@ -63,7 +70,7 @@ namespace PangeaSkirmish
         /// alterna com a camada (cada camada comeca num tamanho diferente, garantindo mistura).</summary>
         public static BeastSize SizeFor(int index, int layer) => (BeastSize)((index + layer) % 3);
 
-        public static int FootprintOf(BeastSize s) => s == BeastSize.Small ? 3 : s == BeastSize.Medium ? 6 : 12;
+        public static int FootprintOf(BeastSize s) => s == BeastSize.Small ? 6 : s == BeastSize.Medium ? 9 : 12;   // 2026-11-29: alinhado à tabela de tamanhos
 
         private static string SizeName(BeastSize s) =>
             s == BeastSize.Small ? "Fera Pequena" : s == BeastSize.Medium ? "Fera Média" : "Fera Grande";
@@ -78,8 +85,9 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             float frac = T != null ? T.beastBudgetFrac : 0.4f;
             float pts = Mathf.Max(6f, attributeBudget * (frac + 0.10f * (layer - 1)));
-            // Multiplicador de FORÇA por tamanho (tuning beastSizeMul; balanceamento 2026-11-13: 1/2/2).
-            var m3 = T != null ? T.beastSizeMul : new Vector3(1f, 2f, 2f);
+            // Multiplicador de FORÇA por tamanho (tuning beastSizeMul). 2026-11-29: padrão 1/1/1 — a fera segue
+            // as mesmas regras do jogador; o tamanho pesa só pela tabela UnitSize (HP/VIT, alcance, esquiva).
+            var m3 = T != null ? T.beastSizeMul : Vector3.one;
             float mul = sz == BeastSize.Small ? m3.x : sz == BeastSize.Medium ? m3.y : m3.z;
             return new CharacterPreset
             {
@@ -91,7 +99,7 @@ namespace PangeaSkirmish
                     STR = Mathf.Round(pts * 0.28f * mul), VIT = Mathf.Round(pts * 0.30f * mul),
                     DEX = Mathf.Round(pts * 0.14f), AGI = Mathf.Round(pts * 0.18f),
                     INT = 1f, WIS = Mathf.Max(1f, Mathf.Round(pts * 0.10f)),
-                    Footprint = fp, AttackRange = sz == BeastSize.Large ? 2 : 1,
+                    Footprint = fp, AttackRange = 1,   // alcance real vem da garra + reach do tamanho (WeaponDef.ApplyTo)
                 },
             };
         }

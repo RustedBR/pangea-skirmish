@@ -194,4 +194,87 @@ public class CollisionTests
         Object.DestroyImmediate(u.gameObject);
         Object.DestroyImmediate(grid.gameObject);
     }
+
+    // ── Tamanho na escala de sub-tiles (UnitSize ×3) ──
+
+    [Test]
+    public void UnitSize_NormalUnitIsMedium()
+    {
+        Assert.AreEqual(SizeCategory.Medium, UnitSize.Category(AttributeStats.DefaultFootprint));
+        Assert.AreEqual(SizeCategory.Tiny, UnitSize.Category(3));
+        Assert.AreEqual(SizeCategory.Small, UnitSize.Category(6));
+        Assert.AreEqual(SizeCategory.Large, UnitSize.Category(12));
+        Assert.AreEqual(SizeCategory.Gargantuan, UnitSize.Category(18));
+        Assert.AreEqual(1, UnitSize.Of(AttributeStats.DefaultFootprint).reach);
+    }
+
+    // ── Formas das armas na escala 9×9 (decididas em 2026-11-29) ──
+
+    [TestCase("Hatchet", 21)]
+    [TestCase("IronAxe", 39)]
+    [TestCase("WoodenSword", 9)]
+    [TestCase("IronSword", 18)]
+    [TestCase("WoodenStaff", 25)]
+    [TestCase("ArcaneStaff", 25)]
+    [TestCase("Scepter", 9)]
+    [TestCase("ApprenticeWand", 9)]
+    [TestCase("ShortBow", 9)]
+    [TestCase("LongBow", 9)]
+    [TestCase("Claws", 5)]
+    public void WeaponShape_TilesOnStandardTarget(string id, int tiles)
+    {
+        Assert.AreEqual(tiles, AttackShape.CenteredTiles(WeaponCatalog.Get(id)), id);
+    }
+
+    [TestCase("WoodenStaff")]
+    [TestCase("ShortBow")]
+    [TestCase("LongBow")]
+    [TestCase("Scepter")]
+    public void RangedWeapons_RangeTimesThree(string id)
+    {
+        Assert.AreEqual(12, WeaponCatalog.Get(id).range, id);
+    }
+
+    [TestCase("Hatchet")]
+    [TestCase("IronAxe")]
+    [TestCase("WoodenSword")]
+    [TestCase("IronSword")]
+    public void FullStrike_IsWeaponPlusAttribute(string id)
+    {
+        var st = new AttributeStats { STR = 5 };
+        WeaponDef.ApplyTo(st, WeaponCatalog.Get(id), Tuning.Get());
+        Assert.AreEqual(9, st.PhysicalDamage, id);   // dano 4 da arma + STR 5, forma inteira no alvo 9×9
+    }
+
+    [Test]
+    public void PartialHit_GetsFractionOfStrike()
+    {
+        var st = new AttributeStats { STR = 5 };
+        var axe = WeaponCatalog.Get("IronAxe");
+        WeaponDef.ApplyTo(st, axe, Tuning.Get());
+        // 13 dos 39 tiles do semicírculo sobre uma unidade = 1/3 do golpe cheio (9) = 3.
+        Assert.AreEqual(3, Mathf.RoundToInt(st.DamagePerTile * 13));
+    }
+
+    [TestCase("Hatchet")]
+    [TestCase("IronAxe")]
+    [TestCase("IronSword")]
+    public void MeleeShape_Diagonal_HasNoHoles(string id)
+    {
+        var w = WeaponCatalog.Get(id);
+        var straight = AttackShape.Cells(w, new Vector2Int(0, -20), Vector2Int.zero).Count;
+        var cells = new HashSet<Vector2Int>(AttackShape.Cells(w, new Vector2Int(-20, -20), Vector2Int.zero));
+        foreach (var c in new List<Vector2Int>(cells))
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                var n = c + new Vector2Int(dx, dy);
+                if (cells.Contains(n)) continue;
+                int around = 0;
+                foreach (var o in new[] { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right })
+                    if (cells.Contains(n + o)) around++;
+                Assert.Less(around, 4, $"{id}: buraco em {n}");
+            }
+        Assert.That(cells.Count, Is.InRange(straight * 3 / 4, straight * 5 / 4), $"{id}: {cells.Count} vs {straight}");
+    }
 }
