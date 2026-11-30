@@ -381,6 +381,7 @@ MonoBehaviour:
   hoverCursorColor: {r: 1, g: 0.95, b: 0.4, a: 0.4}
   maxTileHeight: 3
   maxStepClimb: 2
+  meleeReachBonus: 3
   maxMapSize: 50
   sfxVolume: 1
   musicVolume: 0.799

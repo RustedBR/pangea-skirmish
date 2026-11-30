@@ -8,6 +8,9 @@ namespace PangeaSkirmish
     /// onde cada um pega (troca com o que tinha), vende ou deixa itens. Itens valem durante a
     /// descida, como as cartas (GDD-021 §7). Regras puras e determinísticas; a rede fica no PlacementSync.
     /// </summary>
+    /// <summary>Voto no baú do grupo. Valores fixos: vão pela rede como int.</summary>
+    public enum LootVote { None, Need, Greed, Pass }
+
     public static class Loot
     {
         public const float BeastDropChance = 0.08f;
@@ -44,6 +47,77 @@ namespace PangeaSkirmish
             int chest = Mathf.Max(1, players) + 1;
             for (int i = 0; i < chest; i++) items.Add(RollItem(rng, layer).id);
             return items;
+        }
+
+        // ── Baú do grupo por votação (2026-11-30, Marcus): Preciso > Quero; empate sorteado; ninguém → moedas ──
+        public const float RollSeconds = 24f;
+
+        /// <summary>
+        /// Quem leva o item. Preciso ganha de Quero; empate na mesma prioridade sorteia com a semente da
+        /// camada e o índice do item (todas as máquinas chegam no mesmo). 0 = ninguém quis.
+        /// </summary>
+        public static uint ResolveRoll(IReadOnlyDictionary<uint, LootVote> votes, int seed, int rollIndex)
+        {
+            if (votes == null) return 0;
+            var best = new List<uint>();
+            foreach (var want in new[] { LootVote.Need, LootVote.Greed })
+            {
+                foreach (var kv in votes) if (kv.Value == want) best.Add(kv.Key);
+                if (best.Count > 0) break;
+            }
+            if (best.Count == 0) return 0;
+            best.Sort();
+            var rng = new System.Random(unchecked(seed * 131 + rollIndex * 7 + 17));
+            return best[rng.Next(best.Count)];
+        }
+
+        // ── Mochila (2026-11-30): ganhos vão para ela; equipar troca com o que está no corpo ──
+        public static bool BagHasRoom(Unit u) => u != null && u.backpack.Count < Unit.BackpackSize;
+
+        /// <summary>Guarda na mochila; cheia (ou sem dono), vai para o baú do grupo. true = foi para a mochila.</summary>
+        public static bool BagAdd(Unit u, string itemId, List<string> stash)
+        {
+            if (ItemCatalog.Get(itemId) == null) return false;
+            if (BagHasRoom(u)) { u.backpack.Add(itemId); return true; }
+            stash?.Add(itemId);
+            return false;
+        }
+
+        /// <summary>Equipa o item da mochila; o que estava no corpo volta para o mesmo lugar da mochila.</summary>
+        public static bool BagEquip(Unit u, int index)
+        {
+            if (u == null || index < 0 || index >= u.backpack.Count) return false;
+            var it = ItemCatalog.Get(u.backpack[index]);
+            if (!CanEquip(u, it, out _)) return false;
+            string old = Current(u, it.slot);
+            Set(u, it.slot, it.id);
+            if (ItemCatalog.Get(old) != null) u.backpack[index] = old; else u.backpack.RemoveAt(index);
+            u.ReapplyEquipment();
+            return true;
+        }
+
+        /// <summary>Tira do corpo para a mochila (precisa de espaço).</summary>
+        public static bool Unequip(Unit u, ItemSlot s)
+        {
+            if (!BagHasRoom(u) || s == ItemSlot.RightHand) return false;
+            string cur = Current(u, s);
+            if (ItemCatalog.Get(cur) == null) return false;
+            Set(u, s, "");
+            u.backpack.Add(cur);
+            u.ReapplyEquipment();
+            return true;
+        }
+
+        /// <summary>Entrega o item ganho: equipa se couber (o antigo vai para o baú do grupo); senão vai para o baú.</summary>
+        public static void Give(Unit u, string itemId, List<string> stash)
+        {
+            var it = ItemCatalog.Get(itemId);
+            if (it == null || stash == null) return;
+            if (u == null || !CanEquip(u, it, out _)) { stash.Add(itemId); return; }
+            string old = Current(u, it.slot);
+            Set(u, it.slot, it.id);
+            if (ItemCatalog.Get(old) != null) stash.Add(old);
+            u.ReapplyEquipment();
         }
 
         /// <summary>O item cabe nesta unidade? (escudo não cabe com arma de 2 mãos)</summary>

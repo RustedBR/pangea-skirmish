@@ -604,6 +604,8 @@ namespace PangeaSkirmish
         public int maxTileHeight = 8;
         [Tooltip("Diferença máxima de altura que uma unidade pode subir/descer por passo; acima disso é parede (GDD-029: Δ≤2).")]
         public int maxStepClimb = 2;
+        [Tooltip("2026-11-30: sub-tiles somados ao alcance de armas corpo a corpo e desarmado.")]
+        public int meleeReachBonus = 3;
         [Tooltip("GDD-029: unidades podem se sobrepor na fase de ação e se empurram para fora ao entrar no planejamento.")]
         public bool unitsOverlapInAction = true;
         [Tooltip("GDD-029: limite de passadas do empurrão que separa unidades sobrepostas.")]
