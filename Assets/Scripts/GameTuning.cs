@@ -71,11 +71,11 @@ namespace PangeaSkirmish
         public float dodgeFracPerAGI = 0.05f;   // era 0.06
         public float dodgeFracCap = 0.5f;        // era 0.6
         [Tooltip("Garras das feras: dano por tile, ticks, forma arco 3×1.")]
-        public int beastClawDamage = 7;
+        public int beastClawDamage = 4;   // 2026-11-29: garra = arma como outra qualquer (dano 4, igual às armas)
         public int beastClawTicks = 2;
         [Tooltip("Feras: fração do orçamento dos jogadores na camada 1 e multiplicador de força por tamanho (pequena, média, grande).")]
         public float beastBudgetFrac = 0.4f;
-        public Vector3 beastSizeMul = new Vector3(1f, 2f, 2f);
+        public Vector3 beastSizeMul = new Vector3(1f, 1f, 1f);   // 2026-11-29: sem multiplicador oculto; o tamanho age pela UnitSize
         [Tooltip("Reação Olho certeiro (ataque à distância que ia errar): custo e bônus de crítico.")]
         public int reactCostTrueAim = 1;         // rebalance 2026-11-14: quase não valia (era 2)
         public float trueAimCritBonus = 0.60f;   // era 0.30
@@ -131,7 +131,7 @@ namespace PangeaSkirmish
         [Tooltip("Multiplicador do dano por tick (Queimando, Magma).")]
         public float spellTickDamageMult = 1f;
         [Tooltip("Alcance em células = alcance da magia × este valor + INT × spellRangePerINT. Uma unidade ocupa 3 células: sem isto o alcance 3 do Magma era corpo a corpo.")]
-        public float spellRangeMult = 1f;
+        public float spellRangeMult = 6f;   // 2026-11-29: alcance = 6 + INT × 1
         [Tooltip("Células de alcance ganhas por ponto de INT.")]
         public float spellRangePerINT = 1f;
         [Tooltip("Raio da área em células = área da magia × este valor. 2 = uma Explosão pega o alvo e quem está colado nele.")]
@@ -166,6 +166,12 @@ namespace PangeaSkirmish
         public int minActionPoints = 1;
         [Tooltip("Dano mínimo após mitigação por defesa. 1 = todo golpe acertado tira pelo menos 1 de HP.")]
         public int minDamageFloor = 1;
+        [Tooltip("Reações v2: escala de tempo (câmera lenta) enquanto alguém escolhe a reação.")]
+        public float reactionSlowMo = 0.15f;
+        [Tooltip("Fluxo contínuo: duração fixa de um tick (s). Animações mais longas seguem tocando no tick seguinte.")]
+        public float tickDuration = 0.5f;
+        [Tooltip("Reações v2: segundos (tempo real) de câmera lenta antes da reação da IA, para ser vista.")]
+        public float reactionAiBeat = 3.0f;
         [Tooltip("Dano de ataque sem arma equipada.")]
         public int unarmedDamage = 1;
         [Tooltip("Alcance (tiles) do ataque sem arma equipada. 0 = só alcança com a base.")]
@@ -190,16 +196,16 @@ namespace PangeaSkirmish
         // (Machado), alcance (Espada de Ferro), golpe pesado (Machado de Ferro), à distância por
         // DEX (arcos), conduítes que reforçam magia (cajados). Antes o Machado batia 10 em 1 tick.
         public WeaponDef[] weapons = {
-            new WeaponDef{ id="Hatchet", displayName="Machado", damage=1, range=0, attackTicks=1, shape=AttackShapeKind.Arc, shapeWidth=3, shapeLength=1, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
-            new WeaponDef{ id="IronAxe", displayName="Machado de Ferro", damage=1, range=0, attackTicks=2, shape=AttackShapeKind.Arc, shapeWidth=3, shapeLength=2, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
-            new WeaponDef{ id="WoodenSword", displayName="Espada de Madeira", damage=1, range=0, attackTicks=1, shape=AttackShapeKind.Line, shapeWidth=1, shapeLength=2, blockHardness=3, spellPowerMult=1f, spellRangeBonus=0 },
-            new WeaponDef{ id="IronSword", displayName="Espada de Ferro", damage=1, range=0, attackTicks=1, shape=AttackShapeKind.Arc, shapeWidth=3, shapeLength=1, blockHardness=3, spellPowerMult=1f, spellRangeBonus=0 },
-            new WeaponDef{ id="WoodenStaff", displayName="Cajado", damage=1, range=4, attackTicks=2, shape=AttackShapeKind.Line, shapeWidth=1, shapeLength=3, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
-            new WeaponDef{ id="Scepter", displayName="Cetro", damage=1, range=4, attackTicks=1, shape=AttackShapeKind.Square, shapeWidth=2, shapeLength=2, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
-            new WeaponDef{ id="ShortBow", displayName="Arco Curto", damage=1, range=4, attackTicks=2, shape=AttackShapeKind.Single, shapeWidth=1, shapeLength=1, blockHardness=0, spellPowerMult=1f, spellRangeBonus=0 },
-            new WeaponDef{ id="LongBow", displayName="Arco Longo", damage=1, range=4, attackTicks=3, shape=AttackShapeKind.Single, shapeWidth=1, shapeLength=1, blockHardness=0, spellPowerMult=1f, spellRangeBonus=0 },
-            new WeaponDef{ id="ApprenticeWand", displayName="Varinha", damage=1, range=4, attackTicks=1, shape=AttackShapeKind.Square, shapeWidth=2, shapeLength=2, blockHardness=1, spellPowerMult=1f, spellRangeBonus=0 },
-            new WeaponDef{ id="ArcaneStaff", displayName="Cajado Arcano", damage=1, range=4, attackTicks=2, shape=AttackShapeKind.Line, shapeWidth=1, shapeLength=3, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="Hatchet", displayName="Machado", damage=4, range=0, attackTicks=1, shape=AttackShapeKind.Arc, shapeWidth=7, shapeLength=3, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="IronAxe", displayName="Machado de Ferro", damage=4, range=0, attackTicks=2, shape=AttackShapeKind.Semicircle, shapeWidth=9, shapeLength=5, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="WoodenSword", displayName="Espada de Madeira", damage=4, range=0, attackTicks=1, shape=AttackShapeKind.Line, shapeWidth=1, shapeLength=9, blockHardness=3, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="IronSword", displayName="Espada de Ferro", damage=4, range=0, attackTicks=1, shape=AttackShapeKind.Arc, shapeWidth=9, shapeLength=2, blockHardness=3, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="WoodenStaff", displayName="Cajado", damage=4, range=20, attackTicks=2, shape=AttackShapeKind.Diamond, shapeWidth=7, shapeLength=7, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="Scepter", displayName="Cetro", damage=4, range=20, attackTicks=1, shape=AttackShapeKind.Square, shapeWidth=3, shapeLength=3, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="ShortBow", displayName="Arco Curto", damage=4, range=21, attackTicks=2, shape=AttackShapeKind.Square, shapeWidth=3, shapeLength=3, blockHardness=0, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="LongBow", displayName="Arco Longo", damage=4, range=25, attackTicks=3, shape=AttackShapeKind.Square, shapeWidth=3, shapeLength=3, blockHardness=0, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="ApprenticeWand", displayName="Varinha", damage=4, range=19, attackTicks=1, shape=AttackShapeKind.Square, shapeWidth=3, shapeLength=3, blockHardness=1, spellPowerMult=1f, spellRangeBonus=0 },
+            new WeaponDef{ id="ArcaneStaff", displayName="Cajado Arcano", damage=4, range=21, attackTicks=2, shape=AttackShapeKind.Diamond, shapeWidth=7, shapeLength=7, blockHardness=2, spellPowerMult=1f, spellRangeBonus=0 },
         };
 
         [Tooltip("Valor mínimo por atributo no editor de personagem do menu.")]
@@ -249,6 +255,12 @@ namespace PangeaSkirmish
         [Header("═══ UNIDADES: ANIMAÇÃO & MOVIMENTO ═══")]
         [Tooltip("Duração do golpe (charging → attack x4 → release), em segundos. Menor = ataque mais seco; maior = mais legível.")]
         public float attackAnimDuration = 0.30f;
+        [Tooltip("2026-11-29: fração da animação de ataque em que o golpe acerta (o dano sai aqui).")]
+        public float attackImpactAt = 0.5f;
+        [Tooltip("2026-11-29: câmera lenta no impacto do golpe (segundos reais).")]
+        public float attackImpactSlowMo = 0.1f;
+        [Tooltip("2026-11-29: pausa curta de leitura depois do golpe (segundos reais).")]
+        public float attackImpactPause = 0.3f;
         [Tooltip("Frames por segundo da caminhada durante o movimento. Maior = pernas mais rápidas (não muda a velocidade real).")]
         public float walkAnimFps = 8f;
         [Tooltip("Segundos entre os frames do balanço parado (alterna 2 poses eretas). Maior = idle mais calmo.")]
@@ -739,7 +751,7 @@ namespace PangeaSkirmish
         [Tooltip("Legado (não usado): o Bloquear agora é fixo, ver blockFlatPerVIT.")]
         public float blockReductionPerVIT = 0.04f;   // legado (percentual): o Bloquear agora é FIXO
         [Tooltip("Bloquear: redução fixa = VIT × este valor + dureza da arma e do escudo (GDD-017).")]
-        public float blockFlatPerVIT = 0.25f;
+        public float blockFlatPerVIT = 1f;
         [Tooltip("Legado (não usado): o Bloquear fixo não tem teto percentual.")]
         public float maxBlockReduction    = 0.60f;
         [Tooltip("Multiplicador de dano do Contra-ataque (AoO). 1 = dano normal; 0.5 = metade.")]

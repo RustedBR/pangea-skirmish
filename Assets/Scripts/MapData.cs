@@ -180,7 +180,7 @@ namespace PangeaSkirmish
         /// <summary>
         /// Garras das feras (balanceamento 2026-11-13): arma de verdade, fora do catálogo de
         /// criação. Antes as feras batiam com o dano de desarmado (~1,5) e não tiravam vida.
-        /// A grande alcança 1 célula a mais.
+        /// 2026-11-29: dano 1 e sem alcance extra — o tamanho da fera já dá o reach (UnitSize).
         /// </summary>
         public static WeaponDef BeastClaws(bool large)
         {
@@ -189,7 +189,7 @@ namespace PangeaSkirmish
             {
                 id = large ? "ClawsLarge" : "Claws", displayName = "Garras",
                 damage = t != null ? t.beastClawDamage : 7, attackTicks = t != null ? t.beastClawTicks : 2,
-                range = large ? 1 : 0, shape = AttackShapeKind.Arc, shapeWidth = 3, shapeLength = 1, blockHardness = 1,
+                range = 0, shape = AttackShapeKind.Cross, shapeWidth = 3, shapeLength = 3, blockHardness = 1,   // cruz pequena (5 tiles)
             };
         }
     }

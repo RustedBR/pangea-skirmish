@@ -48,8 +48,8 @@ namespace PangeaSkirmish
         private int _sizeIdx = 2;   // Medium por padrão
 
         /// <summary>Jogadores podem escolher de Tiny até Large (GDD-028).</summary>
-        private static readonly int[] SizeFootprints = { 1, 2, 3, 4 };
-        private static readonly string[] SizeNames = { "Tiny (1×1)", "Small (2×2)", "Medium (3×3)", "Large (4×4)" };
+        private static readonly int[] SizeFootprints = { 3, 6, 9, 12 };   // Tiny..Large (UnitSize ×3)
+        private static readonly string[] SizeNames = { "Tiny (3×3)", "Small (6×6)", "Medium (9×9)", "Large (12×12)" };
         private Label _sizeLbl;
 
         private static readonly string[] AttrNames = { "STR", "VIT", "DEX", "AGI", "INT", "WIS" };
@@ -74,7 +74,7 @@ namespace PangeaSkirmish
                     // 15 pontos (GDD-024): 2 em cada e o resto em STR, VIT e AGI.
                     STR = each + (_budget - each * 6 > 0 ? 1 : 0), VIT = each + (_budget - each * 6 > 1 ? 1 : 0),
                     DEX = each, AGI = each + (_budget - each * 6 > 2 ? 1 : 0), INT = each, WIS = each,
-                    Footprint = 3,   // Medium: jogador escolhe de Tiny a Large no picker
+                    Footprint = AttributeStats.DefaultFootprint,   // Medium 9×9: jogador escolhe de Tiny a Large no picker
                     // AttackRange vem da arma (não 0 — senão a unidade nasce sem alcance)
                     AttackRange = WeaponCatalog.Get("Hatchet")?.range ?? 1
                 }
@@ -315,9 +315,9 @@ namespace PangeaSkirmish
             var st = CurrentStats();
             switch (idx)
             {
-                case 0: return $"<b>STR — Força</b>\nDano por tile das armas corpo a corpo: +{F.dmgPctPerAttr * 100:0.#}% por ponto.\nStamina máxima: +{T.staminaPerBodyPoint:0.##} por ponto.\nA <b>Fúria</b> multiplica o dano por tile da arma; a STR não aumenta o multiplicador.";
+                case 0: return $"<b>STR — Força</b>\nDano por tile das armas corpo a corpo: +{F.dmgPerSTR:0.#} por ponto, somado ao dano da arma.\nStamina máxima: +{T.staminaPerBodyPoint:0.##} por ponto.\nA <b>Fúria</b> multiplica o dano por tile da arma; a STR não aumenta o multiplicador.";
                 case 1: return $"<b>VIT — Vitalidade</b>\nVida: +{F.hpPerVIT:0.#} por ponto.\nDefesa: −1 de dano físico a cada {1f / Mathf.Max(0.01f, F.armorPerVIT):0.#} pontos, uma vez por golpe.\nBloquear: +{T.blockFlatPerVIT:0.##} por ponto (+ dureza da arma/escudo). Stamina máxima: +{T.staminaPerBodyPoint:0.##} por ponto.\nPeso sem penalidade: 2 + VIT/2.";
-                case 2: return $"<b>DEX — Destreza</b>\nMagias, Concentrar e Respirar mais rápidos: −1 tick a cada {T.dexPointsPerTick} pontos (o ataque não muda: 1 mão = 1 tick, 2 mãos = 2, Arco Longo 3).\nAcerto +{F.hitPerDEX * 100:0.#}% e crítico +{F.critPerDEX * 100:0.#}% por ponto.\nDano por tile das armas à distância (arcos, cajados): +{F.dexDmgPctPerAttr * 100:0.#}% por ponto.\nMirar: +{T.aimDexMultiplier:0.#} de dano por ponto. Iniciativa: +{F.iniPerDEX:0.#} por ponto.\nStamina máxima: +{T.staminaPerBodyPoint:0.##} por ponto.";
+                case 2: return $"<b>DEX — Destreza</b>\nMagias, Concentrar e Respirar mais rápidos: −1 tick a cada {T.dexPointsPerTick} pontos (o ataque não muda: 1 mão = 1 tick, 2 mãos = 2, Arco Longo 3).\nAcerto +{F.hitPerDEX * 100:0.#}% e crítico +{F.critPerDEX * 100:0.#}% por ponto.\nDano por tile das armas à distância (arcos, cajados): +{F.dmgPerDEXRanged:0.#} por ponto, somado ao dano da arma.\nMirar: +{T.aimDexMultiplier:0.#} de dano por ponto. Iniciativa: +{F.iniPerDEX:0.#} por ponto.\nStamina máxima: +{T.staminaPerBodyPoint:0.##} por ponto.";
                 case 3: return $"<b>AGI — Agilidade</b>\nTiles por andada (até {T.maxTilesPerMove}).\nEsquiva contra arma +{F.dodgePerAGI * 100:0.#}% por ponto; ela tira {T.dodgeFracPerAGI * 100:0}% dos tiles do golpe por ponto (até {T.dodgeFracCap * 100:0}%; golpe de 1 tile: chance de errar).\nEsquivar (reação) anda 1 + 1 tile a cada {T.dodgeAgiPerMoveTile:0} pontos para fora do golpe.\nCom mais AGI que todo inimigo que ataca ou conjura no mesmo tick, sua andada sai antes.\nAcima de {T.agiRegenFrom}, a Stamina volta 1 tick mais cedo a cada {T.agiRegenStep} pontos.";
                 case 4: return $"<b>INT — Inteligência</b>\nDano/cura das magias Elementais: +{T.spellPotPerINT * T.spellValueMult:0.##} por ponto × fator da magia (Brasa ×1) × conduíte da arma.\nAlcance das magias Elementais: +{T.spellRangePerINT:0.#} célula por ponto.";
                 default: return $"<b>WIS — Sabedoria</b>\nMana máxima: +{F.manaPerWIS:0.#} por ponto.\nMana volta 1 a cada {T.manaRegenTicks} ticks; −1 tick a cada {T.wisRegenStep} pontos (mínimo 1 tick).\nDefesa contra magia: −{F.magicResistPerWIS} de dano mágico por ponto.";
@@ -339,16 +339,16 @@ namespace PangeaSkirmish
                 case UnitModel3D.AttackStyle.Thrust: style = "cajado: estocada e conduíte de magia"; break;
                 default:                             style = "lâmina: corte cruzado"; break;
             }
-            string scale = st.dexScalesDamage ? $"DEX +{st.DEX * F.dexDmgPctPerAttr * 100:0}%" : $"STR +{st.STR * F.dmgPctPerAttr * 100:0}%";
+            string scale = st.dexScalesDamage ? $"+ DEX {st.DEX:0.#}" : $"+ STR {st.STR:0.#}";
             int ticks = TickRules.AttackTicks(w, st.AttackTicks);
             string magic = (w.spellPowerMult != 1f || w.spellRangeBonus != 0)
                 ? $"\nConduíte: magias ×{w.spellPowerMult:0.##}" + (w.spellRangeBonus != 0 ? $", +{w.spellRangeBonus} de alcance" : "") + "."
                 : "";
             return $"<b>{w.displayName}</b> — {style}\n" +
-                   $"Forma: <b>{AttackShape.Describe(w)}</b> — pega {st.ShapeTiles} dos 9 tiles de um alvo quando centralizada nele\n" +
-                   $"Dano por tile: {st.WeaponDamage}{(Equipment.IsTwoHanded(w) ? "" : $" (uma mão: {Tuning.Get().oneHandDamageMult * 100:0}% de {w.damage})")} {scale} = {st.DamagePerTile:0.#} → golpe centralizado <b>{st.PhysicalDamage}</b>\n" +
+                   $"Forma: <b>{AttackShape.Describe(w)}</b> — pega {st.ShapeTiles} tiles de um alvo quando centralizada nele\n" +
+                   $"Golpe cheio: {st.WeaponDamage} da arma {scale} = <b>{st.PhysicalDamage}</b>, repartido pelos {st.ShapeCells} tiles da forma (cada unidade tocada recebe a sua parte)\n" +
                    $"Cadência: {ticks} tick{(ticks == 1 ? "" : "s")} ({(Equipment.IsTwoHanded(w) ? "duas mãos" : "uma mão")}) → {st.PhysicalDamage / (float)ticks:0.#} de dano por tick\n" +
-                   $"Alcance: {st.AttackRange} célula{(st.AttackRange == 1 ? "" : "s")} (uma unidade ocupa 3).  Bloqueio: +{w.blockHardness}.{magic}";
+                   $"Alcance: {st.AttackRange} célula{(st.AttackRange == 1 ? "" : "s")} (uma unidade normal ocupa {AttributeStats.DefaultFootprint}×{AttributeStats.DefaultFootprint}).  Bloqueio: +{w.blockHardness}.{magic}";
         }
 
         private void RefreshDerived()

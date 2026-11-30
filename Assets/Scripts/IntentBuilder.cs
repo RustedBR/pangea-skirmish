@@ -28,6 +28,85 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
+        /// Investida da fera com magias físicas (2026-11-29): defesa conforme o dano do round anterior
+        /// (Pele de pedra / Escudo mágico), Salto ou Fluxo para fechar distância, e Fúria antes do golpe.
+        /// Determinística (só estado da batalha, desempates fixos).
+        /// </summary>
+        public static bool BeastCharge(Unit self, Unit target, List<Unit> units, GridManager grid, bool hitPhysical, bool hitMagical)
+        {
+            if (!Begin(self, grid) || target == null || target.IsDead) return false;
+            var blockers = Blockers(self, units);
+            int fp = self.stats.Footprint;
+
+            if (hitPhysical && self.stoneSkinTicks <= 0) TrySelfSpell(self, "StoneSkin");
+            if (hitMagical && self.magicShieldTicks <= 0) TrySelfSpell(self, "MagicShield");
+
+            // Longe: o que uma andada por tick ainda não alcança neste round.
+            int moveTicks = Mathf.Max(1, TickRules.Duration(self, ActionType.Move, false));
+            int walkReach = self.EffectiveMoveStep * Mathf.Max(1, self.remainingAP / moveTicks);
+            int gap0 = Gap(self.plannedAnchor, fp, target);
+            if (gap0 > self.EffectiveAttackRange + walkReach / 2)
+            {
+                if (!TryLeap(self, target, grid, blockers)) TrySelfSpell(self, "Flow");
+            }
+
+            int atkCost = TickRules.Duration(self, ActionType.Attack, false);
+            Approach(self, target, grid, blockers, int.MaxValue, reserveTicks: atkCost + 1);
+            if (Gap(self.plannedAnchor, fp, target) <= self.EffectiveAttackRange && self.furyReady <= 0f)
+                TrySelfSpell(self, "Fury");
+            while (TryAttack(self, target)) { }
+            // 2026-11-29: a fera SEMPRE enche os ticks do round. Sobrou tempo e o alvo ainda está longe:
+            // golpes planejados mesmo fora do alcance (o golpe espera o alvo entrar, até o fim do round).
+            for (int guard = 0; self.remainingAP > 0 && guard < 8; guard++)
+            {
+                self.plannedAttacks.Add(new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target, TargetTile = target.anchor });
+                self.actionSequence.Add(new ScheduledAction { Type = ActionType.Attack, Index = self.plannedAttacks.Count - 1 });
+                self.RecomputeTickBudget();
+            }
+            return Finish(self);
+        }
+
+        private static bool TrySelfSpell(Unit self, string id)
+        {
+            var s = SpellCatalog.Get(id);
+            if (s == null || !self.CanFitSpell(s, out _)) return false;
+            AddSpell(self, s, self.plannedAnchor);
+            return true;
+        }
+
+        private static void AddSpell(Unit self, SpellDef s, Vector2Int tile)
+        {
+            self.plannedSpells.Add(new PlannedSpell { SpellId = s.id, Boosts = s.boosts, TargetTile = tile });
+            self.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = self.plannedSpells.Count - 1 });
+            self.RecomputePlannedAnchor();
+            self.RecomputeTickBudget();
+        }
+
+        /// <summary>Salto até o ponto livre ao alcance mais perto do alvo.</summary>
+        private static bool TryLeap(Unit self, Unit target, GridManager grid, List<Unit> blockers)
+        {
+            var s = SpellCatalog.Get("Leap");
+            if (s == null || !self.CanFitSpell(s, out _)) return false;
+            int fp = self.stats.Footprint, reach = SpellResolver.Reach(self, s);
+            var from = self.plannedAnchor;
+            Vector2Int best = from; int bestGap = Gap(from, fp, target);
+            for (int dx = -reach - fp; dx <= reach + fp; dx++)
+            for (int dy = -reach - fp; dy <= reach + fp; dy++)
+            {
+                var a = new Vector2Int(from.x + dx, from.y + dy);
+                if (GridManager.FootprintGap(from, fp, a, fp) > reach || !grid.IsAnchorInBounds(a, fp)) continue;
+                bool free = true;
+                foreach (var o in blockers) if (GridManager.FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) { free = false; break; }
+                if (!free) continue;
+                int g = Gap(a, fp, target);
+                if (g < bestGap || (g == bestGap && best != from && Before(a, best))) { bestGap = g; best = a; }
+            }
+            if (best == from) return false;
+            AddSpell(self, s, best);
+            return true;
+        }
+
+        /// <summary>
         /// Golpear e recuar: vai até o alvo, ataca UMA vez e gasta o resto do tempo voltando
         /// para <paramref name="endAt"/> (ou para onde estava, se null).
         /// </summary>

@@ -91,7 +91,8 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Separa as unidades vivas do grid. Devolve quantas foram empurradas.</summary>
-        public static int ResolveUnits(GridManager grid, IList<Unit> units, Action<Unit, Vector2Int, Vector2Int> onPushed = null)
+        /// <param name="snap">false: só muda a posição lógica; quem chamou anima o corpo (Unit.AnimateMoveFrom).</param>
+        public static int ResolveUnits(GridManager grid, IList<Unit> units, Action<Unit, Vector2Int, Vector2Int> onPushed = null, bool snap = true)
         {
             if (grid == null || units == null) return 0;
             var list = new List<Unit>();
@@ -110,7 +111,12 @@ namespace PangeaSkirmish
             {
                 if (result[i] == list[i].anchor) continue;
                 var from = list[i].anchor;
-                list[i].TeleportTo(result[i]);
+                if (snap) list[i].TeleportTo(result[i]);
+                else
+                {
+                    var u = list[i];
+                    u.anchor = result[i]; u.plannedAnchor = result[i]; u.plannedBonusAnchor = result[i];
+                }
                 onPushed?.Invoke(list[i], from, result[i]);
                 pushed++;
             }

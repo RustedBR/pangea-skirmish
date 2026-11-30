@@ -159,9 +159,7 @@ namespace PangeaSkirmish
         public static void ResetGroundMarks() => GroundMarks = 0;
         public static IEnumerable<Vector2Int> FootprintCells(Vector2Int anchor, int fp)
         {
-            for (int dx = 0; dx < fp; dx++)
-            for (int dy = 0; dy < fp; dy++)
-                yield return new Vector2Int(anchor.x + dx, anchor.y + dy);
+            foreach (var c in GridManager.FootprintCellsOf(anchor, fp)) yield return c;   // círculo
         }
 
         /// <summary>
@@ -190,9 +188,35 @@ namespace PangeaSkirmish
             if (quads.Count > 0) Runner.StartCoroutine(Runner.FlashQuads(quads, color, Mathf.Max(0.15f, duration), peakAlpha));
         }
 
+        /// <summary>Marcas fixas (sem fade) até <see cref="ClearMarks"/>: mira do Hit Again.</summary>
+        public static List<GameObject> HoldMarks(GridManager grid, IEnumerable<Vector2Int> cells, Color color)
+        {
+            var list = new List<GameObject>();
+            if (grid == null || cells == null || !Application.isPlaying) return list;
+            foreach (var c in cells)
+            {
+                if (!grid.IsAnchorInBounds(c, 1)) continue;
+                var g = new GameObject("AimMark");
+                g.transform.SetParent(Runner.transform, false);
+                var sr = g.AddComponent<SpriteRenderer>();
+                sr.sprite = World3D.CellDiamondSprite(); sr.sortingOrder = 4960; sr.color = color;
+                g.transform.localScale = new Vector3(1f, World3D.GroundStretch, 1f);
+                g.transform.rotation = World3D.GroundRotation;
+                GridAnchored.Attach(g, c, 1);
+                list.Add(g);
+            }
+            return list;
+        }
+        public static void ClearMarks(List<GameObject> marks)
+        {
+            if (marks == null) return;
+            foreach (var g in marks) if (g != null) Destroy(g);
+            marks.Clear();
+        }
+
         private IEnumerator FlashQuads(List<SpriteRenderer> quads, Color color, float dur, float peak)
         {
-            for (float e = 0f; e < dur; e += Time.deltaTime)
+            for (float e = 0f; e < dur; e += Time.unscaledDeltaTime)
             {
                 float k = e / dur;
                 // sobe rápido, dois pulsos, some

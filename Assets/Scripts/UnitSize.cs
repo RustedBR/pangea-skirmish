@@ -7,7 +7,8 @@ namespace PangeaSkirmish
 
     /// <summary>
     /// Tamanho com peso na gameplay (GDD-028 extensão). Base PF2e adaptada à escala ×3:
-    /// Mapeamento definido pelo Marcus: Tiny 1×1, Small 2×2, Medium 3×3, Large 4×4, Huge 5×5, Gargantuan 6×6.
+    /// Mapeamento definido pelo Marcus (2026-11-29, escala de sub-tiles): Tiny 3×3, Small 6×6,
+    /// Medium 9×9 (unidade normal), Large 12×12, Huge 15×15, Gargantuan 18×18.
    /// FP2e Table 9-1 serve de referência para reach (Large +1, Huge +2, Gargantuan +3).
     ///
     /// Efeitos (maior = mais resistente e mais alcance, porém mais lento e mais fácil de acertar):
@@ -28,16 +29,16 @@ namespace PangeaSkirmish
         }
 
         // Ordenado por footprint. Of() usa a última linha cujo footprint <= valor (interpolação conservadora).
-        // Footprint: Tiny 1×1, Small 2×2, Medium 3×3, Large 4×4, Huge 5×5, Gargantuan 6×6.
-        // HP por VIT = 1 por lado do quadrado (Tiny 1, Small 2, Medium 3, Large 4, Huge 5, Gargantuan 6).
+        // Footprint: Tiny 3, Small 6, Medium 9, Large 12, Huge 15, Gargantuan 18 (×3 da tabela antiga).
+        // Multiplicadores inalterados: HP por VIT 1..6, mana, reach e esquiva por categoria.
         public static readonly Row[] Table =
         {
-            new Row { category = SizeCategory.Tiny,       footprint = 1, hpPerVit = 1f, manaPerInt = 6f, reach = 0, dodge = 3.00f },
-            new Row { category = SizeCategory.Small,      footprint = 2, hpPerVit = 2f, manaPerInt = 4f, reach = 1, dodge = 2.00f },
-            new Row { category = SizeCategory.Medium,     footprint = 3, hpPerVit = 3f, manaPerInt = 2f, reach = 1, dodge = 1.00f },
-            new Row { category = SizeCategory.Large,      footprint = 4, hpPerVit = 4f, manaPerInt = 1f, reach = 2, dodge = 0.50f },
-            new Row { category = SizeCategory.Huge,       footprint = 5, hpPerVit = 5f, manaPerInt = 0.5f, reach = 3, dodge = 0.40f },
-            new Row { category = SizeCategory.Gargantuan, footprint = 6, hpPerVit = 6f, manaPerInt = 0.33f, reach = 4, dodge = 0.33f },
+            new Row { category = SizeCategory.Tiny,       footprint = 3,  hpPerVit = 1f, manaPerInt = 6f, reach = 0, dodge = 3.00f },
+            new Row { category = SizeCategory.Small,      footprint = 6,  hpPerVit = 2f, manaPerInt = 4f, reach = 1, dodge = 2.00f },
+            new Row { category = SizeCategory.Medium,     footprint = 9,  hpPerVit = 3f, manaPerInt = 2f, reach = 1, dodge = 1.00f },
+            new Row { category = SizeCategory.Large,      footprint = 12, hpPerVit = 4f, manaPerInt = 1f, reach = 2, dodge = 0.50f },
+            new Row { category = SizeCategory.Huge,       footprint = 15, hpPerVit = 5f, manaPerInt = 0.5f, reach = 3, dodge = 0.40f },
+            new Row { category = SizeCategory.Gargantuan, footprint = 18, hpPerVit = 6f, manaPerInt = 0.33f, reach = 4, dodge = 0.33f },
         };
 
         public static Row Of(int footprint)

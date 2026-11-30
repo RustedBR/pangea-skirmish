@@ -28,6 +28,7 @@ namespace PangeaSkirmish
         public uint   targetUnitId;
         public int    targetTileX;
         public int    targetTileY;
+        public List<int> pieces = new List<int>();   // Muralha: x,y,x,y...
     }
 
     [Serializable]
@@ -111,6 +112,7 @@ namespace PangeaSkirmish
                     targetUnitId = sp.TargetUnit != null ? UnitRegistry.GetId(sp.TargetUnit) : 0u,
                     targetTileX  = sp.TargetTile.x,
                     targetTileY  = sp.TargetTile.y,
+                    pieces       = RoundPlansWire.PackPieces(sp.Pieces),
                 });
             }
 
@@ -174,6 +176,7 @@ namespace PangeaSkirmish
                         Boosts     = sw.boosts,
                         TargetUnit = sw.targetUnitId != 0 ? UnitRegistry.Get(sw.targetUnitId) : null,
                         TargetTile = new Vector2Int(sw.targetTileX, sw.targetTileY),
+                        Pieces     = RoundPlansWire.UnpackPieces(sw.pieces),
                     });
 
             u.actionSequence.Clear();
@@ -201,5 +204,19 @@ namespace PangeaSkirmish
         /// "round 0" e o hash dele nunca caía no mesmo "balde" do round real do host.</summary>
         public int roundNum;
         public List<UnitPlanWire> plans = new List<UnitPlanWire>();
+
+        internal static List<int> PackPieces(List<Vector2Int> p)
+        {
+            var l = new List<int>();
+            if (p != null) foreach (var c in p) { l.Add(c.x); l.Add(c.y); }
+            return l;
+        }
+        internal static List<Vector2Int> UnpackPieces(List<int> l)
+        {
+            if (l == null || l.Count < 2) return null;
+            var p = new List<Vector2Int>();
+            for (int i = 0; i + 1 < l.Count; i += 2) p.Add(new Vector2Int(l[i], l[i + 1]));
+            return p;
+        }
     }
 }

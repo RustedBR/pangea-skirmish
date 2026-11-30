@@ -19,12 +19,15 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Quanto crescer em cada lado (núcleo puro, testável).</summary>
+        /// <summary>2026-11-29: só UMA unidade expande o mapa por round — a primeira da lista que estiver
+        /// perto da borda (jogadores vêm antes das feras na ordem de <see cref="ExpandIfNeeded"/>).</summary>
         public static Sides Plan(int width, int height, IEnumerable<(Vector2Int anchor, int size)> bodies, int trigger, int strip)
         {
             var s = new Sides();
             if (strip <= 0) return s;
             foreach (var (a, size) in bodies)
             {
+                if (s.Any) break;
                 if (a.x < trigger) s.Left = strip;
                 if (width - (a.x + size) < trigger) s.Right = strip;
                 if (a.y < trigger) s.Down = strip;
@@ -41,9 +44,12 @@ namespace PangeaSkirmish
             int trigger = t != null ? t.mapExpandTrigger : 9;
             int strip = t != null ? t.mapExpandWidth : 9;
 
+            // Jogadores primeiro (depois feras); dentro de cada grupo, a ordem da lista (igual em todo cliente).
             var bodies = new List<(Vector2Int, int)>();
-            foreach (var u in units)
-                if (u != null && !u.IsDead && (u.Grid == null || u.Grid == grid)) bodies.Add((u.anchor, u.stats.Footprint));
+            foreach (var pass in new[] { false, true })
+                foreach (var u in units)
+                    if (u != null && !u.IsDead && (u.Grid == null || u.Grid == grid) && BeastAI.Controls(u) == pass)
+                        bodies.Add((u.anchor, u.stats.Footprint));
             var s = Plan(grid.width, grid.height, bodies, trigger, strip);
             if (!s.Any) return false;
 
