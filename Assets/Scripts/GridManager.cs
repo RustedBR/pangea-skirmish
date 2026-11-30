@@ -9,7 +9,7 @@ namespace PangeaSkirmish
     /// Conversões grid↔mundo isométricas com elevação por célula. A LÓGICA de
     /// footprint/reachable/overlap é independente do render (coords col,row).
     /// </summary>
-    public class GridManager : MonoBehaviour
+    public partial class GridManager : MonoBehaviour
     {
         public int width = 20;
         public int height = 20;
@@ -87,7 +87,20 @@ namespace PangeaSkirmish
 
         // Camada unificada de Colisão & Ocupação (Parte A). Data-only, alimentada aqui.
         private CollisionGrid _collision;
-        public CollisionGrid Collision => _collision;
+        // Lazy getter (GDD-028): em testes EditMode o AddComponent não roda Awake, então
+        // _collision ficava null e os testes de colisão estouravam NRE. Inicializa sob demanda.
+        public CollisionGrid Collision
+        {
+            get
+            {
+                if (_collision == null)
+                {
+                    _collision = new CollisionGrid();
+                    if (width > 0 && height > 0) _collision.SyncFrom(this);
+                }
+                return _collision;
+            }
+        }
 
         private readonly List<Vector2Int> _highlighted = new List<Vector2Int>();
         private readonly Dictionary<Vector2Int, SpriteRenderer> _highlightBorders = new();
@@ -293,14 +306,8 @@ namespace PangeaSkirmish
                 _terrainNames[x, y] = "";
                 _objectNames[x, y] = "";
                 DestroyObjectAt(x, y);
-                var tileSr = _tiles != null ? _tiles[x, y] : null;
-                if (tileSr != null)
-                {
-                    // Destrói o CONTAINER (Top + bloco 3D), não só o Top.
-                    var container = tileSr.transform.parent != null ? tileSr.transform.parent.gameObject : tileSr.gameObject;
-                    DestroyGO(container);
-                    _tiles[x, y] = null;
-                }
+                SetHighlightPixel(new Vector2Int(x, y), Color.clear); ApplyHighlights();
+                RebuildChunksAround(x, y);
                 if (_collision != null) _collision.SetWalkable(x, y, false);
                 return;
             }
@@ -322,24 +329,8 @@ namespace PangeaSkirmish
                 _collision.SetZLevel(x, y, cellHeight);
             }
 
-            // Recriar/atualizar tile de terreno
-            var sr = _tiles != null ? _tiles[x, y] : null;
-            if (sr == null)
-            {
-                BuildSingleTile(x, y);
-            }
-            else
-            {
-                // Fix (2026-07-29): mover o CONTAINER (pai do "Top"), não o "Top".
-                // Escrevendo no "Top" ele se descolava do container em world space;
-                // como CellToWorld já embute a altura NOVA, o próximo
-                // SetViewOrientation — que move o container — somava o Δh de novo e
-                // o tile ficava com o topo no dobro da altura (visível após magia
-                // de terra/água ou pintura de altura no Sandbox).
-                var container = sr.transform.parent != null ? sr.transform.parent : sr.transform;
-                container.position = CellToWorld(new Vector2Int(x, y)) + positionOffset;
-                RefreshBlock(x, y); // altura e/ou terreno mudaram
-            }
+            // Terreno em chunk: refaz o chunk da célula e os vizinhos que dividem face com ela.
+            RebuildChunksAround(x, y);
 
             // (Re)construir objeto overlay
             RefreshObjectAt(x, y);
@@ -621,6 +612,7 @@ namespace PangeaSkirmish
             // filho do _gridRig (que fica na raiz do mundo), não deste GameObject —
             // o Find retornava null SEMPRE e o grid antigo vazava, ficando desenhado
             // por baixo do novo a cada expansão de mapa.
+            DisposeChunks();
             if (_tilesRoot != null) DestroyGO(_tilesRoot.gameObject);
             _tilesRoot = null;
             if (_objectsRoot != null) DestroyGO(_objectsRoot.gameObject);
@@ -660,7 +652,7 @@ namespace PangeaSkirmish
             }
 
             // Parte A: sincronizar camada de colisão/ocupação com o terreno
-            if (_collision != null) _collision.SyncFrom(this);
+            Collision.SyncFrom(this); // GDD-028: garante a camada de colisão mesmo sem Awake (EditMode)
 
             // Reconstruir sprites
             _tilesRoot = new GameObject("Tiles").transform;
@@ -674,62 +666,14 @@ namespace PangeaSkirmish
             _tilesRoot.SetParent(_gridRig, false);
             var gridLineSprite = showGridLines ? GetGridLineSprite() : null;
 
+            // Terreno em malha por chunk (GridManager.Chunks): sem GameObject por célula.
             for (int x = 0; x < width; x++)
             for (int y = 0; y < height; y++)
             {
                 if (_voidCells[x, y]) continue;
-
-                var go = new GameObject($"Tile_{x}_{y}");
-                go.transform.SetParent(_tilesRoot, false);
-                go.transform.position = CellToWorld(new Vector2Int(x, y)) + positionOffset;
-
-                // Revertido (2026-07-20): tile de chão deitado no XZ (ver BuildSingleTile).
-                var topGo = new GameObject("Top");
-                topGo.transform.SetParent(go.transform, false);
-                topGo.transform.localPosition = Vector3.zero;
-                topGo.transform.localScale = new Vector3(spriteScale, spriteScale, 1f);
-                topGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-
-                var sr = topGo.AddComponent<SpriteRenderer>();
-                Sprite tileSprite = null;
-                if (useDebugGridSprite)
-                    tileSprite = DebugGridSprite.CreateGridDebugSprite();
-                else if (useAtlasSprites && tileDatabase != null)
-                    tileSprite = tileDatabase.GetTile(_terrainNames[x, y]);
-                if (tileSprite == null) tileSprite = _blockSprite;
-
-                sr.sprite = tileSprite;
-                sr.sortingOrder = (x + y) * 4;
-                FinishTile3D(topGo, sr, x, y);
-
-                if (gridLineSprite != null)
-                {
-                    var lineGo = new GameObject("GridLine");
-                    // Fix (2026-07-29): filha do "Top" (deitado no XZ), não do
-                    // container. Sob o container a linha ficava no plano XY, de
-                    // canto para a câmera reto de cima — área projetada zero, ou
-                    // seja, INVISÍVEL no combate. Só aparecia nos tiles repintados
-                    // via BuildSingleTile, que já usava o pai certo. Isso também
-                    // reativa o Find("GridLine") de SetViewOrientation, que procura
-                    // exatamente sob o "Top".
-                    lineGo.transform.SetParent(topGo.transform, false);
-                    var lineSr = lineGo.AddComponent<SpriteRenderer>();
-                    lineSr.sprite = gridLineSprite;
-                    lineSr.sortingOrder = sr.sortingOrder + 2;
-                    lineSr.color = gridLineColor;
-                }
-
-                // Adicionar faces laterais se tile está empilhado
-                int h = _heights[x, y];
-                if (h > 0)
-                    UpdateSideFaces(x, y, h);
-
-                // Fix (2026-07-29): faltava — só SetCell/BuildSingleTile criavam os
-                // sprites de objeto, então árvore/pedra/arbusto de um mapa carregado
-                // nunca apareciam, e o ramo de objetos de SetViewOrientation era
-                // no-op (_objectSprites ficava todo null).
-                RefreshObjectAt(x, y);
+                RefreshObjectAt(x, y);   // objetos de célula (árvore, pedra) seguem como sprite próprio
             }
+            BuildChunks();
 
         }
 
@@ -774,64 +718,17 @@ namespace PangeaSkirmish
             _tilesRoot.SetParent(_gridRig, false);
             var gridLineSprite = showGridLines ? GetGridLineSprite() : null;
 
+            // Terreno em malha por chunk (GridManager.Chunks): sem GameObject por célula.
             for (int x = 0; x < width; x++)
             for (int y = 0; y < height; y++)
             {
                 if (_voidCells[x, y]) continue;
-
-                var go = new GameObject($"Tile_{x}_{y}");
-                go.transform.SetParent(_tilesRoot, false);
-                go.transform.position = CellToWorld(new Vector2Int(x, y)) + positionOffset;
-
-                // Revertido (2026-07-20): tile de chão deitado no XZ (ver BuildSingleTile).
-                var topGo = new GameObject("Top");
-                topGo.transform.SetParent(go.transform, false);
-                topGo.transform.localPosition = Vector3.zero;
-                topGo.transform.localScale = new Vector3(spriteScale, spriteScale, 1f);
-                topGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-
-                var sr = topGo.AddComponent<SpriteRenderer>();
-                Sprite tileSprite = null;
-                if (useDebugGridSprite)
-                    tileSprite = DebugGridSprite.CreateGridDebugSprite();
-                else if (useAtlasSprites && tileDatabase != null)
-                    tileSprite = tileDatabase.GetTile(_terrainNames[x, y]);
-                if (tileSprite == null) tileSprite = _blockSprite;
-
-                sr.sprite = tileSprite;
-                sr.sortingOrder = (x + y) * 4;
-                FinishTile3D(topGo, sr, x, y);
-
-                // Grid lines overlay
-                if (gridLineSprite != null)
-                {
-                    var lineGo = new GameObject("GridLine");
-                    // Fix (2026-07-29): filha do "Top" (deitado no XZ), não do
-                    // container. Sob o container a linha ficava no plano XY, de
-                    // canto para a câmera reto de cima — área projetada zero, ou
-                    // seja, INVISÍVEL no combate. Só aparecia nos tiles repintados
-                    // via BuildSingleTile, que já usava o pai certo. Isso também
-                    // reativa o Find("GridLine") de SetViewOrientation, que procura
-                    // exatamente sob o "Top".
-                    lineGo.transform.SetParent(topGo.transform, false);
-                    var lineSr = lineGo.AddComponent<SpriteRenderer>();
-                    lineSr.sprite = gridLineSprite;
-                    lineSr.sortingOrder = sr.sortingOrder + 2;
-                    lineSr.color = gridLineColor;
-                }
-
-                // Adicionar faces laterais se tile está empilhado
-                int h = _heights[x, y];
-                if (h > 0)
-                    UpdateSideFaces(x, y, h);
-
-                // Fix (2026-07-29): ver nota em RebuildFromMap — sem isto os objetos
-                // do mapa nunca renderizam no combate.
-                RefreshObjectAt(x, y);
+                RefreshObjectAt(x, y);   // objetos de célula (árvore, pedra) seguem como sprite próprio
             }
+            BuildChunks();
 
             // Parte A: sincronizar camada de colisão/ocupação com o terreno recém-construído
-            if (_collision != null) _collision.SyncFrom(this);
+            Collision.SyncFrom(this); // GDD-028: garante a camada de colisão mesmo sem Awake (EditMode)
 
             int raised = 0;
             for (int x = 0; x < width; x++)
@@ -919,58 +816,18 @@ namespace PangeaSkirmish
         {
             _viewOrientation = ((degrees % 360) + 360) % 360;
 
-            if (_tiles != null)
+            // Terreno em chunk: a malha embute a orientação de vista — refaz tudo (o destaque é lógico, não muda).
+            if (_tilesRoot != null) BuildChunks();
+            if (_objectSprites != null)
             {
                 for (int x = 0; x < width; x++)
                 for (int y = 0; y < height; y++)
                 {
-                    var sr = _tiles[x, y];
-                    if (sr == null) continue;
+                    var objSr = _objectSprites[x, y];
+                    if (objSr == null) continue;
                     var cell = new Vector2Int(x, y);
-                    var tileGo = sr.transform.parent; // container "go", pai do "Top"
-                    if (tileGo != null)
-                        tileGo.position = CellToWorld(cell) + positionOffset;
-
-                    int baseSort = SortingFor(cell, 1);
-                    sr.sortingOrder = baseSort;
-                    var lineTr = sr.transform.Find("GridLine");
-                    if (lineTr != null)
-                    {
-                        var lineSr = lineTr.GetComponent<SpriteRenderer>();
-                        if (lineSr != null) lineSr.sortingOrder = baseSort + 2;
-                    }
-                    if (_highlightBorders.TryGetValue(cell, out var borderSr) && borderSr != null)
-                        borderSr.sortingOrder = baseSort + 3;
-
-                    var objSr = _objectSprites != null ? _objectSprites[x, y] : null;
-                    if (objSr != null)
-                    {
-                        objSr.transform.position = CellToWorld(cell) + positionOffset;
-                        objSr.sortingOrder = baseSort + 2;
-                    }
-
-                    // Side faces: preserva o índice k de empilhamento do nome.
-                    // Fix (2026-07-29): iterar o "Top" (sr.transform), não o
-                    // container. UpdateSideFaces cria as faces sob _tiles[x,y]
-                    // .gameObject, que É o "Top" — procurá-las no container nunca
-                    // encontrava nada e o bloco inteiro era código morto, deixando
-                    // as laterais dos tiles elevados com o sorting da orientação
-                    // anterior.
-                    var facesParent = sr.transform;
-                    {
-                        int sideBase = baseSort - 10;
-                        for (int ci = 0; ci < facesParent.childCount; ci++)
-                        {
-                            var child = facesParent.GetChild(ci);
-                            if (!child.name.StartsWith("SideFace")) continue;
-                            var childSr = child.GetComponent<SpriteRenderer>();
-                            if (childSr == null) continue;
-                            int digitsStart = child.name.Length;
-                            while (digitsStart > 0 && char.IsDigit(child.name[digitsStart - 1])) digitsStart--;
-                            if (int.TryParse(child.name.Substring(digitsStart), out int k))
-                                childSr.sortingOrder = sideBase + k;
-                        }
-                    }
+                    objSr.transform.position = CellToWorld(cell) + positionOffset;
+                    objSr.sortingOrder = SortingFor(cell, 1) + 2;
                 }
             }
 
@@ -1260,11 +1117,49 @@ namespace PangeaSkirmish
         {
             if (anchor.x < 0 || anchor.y < 0 ||
                 anchor.x + size > width || anchor.y + size > height) return false;
-            // Verificar se algum cell do footprint é void
+            // Verificar se algum cell do footprint é void / não caminhável (colisão real de terreno).
+            if (_collision != null) return _collision.IsWalkableArea(anchor, size);
             for (int dx = 0; dx < size; dx++)
                 for (int dy = 0; dy < size; dy++)
                     if (IsVoid(anchor.x + dx, anchor.y + dy)) return false;
             return true;
+        }
+
+        // ── Corpo = quadrado N×N de sub-tiles (2026-11-29: o círculo foi testado e voltou ao quadrado) ──
+
+        /// <summary>O sub-tile <paramref name="c"/> pertence ao corpo (âncora, tamanho)?</summary>
+        public static bool InFootprint(Vector2Int anchor, int fp, Vector2Int c)
+        {
+            int dx = c.x - anchor.x, dy = c.y - anchor.y;
+            return dx >= 0 && dy >= 0 && dx < fp && dy < fp;
+        }
+
+        /// <summary>Sub-tiles do corpo (círculo).</summary>
+        public static List<Vector2Int> FootprintCellsOf(Vector2Int anchor, int fp)
+        {
+            var l = new List<Vector2Int>();
+            for (int dx = 0; dx < fp; dx++)
+                for (int dy = 0; dy < fp; dy++)
+                {
+                    var c = new Vector2Int(anchor.x + dx, anchor.y + dy);
+                    if (InFootprint(anchor, fp, c)) l.Add(c);
+                }
+            return l;
+        }
+
+        /// <summary>Distância entre centros, em sub-tiles.</summary>
+        public static float CenterDistance(Vector2Int a, int sA, Vector2Int b, int sB)
+        {
+            int dx = (2 * a.x + sA) - (2 * b.x + sB), dy = (2 * a.y + sA) - (2 * b.y + sB);
+            return Mathf.Sqrt(dx * dx + dy * dy) * 0.5f;
+        }
+
+        /// <summary>Quanto um corpo entra no outro (sub-tiles, eixo de menor penetração); 0 = não se tocam.</summary>
+        public static float FootprintPenetration(Vector2Int a, int sA, Vector2Int b, int sB)
+        {
+            int ox = Mathf.Min(a.x + sA, b.x + sB) - Mathf.Max(a.x, b.x);
+            int oy = Mathf.Min(a.y + sA, b.y + sB) - Mathf.Max(a.y, b.y);
+            return (ox <= 0 || oy <= 0) ? 0f : Mathf.Min(ox, oy);
         }
 
         public static bool FootprintsOverlap(Vector2Int a, int sA, Vector2Int b, int sB)
@@ -1284,6 +1179,8 @@ namespace PangeaSkirmish
             return false;
         }
 
+        /// <summary>Distância entre corpos para ALCANCE de ataque/magia/andada: continua em quadrado
+        /// (Chebyshev), como sempre. O círculo é só o corpo debaixo da unidade (2026-11-29).</summary>
         public static int FootprintGap(Vector2Int a, int sA, Vector2Int b, int sB)
         {
             int hGap = Mathf.Max(0, Mathf.Max(a.x - (b.x + sB - 1), b.x - (a.x + sA - 1)));
@@ -1384,6 +1281,8 @@ namespace PangeaSkirmish
                 var anchor = new Vector2Int(from.x + dx, from.y + dy);
                 if (!IsAnchorInBounds(anchor, selfFootprint)) continue;
                 bool blocked = false;
+                // GDD-029: com sobreposição na ação, terminar em cima de outra unidade é permitido.
+                if (blockerUnits != null && !Tuning.Get().unitsOverlapInAction)
                 foreach (var u in blockerUnits)
                 {
                     if (u.anchor == from) continue;
@@ -1406,7 +1305,12 @@ namespace PangeaSkirmish
             var objFrom = GetObjectName(from.x, from.y);
             if (!string.IsNullOrEmpty(objFrom) && IsObjectWall(objFrom)) return false;
 
-            int dh = GetHeight(to.x, to.y) - GetHeight(from.x, from.y);
+            // Colisão real: célula de destino precisa ser walkable no CollisionGrid.
+            if (_collision != null && !_collision.IsWalkable(to.x, to.y)) return false;
+            // z-level jogável (rampa): usa a altura efetiva do CollisionGrid (tile + estruturas).
+            int dh = _collision != null
+                ? _collision.GetZLevel(to.x, to.y) - _collision.GetZLevel(from.x, from.y)
+                : GetHeight(to.x, to.y) - GetHeight(from.x, from.y);
             if (Mathf.Abs(dh) <= MaxStepClimb) return true;
 
             // Rampa na direção certa faz ponte (ignora limite de step).
@@ -1445,7 +1349,7 @@ namespace PangeaSkirmish
             return "";
         }
 
-        private int MaxStepClimb => RuntimeTuning.Active != null ? RuntimeTuning.Active.maxStepClimb : 1;
+        private int MaxStepClimb => Tuning.Get().maxStepClimb;
 
         public List<Vector2Int> GetReachableAnchors(Vector2Int from, int budget, IEnumerable<Vector2Int> blockers)
         {
@@ -1480,8 +1384,8 @@ namespace PangeaSkirmish
                 if (center.x < 0 || center.y < 0 || center.x >= width || center.y >= height) continue;
                 SetTileColor(center, color);
                 if (!_highlighted.Contains(center)) _highlighted.Add(center);
-                AddHighlightBorder(center, color);
             }
+            ApplyHighlights();   // contorno do destaque agora é desenhado pelo shader do terreno
         }
 
         // Overlay de contorno (losango) sobre o tile destacado — mesmo "look" de borda
@@ -1515,22 +1419,17 @@ namespace PangeaSkirmish
 
         public void ClearHighlight()
         {
-            foreach (var c in _highlighted) SetTileColor(c, _baseColors[c.x, c.y]);
+            foreach (var c in _highlighted) SetTileColor(c, Color.clear);
             foreach (var kv in _highlightBorders)
             {
                 if (kv.Value != null) DestroyGO(kv.Value.gameObject);
             }
             _highlightBorders.Clear();
             _highlighted.Clear();
+            ApplyHighlights();
         }
 
-        private void SetTileColor(Vector2Int cell, Color c)
-        {
-            if (_tiles == null || _tiles[cell.x, cell.y] == null) return;
-            // Mundo 3D: o Top é uma camada sobre o bloco — destaque translúcido.
-            if (c.a > 0.01f) c.a = Mathf.Min(c.a, 0.34f);
-            _tiles[cell.x, cell.y].color = c;
-            _tiles[cell.x, cell.y].enabled = c.a > 0.01f;   // sem destaque, o sprite não entra no desenho
-        }
+        // Destaque translúcido na máscara do terreno (1 pixel por célula, lida pelo shader).
+        private void SetTileColor(Vector2Int cell, Color c) => SetHighlightPixel(cell, c);
     }
 }

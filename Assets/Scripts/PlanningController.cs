@@ -122,6 +122,7 @@ namespace PangeaSkirmish
             _hud.OnSeqChipToggled = OnSeqChipToggled;
             _hud.OnIncrementPick = OnBlockAction;
             _hud.OnSpellPick = OnSpellPick;
+            _hud.OnSpellCast = OnSpellCast;
             _hud.SetSpellMenuUnit(_controlled);
             _previewUnit = null; _previewCell = null;
             _hud.SetActionBarItems(BuildActionBar());
@@ -388,7 +389,9 @@ namespace PangeaSkirmish
                 _hud.LogAction($"<color=#6f6a5e>x</color> {_controlled.unitName}: sem tempo na fila para concentrar", _controlled);
                 return;
             }
-            int projectedMana = _controlled.currentMana + _controlled.plannedConcentrations * _controlled.stats.ConcentrateMana;
+            // 2026-11-29: desconta a Mana das magias já planejadas (antes, com Mana cheia no começo do
+            // turno não dava para planejar Concentrar depois de uma magia).
+            int projectedMana = _controlled.currentMana - _controlled.PlannedManaCost() + _controlled.plannedConcentrations * _controlled.stats.ConcentrateMana;
             if (projectedMana >= _controlled.stats.MaxMana)
             {
                 _hud.LogAction($"{_controlled.unitName} mana ja cheia", _controlled);
@@ -409,8 +412,6 @@ namespace PangeaSkirmish
 
         // ------------------------------------------------------------------ BARRA DE AÇÕES (GDD-020 §9)
 
-        private static readonly ReactionKind[] DefaultReactionCycle =
-            { ReactionKind.None, ReactionKind.Dodge, ReactionKind.Block, ReactionKind.CounterAttack, ReactionKind.Intercept, ReactionKind.TrueAim };
 
         public static string ReactionName(ReactionKind k)
         {
@@ -420,7 +421,7 @@ namespace PangeaSkirmish
                 case ReactionKind.Block:         return "Bloquear";
                 case ReactionKind.CounterAttack: return "Contra-atacar";
                 case ReactionKind.Intercept:     return "Interpor";
-                case ReactionKind.TrueAim:       return "Olho certeiro";
+                case ReactionKind.HitAgain:      return "Hit Again";
                 default:                         return "Nenhuma";
             }
         }
@@ -444,12 +445,7 @@ namespace PangeaSkirmish
                     Enabled = () => _controlled.CanFit(ActionType.Attack),
                     Active = () => _mode == PlanMode.AttackUnitPicking,
                     OnClick = _ => OnAttackUnitClick() },
-                new BattleHUD.ActionBarItem { Id = "aim", Glyph = "✚", Icon = "act_aim", Key = "3", Name = "Mirar livre",
-                    Tip = () => $"Você posiciona a forma tile a tile. <color=#2456a8>+{(T.freeAimDamageMult - 1f) * 100:0}% de dano e +{T.freeAimHitBonus * 100:0}% de acerto</color>; " +
-                                $"pega quem estiver nos tiles (só inimigos). {Ticks(ActionType.Attack)}. Magia de dano mirada num tile (sem travar na unidade) também ganha o +{(T.freeAimDamageMult - 1f) * 100:0}%.",
-                    Enabled = () => _controlled.CanFit(ActionType.Attack),
-                    Active = () => _mode == PlanMode.AttackTilePicking,
-                    OnClick = _ => OnAttackTileClick() },
+                // Mirar livre saiu do planejamento (2026-11-29): virou a reação Hit Again.
                 new BattleHUD.ActionBarItem { Id = "spell", Glyph = "◈", Icon = "act_spell", Key = "4", Name = "Magia",
                     Tip = () => $"Abre o catálogo. Física: metade Mana, metade Stamina. Elemental: Mana. Mana {_controlled.AvailableMana}, Stamina {_controlled.remainingBAP}.",
                     OnClick = _ => _hud.ToggleSpellMenu() },
@@ -476,18 +472,7 @@ namespace PangeaSkirmish
                     Badge = () => PostureRules.Name(_controlled.plannedPosture),
                     Active = () => _controlled.plannedPosture != Posture.Neutral,
                     OnClick = back => CyclePosture(back ? -1 : +1) },
-                new BattleHUD.ActionBarItem { Id = "reaction", Glyph = "▣", Key = "9", Name = "Reação padrão", IconFn = () => ReactionIcon(_controlled.defaultReaction),
-                    Tip = () => $"Quando alguém age contra você, abre a janela de reação. Esta é a usada se o tempo da janela acabar. Só 1 reação por round; reagir faz a ação em andamento recomeçar. Agora: <b>{ReactionName(_controlled.defaultReaction)}</b>" +
-                                (_controlled.defaultReaction != ReactionKind.None ? $" ({Unit.ReactionCost(_controlled.defaultReaction)} Stamina)" : "") +
-                                $". Esquivar {Unit.ReactionCost(ReactionKind.Dodge)} · Bloquear {Unit.ReactionCost(ReactionKind.Block)} · Contra-atacar {Unit.ReactionCost(ReactionKind.CounterAttack)} · Interpor {Unit.ReactionCost(ReactionKind.Intercept)} · Olho certeiro {Unit.ReactionCost(ReactionKind.TrueAim)} (seu tiro à distância que ia errar).",
-                    Badge = () => ReactionName(_controlled.defaultReaction),
-                    Active = () => _controlled.defaultReaction != ReactionKind.None,
-                    OnClick = back =>
-                    {
-                        int i = System.Array.IndexOf(DefaultReactionCycle, _controlled.defaultReaction);
-                        int n = DefaultReactionCycle.Length;
-                        _controlled.defaultReaction = DefaultReactionCycle[((i < 0 ? 0 : i) + (back ? -1 : 1) + n) % n];
-                    } },
+                // Reação padrão saiu (2026-11-29): reações v2 não têm reação padrão.
             };
             // Tutorial (GDD-027): só as ações da lição atual aparecem e funcionam.
             if (TutorialHud.Active && TutorialHud.Actions != null)
@@ -512,8 +497,7 @@ namespace PangeaSkirmish
                 case ReactionKind.Block:         return "def";
                 case ReactionKind.CounterAttack: return "dmg";
                 case ReactionKind.Intercept:     return "intercept";
-                case ReactionKind.TrueAim:       return "eye";
-                case ReactionKind.Step:          return "move";
+                case ReactionKind.HitAgain:       return "eye";
                 default:                         return "r_none";
             }
         }
@@ -743,7 +727,7 @@ namespace PangeaSkirmish
                 var reach = _grid.GetReachableAnchors(from, mover.EffectiveMoveStep, fp, BlockerUnits(mover));
                 foreach (var a in reach)
                     for (int dx = 0; dx < fp; dx++)
-                        for (int dy = 0; dy < fp; dy++) moveCells.Add(new Vector2Int(a.x + dx, a.y + dy));
+                        for (int dy = 0; dy < fp; dy++) moveCells.Add(new Vector2Int(a.x + dx, a.y + dy));   // área de andada: quadrado
                 var fill = Tuning.Get().moveFillColor;
                 foreach (var c in moveCells) _rangeGhosts.Add(CreateCellGhost(c, fill));
             }
@@ -1151,6 +1135,15 @@ namespace PangeaSkirmish
             else ContinueSpellPick(s);
         }
 
+        /// <summary>Menu radial (2026-11-29): magia e incrementos já escolhidos no próprio menu.</summary>
+        private void OnSpellCast(string spellId, int flags)
+        {
+            if (!_active || _controlled == null) return;
+            var s = SpellCatalog.Get(spellId);
+            if (s == null) { Debug.LogWarning($"[Plano] magia desconhecida: {spellId}"); return; }
+            ContinueSpellPick(SpellBoosts.Apply(s, flags));
+        }
+
         /// <summary>Menu de incrementos da magia: cada toque liga/desliga um incremento; "Conjurar" segue para o alvo.</summary>
         private void ShowSpellBoostMenu(SpellDef baseDef, int flags)
         {
@@ -1223,10 +1216,47 @@ namespace PangeaSkirmish
             SetMode(PlanMode.SpellTilePicking);
         }
 
+        // Muralha (2026-11-29): blocos 2×2 escolhidos um a um; fecha ao chegar no máximo (1 a cada 2 INT) ou com Esc.
+        private readonly List<Vector2Int> _wallPieces = new List<Vector2Int>();
+        private readonly List<GameObject> _wallMarks = new List<GameObject>();
+
+        private void AddWallPiece(Vector2Int cell)
+        {
+            var s = _pendingSpell; if (s == null) return;
+            int fp = _controlled.stats.Footprint, reach = SpellResolver.Reach(_controlled, s);
+            if (GridManager.FootprintGap(_controlled.plannedAnchor, fp, cell, 2) > reach)
+            { _hud.ShowPlanNote($"{s.displayName}: fora de alcance ({reach} células)."); return; }
+            foreach (var p in _wallPieces)
+                if (GridManager.FootprintsOverlap(p, 2, cell, 2)) { _hud.ShowPlanNote($"{s.displayName}: já tem um bloco aí."); return; }
+            _wallPieces.Add(cell);
+            _wallMarks.AddRange(ActionFx.HoldMarks(_grid, SpellResolver.CellsOfPieces(new List<Vector2Int> { cell }), new Color(0.72f, 0.58f, 0.36f, 0.75f)));
+            int max = SpellResolver.WallPieces(_controlled);
+            _hud.ShowPlanNote($"{s.displayName}: bloco {_wallPieces.Count}/{max}" + (_wallPieces.Count < max ? " — clique o próximo ou Esc para terminar." : "."));
+            if (_wallPieces.Count >= max) FinishWall();
+        }
+
+        private void FinishWall()
+        {
+            var s = _pendingSpell;
+            ActionFx.ClearMarks(_wallMarks);
+            if (s != null && _wallPieces.Count > 0)
+            {
+                AppendSpell(s, null, _wallPieces[0]);
+                var ps = _controlled.plannedSpells[_controlled.plannedSpells.Count - 1];
+                ps.Pieces = new List<Vector2Int>(_wallPieces);
+                _controlled.plannedSpells[_controlled.plannedSpells.Count - 1] = ps;
+            }
+            _wallPieces.Clear();
+            _pendingSpell = null;
+            HideCursorGhost(); ClearCursorShape();
+            SetMode(PlanMode.Idle);
+        }
+
         private void CommitSpellTile(Vector2Int anchor, Unit aimedUnit = null)
         {
             var s = _pendingSpell;
             if (s == null) return;
+            if (s.effect == SpellEffect.Barrier) { AddWallPiece(anchor); return; }
             Unit target = aimedUnit;
             if (target == null)
             {
@@ -1237,6 +1267,16 @@ namespace PangeaSkirmish
             // Destino de Salto/Passo do vento precisa estar livre: avisa na hora, não só ao resolver.
             if ((s.effect == SpellEffect.Leap || s.effect == SpellEffect.Teleport) && target != null)
             { _hud.ShowPlanNote($"{s.displayName}: escolha um lugar livre"); return; }
+            // Salto/Passo do vento: a resolução mede do anchor real até o destino; a mira tem que medir igual.
+            // Diagnóstico (2026-11-29): um Salto passou pela mira 41 tiles longe com alcance 15.
+            if (s.effect == SpellEffect.Leap || s.effect == SpellEffect.Teleport)
+            {
+                int fpS = _controlled.stats.Footprint, reachS = SpellResolver.Reach(_controlled, s);
+                int gapS = GridManager.FootprintGap(_controlled.plannedAnchor, fpS, anchor, fpS);
+                Debug.Log($"[Plano] {s.id}: de {_controlled.plannedAnchor} (anchor {_controlled.anchor}) para {anchor}, distância {gapS}, alcance {reachS}, naMira={_attackable.Contains(anchor)}, alvo={(aimedUnit != null ? aimedUnit.unitName : "—")}");
+                if (gapS > reachS)
+                { _hud.ShowPlanNote($"{s.displayName}: fora de alcance ({reachS} células a partir de onde você vai estar)."); return; }
+            }
             AppendSpell(s, target, anchor);
             _pendingSpell = null;
             HideCursorGhost(); ClearCursorShape();
@@ -1538,6 +1578,8 @@ namespace PangeaSkirmish
             // ESC: cancela a troca de destino; senão volta no menu (quando não está em nenhum modo de picking)
             if (_retargetIdx >= 0 && PointerInput.BackThisFrame)
             { _retargetIdx = -1; return; }
+            if (_mode == PlanMode.SpellTilePicking && PointerInput.BackThisFrame && _wallPieces.Count > 0)
+            { FinishWall(); return; }   // Muralha: Esc fecha com os blocos já escolhidos
             if (_mode == PlanMode.SpellTilePicking && PointerInput.BackThisFrame)
             {
                 _pendingSpell = null; HideCursorGhost(); ClearCursorShape(); SetMode(PlanMode.Idle); return;
@@ -1565,17 +1607,13 @@ namespace PangeaSkirmish
 
             if (_mode == PlanMode.MovePicking)
             {
-                var hovered = HitAnchor();
+                var hovered = MoveTargetAnchor();
                 bool valid = hovered.HasValue && _reachable.Contains(hovered.Value);
                 if (valid) PlaceGhost(_cursorGhost, hovered.Value);
                 else       HideCursorGhost();
 
-                if (PointerInput.ClickThisFrame)
-                {
-                    var clicked = HitAnchor();
-                    if (clicked.HasValue && _reachable.Contains(clicked.Value))
-                        CommitMove(clicked.Value);
-                }
+                if (PointerInput.ClickThisFrame && valid)
+                    CommitMove(hovered.Value);
             }
             else if (_mode == PlanMode.AttackUnitPicking)
             {
@@ -1627,7 +1665,11 @@ namespace PangeaSkirmish
                     GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, overUnit.anchor, overUnit.stats.Footprint)
                         <= SpellResolver.Reach(_controlled, _pendingSpell))
                     hovered = overUnit.anchor;
-                bool valid = hovered.HasValue && (_attackable.Contains(hovered.Value) || (overUnit != null && hovered.Value == overUnit.anchor));
+                // 2026-11-29: unidade fora do alcance também vale como alvo; a magia sai no ponto ao alcance
+                // mais próximo dela (SpellResolver.AimCenter). Salto/Passo do vento continuam só ao alcance.
+                bool movesSpell = _pendingSpell != null && (_pendingSpell.effect == SpellEffect.Leap || _pendingSpell.effect == SpellEffect.Teleport);
+                if (!movesSpell && overUnit != null && !overUnit.IsDead && overUnit != _controlled) hovered = overUnit.anchor;
+                bool valid = hovered.HasValue && (_attackable.Contains(hovered.Value) || (!movesSpell && overUnit != null && overUnit != _controlled && hovered.Value == overUnit.anchor));
                 if (valid)
                 {
                     bool moves = _pendingSpell.effect == SpellEffect.Leap || _pendingSpell.effect == SpellEffect.Teleport;
@@ -1680,7 +1722,7 @@ namespace PangeaSkirmish
                 isPicking: _mode == PlanMode.AttackTilePicking);
             _hud.SetConcentrateState(
                 canAdd:    _controlled.CanFit(ActionType.Concentrate)
-                           && (_controlled.currentMana + _controlled.plannedConcentrations * _controlled.stats.ConcentrateMana) < _controlled.stats.MaxMana,
+                           && (_controlled.currentMana - _controlled.PlannedManaCost() + _controlled.plannedConcentrations * _controlled.stats.ConcentrateMana) < _controlled.stats.MaxMana,
                 isPicking: false);
             _hud.SetIncrementState(
                 canAdd:    _controlled.remainingBAP > 0 && hasSequence,
@@ -2022,6 +2064,23 @@ namespace PangeaSkirmish
             return new Vector2Int(cell.Value.x - off, cell.Value.y - off);
         }
 
+        /// <summary>
+        /// Destino do Andar sob o cursor. GDD-029: dá para terminar em cima de outra unidade, mas o raio do
+        /// mouse atravessa o corpo dela e cai no chão atrás (fora do alcance). Apontar para o corpo de uma
+        /// unidade mira o centro dela: o footprint de quem anda fica centralizado sobre o da outra.
+        /// </summary>
+        private Vector2Int? MoveTargetAnchor()
+        {
+            var over = HitUnitWithCollider();
+            if (over != null && over != _controlled && !over.IsDead && Tuning.Get().unitsOverlapInAction)
+            {
+                int fp = _controlled.stats.Footprint, ofp = over.stats.Footprint;
+                var centered = new Vector2Int(over.anchor.x + (ofp - fp) / 2, over.anchor.y + (ofp - fp) / 2);
+                if (_reachable.Contains(centered)) return centered;
+            }
+            return HitAnchor();
+        }
+
         private List<Unit> BlockerUnits(Unit self)
         {
             var list = new List<Unit>();
@@ -2045,8 +2104,7 @@ namespace PangeaSkirmish
             {
                 if (u.IsDead) continue;
                 int fp = u.stats.Footprint;
-                if (cell.x >= u.anchor.x && cell.x < u.anchor.x + fp &&
-                    cell.y >= u.anchor.y && cell.y < u.anchor.y + fp)
+                if (GridManager.InFootprint(u.anchor, fp, cell))
                     return u;
             }
             return null;

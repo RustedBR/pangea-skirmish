@@ -675,7 +675,7 @@ namespace PangeaSkirmish
 
         private IEnumerator CloseReactAfter(int seq, float seconds)
         {
-            yield return new WaitForSeconds(seconds);
+            yield return new WaitForSecondsRealtime(seconds);
             HostCloseReact(seq, true);
         }
 
@@ -708,6 +708,22 @@ namespace PangeaSkirmish
             else if (_reactPending.Count == 0) HostCloseReact(seq, false);   // todos recusaram
         }
 
+        /// <summary>Tela de reação v3 (2026-11-29): o hover de quem escolhe aparece para todos.</summary>
+        [ServerRpc(RequireOwnership = false)]
+        public void SubmitReactionHoverServerRpc(int seq, uint unitId, int index, ServerRpcParams rpcParams = default)
+        {
+            var u = UnitRegistry.Get(unitId);
+            if (u == null || u.ownerId != rpcParams.Receive.SenderClientId || seq != _openReactSeq) return;
+            ReactionHoverClientRpc(seq, unitId, index);
+        }
+
+        [ClientRpc]
+        private void ReactionHoverClientRpc(int seq, uint unitId, int index)
+        {
+            var rm = UnityEngine.Object.FindObjectOfType<RoundManager>();
+            if (rm != null) rm.OnReactionHover(seq, unitId, index);
+        }
+
         [ClientRpc]
         private void ReactionChosenClientRpc(int seq, uint unitId, int kind)
         {
@@ -738,7 +754,7 @@ namespace PangeaSkirmish
 
         private IEnumerator CloseWindowAfter(int seq, float seconds)
         {
-            yield return new WaitForSeconds(seconds);
+            yield return new WaitForSecondsRealtime(seconds);
             HostCloseWindow(seq);
         }
 

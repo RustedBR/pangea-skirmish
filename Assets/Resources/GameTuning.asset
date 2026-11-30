@@ -18,175 +18,193 @@ MonoBehaviour:
   bonusStepSeconds: 3
   minActionPoints: 1
   minDamageFloor: 1
+  reactionSlowMo: 0.15
+  tickDuration: 0.5
+  reactionAiBeat: 3
+  beastClawDamage: 4
+  beastClawTicks: 2
+  beastBudgetFrac: 0.4
+  beastSizeMul: {x: 1, y: 1, z: 1}
   unarmedDamage: 1
   unarmedRange: 0
   baseAttackRange: 1
-  strDamageMaxRange: 4
+  strDamageMaxRange: 0
   aimDexMultiplier: 1
   statFormulas:
-    hpBase: 30
-    hpPerVIT: 3
-    manaBase: 6
-    manaPerWIS: 1.5
+    hpBase: 1
+    hpPerVIT: 1
+    manaBase: 1
+    manaPerWIS: 1
     weaponBase: 1
-    dmgPerSTR: 3.5
-    dmgPerDEXRanged: 3
-    dmgPerINT: 2
+    dmgPerSTR: 1
+    dmgPerDEXRanged: 1
+    dmgPerINT: 1
     iniPerAGI: 1
     iniPerDEX: 1
     movePerAGI: 1
-    apPerAGI: 0.5
+    apPerAGI: 1
     bapPerDEX: 1
     bonusMoveBudget: 1
     incrementAttackDamage: 4
     incrementMoveTiles: 1
     baseHitChance: 0.9
-    hitPerDEX: 0.03
-    dodgePerAGI: 0.05
+    hitPerDEX: 0.01
+    dodgePerAGI: 0.01
     critPerDEX: 0.02
     critDamageMul: 1.5
     damageVariance: 0.15
     armorBase: 0
-    armorPerVIT: 0.5
+    armorPerVIT: 1
     armorPctPerVIT: 0
     armorPctMax: 0.6
     magicResistBase: 0
     magicResistPerWIS: 1
-    manaRegenBase: 2
-    manaRegenPerWIS: 0.5
+    manaRegenBase: 1
+    manaRegenPerWIS: 1
+  spellPotPerINT: 1
+  spellBaseMult: 1
+  spellValueMult: 1
+  spellTickDamageMult: 1
+  spellRangeMult: 6
+  spellRangePerINT: 1
+  oneHandDamageMult: 1
+  offhandDamageMult: 1
+  freeAimDamageMult: 1
+  spellAreaMult: 1
+  conduitPotBonus: 1
   weapons:
   - id: Hatchet
     displayName: Machado
-    damage: 5
-    range: 1
+    damage: 4
+    range: 0
     shape: 2
-    shapeWidth: 3
-    shapeLength: 1
+    shapeWidth: 7
+    shapeLength: 3
     attackTicks: 1
     blockHardness: 2
-    spellPowerMult: 1.0
+    spellPowerMult: 1
     spellRangeBonus: 0
     elementAffinity: 1
   - id: IronAxe
     displayName: Machado de Ferro
     damage: 4
-    range: 2
-    shape: 2
-    shapeWidth: 3
-    shapeLength: 2
+    range: 0
+    shape: 4
+    shapeWidth: 9
+    shapeLength: 5
     attackTicks: 2
     blockHardness: 2
-    spellPowerMult: 1.0
+    spellPowerMult: 1
     spellRangeBonus: 0
     elementAffinity: 6
   - id: WoodenSword
     displayName: Espada de Madeira
-    damage: 7
-    range: 3
+    damage: 4
+    range: 0
     shape: 1
     shapeWidth: 1
-    shapeLength: 2
+    shapeLength: 9
     attackTicks: 1
     blockHardness: 3
-    spellPowerMult: 1.0
+    spellPowerMult: 1
     spellRangeBonus: 0
     elementAffinity: 4
   - id: IronSword
     displayName: Espada de Ferro
     damage: 4
-    range: 4
+    range: 0
     shape: 2
-    shapeWidth: 3
-    shapeLength: 1
+    shapeWidth: 9
+    shapeLength: 2
     attackTicks: 1
     blockHardness: 3
-    spellPowerMult: 1.0
+    spellPowerMult: 1
     spellRangeBonus: 0
     elementAffinity: 3
   - id: WoodenStaff
     displayName: Cajado
-    damage: 8
-    range: 7
-    shape: 1
-    shapeWidth: 1
-    shapeLength: 3
+    damage: 4
+    range: 20
+    shape: 5
+    shapeWidth: 7
+    shapeLength: 7
     attackTicks: 2
     blockHardness: 2
-    spellPowerMult: 1.1
+    spellPowerMult: 1
     spellRangeBonus: 0
     elementAffinity: 2
   - id: Scepter
     displayName: Cetro
-    damage: 3
-    range: 6
+    damage: 4
+    range: 20
     shape: 3
-    shapeWidth: 2
-    shapeLength: 2
+    shapeWidth: 3
+    shapeLength: 3
     attackTicks: 1
     blockHardness: 2
-    spellPowerMult: 1.15
-    spellRangeBonus: 1
+    spellPowerMult: 1
+    spellRangeBonus: 0
     elementAffinity: 3
   - id: ShortBow
     displayName: Arco Curto
-    damage: 25
-    range: 8
-    shape: 0
-    shapeWidth: 1
-    shapeLength: 1
+    damage: 4
+    range: 21
+    shape: 3
+    shapeWidth: 3
+    shapeLength: 3
     attackTicks: 2
     blockHardness: 0
-    spellPowerMult: 1.0
+    spellPowerMult: 1
     spellRangeBonus: 0
     elementAffinity: 5
   - id: LongBow
     displayName: Arco Longo
-    damage: 28
-    range: 10
-    shape: 0
-    shapeWidth: 1
-    shapeLength: 1
+    damage: 4
+    range: 25
+    shape: 3
+    shapeWidth: 3
+    shapeLength: 3
     attackTicks: 3
     blockHardness: 0
-    spellPowerMult: 1.0
+    spellPowerMult: 1
     spellRangeBonus: 0
     elementAffinity: 5
   - id: ApprenticeWand
     displayName: Varinha
     damage: 4
-    range: 5
+    range: 19
     shape: 3
-    shapeWidth: 2
-    shapeLength: 2
+    shapeWidth: 3
+    shapeLength: 3
     attackTicks: 1
     blockHardness: 1
-    spellPowerMult: 1.0
+    spellPowerMult: 1
     spellRangeBonus: 0
     elementAffinity: 4
   - id: ArcaneStaff
     displayName: Cajado Arcano
-    damage: 5
-    range: 7
-    shape: 1
-    shapeWidth: 1
-    shapeLength: 3
+    damage: 4
+    range: 21
+    shape: 5
+    shapeWidth: 7
+    shapeLength: 7
     attackTicks: 2
     blockHardness: 2
-    spellPowerMult: 1.3
-    spellRangeBonus: 2
+    spellPowerMult: 1
+    spellRangeBonus: 0
     elementAffinity: 6
   attributeMin: 1
   attributeMax: 20
   agiMax: 20
-  moveTilesBase: 4
-  moveTilesPerAGI: 0.67
-  maxTilesPerMove: 8
+  moveTilesBase: 12
+  moveTilesPerAGI: 1
+  maxTilesPerMove: 24
   staminaBase: 1
-  staminaPerBodyPoint: 0.25
+  staminaPerBodyPoint: 1
   staminaRegenTicks: 3
   agiRegenFrom: 6
   agiRegenStep: 3
-  powerStrikeMult: 1.5
+  powerStrikeMult: 1
   ticksUnarmed: 2
   spriteScalePerFootprint: 1.4
   footprintScalePerFootprint: 0.97
@@ -205,7 +223,10 @@ MonoBehaviour:
   bodyColliderOffset: {x: 0, y: 0.2}
   footprintColliderSize: {x: 1.2, y: 0.6}
   footprintColliderOffset: {x: 0, y: -0.1}
-  attackAnimDuration: 1
+  attackAnimDuration: 1.3
+  attackImpactAt: 0.5
+  attackImpactSlowMo: 0.1
+  attackImpactPause: 0.3
   walkAnimFps: 8
   idleFrameInterval: 0.55
   moveDurationBase: 3
@@ -218,9 +239,9 @@ MonoBehaviour:
   weaponCarryOffset: {x: 0, y: 0.25}
   weaponShowWhileIdle: 0
   followSpeed: 7
-  camInitialSize: 15
-  zoomSize: 10
-  zoomSpeed: 3
+  camInitialSize: 45
+  zoomSize: 30
+  zoomSpeed: 9
   zoomScrollFactor: 0.1
   viewRotateFxDuration: 0.32
   viewRotateCooldown: 0.45
@@ -231,11 +252,11 @@ MonoBehaviour:
   viewRotateDarkenUniform: 0.55
   viewRotateSweepScale: 0.06
   viewRotateStagger: 0.14
-  zoomMin: 5
-  zoomMax: 20
+  zoomMin: 15
+  zoomMax: 60
   edgeMargin: 15
   edgePanSpeed: 12
-  edgePanReferenceZoom: 13
+  edgePanReferenceZoom: 39
   dragSpeed: 1
   camManualTimeout: 2
   camSettleThreshold: 0.05
@@ -243,11 +264,11 @@ MonoBehaviour:
   camSettleMinDuration: 1
   camSettleExtra: 1
   attackFocusSettleExtra: 1
-  autoFramePadding: 1.5
-  autoFrameZoomMin: 3
-  autoFrameZoomMax: 20
-  initiativeContestMinRadius: 3
-  initiativeContestZoomPadding: 3.5
+  autoFramePadding: 4.5
+  autoFrameZoomMin: 9
+  autoFrameZoomMax: 60
+  initiativeContestMinRadius: 9
+  initiativeContestZoomPadding: 10.5
   camMoveDuration: 0.25
   preActionPause: 0.1
   postActionPause: 0.25
@@ -359,7 +380,7 @@ MonoBehaviour:
   paintPreviewColor: {r: 0.3, g: 1, b: 0.3, a: 0.5}
   hoverCursorColor: {r: 1, g: 0.95, b: 0.4, a: 0.4}
   maxTileHeight: 3
-  maxStepClimb: 1
+  maxStepClimb: 2
   maxMapSize: 50
   sfxVolume: 1
   musicVolume: 0.799
@@ -440,9 +461,9 @@ MonoBehaviour:
   uiButtonFrameFlipShading: 0
   worldBarPillRect: {x: 68, y: 68, z: 38, w: 8}
   worldBarPillBorder: {x: 8, y: 3, z: 8, w: 3}
-  reactionChoiceTime: 18
+  reactionChoiceTime: 4
   dodgeReactionPerAGI: 0.09
   blockReductionPerVIT: 0.02
-  blockFlatPerVIT: 0.75
+  blockFlatPerVIT: 1
   maxBlockReduction: 0.6
-  aooDamageMult: 0.6
+  aooDamageMult: 1

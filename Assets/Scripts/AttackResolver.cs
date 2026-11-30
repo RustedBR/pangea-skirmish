@@ -49,6 +49,7 @@ namespace PangeaSkirmish
             Last = new LastStrike { Hit = new List<Unit>(), Missed = new List<Unit>() };
             if (target == null || target.IsDead || !attacker.IsHostileTo(target)) return null;
             // O gatilho já garante o alcance (o provocador estava nele ao andar, reagir ou conjurar).
+            BeginAttack();
             float mult = Tuning.Get().aooDamageMult * (Equipment.HasEffect(attacker, ItemEffect.SharpCounter) ? 1.3f : 1f);
             string log = Strike(attacker, AttackShape.Center(target.anchor, target.stats.Footprint), false, target, all,
                                 mult, null, null);
@@ -65,6 +66,7 @@ namespace PangeaSkirmish
         public static string ResolveAttack(Unit attacker, PlannedAttack attack, IEnumerable<Unit> all,
                                            Unit interceptor = null, Unit protectedUnit = null)
         {
+            BeginAttack();
             string log = ResolveMainHand(attacker, attack, all, interceptor, protectedUnit);
             var off = Equipment.OffhandWeapon(attacker.offhandId);
             if (off == null || log == null || attacker.IsDead) return log;
@@ -86,13 +88,14 @@ namespace PangeaSkirmish
             if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > reach) return log;
 
             var st = attacker.stats;
-            int saveDmg = st.WeaponDamage, saveTiles = st.ShapeTiles; string saveW = attacker.weaponId;
+            int saveDmg = st.WeaponDamage, saveTiles = st.ShapeTiles, saveCells = st.ShapeCells; string saveW = attacker.weaponId;
             attacker.weaponId = off.id;
             st.WeaponDamage = Mathf.Max(1, Mathf.RoundToInt(off.damage * T.oneHandDamageMult));
             st.ShapeTiles = AttackShape.CenteredTiles(off);
+            st.ShapeCells = AttackShape.CellCount(off);
             string extra = null;
             try { extra = Strike(attacker, aim, attack.Mode == AttackMode.Tile, null, all, T.offhandDamageMult, null, null); }
-            finally { attacker.weaponId = saveW; st.WeaponDamage = saveDmg; st.ShapeTiles = saveTiles; }
+            finally { attacker.weaponId = saveW; st.WeaponDamage = saveDmg; st.ShapeTiles = saveTiles; st.ShapeCells = saveCells; }
             var second = Last;
             main.Hit.AddRange(second.Hit); main.AnyHit |= second.AnyHit;
             Last = main;
@@ -135,18 +138,17 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
-        /// Reação Olho certeiro (2026-11-13): o golpe à distância que ia errar <paramref name="target"/>
-        /// acerta, com o bônus de crítico. Refaz o golpe só nesse alvo, sem rolagem de acerto e sem esquiva.
+        /// Reação Hit Again (2026-11-29, junta Olho certeiro + mira livre): o golpe que errou alguém é
+        /// refeito na célula que o atacante escolher, com o bônus de mira livre, e não erra.
         /// </summary>
-        public static string ResolveForcedHit(Unit attacker, PlannedAttack attack, IEnumerable<Unit> all, Unit target)
+        public static string ResolveHitAgain(Unit attacker, Vector2Int aim, IEnumerable<Unit> all)
         {
-            if (attacker == null || target == null || target.IsDead) return null;
-            attacker.trueAimCrit = Mathf.Max(0.0001f, Tuning.Get().trueAimCritBonus);
-            var aim = attack.Mode == AttackMode.Tile ? attack.TargetTile : AttackShape.Center(target.anchor, target.stats.Footprint);
-            if (AttackShape.TilesOn(CellsFor(attacker, aim), target.anchor, target.stats.Footprint) <= 0)
-                aim = AttackShape.Center(target.anchor, target.stats.Footprint);
-            string log = Strike(attacker, aim, attack.Mode == AttackMode.Tile, target, all, 1f, null, null, target, forceHit: true);
-            return log != null ? "<color=#2456a8>◎ Olho certeiro</color> " + log : null;
+            if (attacker == null || attacker.IsDead) return null;
+            BeginAttack();
+            if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > attacker.EffectiveAttackRange)
+                return $"<color=#6f6a5e>x</color> {attacker.unitName}: Hit Again fora de alcance";
+            string log = Strike(attacker, aim, true, null, all, 1f, null, null, null, forceHit: true);
+            return log != null ? "<color=#2456a8>◎ Hit Again</color> " + log : null;
         }
 
         /// <summary>Células que o golpe planejado pega, da posição atual de quem ataca.</summary>
@@ -349,22 +351,29 @@ namespace PangeaSkirmish
                 }
 
                 int raw = Mathf.RoundToInt(perTile * left) + aimDmg;
-                if (fury > 0f) raw = Mathf.Max(raw, Mathf.RoundToInt(attacker.stats.DamagePerTile * left * fury) + aimDmg);
-                int rolled = attacker.stats.RollDamage(raw, isPhysical: true, defender: t.stats);
-                if (res == HitResult.Critical) rolled = Mathf.RoundToInt(rolled * F.critDamageMul);
+                if (fury > 0f) raw += Mathf.RoundToInt(attacker.stats.STR * fury);   // Fúria (2026-11-29): +STR (× Potência) no golpe
+                int gross = attacker.stats.RollGross(raw, t.stats);
+                if (res == HitResult.Critical) gross = Mathf.RoundToInt(gross * F.critDamageMul);
 
-                // Bloquear: soma à defesa fixa; absorver tudo desequilibra o atacante (GDD-020 §8).
-                if (t.blockFlat > 0)
+                // Defesa somada (2026-11-29): VIT/armadura + Bloquear + Pele de pedra saem UMA vez do
+                // dano total de todos os tiles que pegaram na unidade neste ataque (2ª arma inclusa).
+                var pool = DefensePool(t);
+                int before = gross;
+                int useFixed = Mathf.Min(gross, pool.fix); gross -= useFixed; pool.fix -= useFixed;
+                int useBlock = Mathf.Min(gross, pool.block); gross -= useBlock; pool.block -= useBlock;
+                int useStone = Mathf.Min(gross, pool.stone); gross -= useStone; pool.stone -= useStone;
+                _defPool[t] = pool;
+                if (useBlock > 0 || t.blockFlat > 0)
                 {
-                    int before = rolled;
-                    rolled = Mathf.Max(0, rolled - t.blockFlat);
-                    BattleFeedback.Block(t, before - rolled);
-                    if (rolled == 0) Last.AbsorbedAll = true;
+                    BattleFeedback.Block(t, useBlock);
+                    if (gross == 0) Last.AbsorbedAll = true;
                 }
-                rolled = rolled > 0 ? SpellResolver.StoneSkin(t, rolled, physical: true) : 0;
+                int rolled = Mathf.Max(Tuning.Get().minDamageFloor, gross);
+                if (before == 0) rolled = 0;
                 if (rolled > 0)
                 {
                     t.TakeDamage(rolled, res == HitResult.Critical);
+                    t.physDamageTaken += rolled;
                     Last.AnyHit = true; Last.Hit.Add(t);
                 }
                 ClearDefense(t);
@@ -382,6 +391,23 @@ namespace PangeaSkirmish
             ConsumeStrBuffOnHit(attacker);
             return lines.Count > 0 ? string.Join("\n", lines) : null;
         }
+
+        // Defesa que ainda sobra para cada unidade no ataque atual (main + 2ª arma).
+        private struct DefLeft { public int fix, block, stone; }
+        private static readonly Dictionary<Unit, DefLeft> _defPool = new Dictionary<Unit, DefLeft>();
+        private static DefLeft DefensePool(Unit t)
+        {
+            if (_defPool.TryGetValue(t, out var d)) return d;
+            d = new DefLeft
+            {
+                fix = Mathf.Max(0, t.stats.PhysicalDefense),
+                block = Mathf.Max(0, t.blockFlat),
+                stone = t.stoneSkinTicks > 0 ? Mathf.RoundToInt(t.stats.VIT * Mathf.Max(0f, t.stoneSkinMult)) : 0,   // Pele de pedra: +VIT de defesa
+            };
+            _defPool[t] = d; return d;
+        }
+        /// <summary>Começa um ataque novo: a defesa de cada unidade volta inteira.</summary>
+        public static void BeginAttack() => _defPool.Clear();
 
         private static void ClearDefense(Unit t) { t.dodgeReactBonus = 0f; t.dodgeReactTiles = 0; t.blockFlat = 0; }
 
