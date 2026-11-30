@@ -426,6 +426,7 @@ namespace PangeaSkirmish
                 compass.pickingMode = PickingMode.Position;
                 compass.RegisterCallback<ClickEvent>(e =>
                 {
+                    if (e.altKey) return;   // Alt+arrastar/duplo clique é do HudLayout: não gira a vista
                     var cam = FindAnyObjectByType<CameraController>();
                     if (cam != null) cam.CycleView(e.localPosition.x > compass.layout.width * 0.5f);
                 });
@@ -458,6 +459,9 @@ namespace PangeaSkirmish
             HudLayout.Register(_intentsPanel, "battle.intents");
             HudLayout.Register(_reactionMenu, "battle.choice");
             HudLayout.Register(_inspectPanel, "battle.inspect");   // ficha: segue a unidade até o jogador movê-la
+            // Topo (fase + tempo) e bússola também se movem com Alt (2026-11-30): antes não estavam registrados.
+            HudLayout.Register(r.Q<VisualElement>("topbar"), "battle.topbar");
+            HudLayout.Register(r.Q<VisualElement>("compass"), "battle.compass");
             _confirmButton    = r.Q<Button>("btn-confirm");
             _undoButton       = r.Q<Button>("btn-undo");
             _clearButton      = r.Q<Button>("btn-clear");
