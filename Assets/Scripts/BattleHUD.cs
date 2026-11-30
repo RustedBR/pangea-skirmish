@@ -881,9 +881,9 @@ namespace PangeaSkirmish
 
             // Recursos: Mana em barra, Stamina em barra curta (a Vida já está no topo).
             _inspectBody.Add(Bar("mana", s.MaxMana > 0 ? (float)u.currentMana / s.MaxMana : 0f, new Color(0.31f, 0.59f, 1f),
-                $"{u.currentMana}/{s.MaxMana}", $"Mana: paga magias Elementais e metade das Físicas. Volta +{s.ManaPerRound} no fim de cada round; Concentrar dá +{s.ConcentrateMana}."));
+                $"{u.currentMana}/{s.MaxMana}", $"Mana: paga magias Elementais e metade das Físicas. {(T.passiveRegen ? $"Volta +{s.ManaPerRound} no fim de cada round; " : "Não volta sozinha: ")}Concentrar dá +{s.ConcentrateMana}."));
             _inspectBody.Add(Bar("stamina", s.MaxStamina > 0 ? (float)u.currentStamina / s.MaxStamina : 0f, new Color(1f, 0.82f, 0.30f),
-                $"{u.currentStamina}/{s.MaxStamina}", $"Stamina: paga reações, golpe poderoso, Mirar e metade das magias Físicas. Volta +{s.StaminaPerRound} no fim de cada round; Respirar dá +{T.breatheStamina}."));
+                $"{u.currentStamina}/{s.MaxStamina}", $"Stamina: paga reações, golpe poderoso, Mirar e metade das magias Físicas. {(T.passiveRegen ? $"Volta +{s.StaminaPerRound} no fim de cada round; " : "Não volta sozinha: ")}Respirar dá +{T.breatheStamina}."));
 
             // Combate em ícones. No celular, compacta: só aparecem na ficha aberta (2026-11-15).
             bool compactPhone = MobileHUD.Active && !_inspectExpanded;

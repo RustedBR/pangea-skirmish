@@ -202,6 +202,7 @@ MonoBehaviour:
   staminaBase: 1
   staminaPerBodyPoint: 1
   staminaRegenTicks: 3
+  passiveRegen: 0
   agiRegenFrom: 6
   agiRegenStep: 3
   powerStrikeMult: 1
