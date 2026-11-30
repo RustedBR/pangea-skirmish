@@ -8,6 +8,9 @@ namespace PangeaSkirmish
     /// onde cada um pega (troca com o que tinha), vende ou deixa itens. Itens valem durante a
     /// descida, como as cartas (GDD-021 §7). Regras puras e determinísticas; a rede fica no PlacementSync.
     /// </summary>
+    /// <summary>Voto no baú do grupo. Valores fixos: vão pela rede como int.</summary>
+    public enum LootVote { None, Need, Greed, Pass }
+
     public static class Loot
     {
         public const float BeastDropChance = 0.08f;
@@ -33,6 +36,97 @@ namespace PangeaSkirmish
             return pool[rng.Next(pool.Count)];
         }
 
+        // ── Recompensas do baú além de equipamento (2026-11-30, Marcus) ──
+        // "attr:STR:1" pontos de atributo (aplicados ao ganhar, valem na descida);
+        // "now:heal|mana|stamina" consumível imediato (efeito ao ganhar); "pot:heal|mana|stamina" poção guardada na mochila.
+        public static bool IsAttr(string id) => id != null && id.StartsWith("attr:");
+        public static bool IsInstant(string id) => id != null && id.StartsWith("now:");
+        public static bool IsPotion(string id) => id != null && id.StartsWith("pot:");
+        /// <summary>Pode votar Preciso? Equipamento que cabe, ou qualquer atributo/consumível.</summary>
+        public static bool CanNeed(Unit u, string id) => AppliesOnWin(id) || IsPotion(id) || CanEquipId(u, id, out _);
+
+        /// <summary>Ganhou e já aplica (não vai para a mochila).</summary>
+        public static bool AppliesOnWin(string id) => IsAttr(id) || IsInstant(id);
+
+        private static string Kind(string id) { int c = id.IndexOf(':'); return c < 0 ? "" : id.Substring(c + 1); }
+        private static string ResName(string k) => k == "mana" ? "Mana" : k == "stamina" ? "Stamina" : "Vida";
+
+        public static string NameOf(string id)
+        {
+            var it = ItemCatalog.Get(id); if (it != null) return it.displayName;
+            var w = BagWeapon(id); if (w != null) return w.displayName;
+            if (IsAttr(id)) { var p = id.Split(':'); return $"+{p[2]} {p[1]}"; }
+            if (IsInstant(id)) return $"Elixir de {ResName(Kind(id))}";
+            if (IsPotion(id)) return $"Poção de {ResName(Kind(id))}";
+            return id;
+        }
+
+        /// <summary>0 comum, 1 raro, 2 épico.</summary>
+        public static int RarityIndex(string id)
+        {
+            var it = ItemCatalog.Get(id); if (it != null) return (int)it.rarity;
+            if (BagWeapon(id) != null) return WeaponCatalog.RarityOf(id);
+            if (IsAttr(id)) { var p = id.Split(':'); return int.TryParse(p[2], out int n) ? Mathf.Clamp(n - 1, 0, 2) : 0; }
+            return 0;
+        }
+
+        public static string KindLabel(string id) =>
+            ItemCatalog.Get(id) != null ? Equipment.SlotName(ItemCatalog.Get(id).slot, ItemCatalog.Get(id).isShield)
+            : BagWeapon(id) != null ? (Equipment.IsTwoHanded(id) ? "arma · 2 mãos" : "arma · 1 mão")
+            : IsAttr(id) ? "atributo" : IsInstant(id) ? "efeito imediato" : IsPotion(id) ? "poção" : "";
+
+        public static string EffectText(string id)
+        {
+            if (IsAttr(id)) { var p = id.Split(':'); return $"Soma +{p[2]} em {p[1]} ao ganhar. Vale até o fim da descida."; }
+            if (IsInstant(id)) return $"Ao ganhar, recupera {(Kind(id) == "stamina" ? "toda a" : "metade da")} {ResName(Kind(id))} na hora.";
+            if (IsPotion(id)) return $"Guardada na mochila. Usar recupera {(Kind(id) == "stamina" ? "toda a" : "metade da")} {ResName(Kind(id))}.";
+            return "";
+        }
+
+        /// <summary>Atributo ou consumível: aplica na unidade. true = teve efeito.</summary>
+        public static bool ApplyEffect(Unit u, string id)
+        {
+            if (u == null || u.IsDead) return false;
+            if (IsAttr(id))
+            {
+                var p = id.Split(':');
+                if (!System.Enum.TryParse(p[1], out Attr a) || !int.TryParse(p[2], out int n)) return false;
+                Equipment.AddAttr(u.stats, a, n);
+                u.ReapplyEquipment();
+                return true;
+            }
+            if (!IsInstant(id) && !IsPotion(id)) return false;
+            switch (Kind(id))
+            {
+                case "mana":    u.currentMana = Mathf.Min(u.stats.MaxMana, u.currentMana + Mathf.CeilToInt(u.stats.MaxMana * 0.5f)); break;
+                case "stamina": u.currentStamina = u.stats.MaxStamina; break;
+                default:        u.currentHP = Mathf.Min(u.stats.MaxHP, u.currentHP + Mathf.CeilToInt(u.stats.MaxHP * 0.5f)); break;
+            }
+            return true;
+        }
+
+        /// <summary>Um prêmio do baú: equipamento (armadura/escudo 45%, arma 20%), atributo 15%, elixir 10%, poção 10%.</summary>
+        public static string RollReward(System.Random rng, int layer)
+        {
+            double k = rng.NextDouble();
+            if (k < 0.45) return RollItem(rng, layer).id;
+            if (k < 0.65)
+            {
+                var all = WeaponCatalog.All();
+                var w = all[rng.Next(all.Length)];
+                int r = (int)RollRarity(rng, layer);
+                return r == 0 ? w.id : $"{w.id}@{r}";
+            }
+            string[] res = { "heal", "mana", "stamina" };
+            if (k < 0.80)
+            {
+                int pts = layer <= 2 ? 1 : layer <= 4 ? 2 : 3;
+                return $"attr:{(Attr)rng.Next(6)}:{pts}";
+            }
+            if (k < 0.90) return "now:" + res[rng.Next(3)];
+            return "pot:" + res[rng.Next(3)];
+        }
+
         /// <summary>Itens da camada vencida: cada fera abatida tem BeastDropChance de deixar um item;
         /// o baú traz 1 por personagem + 1. Mesma semente → mesmos itens.</summary>
         public static List<string> Generate(int layer, int beastsKilled, int players, int seed)
@@ -42,8 +136,118 @@ namespace PangeaSkirmish
             for (int i = 0; i < beastsKilled; i++)
                 if (rng.NextDouble() < BeastDropChance) items.Add(RollItem(rng, layer).id);
             int chest = Mathf.Max(1, players) + 1;
-            for (int i = 0; i < chest; i++) items.Add(RollItem(rng, layer).id);
+            for (int i = 0; i < chest; i++) items.Add(RollReward(rng, layer));
             return items;
+        }
+
+        // ── Baú do grupo por votação (2026-11-30, Marcus): Preciso > Quero; empate sorteado; ninguém → moedas ──
+        public const float RollSeconds = 24f;
+
+        /// <summary>
+        /// Quem leva o item. Preciso ganha de Quero; empate na mesma prioridade sorteia com a semente da
+        /// camada e o índice do item (todas as máquinas chegam no mesmo). 0 = ninguém quis.
+        /// </summary>
+        public static uint ResolveRoll(IReadOnlyDictionary<uint, LootVote> votes, int seed, int rollIndex)
+        {
+            if (votes == null) return 0;
+            var best = new List<uint>();
+            foreach (var want in new[] { LootVote.Need, LootVote.Greed })
+            {
+                foreach (var kv in votes) if (kv.Value == want) best.Add(kv.Key);
+                if (best.Count > 0) break;
+            }
+            if (best.Count == 0) return 0;
+            best.Sort();
+            var rng = new System.Random(unchecked(seed * 131 + rollIndex * 7 + 17));
+            return best[rng.Next(best.Count)];
+        }
+
+        // ── Mochila (2026-11-30): ganhos vão para ela; equipar troca com o que está no corpo ──
+        public static bool BagHasRoom(Unit u) => u != null && u.backpack.Count < Unit.BackpackSize;
+
+        // Armas também cabem na mochila (2026-11-30): id do WeaponCatalog, sempre na mão direita.
+        public static WeaponDef BagWeapon(string id)
+        {
+            if (string.IsNullOrEmpty(id) || id == "Claws" || id == "ClawsLarge") return null;
+            return ItemCatalog.Get(id) == null ? WeaponCatalog.Get(id) : null;
+        }
+        public static bool IsBagItem(string id) => ItemCatalog.Get(id) != null || BagWeapon(id) != null || IsPotion(id);
+        public static ItemSlot SlotOf(string id) { var it = ItemCatalog.Get(id); return it != null ? it.slot : ItemSlot.RightHand; }
+        public static int SellPrice(string id) { var it = ItemCatalog.Get(id); return it != null ? SellPrice(it) : IsBagItem(id) ? SellPrice((Rarity)RarityIndex(id)) : 0; }
+
+        /// <summary>Dá para equipar este id da mochila? Arma de 2 mãos com algo na esquerda precisa de 1 espaço livre para guardá-lo.</summary>
+        public static bool CanEquipId(Unit u, string id, out string why)
+        {
+            if (IsPotion(id) || AppliesOnWin(id)) { why = "não é equipamento"; return false; }
+            var w = BagWeapon(id);
+            if (w == null) return CanEquip(u, ItemCatalog.Get(id), out why);
+            why = "";
+            if (u == null) { why = "item sumiu"; return false; }
+            if (Equipment.IsTwoHanded(w) && !string.IsNullOrEmpty(u.offhandId) && !string.IsNullOrEmpty(u.weaponId) && u.backpack.Count >= Unit.BackpackSize)
+            { why = "mochila cheia para guardar a mão esquerda"; return false; }
+            return true;
+        }
+
+        /// <summary>Guarda na mochila; cheia (ou sem dono), vai para o baú do grupo. true = foi para a mochila.</summary>
+        public static bool BagAdd(Unit u, string itemId, List<string> stash)
+        {
+            if (!IsBagItem(itemId)) return false;
+            if (BagHasRoom(u)) { u.backpack.Add(itemId); return true; }
+            stash?.Add(itemId);
+            return false;
+        }
+
+        /// <summary>Equipa o item da mochila; o que estava no corpo volta para o mesmo lugar da mochila.</summary>
+        public static bool BagEquip(Unit u, int index)
+        {
+            if (u == null || index < 0 || index >= u.backpack.Count) return false;
+            string id = u.backpack[index];
+            if (!CanEquipId(u, id, out _)) return false;
+            var w = BagWeapon(id);
+            if (w != null)
+            {
+                string oldW = u.weaponId;
+                u.weaponId = id;   // com a raridade ("IronSword@1")
+                if (BagWeapon(oldW) != null) u.backpack[index] = oldW; else u.backpack.RemoveAt(index);
+                // 2 mãos: o que estava na esquerda (escudo ou 2ª arma) vai para a mochila.
+                if (Equipment.IsTwoHanded(w) && !string.IsNullOrEmpty(u.offhandId))
+                {
+                    if (IsBagItem(u.offhandId)) u.backpack.Add(u.offhandId);
+                    u.offhandId = "";
+                }
+                u.ReapplyEquipment();
+                return true;
+            }
+            var it = ItemCatalog.Get(id);
+            string old = Current(u, it.slot);
+            Set(u, it.slot, it.id);
+            if (ItemCatalog.Get(old) != null) u.backpack[index] = old; else u.backpack.RemoveAt(index);
+            u.ReapplyEquipment();
+            return true;
+        }
+
+        /// <summary>Tira do corpo para a mochila (precisa de espaço).</summary>
+        public static bool Unequip(Unit u, ItemSlot s)
+        {
+            if (!BagHasRoom(u)) return false;
+            string cur = Current(u, s);
+            if (!IsBagItem(cur)) return false;
+            if (s == ItemSlot.RightHand) u.weaponId = ""; else Set(u, s, "");
+            u.backpack.Add(cur);
+            u.ReapplyEquipment();
+            return true;
+        }
+
+        /// <summary>Entrega o item ganho: equipa se couber (o antigo vai para o baú do grupo); senão vai para o baú.</summary>
+        public static void Give(Unit u, string itemId, List<string> stash)
+        {
+            var it = ItemCatalog.Get(itemId);
+            if (it == null || stash == null) return;
+            if (u == null || !CanEquip(u, it, out _)) { stash.Add(itemId); return; }
+            string old = Current(u, it.slot);
+            Set(u, it.slot, it.id);
+            if (ItemCatalog.Get(old) != null) stash.Add(old);
+            u.ReapplyEquipment();
         }
 
         /// <summary>O item cabe nesta unidade? (escudo não cabe com arma de 2 mãos)</summary>

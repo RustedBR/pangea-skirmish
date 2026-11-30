@@ -341,7 +341,7 @@ namespace PangeaSkirmish
 
             int stam0 = 0;
             var breathe = new TutorialLesson("breathe", 3, "Stamina: o fôlego do corpo", "Respirar (Stamina)",
-                "A <b>Stamina</b> paga golpes fortes e reações. Ela volta sozinha com o tempo, ou mais rápido com <b>Respirar</b> (tecla 6 ou toque). Ponha um Respirar na fila e <b>Confirme</b> (Enter).", "", "abtn-breathe");
+                "A <b>Stamina</b> paga golpes fortes e reações. Ela volta sozinha com o tempo, ou mais rápido com <b>Respirar</b> (tecla 5 ou toque). Ponha um Respirar na fila e <b>Confirme</b> (Enter).", "", "abtn-breathe");
             int breatheRounds0 = 0;
             breathe.setup = () => { ClearPlan(d); if (d.PlayerUnit != null) { d.PlayerUnit.currentStamina = 1; stam0 = 1; } breatheRounds0 = d.RoundsResolved; };
             breathe.steps = new[] { "Respirar na fila", "Confirmar o round" };
@@ -450,7 +450,7 @@ namespace PangeaSkirmish
             L.Add(reaction);
 
             var posture = new TutorialLesson("posture", 4, "Postura", "Postura",
-                "A <b>Postura</b> é a sua defesa planejada para o round inteiro. Troque a postura (tecla 8 ou toque; Shift volta) e veja o efeito na dica do botão.", "", "abtn-posture");
+                "A <b>Postura</b> é a sua defesa planejada para o round inteiro. Troque a postura (tecla 6 ou toque; Shift volta) e veja o efeito na dica do botão.", "", "abtn-posture");
             posture.setup = () => { if (d.PlayerUnit != null) d.PlayerUnit.plannedPosture = Posture.Neutral; d.Planner?.RebuildActionBar(); };
             posture.gate = () => d.PlayerUnit != null && d.PlayerUnit.plannedPosture != Posture.Neutral;
             posture.feedbackFn = () => d.PlayerUnit != null ? $"Postura <b>{PostureRules.Name(d.PlayerUnit.plannedPosture)}</b> escolhida. Ela vale a partir do próximo round que você confirmar." : null;
@@ -529,7 +529,7 @@ namespace PangeaSkirmish
 
             int conc0 = 0, concRounds0 = 0;
             var concentrate = new TutorialLesson("concentrate", 5, "Concentrar", "Concentrar (Mana)",
-                "Sem Mana não há magia. <b>Concentrar</b> (tecla 5 ou toque) recupera Mana parado. Ponha um Concentrar na fila e <b>Confirme</b> (Enter).", "", "abtn-concentrate");
+                "Sem Mana não há magia. <b>Concentrar</b> (tecla 4 ou toque) recupera Mana parado. Ponha um Concentrar na fila e <b>Confirme</b> (Enter).", "", "abtn-concentrate");
             concentrate.setup = () => { ClearPlan(d); if (d.PlayerUnit != null) { d.PlayerUnit.currentMana = 0; conc0 = 0; } concRounds0 = d.RoundsResolved; };
             concentrate.steps = new[] { "Concentrar na fila", "Confirmar o round" };
             concentrate.stepsDone = () => d.RoundsResolved > concRounds0 ? 2 : d.PlayerUnit != null && d.PlayerUnit.actionSequence.Exists(a => a.Type == ActionType.Concentrate) ? 1 : 0;

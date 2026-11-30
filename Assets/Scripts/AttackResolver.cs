@@ -153,7 +153,7 @@ namespace PangeaSkirmish
 
         /// <summary>Células que o golpe planejado pega, da posição atual de quem ataca.</summary>
         public static List<Vector2Int> CellsFor(Unit attacker, Vector2Int aim) =>
-            AttackShape.Cells(WeaponCatalog.Get(attacker.weaponId), AttackShape.Center(attacker.anchor, attacker.stats.Footprint), aim);
+            AttackShape.Cells(WeaponCatalog.Get(attacker.weaponId), AttackShape.Center(attacker.anchor, attacker.stats.Footprint), aim, attacker.swingVertical);
 
         /// <summary>Prévia sem sorte (para a HUD): tiles e dano esperado por unidade inimiga atingida.</summary>
         public static List<(Unit unit, int tiles, int damage)> Preview(Unit attacker, Vector2Int fromAnchor, Vector2Int aim,
@@ -161,7 +161,7 @@ namespace PangeaSkirmish
         {
             var result = new List<(Unit, int, int)>();
             var w = WeaponCatalog.Get(attacker.weaponId);
-            var cells = AttackShape.Cells(w, AttackShape.Center(fromAnchor, attacker.stats.Footprint), aim);
+            var cells = AttackShape.Cells(w, AttackShape.Center(fromAnchor, attacker.stats.Footprint), aim, attacker.swingVertical);
             float perTile = attacker.stats.DamagePerTile * (freeAim ? Tuning.Get().freeAimDamageMult : 1f);
             foreach (var u in Sorted(all))
             {
@@ -220,6 +220,9 @@ namespace PangeaSkirmish
         /// O golpe em si. <paramref name="primary"/> é o alvo do clique (para a Muralha/Tempestade no
         /// caminho e o Olho certeiro); null na mira livre. Interpor: os tiles do protegido se dividem.
         /// </summary>
+        /// <summary>Interpor: anchor do protegido antes de recuar (o golpe mede o que ele levaria dali).</summary>
+        public static Vector2Int? GuardedFrom;
+
         private static string Strike(Unit attacker, Vector2Int aim, bool freeAim, Unit primary, IEnumerable<Unit> all,
                                      float dmgMult, Unit interceptor, Unit protectedUnit,
                                      Unit onlyTarget = null, bool forceHit = false)
@@ -244,12 +247,22 @@ namespace PangeaSkirmish
                 n = EffectiveTiles(attacker, u, n);
                 tilesOf[u] = n; order.Add(u);
             }
-            // Interpor: o protetor entra na frente e fica com metade (arredondada para cima) dos tiles.
+            // Interpor: o protetor entra na frente e fica com todos os tiles do protegido.
+            // 2026-11-30: o protegido já recuou; conta os tiles de onde ele estava (o que ele levaria).
+            if (interceptor != null && protectedUnit != null && GuardedFrom.HasValue && !protectedUnit.IsDead)
+            {
+                int n0 = AttackShape.TilesOn(cells, GuardedFrom.Value, protectedUnit.stats.Footprint);
+                if (n0 > 0)
+                {
+                    tilesOf[protectedUnit] = EffectiveTiles(attacker, protectedUnit, n0);
+                    if (!order.Contains(protectedUnit)) order.Add(protectedUnit);
+                }
+            }
             if (interceptor != null && protectedUnit != null && tilesOf.TryGetValue(protectedUnit, out int pt) && !interceptor.IsDead)
             {
-                int toGuard = (pt + 1) / 2;
-                tilesOf[protectedUnit] = pt - toGuard;
-                tilesOf[interceptor] = (tilesOf.TryGetValue(interceptor, out int g) ? g : 0) + toGuard;
+                int toGuard = pt;   // 2026-11-30: o protetor fica entre os dois e leva todo o dano do protegido
+                tilesOf[protectedUnit] = 0;
+                tilesOf[interceptor] = toGuard;
                 if (!order.Contains(interceptor)) order.Insert(order.IndexOf(protectedUnit) + 1, interceptor);
                 BattleFeedback.Status(interceptor, $"Interpôs: {toGuard} tile{(toGuard == 1 ? "" : "s")}", new Color(1f, 0.86f, 0.40f));
             }

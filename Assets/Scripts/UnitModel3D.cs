@@ -88,8 +88,21 @@ namespace PangeaSkirmish
             return false;
         }
 
+        private Color _builtTeamColor; private float _builtSpriteHeight;
+
+        /// <summary>2026-11-30: trocou de arma/escudo pelo inventário → remonta o boneco com as mãos novas.</summary>
+        public void RebuildEquipment(WeaponDef weapon, string offhandId)
+        {
+            if (_monster || _root == null) return;
+            Destroy(_root.gameObject);
+            _root = null; _hasShield = false;
+            Build(_builtTeamColor, _builtSpriteHeight, weapon);
+            EquipOffhand(offhandId);
+        }
+
         private void Build(Color teamColor, float spriteHeight, WeaponDef weapon)
         {
+            _builtTeamColor = teamColor; _builtSpriteHeight = spriteHeight;
             _root = new GameObject("Model3D").transform;
             _root.SetParent(transform, false);
 
