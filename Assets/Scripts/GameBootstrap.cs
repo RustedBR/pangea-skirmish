@@ -129,6 +129,8 @@ namespace PangeaSkirmish
             // Tutorial (GDD-027): modo solo de tutorial — spawna jogador + fera e liga o director,
             // sem passar pelo PlacementSync (que é o fluxo multiplayer). Aditivo.
             if (TutorialLauncher.Active) { TutorialLauncher.Attach(this); return; }
+            // Sandbox (2026-11-30): só o seu personagem, local, sem PlacementSync.
+            if (SandboxLauncher.Active) { SandboxLauncher.Attach(this); return; }
 
             hud.ShowWaitingForPlacement();
 

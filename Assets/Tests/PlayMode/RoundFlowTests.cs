@@ -91,7 +91,8 @@ public class RoundFlowTests
         yield return _b.Step();
         Battlefield.Begin(u);
         Assert.IsTrue(u.CanPlanThisRound, $"ainda planeja no round seguinte (carried {u.carriedTicks}, fila {u.queue.Count}, resta {u.QueueTicksRemaining}, max {max})");
-        Assert.AreEqual(max - u.carriedTicks, u.remainingAP);
+        // 2026-11-30: a ação carregada vira parte do plano (editável): ocupa o tick que sobra dela.
+        Assert.AreEqual(max - 1, u.remainingAP);
         var dest = u.anchor + new Vector2Int(0, 2);
         Battlefield.Move(u, dest);
         yield return _b.Step();

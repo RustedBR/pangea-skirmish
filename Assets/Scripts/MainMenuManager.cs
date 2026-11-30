@@ -54,10 +54,12 @@ namespace PangeaSkirmish
             // Estado do tutorial é estático: chegar ao menu principal SEMPRE sai do modo tutorial, senão a próxima
             // partida normal sobe o tutorial (GameBootstrap) e perde o relógio e a derrota (TutorialSession).
             TutorialLauncher.Deactivate();
+            SandboxLauncher.Deactivate();
 
             _menuScreen = UI.PangeaScreen.Spawn<UI.MainMenuScreen>("MainMenuScreen");
             _menuScreen.OnMultiplayer = OnPlay;
             _menuScreen.OnTutorial    = () => TutorialLauncher.Start();
+            _menuScreen.OnSandbox     = OnSandbox;
             _menuScreen.OnProfile     = () => ShowProfile("");
             _menuScreen.OnOptions     = ShowOptions;
             _menuScreen.OnQuit        = () => Application.Quit();
@@ -80,6 +82,13 @@ namespace PangeaSkirmish
         {
             if (PlayerProfile.IsReady) ShowMultiplayer();
             else ShowProfile("Antes de jogar: " + PlayerProfile.MissingText);
+        }
+
+        /// <summary>"Sandbox": usa o personagem do perfil, então exige o perfil pronto como o Jogar.</summary>
+        private void OnSandbox()
+        {
+            if (PlayerProfile.IsReady) SandboxLauncher.Start();
+            else ShowProfile("Antes da Sandbox: " + PlayerProfile.MissingText);
         }
 
         private void HideAll()

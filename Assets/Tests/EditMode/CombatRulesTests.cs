@@ -150,9 +150,45 @@ public class CombatRulesTests
             u.ResetPlan(); u.currentMana = u.stats.MaxMana;
             u.queue.Add(new QueuedAction { Type = ActionType.Move, Dest = new Vector2Int(2, 6), Duration = 2, Elapsed = 1 });
             u.BeginPlanning();
-            Assert.AreEqual(1, u.carriedTicks);
-            Assert.AreEqual(_t.maxQueueTicks - 1, u.remainingAP, "planeja os ticks que sobram depois da ação em andamento");
-            Assert.AreEqual(new Vector2Int(2, 6), u.plannedAnchor, "e parte de onde ela termina");
+            // 2026-11-30: o que veio do round anterior entra no PLANO (editável), não fica travado na fila.
+            Assert.AreEqual(0, u.carriedTicks);
+            Assert.AreEqual(1, u.actionSequence.Count);
+            Assert.IsTrue(u.actionSequence[0].Carried);
+            Assert.AreEqual(_t.maxQueueTicks - 1, u.remainingAP, "a ação carregada ocupa só o que falta dela");
+            Assert.AreEqual(new Vector2Int(2, 6), u.plannedAnchor, "e o plano parte de onde ela termina");
+            // Mantida, volta para a fila continuando de onde parou.
+            u.BuildQueueFromPlan();
+            Assert.AreEqual(1, u.queue.Count);
+            Assert.AreEqual(ActionType.Move, u.queue[0].Type);
+            Assert.GreaterOrEqual(u.queue[0].Remaining, 1, "nunca volta com zero ticks");
+        }
+        finally { Object.DestroyImmediate(u.gameObject); }
+    }
+
+    [Test]
+    public void Carried_PowerStrike_IsNotChargedTwice_AndCostMarksStayLocked()
+    {
+        var u = TestKit.Unit();
+        try
+        {
+            u.ResetPlan();
+            u.queue.Add(new QueuedAction { Type = ActionType.Wait, Duration = 1, IsReaction = true });
+            u.queue.Add(new QueuedAction { Type = ActionType.Attack, IsBonus = true, Duration = 3, Elapsed = 0,
+                                           Attack = new PlannedAttack { Mode = AttackMode.Tile, TargetTile = new Vector2Int(3, 3) } });
+            u.BeginPlanning();
+            Assert.AreEqual(1, u.carriedTicks, "a espera da reação é custo: fica na fila");
+            Assert.AreEqual(1, u.actionSequence.Count);
+            Assert.AreEqual(0, TickRules.StaminaCost(u.actionSequence[0]), "golpe poderoso já pago no round anterior");
+            u.BuildQueueFromPlan();
+            Assert.AreEqual(2, u.queue.Count, "espera da reação + ataque");
+            int full = TickRules.Duration(u, ActionType.Attack, true);
+            Assert.AreEqual(full, u.queue[1].Duration);
+            u.queue.Clear(); u.queue.Add(new QueuedAction { Type = ActionType.Attack, IsBonus = true, Duration = full, Elapsed = full - 1,
+                                           Attack = new PlannedAttack { Mode = AttackMode.Tile, TargetTile = new Vector2Int(3, 3) } });
+            u.BeginPlanning();
+            Assert.AreEqual(1, TickRules.Duration(u, u.actionSequence[0]), "mantido, só falta 1 tick dele");
+            var removed = u.actionSequence[0]; removed.IsBonus = false; u.actionSequence[0] = removed;
+            Assert.AreEqual(0, TickRules.StaminaCost(u.actionSequence[0]), "desligar não devolve Stamina");
         }
         finally { Object.DestroyImmediate(u.gameObject); }
     }

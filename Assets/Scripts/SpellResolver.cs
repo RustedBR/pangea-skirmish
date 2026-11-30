@@ -606,6 +606,9 @@ namespace PangeaSkirmish
             var cells = new List<Vector2Int>();
             var s = ps.Def;
             if (s == null) return cells;
+            // Muralha (2026-11-30): exatamente os blocos 2×2 que sobem (os empilhados repetem as células).
+            if (s.effect == SpellEffect.Barrier)
+                return CellsOfPieces(ps.Pieces != null && ps.Pieces.Count > 0 ? ps.Pieces : new List<Vector2Int> { ps.TargetTile });
             var c = AimCenter(caster, ps, targetAnchor);
             if (s.area > 0)
             {
