@@ -512,7 +512,7 @@ namespace PangeaSkirmish
             if (rollIndex < 0 || rollIndex >= _hostRolls.Count || _hostRolls[rollIndex].Done) return;
             var v = (LootVote)vote;
             if (v == LootVote.None) return;
-            if (v == LootVote.Need && !Loot.CanEquip(u, ItemCatalog.Get(_hostRolls[rollIndex].ItemId), out _)) v = LootVote.Greed;
+            if (v == LootVote.Need && !Loot.CanNeed(u, _hostRolls[rollIndex].ItemId)) v = LootVote.Greed;
             _hostRolls[rollIndex].Votes[unitId] = v;
             LootVoteClientRpc(unitId, rollIndex, (int)v);
             bool all = true;
@@ -544,9 +544,14 @@ namespace PangeaSkirmish
             if (rollIndex < 0 || rollIndex >= Rolls.Count || Rolls[rollIndex].Done) return;
             var r = Rolls[rollIndex];
             r.Done = true; r.Winner = winner;
-            var it = ItemCatalog.Get(r.ItemId);
-            string name = it?.displayName ?? r.ItemId;
-            if (winner != 0)
+            string name = Loot.NameOf(r.ItemId);
+            if (winner != 0 && Loot.AppliesOnWin(r.ItemId))
+            {
+                var u = UnitRegistry.Get(winner);
+                Loot.ApplyEffect(u, r.ItemId);
+                if (_round != null) _round.OnLootChanged(u, $"usou <b>{name}</b>");
+            }
+            else if (winner != 0)
             {
                 var u = UnitRegistry.Get(winner);
                 bool bag = Loot.BagAdd(u, r.ItemId, Stash);   // 2026-11-30: ganho vai para a mochila
@@ -555,7 +560,7 @@ namespace PangeaSkirmish
             else
             {
                 // Ninguém quis: vira moedas para cada um do grupo (no perfil de quem joga aqui).
-                int price = Loot.SellPrice(it);
+                int price = Loot.SellPrice(r.ItemId);
                 PlayerProfile.AddGold(price);
                 PlayerProfile.Save();
                 if (_round != null) _round.OnLootChanged(null, $"ninguém quis {name}: +{price} moedas para cada um");
@@ -563,7 +568,7 @@ namespace PangeaSkirmish
         }
 
         // ── Inventário (2026-11-30): ações da mochila e do baú, validadas no host e aplicadas em todas na mesma ordem ──
-        public enum InvAction { Equip, Sell, Give, Drop, Take, Unequip }
+        public enum InvAction { Equip, Sell, Give, Drop, Take, Unequip, Use }
 
         [ServerRpc(RequireOwnership = false)]
         public void InvServerRpc(uint unitId, int action, int index, string itemId, uint target, ServerRpcParams rpc = default)
@@ -580,10 +585,11 @@ namespace PangeaSkirmish
                 case InvAction.Take:
                     return index >= 0 && index < Stash.Count && Stash[index] == itemId && Loot.BagHasRoom(u);
                 case InvAction.Unequip:
-                    return Loot.BagHasRoom(u) && ItemCatalog.Get(Loot.Current(u, (ItemSlot)index)) != null;
+                    return Loot.BagHasRoom(u) && Loot.IsBagItem(Loot.Current(u, (ItemSlot)index));
                 default:
                     if (index < 0 || index >= u.backpack.Count || u.backpack[index] != itemId) return false;
-                    if (a == InvAction.Equip) return Loot.CanEquip(u, ItemCatalog.Get(itemId), out _);
+                    if (a == InvAction.Equip) return Loot.CanEquipId(u, itemId, out _);
+                    if (a == InvAction.Use) return Loot.IsPotion(itemId) && !u.IsDead;
                     if (a == InvAction.Give)
                     {
                         var t = UnitRegistry.Get(target);
@@ -599,15 +605,16 @@ namespace PangeaSkirmish
             var u = UnitRegistry.Get(unitId);
             var a = (InvAction)action;
             if (u == null || !InvValid(u, a, index, itemId, target)) return;
-            string name = ItemCatalog.Get(itemId)?.displayName ?? itemId;
+            string name = Loot.NameOf(itemId);
             string what = null;
             switch (a)
             {
                 case InvAction.Equip: Loot.BagEquip(u, index); what = $"equipou {name}"; break;
+                case InvAction.Use: u.backpack.RemoveAt(index); Loot.ApplyEffect(u, itemId); what = $"usou {name}"; break;
                 case InvAction.Sell:
                 {
                     u.backpack.RemoveAt(index);
-                    int price = Loot.SellPrice(ItemCatalog.Get(itemId));
+                    int price = Loot.SellPrice(itemId);
                     if (u.ownerId == LocalId) { PlayerProfile.AddGold(price); PlayerProfile.Save(); }
                     what = $"vendeu {name} por {price} moedas"; break;
                 }
@@ -623,7 +630,7 @@ namespace PangeaSkirmish
                 {
                     string cur = Loot.Current(u, (ItemSlot)index);
                     Loot.Unequip(u, (ItemSlot)index);
-                    what = $"guardou {ItemCatalog.Get(cur)?.displayName} na mochila"; break;
+                    what = $"guardou {Loot.NameOf(cur)} na mochila"; break;
                 }
             }
             if (_round != null) _round.OnLootChanged(u, what);

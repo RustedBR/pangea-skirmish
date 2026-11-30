@@ -72,6 +72,7 @@ namespace PangeaSkirmish
         public List<AttackWire>    attacks  = new List<AttackWire>();
         public List<SpellWire>     spells   = new List<SpellWire>();
         public List<ScheduledWire> sequence = new List<ScheduledWire>();
+        public List<string>        items    = new List<string>();   // poções planejadas (UseItem)
 
         // ---- Conversores -------------------------------------------------------
 
@@ -111,6 +112,7 @@ namespace PangeaSkirmish
                 });
             }
 
+            w.items.AddRange(u.plannedItems);
             foreach (var sp in u.plannedSpells)
             {
                 w.spells.Add(new SpellWire
@@ -182,6 +184,8 @@ namespace PangeaSkirmish
             }
 
             u.plannedSpells.Clear();
+            u.plannedItems.Clear();
+            if (w.items != null) u.plannedItems.AddRange(w.items);
             if (w.spells != null)
                 foreach (var sw in w.spells)
                     u.plannedSpells.Add(new PlannedSpell

@@ -2088,6 +2088,7 @@ namespace PangeaSkirmish
                 case ActionType.Move:   return tiles > 0 ? $"→ Andar {tiles}" : bonus ? "→ Passo rápido" : "→ Andar";
                 case ActionType.Attack: return $"{(bonus ? "◆" : "⚔")}{(aimed ? "◎" : "")} {(bonus ? "Golpear" : "Atacar")}{on}";
                 case ActionType.Concentrate: return "✦ Concentrar";
+                case ActionType.UseItem: return "⬢ Poção";
                 default: return "… Esperar";
             }
         }
@@ -2171,6 +2172,7 @@ namespace PangeaSkirmish
                 case ActionType.Attack:      return "act_attack";
                 case ActionType.Concentrate: return "act_concentrate";
                 case ActionType.Breathe:     return "act_breathe";
+                case ActionType.UseItem:     return "act_concentrate";
                 case ActionType.Spell:       return sp != null ? SpellIcon(sp.PrimaryElement) : "act_spell";
                 default:                     return "act_wait";
             }

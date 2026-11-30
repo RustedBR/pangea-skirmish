@@ -54,4 +54,45 @@ public class LootRollTests
         CollectionAssert.AreEqual(new[] { "Tunic" }, u.backpack);
         Object.DestroyImmediate(u.gameObject);
     }
+
+    [Test]
+    public void Weapons_UnequipAndTwoHandedMovesOffhandToBag()
+    {
+        var u = TestKit.Unit("A");
+        u.weaponId = "IronSword"; u.offhandId = "WoodenShield";
+        Assert.IsTrue(Loot.Unequip(u, ItemSlot.RightHand));
+        Assert.AreEqual("", u.weaponId);
+        CollectionAssert.AreEqual(new[] { "IronSword" }, u.backpack);
+        u.backpack.Add("LongBow");
+        Assert.IsTrue(Loot.BagEquip(u, 1));
+        Assert.AreEqual("LongBow", u.weaponId);
+        Assert.AreEqual("", u.offhandId);
+        CollectionAssert.AreEqual(new[] { "IronSword", "WoodenShield" }, u.backpack);
+        Object.DestroyImmediate(u.gameObject);
+    }
+
+    [Test]
+    public void RareWeapon_HasBonuses()
+    {
+        var b = WeaponCatalog.Get("IronSword");
+        var r = WeaponCatalog.Get("IronSword@1");
+        var e = WeaponCatalog.Get("IronSword@2");
+        Assert.AreEqual(b.range + 1, r.range); Assert.AreEqual(b.damage + 2, r.damage);
+        Assert.AreEqual(b.range + 2, e.range); Assert.AreEqual(b.damage + 4, e.damage);
+        Assert.IsTrue(Equipment.IsTwoHanded("LongBow@2"));
+    }
+
+    [Test]
+    public void Rewards_AttrAndPotion()
+    {
+        var u = TestKit.Unit("A");
+        float str = u.stats.STR;
+        Assert.IsTrue(Loot.ApplyEffect(u, "attr:STR:2"));
+        Assert.AreEqual(str + 2, u.stats.STR);
+        u.currentHP = 1;
+        Assert.IsTrue(Loot.IsBagItem("pot:heal"));
+        Assert.IsTrue(Loot.ApplyEffect(u, "pot:heal"));
+        Assert.Greater(u.currentHP, 1);
+        Object.DestroyImmediate(u.gameObject);
+    }
 }
