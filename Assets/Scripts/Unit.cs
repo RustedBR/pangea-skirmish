@@ -49,6 +49,11 @@ namespace PangeaSkirmish
         public Vector2Int plannedBonusAnchor;
         public int plannedMoveCount;
         public readonly List<Vector2Int>    plannedPath    = new List<Vector2Int>();
+        /// <summary>2026-11-30: orientação do golpe (R no planejamento); na ação vale a do ataque em curso.</summary>
+        public bool swingVertical;
+        /// <summary>Mochila do coop (2026-11-30): itens guardados, só durante a descida. Muda só pelas RPCs do PlacementSync.</summary>
+        public readonly List<string> backpack = new List<string>();
+        public const int BackpackSize = 12;
         public readonly List<PlannedAttack>   plannedAttacks  = new List<PlannedAttack>();
         public readonly List<ScheduledAction> actionSequence  = new List<ScheduledAction>();
         public int plannedAttackCount => plannedAttacks.Count;

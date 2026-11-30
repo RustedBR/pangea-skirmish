@@ -18,6 +18,7 @@ namespace PangeaSkirmish
         public uint targetUnitId;
         public int  targetTileX;
         public int  targetTileY;
+        public bool vertical;
     }
 
     [Serializable]
@@ -106,6 +107,7 @@ namespace PangeaSkirmish
                     targetUnitId = atk.TargetUnit != null ? UnitRegistry.GetId(atk.TargetUnit) : 0u,
                     targetTileX  = atk.TargetTile.x,
                     targetTileY  = atk.TargetTile.y,
+                    vertical     = atk.Vertical,
                 });
             }
 
@@ -175,6 +177,7 @@ namespace PangeaSkirmish
                     Mode       = (AttackMode)aw.mode,
                     TargetUnit = target,
                     TargetTile = new Vector2Int(aw.targetTileX, aw.targetTileY),
+                    Vertical   = aw.vertical,
                 });
             }
 

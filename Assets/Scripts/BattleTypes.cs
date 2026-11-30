@@ -320,8 +320,10 @@ namespace PangeaSkirmish
                 stats.ShapeCells = AttackShape.CellCount(w);
                 stats.AttackTicks = Mathf.Max(1, w.attackTicks);
                 // Reach por tamanho (PF2e Table 9-1): Large +1, Huge +2, Gargantuan +3, Tiny -1.
-                stats.AttackRange = Mathf.Max(1, baseRange + w.range + UnitSize.Of(stats.Footprint).reach);
                 stats.strScalesDamage = w.range <= (tuning != null ? tuning.strDamageMaxRange : 4);
+                // 2026-11-30: corpo a corpo ganha alcance extra (o corpo tem 9 sub-tiles; 1–2 era encostar).
+                int melee = stats.strScalesDamage && tuning != null ? tuning.meleeReachBonus : 0;
+                stats.AttackRange = Mathf.Max(1, baseRange + w.range + melee + UnitSize.Of(stats.Footprint).reach);
                 stats.dexScalesDamage = !stats.strScalesDamage;
             }
             else
@@ -330,7 +332,7 @@ namespace PangeaSkirmish
                 stats.ShapeTiles = 1;
                 stats.ShapeCells = 1;
                 stats.AttackTicks = tuning != null ? Mathf.Max(1, tuning.ticksUnarmed) : 1;
-                stats.AttackRange = Mathf.Max(1, baseRange + (tuning != null ? tuning.unarmedRange : 0)
+                stats.AttackRange = Mathf.Max(1, baseRange + (tuning != null ? tuning.unarmedRange + tuning.meleeReachBonus : 0)
                                                   + UnitSize.Of(stats.Footprint).reach);
                 stats.strScalesDamage = true;
                 stats.dexScalesDamage = false;
@@ -513,6 +515,8 @@ namespace PangeaSkirmish
         public Unit          TargetUnit; // Mode == Unit
         /// <summary>Mode == Tile (mira livre, GDD-020 §3): a CÉLULA mirada (não um anchor 3×3).</summary>
         public Vector2Int    TargetTile;
+        /// <summary>2026-11-30: golpe girado 90° (vertical ↔ horizontal), escolhido com R no planejamento.</summary>
+        public bool          Vertical;
     }
 
     /// <summary>Posturas (GDD-020 §8.1). Valores fixos: vão no PlanWire como int.</summary>
@@ -622,13 +626,15 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Células que a forma pega, mirada em <paramref name="aim"/>, golpe vindo de <paramref name="fromCell"/>.</summary>
-        public static List<Vector2Int> Cells(WeaponDef w, Vector2Int fromCell, Vector2Int aim)
+        public static List<Vector2Int> Cells(WeaponDef w, Vector2Int fromCell, Vector2Int aim, bool vertical = false)
         {
             var kind = w != null ? w.shape : AttackShapeKind.Single;
             int width = w != null ? Mathf.Max(1, w.shapeWidth) : 1;
             int length = w != null ? Mathf.Max(1, w.shapeLength) : 1;
             var d = Direction(fromCell, aim);
             var p = new Vector2Int(-d.y, d.x);                   // perpendicular
+            // Golpe girado (2026-11-30): a forma vira 90° — o corte de lado vira de cima a baixo e vice-versa.
+            if (vertical && kind != AttackShapeKind.Single) { var tmp = d; d = p; p = new Vector2Int(-tmp.x, -tmp.y); }
             var cells = new List<Vector2Int>();
             switch (kind)
             {

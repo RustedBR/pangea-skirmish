@@ -483,3 +483,59 @@
 .bh-sr-boost--on { background-color: rgb(42, 51, 36); border-color: rgb(242, 181, 68); }
 .bh-sr-res { margin-top: auto; font-size: 14px; -unity-font-style: bold; -unity-text-align: middle-right; padding: 6px 10px; background-color: rgb(31, 34, 39); border-radius: 8px; }
 .bh-mobile .bh-sr { left: 2%; width: 96%; height: 80%; bottom: 6%; }
+
+/* Atacar (2026-11-30): a etiqueta do giro (Horizontal/Vertical) fica centralizada no topo e o ícone
+   desce para o meio, entre ela e o nome. */
+.bh-abtn--topbadge .bh-abtn-badge { top: 4%; bottom: auto; left: 0; right: 0; -unity-text-align: middle-center; }
+.bh-abtn--topbadge .bh-abtn-icon { top: 24%; width: 42%; height: 42%; }
+
+/* Baú do grupo por votação e inventário (2026-11-30): painel grafite sólido, texto claro, âmbar no destaque.
+   Tamanhos em % da tela (pedido do Marcus). */
+.bh-loot, .bh-inv { position: absolute; left: 5%; right: 5%; top: 7%; bottom: 7%; padding: 1.6% 2%;
+  background-color: rgb(15, 20, 18); border-width: 1px; border-color: rgb(74, 86, 80); border-radius: 12px;
+  flex-direction: column; color: rgb(237, 230, 214); }
+.bh-loot-head, .bh-inv-head, .bh-inv-foot { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 1.2%; flex-shrink: 0; }
+.bh-loot-title, .bh-inv-title { font-size: 26px; -unity-font-style: bold; color: rgb(242, 181, 68); }
+.bh-loot-sub, .bh-inv-muted { font-size: 12px; color: rgb(185, 176, 156); white-space: normal; }
+.bh-loot-grid { flex-direction: row; flex-wrap: wrap; flex-grow: 1; align-content: flex-start; }
+.bh-loot-card { width: 23.5%; margin: 0 1.5% 1.5% 0; padding: 1.2%; background-color: rgb(34, 43, 40);
+  border-width: 2px; border-radius: 10px; flex-direction: column; }
+.bh-loot-row { flex-direction: row; justify-content: space-between; }
+.bh-loot-rarity, .bh-inv-rarity { font-size: 12px; -unity-font-style: bold; }
+.bh-loot-name { font-size: 18px; -unity-font-style: bold; margin: 3% 0; white-space: normal; color: rgb(237, 230, 214); }
+.bh-loot-details, .bh-inv-text { font-size: 13px; white-space: normal; flex-grow: 1; margin-bottom: 4%; color: rgb(237, 230, 214); }
+.bh-loot-btns { flex-direction: row; margin-bottom: 3%; }
+.bh-loot-btn, .bh-inv-btn { min-width: 0; width: auto; flex-grow: 1; flex-basis: 0; margin: 0 1%; min-height: 40px; padding: 0 2%;
+  font-size: 13px; -unity-font-style: bold; color: rgb(237, 230, 214); background-color: rgb(26, 34, 32);
+  border-width: 1px; border-color: rgb(74, 86, 80); border-radius: 8px; white-space: normal; }
+.bh-loot-btn:hover, .bh-inv-btn:hover { border-color: rgb(242, 181, 68); }
+.bh-loot-btn--on, .bh-inv-btn--on, .bh-inv-btn--primary { background-color: rgb(242, 181, 68); color: rgb(27, 20, 8); border-color: rgb(242, 181, 68); }
+.bh-loot-result { font-size: 14px; -unity-font-style: bold; margin-bottom: 3%; white-space: normal; color: rgb(127, 201, 122); }
+.bh-loot-done { flex-grow: 0; flex-basis: auto; min-height: 44px; padding: 0 2.5%; font-size: 15px; }
+.bh-inv-body { flex-direction: row; flex-grow: 1; min-height: 0; }
+.bh-inv-col { background-color: rgb(34, 43, 40); border-width: 1px; border-color: rgb(74, 86, 80); border-radius: 10px; padding: 1.2%; margin-right: 1.2%; flex-direction: column; }
+.bh-inv-col--eq { width: 24%; }
+.bh-inv-col--grid { flex-grow: 1; flex-basis: 0; }
+.bh-inv-col--det { width: 27%; margin-right: 0; }
+.bh-inv-h2 { font-size: 20px; -unity-font-style: bold; margin-bottom: 3%; white-space: normal; color: rgb(237, 230, 214); }
+.bh-inv-slot { flex-direction: row; align-items: center; background-color: rgb(26, 34, 32); border-width: 1px; border-color: rgb(46, 56, 51);
+  border-radius: 8px; padding: 2% 3%; margin-bottom: 3%; }
+.bh-inv-name { font-size: 14px; -unity-font-style: bold; color: rgb(237, 230, 214); }
+.bh-inv-btn--small { flex-grow: 0; flex-basis: auto; min-height: 32px; font-size: 12px; padding: 0 4%; }
+.bh-inv-tabs { flex-direction: row; margin-bottom: 1.5%; }
+.bh-inv-tab { flex-grow: 0; flex-basis: auto; padding: 0 3%; }
+.bh-inv-grid { flex-direction: row; flex-wrap: wrap; align-content: flex-start; margin-top: 1.5%; }
+.bh-inv-cell { width: 23%; height: 86px; margin: 0 2% 2% 0; padding: 2%; background-color: rgb(26, 34, 32);
+  border-width: 1px; border-color: rgb(46, 56, 51); border-radius: 8px; align-items: center; justify-content: center; }
+.bh-inv-cell--sel { border-width: 3px; background-color: rgb(42, 36, 24); }
+.bh-inv-cell--empty { opacity: 0.45; }
+.bh-inv-swatch { width: 30%; height: 34%; border-radius: 5px; margin-bottom: 6%; }
+.bh-inv-cellname { font-size: 12px; white-space: normal; -unity-text-align: middle-center; color: rgb(237, 230, 214); }
+.bh-inv-acts { flex-direction: row; flex-wrap: wrap; }
+.bh-inv-acts .bh-inv-btn { flex-basis: 45%; margin: 0 2% 3% 0; }
+.bh-inv-foot { margin: 1.2% 0 0 0; }
+.bh-inv-status { font-size: 13px; color: rgb(185, 176, 156); white-space: normal; flex-shrink: 1; max-width: 50%; }
+.bh-inv-footbtns { flex-direction: row; }
+.bh-inv-btn--descent { flex-grow: 0; flex-basis: auto; min-height: 44px; padding: 0 2.2%; margin-left: 1%; font-size: 14px; }
+.bh-mobile .bh-loot-card { width: 47%; }
+.bh-mobile .bh-inv-cell { width: 31%; }

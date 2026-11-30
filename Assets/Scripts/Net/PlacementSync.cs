@@ -394,13 +394,7 @@ namespace PangeaSkirmish
         {
             if (!IsServer) return;
             if (rest) _timeOfDay = (_timeOfDay + 1) % 3;
-            // Cartas (GDD-021 §7): quem não escolheu fica com a primeira, antes de preparar a camada.
-            foreach (var u in _allUnits)
-            {
-                if (u == null || BeastAI.Controls(u)) continue;
-                uint id = UnitRegistry.GetId(u);
-                if (_cardPicked.Add((layer - 1, id))) ApplyCardClientRpc(layer - 1, id, 0);
-            }
+            // Cartas (GDD-021 §7) saíram em 2026-11-30 (Marcus): a recompensa é o baú por votação.
             PrepareLayerClientRpc(layer, rest, _timeOfDay);
 
             // Ocupação calculada no servidor a partir dos pontos de partida (não depende da
@@ -448,7 +442,24 @@ namespace PangeaSkirmish
         public readonly List<string> Stash = new List<string>();
         private readonly List<string> _hostStash = new List<string>();
 
-        /// <summary>Host: camada vencida → gera drops + baú e manda para todos.</summary>
+        // ── Votação do baú (2026-11-30, Marcus): cada item novo vai a voto — Preciso / Quero / Passo ──
+        public class LootRoll
+        {
+            public string ItemId;
+            public readonly Dictionary<uint, LootVote> Votes = new Dictionary<uint, LootVote>();
+            public bool Done;
+            public uint Winner;
+        }
+        /// <summary>Itens em votação nesta máquina (espelho; muda só pelos ClientRpc).</summary>
+        public readonly List<LootRoll> Rolls = new List<LootRoll>();
+        /// <summary>Time.realtimeSinceStartup em que a votação fecha sozinha (quem não votou passa).</summary>
+        public float RollsCloseAt { get; private set; }
+        public bool RollsOpen { get { foreach (var r in Rolls) if (!r.Done) return true; return false; } }
+        private readonly List<LootRoll> _hostRolls = new List<LootRoll>();
+        private int _rollSeed;
+        private int _rollGen;
+
+        /// <summary>Host: camada vencida → gera drops + baú e põe cada item em votação.</summary>
         public void HostGenerateLoot(int layer)
         {
             if (!IsServer) return;
@@ -461,16 +472,206 @@ namespace PangeaSkirmish
             }
             var items = Loot.Generate(layer, killed, players, seed);
             if (layer <= 1) _hostStash.Clear();
-            _hostStash.AddRange(items);
-            LootClientRpc(layer, string.Join(",", items));
+            _hostRolls.Clear();
+            foreach (var id in items) _hostRolls.Add(new LootRoll { ItemId = id });
+            _rollSeed = unchecked(seed * 31 + layer);
+            LootClientRpc(layer, string.Join(",", items), _rollSeed);
+            StartCoroutine(HostCloseRollsAfter(++_rollGen, Loot.RollSeconds));
+        }
+
+        private System.Collections.IEnumerator HostCloseRollsAfter(int gen, float seconds)
+        {
+            yield return new WaitForSecondsRealtime(seconds);
+            if (gen != _rollGen) yield break;
+            for (int i = 0; i < _hostRolls.Count; i++) if (!_hostRolls[i].Done) HostResolveRoll(i);
         }
 
         [ClientRpc]
-        private void LootClientRpc(int layer, string csv)
+        private void LootClientRpc(int layer, string csv, int seed)
         {
             if (layer <= 1) Stash.Clear();
-            if (!string.IsNullOrEmpty(csv)) Stash.AddRange(csv.Split(','));
-            if (_round != null) _round.OnLootChanged(null, $"baú da camada {layer}: {(string.IsNullOrEmpty(csv) ? 0 : csv.Split(',').Length)} itens");
+            Rolls.Clear();
+            if (!string.IsNullOrEmpty(csv)) foreach (var id in csv.Split(',')) Rolls.Add(new LootRoll { ItemId = id });
+            _rollSeed = seed;
+            RollsCloseAt = Time.realtimeSinceStartup + Loot.RollSeconds;
+            if (_round != null) _round.OnLootChanged(null, $"baú da camada {layer}: {Rolls.Count} itens para votar");
+        }
+
+        /// <summary>Unidades de jogador que votam (vivas ou não: quem caiu também divide o baú).</summary>
+        private List<uint> Voters()
+        {
+            var l = new List<uint>();
+            foreach (var u in _allUnits) if (u != null && !BeastAI.Controls(u)) l.Add(UnitRegistry.GetId(u));
+            return l;
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        public void LootVoteServerRpc(uint unitId, int rollIndex, int vote, ServerRpcParams rpc = default)
+        {
+            if (!OwnsUnit(unitId, rpc.Receive.SenderClientId, out var u)) return;
+            if (rollIndex < 0 || rollIndex >= _hostRolls.Count || _hostRolls[rollIndex].Done) return;
+            var v = (LootVote)vote;
+            if (v == LootVote.None) return;
+            if (v == LootVote.Need && !Loot.CanEquip(u, ItemCatalog.Get(_hostRolls[rollIndex].ItemId), out _)) v = LootVote.Greed;
+            _hostRolls[rollIndex].Votes[unitId] = v;
+            LootVoteClientRpc(unitId, rollIndex, (int)v);
+            bool all = true;
+            foreach (var id in Voters()) if (!_hostRolls[rollIndex].Votes.ContainsKey(id)) { all = false; break; }
+            if (all) HostResolveRoll(rollIndex);
+        }
+
+        [ClientRpc]
+        private void LootVoteClientRpc(uint unitId, int rollIndex, int vote)
+        {
+            if (rollIndex < 0 || rollIndex >= Rolls.Count) return;
+            Rolls[rollIndex].Votes[unitId] = (LootVote)vote;
+            if (_round != null) _round.OnLootVotesChanged();
+        }
+
+        private void HostResolveRoll(int i)
+        {
+            var r = _hostRolls[i];
+            if (r.Done) return;
+            r.Done = true;
+            uint w = Loot.ResolveRoll(r.Votes, _rollSeed, i);
+            r.Winner = w;
+            LootRollResultClientRpc(i, w);
+        }
+
+        [ClientRpc]
+        private void LootRollResultClientRpc(int rollIndex, uint winner)
+        {
+            if (rollIndex < 0 || rollIndex >= Rolls.Count || Rolls[rollIndex].Done) return;
+            var r = Rolls[rollIndex];
+            r.Done = true; r.Winner = winner;
+            var it = ItemCatalog.Get(r.ItemId);
+            string name = it?.displayName ?? r.ItemId;
+            if (winner != 0)
+            {
+                var u = UnitRegistry.Get(winner);
+                bool bag = Loot.BagAdd(u, r.ItemId, Stash);   // 2026-11-30: ganho vai para a mochila
+                if (_round != null) _round.OnLootChanged(u, $"levou <b>{name}</b>{(bag ? "" : " (mochila cheia: foi para o baú)")}");
+            }
+            else
+            {
+                // Ninguém quis: vira moedas para cada um do grupo (no perfil de quem joga aqui).
+                int price = Loot.SellPrice(it);
+                PlayerProfile.AddGold(price);
+                PlayerProfile.Save();
+                if (_round != null) _round.OnLootChanged(null, $"ninguém quis {name}: +{price} moedas para cada um");
+            }
+        }
+
+        // ── Inventário (2026-11-30): ações da mochila e do baú, validadas no host e aplicadas em todas na mesma ordem ──
+        public enum InvAction { Equip, Sell, Give, Drop, Take, Unequip }
+
+        [ServerRpc(RequireOwnership = false)]
+        public void InvServerRpc(uint unitId, int action, int index, string itemId, uint target, ServerRpcParams rpc = default)
+        {
+            if (!OwnsUnit(unitId, rpc.Receive.SenderClientId, out var u)) return;
+            if (!InvValid(u, (InvAction)action, index, itemId, target)) return;
+            InvClientRpc(unitId, action, index, itemId, target);
+        }
+
+        private bool InvValid(Unit u, InvAction a, int index, string itemId, uint target)
+        {
+            switch (a)
+            {
+                case InvAction.Take:
+                    return index >= 0 && index < Stash.Count && Stash[index] == itemId && Loot.BagHasRoom(u);
+                case InvAction.Unequip:
+                    return Loot.BagHasRoom(u) && ItemCatalog.Get(Loot.Current(u, (ItemSlot)index)) != null;
+                default:
+                    if (index < 0 || index >= u.backpack.Count || u.backpack[index] != itemId) return false;
+                    if (a == InvAction.Equip) return Loot.CanEquip(u, ItemCatalog.Get(itemId), out _);
+                    if (a == InvAction.Give)
+                    {
+                        var t = UnitRegistry.Get(target);
+                        return t != null && t != u && !BeastAI.Controls(t) && Loot.BagHasRoom(t);
+                    }
+                    return true;
+            }
+        }
+
+        [ClientRpc]
+        private void InvClientRpc(uint unitId, int action, int index, string itemId, uint target)
+        {
+            var u = UnitRegistry.Get(unitId);
+            var a = (InvAction)action;
+            if (u == null || !InvValid(u, a, index, itemId, target)) return;
+            string name = ItemCatalog.Get(itemId)?.displayName ?? itemId;
+            string what = null;
+            switch (a)
+            {
+                case InvAction.Equip: Loot.BagEquip(u, index); what = $"equipou {name}"; break;
+                case InvAction.Sell:
+                {
+                    u.backpack.RemoveAt(index);
+                    int price = Loot.SellPrice(ItemCatalog.Get(itemId));
+                    if (u.ownerId == LocalId) { PlayerProfile.AddGold(price); PlayerProfile.Save(); }
+                    what = $"vendeu {name} por {price} moedas"; break;
+                }
+                case InvAction.Give:
+                {
+                    var t = UnitRegistry.Get(target);
+                    u.backpack.RemoveAt(index); t.backpack.Add(itemId);
+                    what = $"deu {name} para {t.unitName}"; break;
+                }
+                case InvAction.Drop: u.backpack.RemoveAt(index); Stash.Add(itemId); what = $"deixou {name} no baú do grupo"; break;
+                case InvAction.Take: Stash.RemoveAt(index); u.backpack.Add(itemId); what = $"pegou {name} do baú"; break;
+                case InvAction.Unequip:
+                {
+                    string cur = Loot.Current(u, (ItemSlot)index);
+                    Loot.Unequip(u, (ItemSlot)index);
+                    what = $"guardou {ItemCatalog.Get(cur)?.displayName} na mochila"; break;
+                }
+            }
+            if (_round != null) _round.OnLootChanged(u, what);
+        }
+
+        // ── Descida por votação (2026-11-30): cada jogador escolhe; quando todos escolheram, o host aplica ──
+        public enum DescentChoice { None, Descend, Rest, Retreat }
+        public readonly Dictionary<uint, DescentChoice> DescentVotes = new Dictionary<uint, DescentChoice>();
+        private int _descentLayer;
+
+        [ServerRpc(RequireOwnership = false)]
+        public void DescentVoteServerRpc(uint unitId, int layer, int choice, ServerRpcParams rpc = default)
+        {
+            if (!OwnsUnit(unitId, rpc.Receive.SenderClientId, out _)) return;
+            DescentVoteClientRpc(unitId, layer, choice);
+            var voters = Voters();
+            foreach (var id in voters) if (!DescentVotes.ContainsKey(id)) return;
+            // Todos escolheram: a maioria decide; empate na ordem Descer > Descansar > Recuar.
+            int d = 0, r = 0, q = 0;
+            foreach (var id in voters) { var c = DescentVotes[id]; if (c == DescentChoice.Descend) d++; else if (c == DescentChoice.Rest) r++; else q++; }
+            DescentVotes.Clear();
+            DescentClearClientRpc();
+            if (q > d && q > r) HostRetreat(layer);
+            else if (r > d) HostRest(layer);
+            else HostDescend(layer + 1);
+        }
+
+        [ClientRpc]
+        private void DescentVoteClientRpc(uint unitId, int layer, int choice)
+        {
+            if (layer != _descentLayer) { DescentVotes.Clear(); _descentLayer = layer; }
+            DescentVotes[unitId] = (DescentChoice)choice;
+            if (_round != null) _round.OnDescentVotesChanged();
+        }
+
+        [ClientRpc]
+        private void DescentClearClientRpc()
+        {
+            DescentVotes.Clear();
+            if (_round != null) _round.OnDescentVotesChanged();
+        }
+
+        /// <summary>Quem ainda não escolheu (para a tela de votação).</summary>
+        public List<Unit> DescentPending()
+        {
+            var l = new List<Unit>();
+            foreach (var id in Voters()) if (!DescentVotes.ContainsKey(id)) { var u = UnitRegistry.Get(id); if (u != null) l.Add(u); }
+            return l;
         }
 
         private bool OwnsUnit(uint unitId, ulong sender, out Unit u)
