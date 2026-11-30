@@ -341,7 +341,7 @@ namespace PangeaSkirmish
 
             int stam0 = 0;
             var breathe = new TutorialLesson("breathe", 3, "Stamina: o fôlego do corpo", "Respirar (Stamina)",
-                "A <b>Stamina</b> paga golpes fortes e reações. Ela volta sozinha com o tempo, ou mais rápido com <b>Respirar</b> (tecla 5 ou toque). Ponha um Respirar na fila e <b>Confirme</b> (Enter).", "", "abtn-breathe");
+                "A <b>Stamina</b> paga golpes fortes e reações. Ela não volta sozinha: só com <b>Respirar</b> (tecla 5 ou toque). Ponha um Respirar na fila e <b>Confirme</b> (Enter).", "", "abtn-breathe");
             int breatheRounds0 = 0;
             breathe.setup = () => { ClearPlan(d); if (d.PlayerUnit != null) { d.PlayerUnit.currentStamina = 1; stam0 = 1; } breatheRounds0 = d.RoundsResolved; };
             breathe.steps = new[] { "Respirar na fila", "Confirmar o round" };

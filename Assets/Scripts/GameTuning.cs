@@ -48,6 +48,8 @@ namespace PangeaSkirmish
         public float staminaPerBodyPoint = 1f;
         [Tooltip("Recupera 1 de Stamina a cada N ticks.")]
         public int staminaRegenTicks = 3;
+        [Tooltip("2026-11-30: Mana e Stamina voltam sozinhas no fim do round? Desligado: só Concentrar/Respirar.")]
+        public bool passiveRegen = false;
         [Tooltip("AGI acima deste valor acelera a regeneração de Stamina (o excedente que a andada já não aproveita).")]
         public int agiRegenFrom = 6;
         [Tooltip("A cada N pontos de AGI acima de agiRegenFrom, a Stamina volta 1 tick mais cedo.")]

@@ -1496,8 +1496,12 @@ namespace PangeaSkirmish
                 {
                     // Reações v2 (2026-11-29): Stamina e Mana voltam de uma vez no fim do round, mesmo total
                     // de antes (um ponto a cada N ticks, com o bônus de AGI/WIS no N).
-                    u.GainStamina(u.stats.StaminaPerRound);
-                    if (u.stats.MaxMana > 0) u.GainMana(u.stats.ManaPerRound);
+                    // 2026-11-30 (Marcus): sem regeneração passiva — só Concentrar/Respirar (e o descanso entre camadas).
+                    if (Tuning.Get().passiveRegen)
+                    {
+                        u.GainStamina(u.stats.StaminaPerRound);
+                        if (u.stats.MaxMana > 0) u.GainMana(u.stats.ManaPerRound);
+                    }
                     StatusEffectSystem.TickEndOfRound(u.statusEffects);
                     u.ResetReactionsForRound();
                 }
