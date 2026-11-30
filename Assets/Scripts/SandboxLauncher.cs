@@ -114,32 +114,106 @@ namespace PangeaSkirmish
             _overlay.style.backgroundColor = new Color(0f, 0f, 0f, 0.55f);
             _overlay.style.alignItems = Align.Center; _overlay.style.justifyContent = Justify.Center;
 
-            var panel = new VisualElement();
-            panel.AddToClassList("pg-panel");
-            panel.style.width = Length.Percent(26); panel.style.minWidth = 220;
-            panel.style.paddingTop = panel.style.paddingBottom = panel.style.paddingLeft = panel.style.paddingRight = 14;
-            var title = new Label("SANDBOX");
-            title.AddToClassList("pg-section");
-            panel.Add(title);
-            var info = new Label($"Sem inimigos e sem limite de rounds. O round passa a cada {SandboxLauncher.RoundSeconds:0} s.");
-            info.AddToClassList("pg-subtitle"); info.style.whiteSpace = WhiteSpace.Normal; info.style.marginBottom = 10;
-            panel.Add(info);
-            var cont = new Button(Toggle) { text = "Continuar" };
-            cont.AddToClassList("pg-button"); cont.style.height = 44; cont.style.marginBottom = 8;
-            panel.Add(cont);
-            var leave = new Button(SandboxLauncher.ReturnToMenu) { text = "Sair da sala" };
-            leave.AddToClassList("pg-button"); leave.AddToClassList("pg-button--danger"); leave.style.height = 44;
-            panel.Add(leave);
-            _overlay.Add(panel);
+            _panel = new VisualElement();
+            _panel.AddToClassList("pg-panel");
+            _panel.style.width = Length.Percent(28); _panel.style.minWidth = 240;
+            _panel.style.paddingTop = _panel.style.paddingBottom = _panel.style.paddingLeft = _panel.style.paddingRight = 14;
+            _overlay.Add(_panel);
             root.Add(_overlay);
+            ShowMain();
             SetOpen(false);
+        }
+
+        private VisualElement _panel;
+        private UI.PangeaScreen _editor;
+
+        private Button Btn(string text, System.Action onClick, string extraClass = null)
+        {
+            var b = new Button(onClick) { text = text };
+            b.AddToClassList("pg-button");
+            if (extraClass != null) b.AddToClassList(extraClass);
+            b.style.height = 44; b.style.marginBottom = 8;
+            _panel.Add(b);
+            return b;
+        }
+
+        private void Header(string title, string info)
+        {
+            _panel.Clear();
+            var t = new Label(title); t.AddToClassList("pg-section"); _panel.Add(t);
+            if (string.IsNullOrEmpty(info)) return;
+            var l = new Label(info); l.AddToClassList("pg-subtitle"); l.style.whiteSpace = WhiteSpace.Normal; l.style.marginBottom = 10;
+            _panel.Add(l);
+        }
+
+        /// <summary>Página principal do menu do Esc.</summary>
+        private void ShowMain()
+        {
+            var c = PlayerProfile.Selected;
+            Header("SANDBOX", $"Sem inimigos e sem limite de rounds. O round passa a cada {SandboxLauncher.RoundSeconds:0} s." +
+                              (c != null ? $"\nPersonagem: {c.presetName}" : ""));
+            Btn("Continuar", Toggle);
+            Btn("Trocar personagem", ShowCharacters);
+            Btn("Criar personagem", OpenEditor);
+            Btn("Sair da sala", SandboxLauncher.ReturnToMenu, "pg-button--danger");
+        }
+
+        /// <summary>Lista os personagens do perfil; escolher um reabre a sala com ele.</summary>
+        private void ShowCharacters()
+        {
+            Header("TROCAR PERSONAGEM", "A sala recomeça com o personagem escolhido.");
+            var list = PlayerProfile.Data.characters;
+            var scroll = new ScrollView(); scroll.style.maxHeight = Length.Percent(60); scroll.style.marginBottom = 8;
+            _panel.Add(scroll);
+            for (int i = 0; i < list.Count; i++)
+            {
+                int idx = i; var c = list[i];
+                bool cur = idx == PlayerProfile.Data.selected;
+                var b = new Button(() => { PlayerProfile.Select(idx); SandboxLauncher.Start(); })
+                    { text = $"{(cur ? "✔ " : "")}{c.presetName}  ·  nível {PlayerProfile.Level(c)}" };
+                b.AddToClassList("pg-button"); if (cur) b.AddToClassList("pg-button--primary");
+                b.style.height = 40; b.style.marginBottom = 6;
+                scroll.Add(b);
+            }
+            if (list.Count < PlayerProfile.MaxCharacters) Btn("Criar personagem", OpenEditor);
+            Btn("Voltar", ShowMain);
+        }
+
+        /// <summary>Editor de personagem por cima da sala; ao confirmar, salva no perfil e reabre a sala com ele.</summary>
+        private void OpenEditor()
+        {
+            if (_editor != null) return;
+            if (PlayerProfile.Count >= PlayerProfile.MaxCharacters)
+            { Header("CRIAR PERSONAGEM", $"O perfil já tem {PlayerProfile.MaxCharacters} personagens."); Btn("Voltar", ShowMain); return; }
+            var ed = UI.PangeaScreen.Spawn<CharCreationHUD>("CharCreationHUD");
+            if (ed == null) return;
+            _editor = ed;
+            ed.Document.sortingOrder = 5000;   // acima deste menu
+            _overlay.style.display = DisplayStyle.None;
+            ed.OnConfirmed = preset =>
+            {
+                int at = PlayerProfile.Put(-1, preset);
+                CloseEditor();
+                if (at >= 0) SandboxLauncher.Start();
+                else { Header("CRIAR PERSONAGEM", "Não deu para salvar esse personagem."); Btn("Voltar", ShowMain); }
+            };
+            ed.OnCancelled = () => { CloseEditor(); ShowMain(); };
+        }
+
+        private void CloseEditor()
+        {
+            if (_editor != null) Destroy(_editor.gameObject);
+            _editor = null;
+            if (IsMenuOpen && _overlay != null) _overlay.style.display = DisplayStyle.Flex;
         }
 
         public void Toggle() => SetOpen(!IsMenuOpen);
 
         private void SetOpen(bool open)
         {
+            if (!open && _editor != null) return;   // o editor fecha pelos botões dele
             IsMenuOpen = open;
+            if (open) ShowMain();
             if (_overlay != null) _overlay.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
@@ -147,6 +221,7 @@ namespace PangeaSkirmish
         {
             // Esc com mira armada é do planejamento (cancela a mira); sem nada armado, abre/fecha este menu.
             if (!PointerInput.BackThisFrame) return;
+            if (_editor != null) return;   // editor aberto: o Esc é dele
             if (IsMenuOpen) { SetOpen(false); return; }
             if (_planner != null && (_planner.IsPicking || _planner.BackHandledFrame == Time.frameCount)) return;
             SetOpen(true);
