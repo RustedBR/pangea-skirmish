@@ -184,9 +184,10 @@ namespace PangeaSkirmish
         {
             if (!_active || _controlled == null) return;
 
+            // Com a mira aberta, clicar em Atacar de novo gira o golpe (Esc cancela).
             if (_mode == PlanMode.AttackUnitPicking)
             {
-                SetMode(PlanMode.Idle);
+                ToggleSwing();
                 return;
             }
 
@@ -431,6 +432,14 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>Gira o golpe 90° (R ou botão da barra): vale para os próximos ataques planejados.</summary>
+        private void ToggleSwing()
+        {
+            _controlled.swingVertical = !_controlled.swingVertical;
+            _cursorShapeKey = null;
+            BattleFeedback.Status(_controlled, _controlled.swingVertical ? "Golpe vertical" : "Golpe horizontal", new Color(1f, 0.86f, 0.40f));
+        }
+
         private List<BattleHUD.ActionBarItem> BuildActionBar()
         {
             var T = Tuning.Get();
@@ -449,29 +458,36 @@ namespace PangeaSkirmish
                                 $"Dano comum: ~{_controlled.stats.PhysicalDamage} num alvo inteiro. {Ticks(ActionType.Attack)}.",
                     Enabled = () => _controlled.CanFit(ActionType.Attack),
                     Active = () => _mode == PlanMode.AttackUnitPicking,
+                    // Giro do golpe (2026-11-30): mostrado aqui; clicar de novo com a mira aberta (ou R) gira 90°.
+                    Badge = () => _controlled.swingVertical ? "Vertical" : "Horizontal",
                     OnClick = _ => OnAttackUnitClick() },
                 // Mirar livre saiu do planejamento (2026-11-29): virou a reação Hit Again.
-                new BattleHUD.ActionBarItem { Id = "spell", Glyph = "◈", Icon = "act_spell", Key = "4", Name = "Magia",
+                new BattleHUD.ActionBarItem { Id = "spell", Glyph = "◈", Icon = "act_spell", Key = "3", Name = "Magia",
                     Tip = () => $"Abre o catálogo. Física: metade Mana, metade Stamina. Elemental: Mana. Mana {_controlled.AvailableMana}, Stamina {_controlled.remainingBAP}.",
                     OnClick = _ => _hud.ToggleSpellMenu() },
                 null,
-                new BattleHUD.ActionBarItem { Id = "concentrate", Glyph = "✦", Icon = "act_concentrate", Key = "5", Name = "Concentrar",
+                new BattleHUD.ActionBarItem { Id = "concentrate", Glyph = "✦", Icon = "act_concentrate", Key = "4", Name = "Concentrar",
                     Tip = () => $"Parado, recupera <b>+{_controlled.stats.ConcentrateMana} Mana</b>. {Ticks(ActionType.Concentrate)}. Shift: até encher a fila ou a Mana.",
                     Enabled = () => _controlled.CanFit(ActionType.Concentrate),
                     Badge = () => _controlled.plannedConcentrations > 0 ? "×" + _controlled.plannedConcentrations : $"{_controlled.ProjectedManaEnd}/{_controlled.stats.MaxMana}",
                     OnClick = fill => AddRepeat(OnConcentrateClick, ActionType.Concentrate, fill) },
-                new BattleHUD.ActionBarItem { Id = "breathe", Glyph = "❂", Icon = "act_breathe", Key = "6", Name = "Respirar",
+                new BattleHUD.ActionBarItem { Id = "breathe", Glyph = "❂", Icon = "act_breathe", Key = "5", Name = "Respirar",
                     Tip = () => $"Parado, recupera <b>+{T.breatheStamina} Stamina</b>. {Ticks(ActionType.Breathe)}. Shift: até encher a fila ou a Stamina.",
                     Enabled = () => _controlled.CanFit(ActionType.Breathe),
                     Badge = () => { int n = CountPlanned(ActionType.Breathe); return n > 0 ? "×" + n : $"{_controlled.ProjectedStaminaEnd}/{_controlled.stats.MaxStamina}"; },
                     OnClick = fill => AddRepeat(OnBreatheClick, ActionType.Breathe, fill) },
+                new BattleHUD.ActionBarItem { Id = "item", Glyph = "⬢", Icon = "act_concentrate", Key = "7", Name = "Poção",
+                    Tip = () => $"Bebe uma poção da mochila: recupera na hora em que o tick termina. {Ticks(ActionType.UseItem)}.",
+                    Enabled = () => _controlled.CanFit(ActionType.UseItem) && FreePotions().Count > 0,
+                    Badge = () => { int n = FreePotions().Count; return n > 0 ? "×" + n : ""; },
+                    OnClick = _ => OnUseItemClick() },
                 new BattleHUD.ActionBarItem { Id = "wait", Glyph = "…", Icon = "act_wait", Key = "7", Name = "Esperar",
                     Tip = () => $"Passa {Ticks(ActionType.Wait)} sem agir (a Stamina e a Mana seguem voltando). Shift: até o próximo ponto de decisão.",
                     Enabled = () => _controlled.CanFit(ActionType.Wait),
                     Badge = () => { int n = CountPlanned(ActionType.Wait); return n > 0 ? "×" + n : ""; },
                     OnClick = fill => AddRepeat(OnWaitClick, ActionType.Wait, fill) },
                 null,
-                new BattleHUD.ActionBarItem { Id = "posture", Key = "8", Name = "Postura",
+                new BattleHUD.ActionBarItem { Id = "posture", Key = "6", Name = "Postura",
                     Glyph = "○", GlyphFn = () => PostureRules.Glyph(_controlled.plannedPosture), IconFn = () => "p_" + _controlled.plannedPosture.ToString().ToLowerInvariant(),
                     Tip = () => PostureTip(),
                     Badge = () => PostureRules.Name(_controlled.plannedPosture),
@@ -479,6 +495,9 @@ namespace PangeaSkirmish
                     OnClick = back => CyclePosture(back ? -1 : +1) },
                 // Reação padrão saiu (2026-11-29): reações v2 não têm reação padrão.
             };
+            // Esperar saiu da barra por enquanto (2026-11-30); o tutorial ainda usa nas lições de tick/Interpor.
+            if (!TutorialHud.Active) items.RemoveAll(i => i != null && i.Id == "wait");
+            else items.RemoveAll(i => i != null && i.Id == "item");   // tutorial: Esperar fica com a tecla 7
             // Tutorial (GDD-027): só as ações da lição atual aparecem e funcionam.
             if (TutorialHud.Active && TutorialHud.Actions != null)
             {
@@ -545,6 +564,47 @@ namespace PangeaSkirmish
                 add();
                 if (_controlled.actionSequence.Count == before) break;
             } while (fill && _controlled.CanFit(t) && ++guard < 32);
+            _hud.RefreshActionBar();
+        }
+
+        /// <summary>Poções da mochila que ainda não estão no plano deste round.</summary>
+        private List<string> FreePotions()
+        {
+            var free = new List<string>();
+            if (_controlled == null) return free;
+            var left = new List<string>(_controlled.plannedItems);
+            foreach (var id in _controlled.backpack)
+            {
+                if (!Loot.IsPotion(id)) continue;
+                if (left.Remove(id)) continue;
+                free.Add(id);
+            }
+            return free;
+        }
+
+        private void OnUseItemClick()
+        {
+            if (!_active || _controlled == null) return;
+            if (!_controlled.CanFit(ActionType.UseItem))
+            { _hud.LogAction($"<color=#6f6a5e>x</color> {_controlled.unitName}: sem tempo na fila para a poção", _controlled); return; }
+            var kinds = new List<string>();
+            foreach (var id in FreePotions()) if (!kinds.Contains(id)) kinds.Add(id);
+            if (kinds.Count == 0) { _hud.ShowPlanNote("Nenhuma poção na mochila."); return; }
+            if (kinds.Count == 1) { PlanPotion(kinds[0]); return; }
+            var opts = new List<(string, System.Action)>();
+            foreach (var k in kinds) { var kk = k; opts.Add(($"{Loot.NameOf(kk)}  <size=12>{Loot.EffectText(kk)}</size>", () => { _hud.HideReactionMenu(); PlanPotion(kk); })); }
+            opts.Add(("Cancelar", () => _hud.HideReactionMenu()));
+            _hud.ShowChoiceTitled("POÇÃO", "Qual poção beber?", opts.ToArray());
+        }
+
+        private void PlanPotion(string id)
+        {
+            _controlled.plannedItems.Add(id);
+            _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.UseItem, Index = _controlled.plannedItems.Count - 1 });
+            _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
+            _hud.LogAction($"⬢ {_controlled.unitName} planejou <b>{Loot.NameOf(id)}</b>", _controlled);
+            SyncButtonStates();
+            RefreshSequenceVisuals();
             _hud.RefreshActionBar();
         }
 
@@ -873,7 +933,7 @@ namespace PangeaSkirmish
         {
             if (target == null || target.IsDead) return;
 
-            var atk = new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target };
+            var atk = new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target, Vertical = _controlled.swingVertical };
             _controlled.plannedAttacks.Add(atk);
 
             _controlled.actionSequence.Add(new ScheduledAction
@@ -919,7 +979,7 @@ namespace PangeaSkirmish
         {
             if (!_attackable.Contains(anchor)) return;
 
-            var atk = new PlannedAttack { Mode = AttackMode.Tile, TargetTile = anchor };   // célula mirada
+            var atk = new PlannedAttack { Mode = AttackMode.Tile, TargetTile = anchor, Vertical = _controlled.swingVertical };   // célula mirada
             _controlled.plannedAttacks.Add(atk);
 
             _controlled.actionSequence.Add(new ScheduledAction
@@ -985,6 +1045,7 @@ namespace PangeaSkirmish
             {
                 if (_controlled.plannedConcentrations > 0) _controlled.plannedConcentrations--;
             }
+            else if (last.Type == ActionType.UseItem) RemovePlannedItem(last.Index);
             else if (last.Type == ActionType.Spell)
             {
                 // Desfazer tirava a magia da sequência mas a deixava em plannedSpells (e ia assim pelo
@@ -1077,6 +1138,8 @@ namespace PangeaSkirmish
             var kb = Keyboard.current;
             if (kb != null)
             {
+                // R gira o golpe 90° (2026-11-30): horizontal ↔ vertical; vale para os próximos ataques planejados.
+                if (kb.rKey.wasPressedThisFrame) { ToggleSwing(); return true; }
                 if (kb.backspaceKey.wasPressedThisFrame && _controlled.actionSequence.Count > 0 && TutorialHud.AllowsRound("undo")) { OnUndoClick(); return true; }
                 bool confirmKey = kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame
                                || kb.spaceKey.wasPressedThisFrame;
@@ -1290,8 +1353,9 @@ namespace PangeaSkirmish
                     if (o != null && !o.IsDead && o != _controlled && GridManager.FootprintsOverlap(o.anchor, o.stats.Footprint, anchor, _controlled.stats.Footprint)) { target = o; break; }
             }
             // Destino de Salto/Passo do vento precisa estar livre: avisa na hora, não só ao resolver.
-            if ((s.effect == SpellEffect.Leap || s.effect == SpellEffect.Teleport) && target != null)
-            { _hud.ShowPlanNote($"{s.displayName}: escolha um lugar livre"); return; }
+            // 2026-11-30: destino de Salto/Passo do vento pode ter unidade (no plano ela pode sair dali);
+            // a resolução pousa no ponto livre mais perto. Não é alvo: é só o lugar.
+            if (s.effect == SpellEffect.Leap || s.effect == SpellEffect.Teleport) target = null;
             // Salto/Passo do vento: a resolução mede do anchor real até o destino; a mira tem que medir igual.
             // Diagnóstico (2026-11-29): um Salto passou pela mira 41 tiles longe com alcance 15.
             if (s.effect == SpellEffect.Leap || s.effect == SpellEffect.Teleport)
@@ -1342,7 +1406,7 @@ namespace PangeaSkirmish
             int added = 0;
             while (_controlled.CanFit(ActionType.Attack))
             {
-                _controlled.plannedAttacks.Add(new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target, TargetTile = target.anchor });
+                _controlled.plannedAttacks.Add(new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target, TargetTile = target.anchor, Vertical = _controlled.swingVertical });
                 _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Attack, Index = _controlled.plannedAttacks.Count - 1 });
                 _controlled.RecomputeTickBudget();
                 added++;
@@ -1387,6 +1451,16 @@ namespace PangeaSkirmish
             RebuildPlanVisuals();
         }
 
+        /// <summary>Tira a poção do plano e reindexa as outras UseItem (a sequência já não tem a ação removida, ou ainda tem: ambos funcionam).</summary>
+        private void RemovePlannedItem(int index)
+        {
+            if (index < 0 || index >= _controlled.plannedItems.Count) return;
+            _controlled.plannedItems.RemoveAt(index);
+            for (int i = 0; i < _controlled.actionSequence.Count; i++)
+                if (_controlled.actionSequence[i].Type == ActionType.UseItem && _controlled.actionSequence[i].Index > index)
+                { var x = _controlled.actionSequence[i]; x.Index--; _controlled.actionSequence[i] = x; }
+        }
+
         private void RemoveAction(int seqIdx)
         {
             if (seqIdx < 0 || seqIdx >= _controlled.actionSequence.Count) return;
@@ -1408,6 +1482,7 @@ namespace PangeaSkirmish
                     { var x = _controlled.actionSequence[i]; x.Index--; _controlled.actionSequence[i] = x; }
             }
             else if (a.Type == ActionType.Concentrate && _controlled.plannedConcentrations > 0) _controlled.plannedConcentrations--;
+            else if (a.Type == ActionType.UseItem) RemovePlannedItem(a.Index);
             else if (a.Type == ActionType.Spell && a.Index < _controlled.plannedSpells.Count)
             {
                 _controlled.plannedSpells.RemoveAt(a.Index);
@@ -1720,6 +1795,14 @@ namespace PangeaSkirmish
                 // 2026-11-29: unidade fora do alcance também vale como alvo; a magia sai no ponto ao alcance
                 // mais próximo dela (SpellResolver.AimCenter). Salto/Passo do vento continuam só ao alcance.
                 bool movesSpell = _pendingSpell != null && (_pendingSpell.effect == SpellEffect.Leap || _pendingSpell.effect == SpellEffect.Teleport);
+                // 2026-11-30: Salto/Passo do vento podem mirar onde há unidade (o raio batia no corpo dela e
+                // o destino caía atrás, fora do alcance). Mira o centro dela; ao resolver pousa no livre mais perto.
+                if (movesSpell && overUnit != null && overUnit != _controlled && !overUnit.IsDead)
+                {
+                    int fpM = _controlled.stats.Footprint, ofpM = overUnit.stats.Footprint;
+                    var centered = new Vector2Int(overUnit.anchor.x + (ofpM - fpM) / 2, overUnit.anchor.y + (ofpM - fpM) / 2);
+                    if (_attackable.Contains(centered)) hovered = centered;
+                }
                 if (!movesSpell && overUnit != null && !overUnit.IsDead && overUnit != _controlled) hovered = overUnit.anchor;
                 bool valid = hovered.HasValue && (_attackable.Contains(hovered.Value) || (!movesSpell && overUnit != null && overUnit != _controlled && hovered.Value == overUnit.anchor));
                 if (valid)
@@ -1961,7 +2044,7 @@ namespace PangeaSkirmish
                 if (atk.Mode == AttackMode.Tile) aim = atk.TargetTile;
                 else if (atk.TargetUnit != null && !atk.TargetUnit.IsDead) aim = AttackShape.Center(atk.TargetUnit.plannedAnchor, atk.TargetUnit.stats.Footprint);
                 else continue;
-                foreach (var c in AttackShape.Cells(w, AttackShape.Center(at, fp), aim))
+                foreach (var c in AttackShape.Cells(w, AttackShape.Center(at, fp), aim, atk.Vertical))
                     if (_grid.IsAnchorInBounds(c, 1)) _planShapeGhosts.Add(CreateCellGhost(c, col));
             }
         }
@@ -1969,14 +2052,14 @@ namespace PangeaSkirmish
         /// <summary>Prévia sob o cursor: a forma do golpe e quanto cada inimigo dentro dela vai tomar.</summary>
         private void ShowCursorShape(Vector2Int aim, bool freeAim)
         {
-            string key = $"{aim.x},{aim.y},{freeAim},{_controlled.plannedAnchor.x},{_controlled.plannedAnchor.y}";
+            string key = $"{aim.x},{aim.y},{freeAim},{_controlled.plannedAnchor.x},{_controlled.plannedAnchor.y},{_controlled.swingVertical}";
             if (key == _cursorShapeKey) return;
             ClearCursorShape();
             _cursorShapeKey = key;
             var from = _controlled.plannedAnchor;
             var w = WeaponCatalog.Get(_controlled.weaponId);
             var col = Tuning.Get().shapePreviewColor;
-            foreach (var c in AttackShape.Cells(w, AttackShape.Center(from, _controlled.stats.Footprint), aim))
+            foreach (var c in AttackShape.Cells(w, AttackShape.Center(from, _controlled.stats.Footprint), aim, _controlled.swingVertical))
                 if (_grid.IsAnchorInBounds(c, 1)) _cursorShapeGhosts.Add(CreateCellGhost(c, col));
             foreach (var (u, tiles, dmg) in AttackResolver.Preview(_controlled, from, aim, freeAim, _allUnits))
             {

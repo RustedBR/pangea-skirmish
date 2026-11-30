@@ -281,6 +281,7 @@ namespace PangeaSkirmish
     [Serializable]
     public class WeaponDef
     {
+        public WeaponDef MemberwiseCloneShallow() => (WeaponDef)MemberwiseClone();
         public string id;          // = prefixo do sprite, ex "Hatchet" → HatchetattackNE_0
         public string displayName; // ex "Machado"
         [Tooltip("GDD-020: dano POR TILE que a forma pega no alvo.")]
@@ -320,8 +321,10 @@ namespace PangeaSkirmish
                 stats.ShapeCells = AttackShape.CellCount(w);
                 stats.AttackTicks = Mathf.Max(1, w.attackTicks);
                 // Reach por tamanho (PF2e Table 9-1): Large +1, Huge +2, Gargantuan +3, Tiny -1.
-                stats.AttackRange = Mathf.Max(1, baseRange + w.range + UnitSize.Of(stats.Footprint).reach);
                 stats.strScalesDamage = w.range <= (tuning != null ? tuning.strDamageMaxRange : 4);
+                // 2026-11-30: corpo a corpo ganha alcance extra (o corpo tem 9 sub-tiles; 1–2 era encostar).
+                int melee = stats.strScalesDamage && tuning != null ? tuning.meleeReachBonus : 0;
+                stats.AttackRange = Mathf.Max(1, baseRange + w.range + melee + UnitSize.Of(stats.Footprint).reach);
                 stats.dexScalesDamage = !stats.strScalesDamage;
             }
             else
@@ -330,7 +333,7 @@ namespace PangeaSkirmish
                 stats.ShapeTiles = 1;
                 stats.ShapeCells = 1;
                 stats.AttackTicks = tuning != null ? Mathf.Max(1, tuning.ticksUnarmed) : 1;
-                stats.AttackRange = Mathf.Max(1, baseRange + (tuning != null ? tuning.unarmedRange : 0)
+                stats.AttackRange = Mathf.Max(1, baseRange + (tuning != null ? tuning.unarmedRange + tuning.meleeReachBonus : 0)
                                                   + UnitSize.Of(stats.Footprint).reach);
                 stats.strScalesDamage = true;
                 stats.dexScalesDamage = false;
@@ -341,7 +344,7 @@ namespace PangeaSkirmish
     // ------------------------------------------------------------------ SEQUÊNCIA DE AÇÕES
 
     /// <summary>Novos tipos entram no FIM para manter os inteiros do PlanWire estáveis (Spell=4, Breathe=5).</summary>
-    public enum ActionType { Move, Attack, Concentrate, Wait, Spell, Breathe }
+    public enum ActionType { Move, Attack, Concentrate, Wait, Spell, Breathe, UseItem }   // UseItem (2026-11-30): poção da mochila
 
     /// <summary>Magia planejada (GDD-019): id do catálogo + alvo (unidade ou tile; alcance −1 = sem alvo).</summary>
     public struct PlannedSpell
@@ -389,6 +392,7 @@ namespace PangeaSkirmish
         public Vector2Int    Dest;       // Move
         public PlannedAttack Attack;     // Attack
         public PlannedSpell  Spell;      // Spell
+        public string        ItemId;     // UseItem: id da poção (ex.: "pot:heal")
         public bool          IsBonus;
         public bool          IsAimed;
         public int           Duration;   // ticks totais
@@ -416,6 +420,7 @@ namespace PangeaSkirmish
                 case ActionType.Attack:      return T.ticksUnarmed + (isBonus ? T.ticksPowerStrikeExtra : 0);
                 case ActionType.Concentrate: return T.ticksConcentrate;
                 case ActionType.Breathe:     return T.ticksConcentrate;   // Respirar: espelho do Concentrar
+                case ActionType.UseItem:     return 1;                    // beber uma poção: 1 tick
                 case ActionType.Spell:       return T.ticksConcentrate; // sem SpellDef: usa Duration(u, type, bonus, spell)
                 default:                     return T.ticksWait;
             }
@@ -513,6 +518,8 @@ namespace PangeaSkirmish
         public Unit          TargetUnit; // Mode == Unit
         /// <summary>Mode == Tile (mira livre, GDD-020 §3): a CÉLULA mirada (não um anchor 3×3).</summary>
         public Vector2Int    TargetTile;
+        /// <summary>2026-11-30: golpe girado 90° (vertical ↔ horizontal), escolhido com R no planejamento.</summary>
+        public bool          Vertical;
     }
 
     /// <summary>Posturas (GDD-020 §8.1). Valores fixos: vão no PlanWire como int.</summary>
@@ -622,13 +629,15 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Células que a forma pega, mirada em <paramref name="aim"/>, golpe vindo de <paramref name="fromCell"/>.</summary>
-        public static List<Vector2Int> Cells(WeaponDef w, Vector2Int fromCell, Vector2Int aim)
+        public static List<Vector2Int> Cells(WeaponDef w, Vector2Int fromCell, Vector2Int aim, bool vertical = false)
         {
             var kind = w != null ? w.shape : AttackShapeKind.Single;
             int width = w != null ? Mathf.Max(1, w.shapeWidth) : 1;
             int length = w != null ? Mathf.Max(1, w.shapeLength) : 1;
             var d = Direction(fromCell, aim);
             var p = new Vector2Int(-d.y, d.x);                   // perpendicular
+            // Golpe girado (2026-11-30): a forma vira 90° — o corte de lado vira de cima a baixo e vice-versa.
+            if (vertical && kind != AttackShapeKind.Single) { var tmp = d; d = p; p = new Vector2Int(-tmp.x, -tmp.y); }
             var cells = new List<Vector2Int>();
             switch (kind)
             {

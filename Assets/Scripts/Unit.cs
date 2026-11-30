@@ -32,7 +32,12 @@ namespace PangeaSkirmish
             var tuning = RuntimeTuning.Active ?? Resources.Load<GameTuning>("GameTuning");
             Equipment.ApplyTo(stats, Equipment.Of(this), tuning, _itemAttrBonus);
             currentHP = Mathf.Min(currentHP, stats.MaxHP); currentMana = Mathf.Min(currentMana, stats.MaxMana);
+            // 2026-11-30: mãos trocadas no inventário aparecem no boneco.
+            string hands = weaponId + "|" + offhandId;
+            if (_model != null && _lastHands != null && hands != _lastHands) _model.RebuildEquipment(WeaponCatalog.Get(weaponId), offhandId);
+            _lastHands = hands;
         }
+        private string _lastHands;
 
         // ---- Campos de identidade MP (Fase 5 — preenchidos no SpawnUnitClientRpc) ----
         // Não usados pela lógica SP. Fase 6 substituirá IsHostileTo usando estes campos.
@@ -49,6 +54,13 @@ namespace PangeaSkirmish
         public Vector2Int plannedBonusAnchor;
         public int plannedMoveCount;
         public readonly List<Vector2Int>    plannedPath    = new List<Vector2Int>();
+        /// <summary>2026-11-30: orientação do golpe (R no planejamento); na ação vale a do ataque em curso.</summary>
+        public bool swingVertical;
+        /// <summary>Mochila do coop (2026-11-30): itens guardados, só durante a descida. Muda só pelas RPCs do PlacementSync.</summary>
+        public readonly List<string> backpack = new List<string>();
+        /// <summary>Poções planejadas neste round (ScheduledAction.Index de UseItem aponta aqui).</summary>
+        public readonly List<string> plannedItems = new List<string>();
+        public const int BackpackSize = 12;
         public readonly List<PlannedAttack>   plannedAttacks  = new List<PlannedAttack>();
         public readonly List<ScheduledAction> actionSequence  = new List<ScheduledAction>();
         public int plannedAttackCount => plannedAttacks.Count;
@@ -132,6 +144,9 @@ namespace PangeaSkirmish
                         break;
                     case ActionType.Concentrate:
                         plannedConcentrations++;
+                        break;
+                    case ActionType.UseItem:
+                        a.Index = plannedItems.Count; plannedItems.Add(q.ItemId);
                         break;
                 }
                 var paid = a; paid.Carried = false;
@@ -328,6 +343,11 @@ namespace PangeaSkirmish
                 {
                     if (a.Index >= plannedAttacks.Count) continue;
                     q.Attack = plannedAttacks[a.Index];
+                }
+                else if (a.Type == ActionType.UseItem)
+                {
+                    if (a.Index >= plannedItems.Count) continue;
+                    q.ItemId = plannedItems[a.Index];
                 }
                 queue.Add(q);
             }
@@ -672,6 +692,7 @@ namespace PangeaSkirmish
             _model = UnitModel3D.Attach(this, _sr, _footprint, teamColor, resourcePath, _spriteH,
                                         WeaponCatalog.Get(weaponId));
             if (_model != null) _model.EquipOffhand(offhandId);   // GDD-021: escudo ou 2ª arma na mão esquerda
+            _lastHands = weaponId + "|" + offhandId;
             RefreshFacing();
             SnapToAnchor();
             StartIdleAnim();
@@ -1744,6 +1765,7 @@ namespace PangeaSkirmish
             plannedPath.Clear();
             plannedAttacks.Clear();
             plannedSpells.Clear();
+            plannedItems.Clear();
             actionSequence.Clear();
             hasPlannedBonus       = false;
             bonusDamageThisAttack = false;

@@ -723,6 +723,18 @@ namespace PangeaSkirmish
                         case ActionType.Spell:
                             spellsThisSlot.Add((u, head.Spell));
                             break;
+                        case ActionType.UseItem:
+                        {
+                            // Poção (2026-11-30): sai da mochila e faz efeito no fim do tick; sem poção, nada.
+                            int bi = head.ItemId != null ? u.backpack.IndexOf(head.ItemId) : -1;
+                            if (bi < 0) { _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName}: a poção não está mais na mochila", u); break; }
+                            u.backpack.RemoveAt(bi);
+                            Loot.ApplyEffect(u, head.ItemId);
+                            BattleFeedback.Status(u, Loot.NameOf(head.ItemId), new Color(0.50f, 0.79f, 0.48f));
+                            _hud.LogAction($"⬢ {u.unitName} bebeu <b>{Loot.NameOf(head.ItemId)}</b>", u);
+                            _hud.RefreshUnitInfo();
+                            break;
+                        }
                     }
                 }
 
@@ -1009,22 +1021,8 @@ namespace PangeaSkirmish
             // Loot (GDD-024 etapa B): o host gera drops + baú e manda para todos.
             if (RuntimeMultiplayerSession.IsHost && PlacementSync.Instance != null) PlacementSync.Instance.HostGenerateLoot(Layer);
 
-            // Cartas (GDD-021 §7): primeiro cada um escolhe 1 de 3; depois os itens do grupo; depois descer.
-            Unit mine = null;
-            foreach (var u in _units) if (!BeastAI.Controls(u) && IsLocalUnit(u)) { mine = u; break; }
-            if (mine != null && PlacementSync.Instance != null)
-            {
-                int layer = Layer; uint id = UnitRegistry.GetId(mine);
-                var cards = Equipment.DrawCards(layer, id, mine);
-                var opts = new List<(string, System.Action)>();
-                for (int i = 0; i < cards.Count; i++)
-                {
-                    int idx = i;
-                    opts.Add((Equipment.CardText(cards[i]), () => { PlacementSync.Instance.PickCardServerRpc(layer, id, idx); ShowLootMenu(); }));
-                }
-                _hud.ShowChoiceTitled("RECOMPENSA", $"Camada {Layer} vencida! {mine.unitName}, escolha 1:", opts.ToArray());
-                return;
-            }
+            // 2026-11-30 (Marcus): sem cartas. Baú (votação) → Inventário → Descer.
+            if (LocalPlayerUnit() != null && PlacementSync.Instance != null) { ShowLootMenu(); return; }
             ShowDescentChoice();
         }
 
@@ -1045,6 +1043,9 @@ namespace PangeaSkirmish
             int killed = 0;
             foreach (var u in _units) if (BeastAI.Controls(u) && u.IsDead) killed++;
             var (xp, gold) = CoopReward(Layer, killed, cleared);
+            // Pote do grupo (2026-11-30, Marcus): moedas de todas as feras divididas igual entre os jogadores.
+            int players = 0; foreach (var u in _units) if (!BeastAI.Controls(u)) players++;
+            gold = Mathf.CeilToInt(gold / (float)Mathf.Max(1, players));
             var p = PlayerProfile.Selected;
             if (p == null || (xp <= 0 && gold <= 0)) return;
             int ups = PlayerProfile.AddXp(p, xp);
@@ -1078,60 +1079,216 @@ namespace PangeaSkirmish
             if (who != null) _hud.LogAction($"<color=#8f5a0c>⬢</color> {who.unitName} {what}", who);
             else _hud.Log($"<color=#8f5a0c>⬢</color> {what}");
             _hud.RefreshUnitInfo();
-            if (_lootView == LootView.Item) _lootView = LootView.List;   // o item pode ter saído do baú
-            if (_lootView != LootView.Closed) ShowLootMenu(_lootView);
+            if (_rollsVisible) ShowLootRolls();
+            else if (_invVisible) ShowInventory();
         }
 
-        private void ShowLootMenu() => ShowLootMenu(LootView.List);
+        private void ShowLootMenu()
+        {
+            var ps = PlacementSync.Instance;
+            if (ps != null && ps.Rolls.Count > 0 && (_rollsLayer != Layer || !_rollsSeen)) { ShowLootRolls(); return; }
+            ShowLootMenu(LootView.List);
+        }
 
-        private void ShowLootMenu(LootView view)
+        // ── Votação do baú (2026-11-30): Preciso / Quero / Passo em cards; depois o baú de trocas de sempre ──
+        private bool _rollsVisible, _rollsSeen;
+        private int _rollsLayer = -1;
+
+        /// <summary>Alguém votou (aqui ou em outra máquina): redesenha os cards.</summary>
+        public void OnLootVotesChanged() { if (_rollsVisible) ShowLootRolls(); }
+
+        private static string VoteName(LootVote v) => v == LootVote.Need ? "Preciso" : v == LootVote.Greed ? "Quero" : v == LootVote.Pass ? "Passo" : "—";
+
+        private void ShowLootRolls()
         {
             var ps = PlacementSync.Instance;
             var mine = LocalPlayerUnit();
-            if (ps == null || mine == null || !_awaitingDescent) { _lootView = LootView.Closed; ShowDescentChoice(); return; }
-            _lootView = view;
-            uint id = UnitRegistry.GetId(mine);
-            var opts = new List<(string, System.Action)>();
-            string head = $"{mine.unitName} · <color=#8f5a0c>{PlayerProfile.Gold} moedas</color>";
-
-            if (view == LootView.Item && _lootIndex < ps.Stash.Count)
+            if (ps == null || mine == null || !_awaitingDescent) { _rollsVisible = false; _hud.HideLootRolls(); return; }
+            if (_rollsLayer != Layer) { _rollsLayer = Layer; _rollsSeen = false; }
+            _rollsVisible = true;
+            _hud.HideReactionMenu();
+            uint myId = UnitRegistry.GetId(mine);
+            var views = new List<BattleHUD.LootRollView>();
+            for (int i = 0; i < ps.Rolls.Count; i++)
             {
-                int idx = _lootIndex; string itemId = ps.Stash[idx];
-                var it = ItemCatalog.Get(itemId);
-                var cur = ItemCatalog.Get(Loot.Current(mine, it.slot));
-                if (Loot.CanEquip(mine, it, out string why))
-                    opts.Add(($"Equipar{(cur != null ? $"  <size=12>(o seu {cur.displayName} vai para o grupo)</size>" : "")}",
-                              () => ps.LootTakeServerRpc(id, idx, itemId)));
-                else opts.Add(($"<color=#6b4a1e>Não dá para equipar: {why}</color>", () => ShowLootMenu(LootView.Item)));
-                opts.Add(($"Vender  <size=12>+{Loot.SellPrice(it)} moedas</size>", () => ps.LootSellServerRpc(id, idx, itemId)));
-                opts.Add(("← Voltar", () => ShowLootMenu(LootView.List)));
-                _hud.ShowChoiceTitled("ITENS DO GRUPO", $"{head}\n{Loot.Describe(it)}\n{Loot.Details(it, cur)}", opts.ToArray());
-                return;
-            }
-            if (view == LootView.Mine)
-            {
-                foreach (var s in new[] { ItemSlot.Head, ItemSlot.Torso, ItemSlot.Legs, ItemSlot.LeftHand })
+                var r = ps.Rolls[i]; int idx = i;
+                string rid = r.ItemId;
+                var votes = new List<string>();
+                foreach (var kv in r.Votes) { var vu = UnitRegistry.Get(kv.Key); votes.Add($"{(vu != null ? vu.unitName : "?")}: {VoteName(kv.Value)}"); }
+                string result = null;
+                if (r.Done)
                 {
-                    var it = ItemCatalog.Get(Loot.Current(mine, s));
-                    if (it == null) continue;
-                    var slot = s;
-                    opts.Add(($"Deixar {Loot.Describe(it)}", () => ps.LootLeaveServerRpc(id, (int)slot)));
+                    var wu = UnitRegistry.Get(r.Winner);
+                    result = r.Winner == 0 ? $"Ninguém quis: +{Loot.SellPrice(rid)} moedas para cada um"
+                           : $"Levou: {(wu != null ? wu.unitName : "?")}";
                 }
-                opts.Add(("← Voltar", () => ShowLootMenu(LootView.List)));
-                _hud.ShowChoiceTitled("DEIXAR PARA O GRUPO", $"{head}\nO item sai de você e fica no baú para outro pegar.", opts.ToArray());
-                return;
+                r.Votes.TryGetValue(myId, out var myVote);
+                views.Add(new BattleHUD.LootRollView
+                {
+                    Name = Loot.NameOf(rid),
+                    Rarity = RarityLabel((Rarity)Loot.RarityIndex(rid)),
+                    RarityColor = RarityColor((Rarity)Loot.RarityIndex(rid)),
+                    Slot = Loot.KindLabel(rid),
+                    Details = DetailsOf(mine, rid),
+                    Votes = votes.Count > 0 ? string.Join(" · ", votes) : "Ninguém votou ainda",
+                    Result = result, Done = r.Done,
+                    CanNeed = Loot.CanNeed(mine, rid),
+                    Mine = myVote,
+                    Vote = v => ps.LootVoteServerRpc(myId, idx, (int)v),
+                });
+            }
+            int killed = 0;
+            foreach (var u in _units) if (BeastAI.Controls(u) && u.IsDead) killed++;
+            var (xp, gold) = CoopReward(Layer, killed, true);
+            { int pl = 0; foreach (var u in _units) if (!BeastAI.Controls(u)) pl++; gold = Mathf.CeilToInt(gold / (float)Mathf.Max(1, pl)); }
+            _hud.ShowLootRolls("Baú do grupo",
+                $"Camada {Layer} vencida · {killed} fera{(killed == 1 ? "" : "s")} · +{xp} XP, +{gold} moedas · {PlayerProfile.Gold} moedas",
+                views, () => ps.RollsCloseAt - Time.realtimeSinceStartup,
+                () => { _rollsVisible = false; _rollsSeen = true; _hud.HideLootRolls(); ShowLootMenu(LootView.List); },
+                ps.RollsOpen ? "Continuar (não votados = Passo)" : "Continuar");
+        }
+
+        // ── Inventário (2026-11-30): mochila + baú do grupo + descida por votação, num painel só ──
+        private int _invTab;      // 0 = mochila, 1 = baú do grupo
+        private int _invSel = -1;
+        private bool _invVisible;
+
+        private void ShowLootMenu(LootView view) => ShowInventory();
+
+        public void OnDescentVotesChanged() { if (_invVisible) ShowInventory(); }
+
+        private static BattleHUD.InvItem InvItemOf(ItemDef it) => it == null ? null : new BattleHUD.InvItem
+        {
+            Name = it.displayName, Rarity = RarityLabel(it.rarity), RarityColor = RarityColor(it.rarity),
+            Slot = Equipment.SlotName(it.slot, it.isShield),
+        };
+        /// <summary>Qualquer prêmio do baú (equipamento, arma com raridade, atributo, consumível).</summary>
+        private static BattleHUD.InvItem InvItemOfId(string id)
+        {
+            if (string.IsNullOrEmpty(id) || (!Loot.IsBagItem(id) && !Loot.AppliesOnWin(id))) return null;
+            var r = (Rarity)Loot.RarityIndex(id);
+            return new BattleHUD.InvItem { Name = Loot.NameOf(id), Rarity = RarityLabel(r), Slot = Loot.KindLabel(id), RarityColor = RarityColor(r) };
+        }
+
+        /// <summary>Texto de detalhe com a comparação ao que a unidade usa (cores claras para o painel escuro).</summary>
+        private static string DetailsOf(Unit mine, string id)
+        {
+            var it = ItemCatalog.Get(id);
+            if (it != null) return Loot.Details(it, ItemCatalog.Get(Loot.Current(mine, it.slot))).Replace("#227446", "#7fc97a").Replace("#a82c2c", "#e89a7a");
+            var w = Loot.BagWeapon(id);
+            if (w != null) return WeaponDetails(w, WeaponCatalog.Get(mine.weaponId));
+            return Loot.EffectText(id);
+        }
+
+        private static string WeaponDetails(WeaponDef w, WeaponDef cur)
+        {
+            string Line(WeaponDef x) => $"Dano {x.damage} · alcance {x.range} · {x.attackTicks} tick{(x.attackTicks == 1 ? "" : "s")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
+            string s = Line(w);
+            if (cur == null) return s + "\n<size=12>Você está desarmado.</size>";
+            if (cur.id == w.id) return s + "\n<size=12>Igual ao que você já usa.</size>";
+            s += $"\n<size=12>No lugar de {cur.displayName}: {Line(cur)}</size>";
+            if (Equipment.IsTwoHanded(w)) s += "\n<color=#e89a7a>Ocupa as duas mãos: o que estiver na esquerda vai para a mochila.</color>";
+            return s;
+        }
+
+        private static string RarityLabel(Rarity r) => r == Rarity.Epic ? "Épico" : r == Rarity.Rare ? "Raro" : "Comum";
+        private static Color RarityColor(Rarity r) => r == Rarity.Epic ? new Color32(0xc3, 0x8b, 0xf0, 255)
+                                                    : r == Rarity.Rare ? new Color32(0x5a, 0xa9, 0xe6, 255) : new Color32(0x8d, 0x86, 0x76, 255);
+
+        private void ShowInventory()
+        {
+            var ps = PlacementSync.Instance;
+            var mine = LocalPlayerUnit();
+            if (ps == null || mine == null || !_awaitingDescent) { _invVisible = false; _hud.HideInventory(); return; }
+            _invVisible = true; _lootView = LootView.List;
+            _hud.HideReactionMenu();
+            uint id = UnitRegistry.GetId(mine);
+            var v = new BattleHUD.InventoryView
+            {
+                Title = "Inventário",
+                Sub = $"{mine.unitName} · <color=#f2b544>{PlayerProfile.Gold} moedas</color> · itens valem só nesta descida",
+            };
+            foreach (var slot in new[] { ItemSlot.Head, ItemSlot.Torso, ItemSlot.Legs, ItemSlot.RightHand, ItemSlot.LeftHand })
+            {
+                string cid = Loot.Current(mine, slot); var sl = slot;
+                string label = Equipment.SlotName(slot) + (slot == ItemSlot.RightHand && Equipment.IsTwoHanded(cid) ? " (2 mãos)" : "");
+                v.Equipped.Add((label, InvItemOfId(cid),
+                    Loot.IsBagItem(cid) && Loot.BagHasRoom(mine) ? (System.Action)(() => ps.InvServerRpc(id, (int)PlacementSync.InvAction.Unequip, (int)sl, cid, 0)) : null));
             }
 
-            for (int i = 0; i < ps.Stash.Count; i++)
+            var list = _invTab == 0 ? mine.backpack : ps.Stash;
+            if (_invSel >= list.Count) _invSel = -1;
+            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Mochila ({mine.backpack.Count}/{Unit.BackpackSize})", On = _invTab == 0, Act = () => { _invTab = 0; _invSel = -1; ShowInventory(); } });
+            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Baú do grupo ({ps.Stash.Count})", On = _invTab == 1, Act = () => { _invTab = 1; _invSel = -1; ShowInventory(); } });
+            v.GridSub = _invTab == 0 ? "Seus itens. Toque num item para comparar, equipar, vender, dar ou largar."
+                                     : "Itens que sobraram ou que alguém largou. Qualquer um pode pegar.";
+            v.GridSize = _invTab == 0 ? Unit.BackpackSize : Mathf.Max(4, ps.Stash.Count);
+            foreach (var itemId in list) v.Grid.Add(InvItemOfId(itemId) ?? new BattleHUD.InvItem { Name = itemId, RarityColor = Color.gray });
+            v.Selected = _invSel;
+            v.Select = i => { _invSel = i; ShowInventory(); };
+
+            if (_invSel >= 0)
             {
-                int idx = i;
-                opts.Add((Loot.Describe(ItemCatalog.Get(ps.Stash[i])), () => { _lootIndex = idx; ShowLootMenu(LootView.Item); }));
+                int idx = _invSel; string itemId = list[idx];
+                var rr = (Rarity)Loot.RarityIndex(itemId);
+                v.DetailTitle = Loot.NameOf(itemId);
+                v.DetailRarity = $"{RarityLabel(rr).ToUpperInvariant()} · {Loot.KindLabel(itemId)}";
+                v.DetailColor = RarityColor(rr);
+                v.DetailText = DetailsOf(mine, itemId);
+                if (_invTab == 0)
+                {
+                    if (Loot.IsPotion(itemId))
+                        v.Actions.Add(new BattleHUD.InvButton { Label = "Usar agora", On = true, Enabled = !mine.IsDead,
+                            Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Use, idx, itemId, 0); _invSel = -1; } });
+                    else
+                    {
+                        bool can = Loot.CanEquipId(mine, itemId, out string why);
+                        v.Actions.Add(new BattleHUD.InvButton { Label = can ? "Equipar" : $"Não equipa: {why}", Enabled = can, On = can,
+                            Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Equip, idx, itemId, 0); _invSel = -1; } });
+                    }
+                    v.Actions.Add(new BattleHUD.InvButton { Label = $"Vender +{Loot.SellPrice(itemId)}",
+                        Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Sell, idx, itemId, 0); _invSel = -1; } });
+                    v.Actions.Add(new BattleHUD.InvButton { Label = "Largar no baú",
+                        Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Drop, idx, itemId, 0); _invSel = -1; } });
+                    foreach (var ally in _units)
+                    {
+                        if (ally == mine || BeastAI.Controls(ally)) continue;
+                        uint aid = UnitRegistry.GetId(ally);
+                        v.Actions.Add(new BattleHUD.InvButton { Label = $"Dar a {ally.unitName}", Enabled = Loot.BagHasRoom(ally),
+                            Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Give, idx, itemId, aid); _invSel = -1; } });
+                    }
+                }
+                else
+                {
+                    v.Actions.Add(new BattleHUD.InvButton { Label = Loot.BagHasRoom(mine) ? "Pegar para a mochila" : "Mochila cheia",
+                        Enabled = Loot.BagHasRoom(mine), On = true,
+                        Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Take, idx, itemId, 0); _invSel = -1; } });
+                }
             }
-            opts.Add(("Deixar um item meu para o grupo…", () => ShowLootMenu(LootView.Mine)));
-            opts.Add(("<b>Pronto</b>", () => { _lootView = LootView.Closed; ShowDescentChoice(); }));
-            _hud.ShowChoiceTitled("ITENS DO GRUPO",
-                $"{head}\n{(ps.Stash.Count == 0 ? "O baú está vazio." : "Toque num item para equipar (troca) ou vender.")}", opts.ToArray());
+
+            // Descida por votação: cada um escolhe; quando todos escolheram, a maioria decide.
+            ps.DescentVotes.TryGetValue(id, out var myChoice);
+            var pending = ps.DescentPending();
+            int t = DayNight.Current, next = (t + 1) % 3;
+            if (myChoice == PlacementSync.DescentChoice.None)
+                v.Status = $"Camada {Layer} vencida · {DayNight.Icon(t)} {DayNight.Name(t)}. Escolha o próximo passo do grupo.";
+            else
+            {
+                var parts = new List<string>();
+                foreach (var kv in ps.DescentVotes) { var vu = UnitRegistry.Get(kv.Key); parts.Add($"{(vu != null ? vu.unitName : "?")}: {DescentName(kv.Value)}"); }
+                var names = new List<string>(); foreach (var pu in pending) names.Add(pu.unitName);
+                v.Status = $"<b>Votação</b> · {string.Join(" · ", parts)}" + (names.Count > 0 ? $"\nAguardando: {string.Join(", ", names)}" : "");
+            }
+            void Vote(PlacementSync.DescentChoice c) => ps.DescentVoteServerRpc(id, Layer, (int)c);
+            v.Descent.Add(new BattleHUD.InvButton { Label = "Recuar", On = myChoice == PlacementSync.DescentChoice.Retreat, Act = () => Vote(PlacementSync.DescentChoice.Retreat) });
+            if (!_restedThisLayer)
+                v.Descent.Add(new BattleHUD.InvButton { Label = $"Descansar ({DayNight.Name(next).ToLower()})", On = myChoice == PlacementSync.DescentChoice.Rest, Act = () => Vote(PlacementSync.DescentChoice.Rest) });
+            v.Descent.Add(new BattleHUD.InvButton { Label = $"Descer para a camada {Layer + 1}", On = myChoice == PlacementSync.DescentChoice.Descend, Act = () => Vote(PlacementSync.DescentChoice.Descend) });
+            _hud.ShowInventory(v);
         }
+
+        private static string DescentName(PlacementSync.DescentChoice c) =>
+            c == PlacementSync.DescentChoice.Descend ? "Descer" : c == PlacementSync.DescentChoice.Rest ? "Descansar" : c == PlacementSync.DescentChoice.Retreat ? "Recuar" : "—";
 
         // ── Descanso (2026-11-14): cada um soma os pontos de nível na ficha, na unidade e no perfil ──
         private bool _restedThisLayer;
@@ -1141,6 +1298,7 @@ namespace PangeaSkirmish
         {
             _restedThisLayer = true;
             _lootView = LootView.Closed;
+            _invVisible = false; _hud.HideInventory();
             _hud.Log($"<color=#227446>☾ Descanso.</color> Vida e Mana cheias, caídos de pé. Agora é {DayNight.Icon(DayNight.Current)} {DayNight.Name(DayNight.Current).ToLower()}.");
             _hud.RefreshUnitInfo();
             ShowRestMenu();
@@ -1188,24 +1346,11 @@ namespace PangeaSkirmish
                 opts.ToArray());
         }
 
+        /// <summary>2026-11-30: a escolha de descer fica no rodapé do inventário (votação do grupo).</summary>
         private void ShowDescentChoice()
         {
-            int t = DayNight.Current, next = (t + 1) % 3;
-            string text = $"Camada {Layer} vencida — {DayNight.Icon(t)} {DayNight.Name(t)}. Descer para a camada {Layer + 1}?";
-            if (RuntimeMultiplayerSession.IsHost && PlacementSync.Instance != null)
-            {
-                var opts = new List<(string, System.Action)>
-                {
-                    ($"Descer  <size=12>({(_restedThisLayer ? "descansados" : "cura 30%")})</size>", () => PlacementSync.Instance.HostDescend(Layer + 1)),
-                };
-                if (!_restedThisLayer)
-                    opts.Add(($"Descansar  <size=12>(cura tudo e somar pontos de nível; vira {DayNight.Name(next).ToLower()}{(next == DayNight.Night ? ": feras +30%" : next == DayNight.Dusk ? ": feras +15%" : "")})</size>",
-                              () => PlacementSync.Instance.HostRest(Layer)));
-                opts.Add(("Recuar", () => PlacementSync.Instance.HostRetreat(Layer)));
-                _hud.ShowChoice(text, opts.ToArray());
-            }
-            else
-                _hud.ShowChoice(text + "\nAguardando o anfitrião decidir...");
+            if (LocalPlayerUnit() != null && PlacementSync.Instance != null) { ShowInventory(); return; }
+            _hud.ShowChoice($"Camada {Layer} vencida. Aguardando o grupo decidir...");
         }
 
         /// <summary>Todas as máquinas: a próxima camada começa (unidades já preparadas e feras criadas).</summary>
@@ -1215,6 +1360,7 @@ namespace PangeaSkirmish
             _awaitingDescent = false;
             _lootView = LootView.Closed;
             _restedThisLayer = false;
+            _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
             _hud.HideReactionMenu();
             _hud.Log($"<color=#a4541a>▼ Camada {Layer}</color> — o Inferno está mais perto. {DayNight.Icon(DayNight.Current)} {DayNight.Name(DayNight.Current)}.");
             StartCoroutine(StartRound());
@@ -1224,6 +1370,7 @@ namespace PangeaSkirmish
         public void EndDescent(int layersCleared)
         {
             _awaitingDescent = false;
+            _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
             _hud.HideReactionMenu();
             GameOver($"Vitória! O grupo recuou depois de vencer {layersCleared} camada{(layersCleared > 1 ? "s" : "")}.");
         }
@@ -1416,32 +1563,57 @@ namespace PangeaSkirmish
         private float _tickStart;
 
         /// <summary>Último ponto da reta from→dest em que o corpo não entra mais de 1/3 (do menor) em ninguém.</summary>
-        private static Vector2Int LimitOverlap(Unit u, Vector2Int from, Vector2Int dest, List<(Unit u, Vector2Int a)> others)
+        /// <summary>
+        /// Contato de corpos na ação (2026-11-30): quanto um corpo pode entrar no outro depende do tamanho.
+        /// Mesmo tamanho: até 1/3. Menor entrando no maior: o limite encolhe na razão menor/maior (um Tiny
+        /// mal encosta num Medium). Maior entrando no menor: empurra o menor para fora, na direção da
+        /// andada, se houver espaço; sem espaço, para como antes. Empurrados vão em <paramref name="pushes"/>.
+        /// </summary>
+        private Vector2Int LimitOverlap(Unit u, Vector2Int from, Vector2Int dest, List<(Unit u, Vector2Int a)> others,
+                                        bool canPush, Dictionary<Unit, Vector2Int> pushes)
         {
             int fp = u.stats.Footprint;
-            bool Ok(Vector2Int p)
+            float Limit(int a, int b) => Mathf.Min(a, b) / 3f * (a < b ? (float)a / b : 1f);
+            bool Fits(Unit who, Vector2Int at, Vector2Int prev, List<(Unit u, Vector2Int a)> list)
             {
-                foreach (var (o, oa) in others)
+                int wfp = who.stats.Footprint;
+                foreach (var (o, oa) in list)
                 {
-                    if (o == u) continue;
+                    if (o == who) continue;
                     int ofp = o.stats.Footprint;
-                    float limit = Mathf.Min(fp, ofp) / 3f;
-                    float pen = GridManager.FootprintPenetration(p, fp, oa, ofp);
-                    if (pen > limit + 0.001f && pen > GridManager.FootprintPenetration(from, fp, oa, ofp) + 0.001f) return false;   // já começou mais dentro: só não pode piorar
+                    float pen = GridManager.FootprintPenetration(at, wfp, oa, ofp);
+                    if (pen > Limit(wfp, ofp) + 0.001f && pen > GridManager.FootprintPenetration(prev, wfp, oa, ofp) + 0.001f) return false;
                 }
                 return true;
             }
             var d = dest - from;
             int steps = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
+            var dir = new Vector2Int(System.Math.Sign(d.x), System.Math.Sign(d.y));
             var best = from;
             for (int i = 1; i <= steps; i++)
             {
                 var p = new Vector2Int(from.x + d.x * i / steps, from.y + d.y * i / steps);
-                if (!Ok(p)) break;
+                // O maior empurra quem é menor e está parado neste tick.
+                if (canPush)
+                    for (int k = 0; k < others.Count; k++)
+                    {
+                        var (o, oa) = others[k];
+                        if (o == u || o.stats.Footprint >= fp || !pushes.ContainsKey(o) && !_pushable.Contains(o)) continue;
+                        int ofp = o.stats.Footprint;
+                        if (!GridManager.FootprintsOverlap(p, fp, oa, ofp)) continue;
+                        var to = oa;
+                        for (int n = 0; n < fp + ofp && GridManager.FootprintsOverlap(p, fp, to, ofp); n++) to += dir;
+                        if (to == oa || !_grid.IsAnchorInBounds(to, ofp)) continue;
+                        var rest = new List<(Unit u, Vector2Int a)>(others); rest[k] = (o, to); rest.Add((u, p));
+                        if (!Fits(o, to, oa, rest)) continue;
+                        others[k] = (o, to); pushes[o] = to;
+                    }
+                if (!Fits(u, p, from, others)) break;
                 best = p;
             }
             return best;
         }
+        private readonly HashSet<Unit> _pushable = new HashSet<Unit>();
 
         private IEnumerator ResolveMovementSlot(List<(Unit u, Vector2Int dest, bool incr)> moves)
         {
@@ -1550,15 +1722,27 @@ namespace PangeaSkirmish
                 toMove.Sort((x, y) => UnitRegistry.GetId(x.u).CompareTo(UnitRegistry.GetId(y.u)));
                 var placed = new List<(Unit u, Vector2Int a)>();
                 foreach (var o in _units) if (!o.IsDead && !toMove.Exists(m => m.u == o)) placed.Add((o, o.anchor));
+                _pushable.Clear();
+                foreach (var (o, _) in placed) _pushable.Add(o);
+                var pushes = new Dictionary<Unit, Vector2Int>();
                 for (int i = 0; i < toMove.Count; i++)
                 {
                     var (u, dest, bonus) = toMove[i];
-                    var limited = LimitOverlap(u, u.anchor, dest, placed);
-                    if (limited != dest) _hud.LogAction($"<color=#6f6a5e>▣</color> {u.unitName} encosta e para (corpo não entra mais de 1/3 no outro)", u);
+                    var limited = LimitOverlap(u, u.anchor, dest, placed, true, pushes);
+                    if (limited != dest) _hud.LogAction($"<color=#6f6a5e>▣</color> {u.unitName} encosta e para", u);
                     toMove[i] = (u, limited, bonus);
                     placed.Add((u, limited));
                 }
                 toMove.RemoveAll(m => m.dest == m.u.anchor);
+                // Empurrão visível: o menor desliza junto com a andada do maior.
+                foreach (var kv in pushes)
+                {
+                    var pu = kv.Key; var from = pu.anchor;
+                    if (from == kv.Value || pu.IsDead) continue;
+                    pu.anchor = kv.Value; pu.plannedAnchor = kv.Value; pu.plannedBonusAnchor = kv.Value;
+                    _hud.LogAction($"<> {pu.unitName} empurrado", pu);
+                    StartCoroutine(SlidePushed(pu, from, null));
+                }
             }
 
             // 1) Movimentos normais, simultâneos
@@ -1749,6 +1933,7 @@ namespace PangeaSkirmish
                     AudioManager.I?.PlayAtPoint(AudioManager.I.sfxCritical, AttackAimPos(u, atk));
 
                 // ── Reações de quem está na forma do golpe (GDD-020 §8) ──
+                u.swingVertical = atk.Vertical;   // a forma sai na orientação planejada (R)
                 var atkEff = atk;
                 _reactionAttacker = u;
                 Vector2Int aimCell;
@@ -1763,9 +1948,8 @@ namespace PangeaSkirmish
                 var shapeCells = AttackResolver.CellsFor(u, aimCell);
 
                 // Tiro à distância perto de um inimigo corpo a corpo provoca o contra-ataque; se acertar, cancela o tiro.
-                bool rangedShot = false;
-                foreach (var (hitU, _, _) in inShape)
-                    if (GridManager.FootprintGap(u.anchor, u.stats.Footprint, hitU.anchor, hitU.stats.Footprint) > 1) { rangedShot = true; break; }
+                // 2026-11-30 (Marcus): só ARMA à distância provoca ao atirar; golpe corpo a corpo não (mesmo com alcance longo).
+                bool rangedShot = !CanCounterWith(u) && inShape.Count > 0;
                 if (rangedShot)
                 {
                     yield return Provoke(u, "atirou", null);
@@ -1789,7 +1973,8 @@ namespace PangeaSkirmish
                     var who = _lastReactor;
                     if (_lastApplied == ReactionKind.Intercept && who != null)
                     {
-                        yield return MoveToGuard(who, hitU);
+                        AttackResolver.GuardedFrom = hitU.anchor;
+                        yield return MoveToGuard(who, hitU, u);
                         yield return AfterReaction(who, ReactionKind.Intercept, u, null);
                     }
                     if (_interceptedBy != null)
@@ -1799,8 +1984,9 @@ namespace PangeaSkirmish
                         break;
                     }
                 }
+                // Interpor (2026-11-30): o protegido fica atrás do protetor — não defende nem esquiva.
                 foreach (var (hitU, _, _) in inShape)
-                    if (!hitU.IsDead && hitU.CanReact())
+                    if (hitU != guarded && !hitU.IsDead && hitU.CanReact())
                         yield return React(hitU, DefenseOptions(hitU, u), u, shapeCells);
                 if (guardUnit != null && !guardUnit.IsDead && guardUnit.CanReact())
                     yield return React(guardUnit, DefenseOptions(guardUnit, u), u, shapeCells);
@@ -1820,6 +2006,7 @@ namespace PangeaSkirmish
                 AttackResolver.AimLock = aimCell;
                 string log = AttackResolver.ResolveAttack(u, atkEff, _units, guardUnit, guarded);
                 AttackResolver.AimLock = null;
+                AttackResolver.GuardedFrom = null;
                 if (AttackResolver.Last.AbsorbedAll && !u.IsDead) u.staggered = true;
 
                 // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
@@ -1890,6 +2077,7 @@ namespace PangeaSkirmish
         // ── Golpe de oportunidade (GDD-020 §8) ──
         private readonly HashSet<Unit> _provokedThisTick = new HashSet<Unit>();
         private bool _lastCounterHit;
+        private Unit _pendingCounter;   // quem aceitou o golpe de oportunidade; Provoke resolve depois do Bloquear
 
         /// <summary>
         /// <paramref name="provoker"/> andou, reagiu ou começou a conjurar no alcance de inimigos.
@@ -1913,15 +2101,45 @@ namespace PangeaSkirmish
             }
             if (cands.Count == 0) yield break;
             cands.Sort((a, b) => a.stats.DEX != b.stats.DEX ? b.stats.DEX.CompareTo(a.stats.DEX) : UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
+            // 2026-11-30 (Marcus): só o inimigo de maior DEX recebe a janela (empate: menor id).
+            cands.RemoveRange(1, cands.Count - 1);
             _provokedThisTick.Add(provoker);
-            _hud.LogAction($"<color=#2456a8>↯</color> {provoker.unitName} {why} perto de {cands[0].unitName}{(cands.Count > 1 ? $" e mais {cands.Count - 1}" : "")}: oportunidade!", cands[0]);
+            _hud.LogAction($"<color=#2456a8>↯</color> {provoker.unitName} {why} perto de {cands[0].unitName}: oportunidade!", cands[0]);
             _lastCounterHit = false;
             var savedAttacker = _reactionAttacker;
             _reactionAttacker = provoker;
             var list = new List<(Unit, List<ReactionKind>)>();
             foreach (var c in cands) list.Add((c, new List<ReactionKind> { ReactionKind.CounterAttack }));
+            _pendingCounter = null;
             yield return AskReaction(list, provoker);
+            var striker = _pendingCounter; _pendingCounter = null;
+            if (striker != null && !striker.IsDead && !provoker.IsDead)
+            {
+                // 2026-11-30: o provocador pode Bloquear (esquivar não); o golpe sai com a forma da arma, dano cheio.
+                if (provoker.CanReact(ReactionKind.Block))
+                {
+                    _reactionAttacker = striker;
+                    yield return AskReaction(new List<(Unit, List<ReactionKind>)> { (provoker, new List<ReactionKind> { ReactionKind.Block }) }, striker);
+                }
+                // 2026-11-30: o golpe tem animação como um ataque normal — a forma acende, o dano sai no impacto.
+                var Ta = Tuning.Get();
+                var oppAim = AttackShape.Center(provoker.anchor, provoker.stats.Footprint);
+                var oppMarks = ActionFx.HoldMarks(_grid, AttackResolver.CellsFor(striker, oppAim), new Color(0.95f, 0.25f, 0.20f, 0.55f));
+                float swingStart = Time.time;
+                bool swinging = true;
+                StartCoroutine(RunThen(striker.PlayAttackAnim(provoker.transform.position), () => swinging = false));
+                float oppImpact = Mathf.Max(0f, Ta.attackAnimDuration * Ta.attackImpactAt);
+                while (Time.time - swingStart < oppImpact) yield return null;
+                yield return SlowBeat(Ta.attackImpactSlowMo);
+                string log = AttackResolver.ResolveOpportunityStrike(striker, provoker, _units);
+                _lastCounterHit = AttackResolver.Last.AnyHit;
+                if (log != null) { _hud.LogAction(log, striker); _hud.RefreshUnitInfo(); }
+                if (Ta.attackImpactPause > 0f) yield return new WaitForSecondsRealtime(Ta.attackImpactPause);
+                while (swinging && Time.time - swingStart < Ta.attackAnimDuration + 0.5f) yield return null;
+                ActionFx.ClearMarks(oppMarks);
+            }
             _reactionAttacker = savedAttacker;
+            // Acertou: corta SÓ a ação deste tick; o resto da fila segue.
             if (_lastCounterHit && !provoker.IsDead) provoker.counterInterrupted = true;
         }
 
@@ -1946,7 +2164,7 @@ namespace PangeaSkirmish
         {
             if (reactor == null || applied == ReactionKind.None || applied == ReactionKind.CounterAttack || applied == ReactionKind.HitAgain) yield break;
             // Quem provocou a reação (o atacante) já está golpeando: não pune a própria vítima no mesmo tick.
-            yield return Provoke(reactor, applied == ReactionKind.Dodge ? "esquivou" : "reagiu", null, trigger);
+            // 2026-11-30 (Marcus): reagir não provoca mais golpe de oportunidade.
             if (reactor.counterInterrupted)
             {
                 // O golpe cortou a reação: ela não acontece (a Stamina já foi).
@@ -2439,34 +2657,53 @@ namespace PangeaSkirmish
             foreach (var a in _units)
             {
                 if (a == target || a == attacker || a.IsDead || a.IsHostileTo(target) || !a.CanReact(ReactionKind.Intercept)) continue;
-                if (GuardSpot(a, target) == null) continue;
+                if (GuardPlan(a, target, attacker) == null) continue;
                 res.Add(a);
             }
             res.Sort((x, y) => x.currentHP != y.currentHP ? y.currentHP.CompareTo(x.currentHP) : UnitRegistry.GetId(x).CompareTo(UnitRegistry.GetId(y)));
             return res;
         }
 
-        /// <summary>Tile colado ao protegido que o protetor alcança com uma andada (o mais perto), ou null.</summary>
-        private Vector2Int? GuardSpot(Unit g, Unit target)
+        /// <summary>
+        /// Interpor (2026-11-30, Marcus): o protetor ocupa o lugar do protegido e o protegido recua para
+        /// longe do atacante o necessário para o protetor caber entre os dois (os corpos podem se sobrepor
+        /// numa linha). Devolve onde o protetor fica e para onde o protegido recua, ou null se não alcança.
+        /// </summary>
+        private (Vector2Int guardAt, Vector2Int targetTo)? GuardPlan(Unit g, Unit target, Unit attacker)
         {
             int fp = g.stats.Footprint, tfp = target.stats.Footprint;
-            if (GridManager.FootprintGap(g.anchor, fp, target.anchor, tfp) <= 1) return g.anchor;
-            var blockers = new List<Unit>();
-            foreach (var o in _units) if (o != g && !o.IsDead) blockers.Add(o);
-            Vector2Int? best = null; int bestD = int.MaxValue;
-            foreach (var a in _grid.GetReachableAnchors(g.anchor, g.EffectiveMoveStep, fp, blockers))
+            var guardAt = new Vector2Int(target.anchor.x + (tfp - fp) / 2, target.anchor.y + (tfp - fp) / 2);
+            if (guardAt != g.anchor)
             {
-                if (GridManager.FootprintGap(a, fp, target.anchor, tfp) > 1) continue;
-                int d = Mathf.Abs(a.x - g.anchor.x) + Mathf.Abs(a.y - g.anchor.y);
-                if (d < bestD || (d == bestD && best.HasValue && (a.y < best.Value.y || (a.y == best.Value.y && a.x < best.Value.x)))) { best = a; bestD = d; }
+                var blockers = new List<Unit>();
+                foreach (var o in _units) if (o != g && o != target && !o.IsDead) blockers.Add(o);
+                bool ok = false;
+                foreach (var c in _grid.GetReachableAnchors(g.anchor, g.EffectiveMoveStep, fp, blockers))
+                    if (c == guardAt) { ok = true; break; }
+                if (!ok) return null;
             }
-            return best;
+            var dir = attacker != null
+                ? AttackShape.Direction(AttackShape.Center(attacker.anchor, attacker.stats.Footprint), AttackShape.Center(target.anchor, tfp))
+                : Vector2Int.zero;
+            int r = Mathf.Max(0, (fp + tfp) / 2 - 1);
+            var to = target.anchor + dir * r;
+            while (r > 0 && !_grid.IsAnchorInBounds(to, tfp)) { r--; to = target.anchor + dir * r; }
+            return (guardAt, to);
         }
 
-        private IEnumerator MoveToGuard(Unit g, Unit target)
+        private IEnumerator MoveToGuard(Unit g, Unit target, Unit attacker)
         {
-            var spot = GuardSpot(g, target);
-            if (spot.HasValue && spot.Value != g.anchor) yield return g.MoveToDestination(spot.Value);
+            var plan = GuardPlan(g, target, attacker);
+            if (!plan.HasValue) yield break;
+            var (guardAt, to) = plan.Value;
+            // O protegido é empurrado para trás enquanto o protetor entra na frente (ao mesmo tempo).
+            if (to != target.anchor && !target.IsDead)
+            {
+                var from = target.anchor;
+                target.anchor = to; target.plannedAnchor = to; target.plannedBonusAnchor = to;
+                StartCoroutine(SlidePushed(target, from, null));
+            }
+            if (guardAt != g.anchor) yield return g.MoveToDestination(guardAt);
         }
 
         private ReactionKind AutoPickReaction(Unit reactor, List<ReactionKind> options)
@@ -2525,12 +2762,7 @@ namespace PangeaSkirmish
             switch (kind)
             {
                 case ReactionKind.CounterAttack:
-                    if (triggerTarget != null)
-                    {
-                        string log = AttackResolver.ResolveOpportunityStrike(reactor, triggerTarget, _units);
-                        _lastCounterHit = AttackResolver.Last.AnyHit;
-                        if (log != null) { _hud.LogAction(log, reactor); _hud.RefreshUnitInfo(); }
-                    }
+                    if (triggerTarget != null) _pendingCounter = reactor;   // o golpe sai em Provoke (depois do Bloquear)
                     break;
                 case ReactionKind.Dodge:
                     reactor.dodgeReactTiles = 1;   // marca a reação; quantos tiles sai é decidido no golpe (fração da AGI)

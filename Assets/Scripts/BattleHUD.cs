@@ -1136,6 +1136,7 @@ namespace PangeaSkirmish
                 var item = it;
                 var btn = new Button { name = "abtn-" + item.Id };
                 btn.AddToClassList("bh-abtn");
+                if (item.Id == "attack") btn.AddToClassList("bh-abtn--topbadge");   // etiqueta do giro centralizada em cima
                 var glyph = new Label(item.Glyph) { pickingMode = PickingMode.Ignore }; glyph.AddToClassList("bh-abtn-glyph");
                 var key = new Label(item.Key) { pickingMode = PickingMode.Ignore };     key.AddToClassList("bh-abtn-key");
                 var badge = new Label("") { pickingMode = PickingMode.Ignore };         badge.AddToClassList("bh-abtn-badge");
@@ -2087,6 +2088,7 @@ namespace PangeaSkirmish
                 case ActionType.Move:   return tiles > 0 ? $"→ Andar {tiles}" : bonus ? "→ Passo rápido" : "→ Andar";
                 case ActionType.Attack: return $"{(bonus ? "◆" : "⚔")}{(aimed ? "◎" : "")} {(bonus ? "Golpear" : "Atacar")}{on}";
                 case ActionType.Concentrate: return "✦ Concentrar";
+                case ActionType.UseItem: return "⬢ Poção";
                 default: return "… Esperar";
             }
         }
@@ -2170,6 +2172,7 @@ namespace PangeaSkirmish
                 case ActionType.Attack:      return "act_attack";
                 case ActionType.Concentrate: return "act_concentrate";
                 case ActionType.Breathe:     return "act_breathe";
+                case ActionType.UseItem:     return "act_concentrate";
                 case ActionType.Spell:       return sp != null ? SpellIcon(sp.PrimaryElement) : "act_spell";
                 default:                     return "act_wait";
             }
@@ -2567,6 +2570,208 @@ namespace PangeaSkirmish
         public void ShowChoice(string text, params (string label, System.Action onPick)[] options) => ShowChoiceTitled("ESCOLHA", text, options);
 
         /// <summary>Janela de escolha no canto inferior esquerdo, com título próprio (ex.: INCREMENTAR).</summary>
+        // ── Inventário do coop (2026-11-30): equipado · mochila/baú · detalhe · descida ──
+        public class InvItem { public string Name, Rarity, Slot; public Color RarityColor; }
+        public class InvButton { public string Label; public System.Action Act; public bool Enabled = true, On; }
+        public class InventoryView
+        {
+            public string Title, Sub, GridTitle, GridSub, DetailTitle, DetailRarity, DetailText, Status;
+            public Color DetailColor;
+            public List<(string slot, InvItem item, System.Action unequip)> Equipped = new List<(string, InvItem, System.Action)>();
+            public List<InvButton> Tabs = new List<InvButton>();
+            public List<InvItem> Grid = new List<InvItem>();
+            public int GridSize, Selected = -1;
+            public System.Action<int> Select;
+            public List<InvButton> Actions = new List<InvButton>();
+            public List<InvButton> Descent = new List<InvButton>();
+        }
+        private VisualElement _invPanel;
+
+        private static Button InvBtn(InvButton b, string cls)
+        {
+            var btn = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); b.Act?.Invoke(); }) { text = b.Label };
+            btn.AddToClassList("bh-inv-btn"); if (cls != null) btn.AddToClassList(cls);
+            if (b.On) btn.AddToClassList("bh-inv-btn--on");
+            btn.SetEnabled(b.Enabled);
+            return btn;
+        }
+        private static Label L2(string t, string cls, bool rich = false) { var l = new Label(t) { enableRichText = rich }; l.AddToClassList(cls); return l; }
+
+        public void ShowInventory(InventoryView v)
+        {
+            if (_invPanel == null)
+            {
+                _invPanel = new VisualElement { name = "inventory" };
+                _invPanel.AddToClassList("bh-inv");
+                (Root.Q<VisualElement>("root") ?? Root).Add(_invPanel);
+            }
+            _invPanel.Clear();
+            var head = new VisualElement(); head.AddToClassList("bh-inv-head");
+            head.Add(L2(v.Title, "bh-inv-title")); head.Add(L2(v.Sub, "bh-inv-muted", true));
+            _invPanel.Add(head);
+
+            var body = new VisualElement(); body.AddToClassList("bh-inv-body");
+            // Equipado
+            var eq = new VisualElement(); eq.AddToClassList("bh-inv-col"); eq.AddToClassList("bh-inv-col--eq");
+            eq.Add(L2("Equipado", "bh-inv-h2"));
+            foreach (var (slot, item, unequip) in v.Equipped)
+            {
+                var row = new VisualElement(); row.AddToClassList("bh-inv-slot");
+                if (item != null) row.style.borderLeftColor = row.style.borderRightColor = row.style.borderTopColor = row.style.borderBottomColor = item.RarityColor;
+                var txt = new VisualElement(); txt.style.flexGrow = 1;
+                txt.Add(L2(slot.ToUpperInvariant(), "bh-inv-muted"));
+                txt.Add(L2(item != null ? item.Name : "—", "bh-inv-name"));
+                row.Add(txt);
+                if (unequip != null) row.Add(InvBtn(new InvButton { Label = "Guardar", Act = unequip }, "bh-inv-btn--small"));
+                eq.Add(row);
+            }
+            body.Add(eq);
+
+            // Mochila / Baú
+            var mid = new VisualElement(); mid.AddToClassList("bh-inv-col"); mid.AddToClassList("bh-inv-col--grid");
+            var tabs = new VisualElement(); tabs.AddToClassList("bh-inv-tabs");
+            foreach (var t in v.Tabs) tabs.Add(InvBtn(t, "bh-inv-tab"));
+            mid.Add(tabs);
+            mid.Add(L2(v.GridSub, "bh-inv-muted"));
+            var grid = new VisualElement(); grid.AddToClassList("bh-inv-grid");
+            for (int i = 0; i < Mathf.Max(v.GridSize, v.Grid.Count); i++)
+            {
+                var cell = new Button(); cell.AddToClassList("bh-inv-cell");
+                if (i < v.Grid.Count)
+                {
+                    int idx = i; var it = v.Grid[i];
+                    cell.clicked += () => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); v.Select?.Invoke(idx); };
+                    cell.style.borderLeftColor = cell.style.borderRightColor = cell.style.borderTopColor = cell.style.borderBottomColor = it.RarityColor;
+                    if (i == v.Selected) cell.AddToClassList("bh-inv-cell--sel");
+                    var sw = new VisualElement(); sw.AddToClassList("bh-inv-swatch"); sw.style.backgroundColor = it.RarityColor; cell.Add(sw);
+                    cell.Add(L2(it.Name, "bh-inv-cellname"));
+                }
+                else { cell.AddToClassList("bh-inv-cell--empty"); cell.SetEnabled(false); }
+                grid.Add(cell);
+            }
+            mid.Add(grid);
+            body.Add(mid);
+
+            // Detalhe
+            var det = new VisualElement(); det.AddToClassList("bh-inv-col"); det.AddToClassList("bh-inv-col--det");
+            if (!string.IsNullOrEmpty(v.DetailTitle))
+            {
+                var rl = L2(v.DetailRarity, "bh-inv-rarity"); rl.style.color = v.DetailColor; det.Add(rl);
+                det.Add(L2(v.DetailTitle, "bh-inv-h2"));
+                det.Add(L2(v.DetailText, "bh-inv-text", true));
+                var acts = new VisualElement(); acts.AddToClassList("bh-inv-acts");
+                foreach (var a in v.Actions) acts.Add(InvBtn(a, a.On ? "bh-inv-btn--primary" : null));
+                det.Add(acts);
+            }
+            else det.Add(L2("Escolha um item para ver os detalhes e comparar com o que você usa.", "bh-inv-muted"));
+            body.Add(det);
+            _invPanel.Add(body);
+
+            // Descida
+            var foot = new VisualElement(); foot.AddToClassList("bh-inv-foot");
+            foot.Add(L2(v.Status, "bh-inv-status", true));
+            var fb = new VisualElement(); fb.AddToClassList("bh-inv-footbtns");
+            foreach (var d in v.Descent) fb.Add(InvBtn(d, "bh-inv-btn--descent"));
+            foot.Add(fb);
+            _invPanel.Add(foot);
+
+            _invPanel.style.display = DisplayStyle.Flex;
+            _invPanel.BringToFront();
+        }
+
+        public void HideInventory() { if (_invPanel != null) _invPanel.style.display = DisplayStyle.None; }
+
+        // ── Baú do grupo por votação (2026-11-30): cards lado a lado com Preciso / Quero / Passo ──
+        public class LootRollView
+        {
+            public string Name, Rarity, Slot, Details, Votes, Result;
+            public Color RarityColor;
+            public bool CanNeed, Done;
+            public LootVote Mine;
+            public System.Action<LootVote> Vote;
+        }
+        private VisualElement _lootPanel;
+        private Label _lootTimer;
+
+        public void ShowLootRolls(string title, string sub, List<LootRollView> rolls, System.Func<float> secondsLeft, System.Action onDone, string doneLabel)
+        {
+            if (_lootPanel == null)
+            {
+                _lootPanel = new VisualElement { name = "loot-rolls" };
+                _lootPanel.AddToClassList("bh-loot");
+                (Root.Q<VisualElement>("root") ?? Root).Add(_lootPanel);
+            }
+            _lootPanel.Clear();
+            var head = new VisualElement(); head.AddToClassList("bh-loot-head");
+            var tcol = new VisualElement();
+            var ttl = new Label(title); ttl.AddToClassList("bh-loot-title");
+            var st = new Label(sub); st.AddToClassList("bh-loot-sub");
+            tcol.Add(ttl); tcol.Add(st); head.Add(tcol);
+            _lootTimer = new Label(""); _lootTimer.AddToClassList("bh-loot-sub");
+            head.Add(_lootTimer);
+            _lootPanel.Add(head);
+
+            var grid = new VisualElement(); grid.AddToClassList("bh-loot-grid");
+            foreach (var r in rolls)
+            {
+                var card = new VisualElement(); card.AddToClassList("bh-loot-card");
+                card.style.borderTopColor = card.style.borderBottomColor = card.style.borderLeftColor = card.style.borderRightColor = r.RarityColor;
+                var top = new VisualElement(); top.AddToClassList("bh-loot-row");
+                var rar = new Label(r.Rarity.ToUpperInvariant()); rar.AddToClassList("bh-loot-rarity"); rar.style.color = r.RarityColor;
+                var slot = new Label(r.Slot); slot.AddToClassList("bh-loot-sub");
+                top.Add(rar); top.Add(slot); card.Add(top);
+                var nm = new Label(r.Name); nm.AddToClassList("bh-loot-name"); card.Add(nm);
+                var det = new Label(r.Details) { enableRichText = true }; det.AddToClassList("bh-loot-details"); card.Add(det);
+                if (r.Done)
+                {
+                    var res = new Label(r.Result) { enableRichText = true }; res.AddToClassList("bh-loot-result"); card.Add(res);
+                }
+                else
+                {
+                    var btns = new VisualElement(); btns.AddToClassList("bh-loot-btns");
+                    foreach (var (v, label) in new[] { (LootVote.Need, "Preciso"), (LootVote.Greed, "Quero"), (LootVote.Pass, "Passo") })
+                    {
+                        var vv = v; var act = r.Vote;
+                        var b = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); act?.Invoke(vv); }) { text = label };
+                        b.AddToClassList("pg-button"); b.AddToClassList("bh-loot-btn");
+                        if (r.Mine == v) b.AddToClassList("bh-loot-btn--on");
+                        if (v == LootVote.Need && !r.CanNeed) { b.SetEnabled(false); b.tooltip = "Você não pode equipar este item"; }
+                        btns.Add(b);
+                    }
+                    card.Add(btns);
+                }
+                var votes = new Label(r.Votes) { enableRichText = true }; votes.AddToClassList("bh-loot-sub"); card.Add(votes);
+                grid.Add(card);
+            }
+            _lootPanel.Add(grid);
+
+            var foot = new VisualElement(); foot.AddToClassList("bh-loot-head");
+            var rule = new Label("Preciso ganha de Quero. Empate: sorteio. Ninguém quis: vira moedas para cada um."); rule.AddToClassList("bh-loot-sub");
+            var done = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); onDone?.Invoke(); }) { text = doneLabel };
+            done.AddToClassList("pg-button"); done.AddToClassList("bh-loot-done");
+            foot.Add(rule); foot.Add(done);
+            _lootPanel.Add(foot);
+
+            _lootPanel.style.display = DisplayStyle.Flex;
+            _lootPanel.BringToFront();
+            if (secondsLeft != null)
+            {
+                void Tick()
+                {
+                    if (_lootTimer == null || _lootPanel.style.display == DisplayStyle.None) return;
+                    float s = Mathf.Max(0f, secondsLeft());
+                    _lootTimer.text = s > 0f ? $"Votação fecha em {Mathf.CeilToInt(s)}s" : "";
+                }
+                Tick();
+                _lootPanel.schedule.Execute(Tick).Every(250);
+            }
+        }
+
+        public void HideLootRolls()
+        {
+            if (_lootPanel != null) _lootPanel.style.display = DisplayStyle.None;
+        }
+
         public void ShowChoiceTitled(string title, string text, params (string label, System.Action onPick)[] options)
         {
             _reactionPick = null;
@@ -2645,7 +2850,7 @@ namespace PangeaSkirmish
                 case ReactionKind.Dodge:         return L($"anda até {RoundManager.DodgeMoveTiles(u)} tile{(RoundManager.DodgeMoveTiles(u) == 1 ? "" : "s")} para fora do golpe");
                 case ReactionKind.Block:         return L($"segura {RoundManager.BlockAmount(u)} de dano; se absorver tudo, desequilibra o atacante");
                 case ReactionKind.CounterAttack: return L("golpe da arma; se acertar, interrompe a ação dele");
-                case ReactionKind.Intercept:     return L("anda até o aliado, entra na frente e divide os tiles");
+                case ReactionKind.Intercept:     return L("fica entre o atacante e o aliado e leva o golpe; o aliado não defende nem esquiva");
                 case ReactionKind.HitAgain:      return L($"refaz o golpe onde você mirar: não erra, +{(T.freeAimDamageMult - 1f) * 100:0}% de dano (mira livre)");
                 default:                         return baseText;
             }

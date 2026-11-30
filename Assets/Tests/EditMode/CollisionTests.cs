@@ -205,7 +205,7 @@ public class CollisionTests
         Assert.AreEqual(SizeCategory.Small, UnitSize.Category(6));
         Assert.AreEqual(SizeCategory.Large, UnitSize.Category(12));
         Assert.AreEqual(SizeCategory.Gargantuan, UnitSize.Category(18));
-        Assert.AreEqual(1, UnitSize.Of(AttributeStats.DefaultFootprint).reach);
+        Assert.AreEqual(3, UnitSize.Of(AttributeStats.DefaultFootprint).reach);
     }
 
     // ── Formas das armas na escala 9×9 (decididas em 2026-11-29) ──
@@ -226,13 +226,14 @@ public class CollisionTests
         Assert.AreEqual(tiles, AttackShape.CenteredTiles(WeaponCatalog.Get(id)), id);
     }
 
-    [TestCase("WoodenStaff")]
-    [TestCase("ShortBow")]
-    [TestCase("LongBow")]
-    [TestCase("Scepter")]
-    public void RangedWeapons_RangeTimesThree(string id)
+    // Alcances atuais do GameTuning (2026-11-30).
+    [TestCase("WoodenStaff", 20)]
+    [TestCase("ShortBow", 21)]
+    [TestCase("LongBow", 25)]
+    [TestCase("Scepter", 20)]
+    public void RangedWeapons_Range(string id, int range)
     {
-        Assert.AreEqual(12, WeaponCatalog.Get(id).range, id);
+        Assert.AreEqual(range, WeaponCatalog.Get(id).range, id);
     }
 
     [TestCase("Hatchet")]

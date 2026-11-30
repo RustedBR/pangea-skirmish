@@ -99,7 +99,7 @@ namespace PangeaSkirmish
 
         /// <summary>Arma de duas mãos (arcos, cajados, machado grande).</summary>
         public static bool IsTwoHanded(WeaponDef w) => w != null && TwoHandedIds.Contains(w.id);
-        public static bool IsTwoHanded(string weaponId) => TwoHandedIds.Contains(weaponId ?? "");
+        public static bool IsTwoHanded(string weaponId) => TwoHandedIds.Contains(WeaponCatalog.BaseId(weaponId) ?? "");
 
         /// <summary>Peso de uma arma: 2 mãos pesa 2, 1 mão pesa 1.</summary>
         public static int WeaponWeight(WeaponDef w) => w == null ? 0 : IsTwoHanded(w) ? 2 : 1;

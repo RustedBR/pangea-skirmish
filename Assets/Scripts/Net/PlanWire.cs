@@ -18,6 +18,7 @@ namespace PangeaSkirmish
         public uint targetUnitId;
         public int  targetTileX;
         public int  targetTileY;
+        public bool vertical;
     }
 
     [Serializable]
@@ -71,6 +72,7 @@ namespace PangeaSkirmish
         public List<AttackWire>    attacks  = new List<AttackWire>();
         public List<SpellWire>     spells   = new List<SpellWire>();
         public List<ScheduledWire> sequence = new List<ScheduledWire>();
+        public List<string>        items    = new List<string>();   // poções planejadas (UseItem)
 
         // ---- Conversores -------------------------------------------------------
 
@@ -106,9 +108,11 @@ namespace PangeaSkirmish
                     targetUnitId = atk.TargetUnit != null ? UnitRegistry.GetId(atk.TargetUnit) : 0u,
                     targetTileX  = atk.TargetTile.x,
                     targetTileY  = atk.TargetTile.y,
+                    vertical     = atk.Vertical,
                 });
             }
 
+            w.items.AddRange(u.plannedItems);
             foreach (var sp in u.plannedSpells)
             {
                 w.spells.Add(new SpellWire
@@ -175,10 +179,13 @@ namespace PangeaSkirmish
                     Mode       = (AttackMode)aw.mode,
                     TargetUnit = target,
                     TargetTile = new Vector2Int(aw.targetTileX, aw.targetTileY),
+                    Vertical   = aw.vertical,
                 });
             }
 
             u.plannedSpells.Clear();
+            u.plannedItems.Clear();
+            if (w.items != null) u.plannedItems.AddRange(w.items);
             if (w.spells != null)
                 foreach (var sw in w.spells)
                     u.plannedSpells.Add(new PlannedSpell

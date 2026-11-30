@@ -168,9 +168,26 @@ namespace PangeaSkirmish
             return (t != null && t.weapons != null && t.weapons.Length > 0) ? t.weapons : _fallback;
         }
 
+        // Armas com raridade (2026-11-30, Marcus): "IronSword@1" = Rara (+1 alcance, +2 dano), "@2" = Épica (+2, +4).
+        private static readonly Dictionary<string, WeaponDef> _rare = new Dictionary<string, WeaponDef>();
+        public static string BaseId(string id) { if (id == null) return null; int at = id.IndexOf('@'); return at < 0 ? id : id.Substring(0, at); }
+        public static int RarityOf(string id) { if (id == null) return 0; int at = id.IndexOf('@'); return at < 0 ? 0 : (int.TryParse(id.Substring(at + 1), out int r) ? Mathf.Clamp(r, 0, 2) : 0); }
+
         public static WeaponDef Get(string id) // null se id vazio/"none"; senão acha por id (fallback null)
         {
             if (string.IsNullOrEmpty(id) || id == "none") return null;
+            int rar = RarityOf(id);
+            if (rar > 0)
+            {
+                if (_rare.TryGetValue(id, out var cached)) return cached;
+                var b = Get(BaseId(id));
+                if (b == null) return null;
+                var w = (WeaponDef)b.MemberwiseCloneShallow();
+                w.range = b.range + rar; w.damage = b.damage + 2 * rar;
+                w.displayName = b.displayName + (rar == 2 ? " Épica" : " Rara");
+                _rare[id] = w;
+                return w;
+            }
             var weapons = All();
             foreach (var w in weapons) if (w.id == id) return w;
             if (id == "Claws" || id == "ClawsLarge") return BeastClaws(id == "ClawsLarge");

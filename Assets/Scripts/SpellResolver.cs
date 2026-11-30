@@ -333,7 +333,21 @@ namespace PangeaSkirmish
                 case SpellEffect.Teleport:
                 {
                     var dest = ps.TargetTile;
-                    if (!FreeFor(caster, dest, all, grid, field)) { log.Add($"{head}: <color=#6f6a5e>tile ocupado</color>"); return log; }
+                    if (!FreeFor(caster, dest, all, grid, field))
+                    {
+                        // 2026-11-30: como o Salto — ponto ocupado reaparece no livre mais perto, dentro do alcance.
+                        int fpT = caster.stats.Footprint, reachT = Reach(caster, s); bool foundT = false;
+                        for (int r = 1; r <= 24 && !foundT; r++)
+                        for (int dy = -r; dy <= r && !foundT; dy++)
+                        for (int dx = -r; dx <= r && !foundT; dx++)
+                        {
+                            if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue;
+                            var c = ps.TargetTile + new Vector2Int(dx, dy);
+                            if (GridManager.FootprintGap(caster.anchor, fpT, c, fpT) > reachT || !FreeFor(caster, c, all, grid, field)) continue;
+                            dest = c; foundT = true;
+                        }
+                        if (!foundT) { log.Add($"{head}: <color=#6f6a5e>sem espaço para reaparecer</color>"); return log; }
+                    }
                     caster.TeleportTo(dest);
                     log.Add($"{head}: some e reaparece, sem ataque de oportunidade");
                     return log;
