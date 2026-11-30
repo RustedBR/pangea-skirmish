@@ -52,6 +52,8 @@ namespace PangeaSkirmish
         private float _pauseUsed;   // segundos de relógio pausados neste ponto de decisão
         /// <summary>Tick global da batalha (GDD-014). Status/tiles/reações renovam a cada ticksPerRound.</summary>
         private int _globalTick;
+        /// <summary>Tick global atual (marcas da barra de ticks). Igual em toda máquina do lockstep.</summary>
+        public static int CurrentGlobalTick { get; private set; }
 
         // ---- Coop: Descida ao Inferno (GDD-015 §3) ----
         /// <summary>Camada atual da descida (1 = superfície).</summary>
@@ -847,19 +849,19 @@ namespace PangeaSkirmish
                 yield return AdvanceGlobalTick();
                 foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);
 
-                // Interrupção (GDD-019 §9.3): a conjuração Elemental sai da fila com o resto dela,
-                // a Mana já foi gasta, e a unidade decide no tick seguinte (fecha o segmento).
+                // Interrupção (GDD-019 §9.3; 2026-11-30): corta SÓ a ação atingida. O que faltava dela vira tempo
+                // perdido e o resto da fila segue no lugar. A Mana da magia já foi gasta.
                 bool interrupted = false;
                 foreach (var u in _units)
                 {
-                    // Golpe de oportunidade que acertou ou bloqueio que absorveu tudo: perde o resto da fila.
+                    // Golpe de oportunidade que acertou ou bloqueio que absorveu tudo: perde a ação atual.
                     if (u.counterInterrupted || u.staggered)
                     {
                         if (!u.IsDead && u.queue.Count > 0)
                         {
-                            _hud.LogAction($"<color=#a82c2c>✕</color> {u.unitName}: {(u.staggered ? "desequilibrado pelo bloqueio" : "interrompido pelo golpe de oportunidade")} — perde o resto da fila", u);
+                            _hud.LogAction($"<color=#a82c2c>✕</color> {u.unitName}: {(u.staggered ? "desequilibrado pelo bloqueio" : "interrompido pelo golpe de oportunidade")} — perde a ação atual", u);
                             BattleFeedback.Status(u, u.staggered ? "Desequilibrado" : "Interrompido", new Color(1f, 0.48f, 0.42f));
-                            u.queue.Clear();
+                            CutCurrentAction(u);
                             interrupted = true;
                         }
                         _waitingAttacks.RemoveAll(w => w.u == u);   // ataque à espera também se perde
@@ -871,7 +873,7 @@ namespace PangeaSkirmish
                     string nm = q.Spell.Def != null ? q.Spell.Def.displayName : q.Spell.SpellId;
                     _hud.LogAction($"<color=#a82c2c>✕</color> {u.unitName}: <b>{nm}</b> interrompida ({q.DamageTaken} ≥ {SpellResolver.InterruptThreshold(u)}). Mana gasta.", u);
                     BattleFeedback.Interrupted(u, q.DamageTaken, SpellResolver.InterruptThreshold(u));
-                    u.queue.Clear();
+                    CutCurrentAction(u);
                     interrupted = true;
                 }
                 // Ataque à espera (2026-11-29): planejado no round, sai no fim do primeiro tick em que o alvo está no alcance.
@@ -1337,6 +1339,7 @@ namespace PangeaSkirmish
         private IEnumerator AdvanceGlobalTick()
         {
             _globalTick++;
+            CurrentGlobalTick = _globalTick;
             int per = Mathf.Max(1, Tuning.Get().ticksPerRound);
             if (_globalTick % per != 0) yield break;
             foreach (var u in _units)
@@ -2473,6 +2476,22 @@ namespace PangeaSkirmish
             if (options.Contains(ReactionKind.Dodge) && options.Contains(ReactionKind.Block))
                 return reactor.stats.AGI >= reactor.stats.VIT ? ReactionKind.Dodge : ReactionKind.Block;
             return options[0];
+        }
+
+        /// <summary>
+        /// Interrupção (2026-11-30): tira só a ação atual. O que faltava dela vira "tempo perdido" (espera marcada),
+        /// assim o resto da fila fica no mesmo lugar. Se a ação cortada era um passo, as andadas seguidas dela
+        /// também se perdem: o destino delas contava com esse passo. Determinístico (só o estado da fila).
+        /// </summary>
+        private static void CutCurrentAction(Unit u)
+        {
+            if (u.queue.Count == 0) return;
+            var cut = u.queue[0];
+            int lost = cut.Remaining;
+            u.queue.RemoveAt(0);
+            if (cut.Type == ActionType.Move)
+                while (u.queue.Count > 0 && u.queue[0].Type == ActionType.Move) { lost += u.queue[0].Remaining; u.queue.RemoveAt(0); }
+            if (lost > 0) u.queue.Insert(0, new QueuedAction { Type = ActionType.Wait, Duration = lost, IsLost = true });
         }
 
         /// <summary>Aplica o efeito da reação escolhida e consome o recurso.</summary>
