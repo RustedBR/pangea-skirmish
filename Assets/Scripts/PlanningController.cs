@@ -41,6 +41,10 @@ namespace PangeaSkirmish
         /// <summary>Há uma ação escolhida esperando o alvo? O ✓ do celular só aparece nesse caso.</summary>
         public static bool ArmedForTouch { get; private set; }
         /// <summary>Jogador no meio de montar a jogada (intenção armada ou prévia na tela): o relógio de decisão pausa.</summary>
+        /// <summary>Planejamento aberto (Sandbox: o Esc fora dele é do menu da sala).</summary>
+        public bool IsActive => _active;
+        /// <summary>Quadro em que o planejamento já usou o Esc (o menu da Sandbox não abre junto).</summary>
+        public int BackHandledFrame { get; private set; } = -1;
         public bool IsEngaged => _active && _controlled != null &&
             (_controlled.actionSequence.Count > 0 || _mode != PlanMode.Idle);
 
@@ -133,6 +137,7 @@ namespace PangeaSkirmish
 
         public void End()
         {
+            FlushPendingWall();   // confirmar sem Esc não perde a Muralha que estava sendo montada (2026-11-30)
             ArmedForTouch = false;
             ClearProjection();
             _active = false;
@@ -1074,6 +1079,7 @@ namespace PangeaSkirmish
                 if (kb.backspaceKey.wasPressedThisFrame && _controlled.actionSequence.Count > 0 && TutorialHud.AllowsRound("undo")) { OnUndoClick(); return true; }
                 bool confirmKey = kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame
                                || kb.spaceKey.wasPressedThisFrame;
+                if (confirmKey) FlushPendingWall();
                 if (confirmKey && _controlled.actionSequence.Count > 0 && TutorialHud.AllowsRound("confirm")) { OnConfirmRequested?.Invoke(); return true; }
             }
 
@@ -1226,16 +1232,34 @@ namespace PangeaSkirmish
             int fp = _controlled.stats.Footprint, reach = SpellResolver.Reach(_controlled, s);
             if (GridManager.FootprintGap(_controlled.plannedAnchor, fp, cell, 2) > reach)
             { _hud.ShowPlanNote($"{s.displayName}: fora de alcance ({reach} células)."); return; }
-            foreach (var p in _wallPieces)
-                if (GridManager.FootprintsOverlap(p, 2, cell, 2)) { _hud.ShowPlanNote($"{s.displayName}: já tem um bloco aí."); return; }
+            // 2026-11-30: blocos podem ser empilhados — clicar de novo no mesmo lugar sobe mais um andar
+            // (muralha mais curta e mais alta).
+            int stack = 1;
+            foreach (var p in _wallPieces) if (p == cell) stack++;
             _wallPieces.Add(cell);
-            _wallMarks.AddRange(ActionFx.HoldMarks(_grid, SpellResolver.CellsOfPieces(new List<Vector2Int> { cell }), new Color(0.72f, 0.58f, 0.36f, 0.75f)));
+            var tint = Color.Lerp(new Color(0.72f, 0.58f, 0.36f, 0.75f), new Color(0.45f, 0.30f, 0.15f, 0.9f), Mathf.Clamp01((stack - 1) / 3f));
+            _wallMarks.AddRange(ActionFx.HoldMarks(_grid, SpellResolver.CellsOfPieces(new List<Vector2Int> { cell }), tint));
             int max = SpellResolver.WallPieces(_controlled);
-            _hud.ShowPlanNote($"{s.displayName}: bloco {_wallPieces.Count}/{max}" + (_wallPieces.Count < max ? " — clique o próximo ou Esc para terminar." : "."));
+            string alt = stack > 1 ? $" (empilhado: {stack} andares, altura {stack * SpellResolver.WallHeight(_controlled)})" : "";
+            _hud.ShowPlanNote($"{s.displayName}: bloco {_wallPieces.Count}/{max}{alt}" + (_wallPieces.Count < max ? " — clique o próximo (no mesmo lugar empilha) ou Esc para terminar." : "."));
             if (_wallPieces.Count >= max) FinishWall();
         }
 
+        private bool _finishingWall;
+        private void FlushPendingWall()
+        {
+            if (_finishingWall || _wallPieces.Count == 0 || _pendingSpell == null) return;
+            FinishWall();
+        }
+
         private void FinishWall()
+        {
+            if (_finishingWall) return;
+            _finishingWall = true;
+            try { FinishWallCore(); } finally { _finishingWall = false; }
+        }
+
+        private void FinishWallCore()
         {
             var s = _pendingSpell;
             ActionFx.ClearMarks(_wallMarks);
@@ -1517,6 +1541,8 @@ namespace PangeaSkirmish
 
         private void SetMode(PlanMode mode)
         {
+            // Saiu da mira da Muralha por qualquer caminho (outra ação, confirmar): os blocos escolhidos entram no plano.
+            if (_mode == PlanMode.SpellTilePicking && mode != PlanMode.SpellTilePicking) FlushPendingWall();
             // Ao sair da mira de unidade (cancelar, confirmar ou trocar de modo),
             // limpa o realce vermelho da unidade que estava sob o cursor.
             if (mode != PlanMode.AttackUnitPicking && _lastTargetedUnit != null)
@@ -1574,6 +1600,9 @@ namespace PangeaSkirmish
             // Celular (2026-11-15): com ação armada, o toque no alvo mostra a prévia e o ✓ confirma.
             ArmedForTouch = _active && _mode != PlanMode.Idle;
             if (!_active || !PointerInput.Available) return;
+            // Sandbox: com o menu da sala aberto, o mapa não recebe nada.
+            if (SandboxLauncher.MenuOpen) return;
+            if (PointerInput.BackThisFrame && (IsPicking || _retargetIdx >= 0)) BackHandledFrame = Time.frameCount;
 
             // ESC: cancela a troca de destino; senão volta no menu (quando não está em nenhum modo de picking)
             if (_retargetIdx >= 0 && PointerInput.BackThisFrame)
@@ -1587,7 +1616,8 @@ namespace PangeaSkirmish
             if (_mode == PlanMode.Idle && PointerInput.BackThisFrame)
             {
                 // Esc (2026-11-15): sem nada armado, desfaz a última ação; plano vazio, alterna o que a HUD mostra.
-                if (_hud.CloseOpenPopup()) return;
+                if (_hud.CloseOpenPopup()) { BackHandledFrame = Time.frameCount; return; }
+                if (SandboxLauncher.Active) return;   // Sandbox: o Esc sem nada armado abre o menu da sala (SandboxController)
                 if (_controlled.actionSequence.Count > 0) OnUndoClick(); else _hud.GoBack();
                 return;
             }
@@ -1946,6 +1976,7 @@ namespace PangeaSkirmish
             HideCursorGhost();
             _cursorShapeKey = key;
             var col = ElementInfo.Color(_pendingSpell.PrimaryElement); col.a = 0.75f;
+            // Muralha: a prévia é o bloco 2×2 que vai subir, no mesmo lugar do clique (antes usava o corpo do conjurador).
             foreach (var c in SpellResolver.PreviewCells(_controlled, sp))
                 if (_grid.IsAnchorInBounds(c, 1)) _cursorShapeGhosts.Add(CreateCellGhost(c, col));
         }
