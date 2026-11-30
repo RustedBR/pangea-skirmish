@@ -714,6 +714,7 @@ namespace PangeaSkirmish
             _footprintShadow = shadowGo.AddComponent<SpriteRenderer>();
             _footprintShadow.sprite = BuildFootprintShadowSprite();
             _footprintShadow.color = new Color(0f, 0f, 0f, 0.38f);
+            _footprintShadow.enabled = false;   // 2026-11-30: a borda preta sob os personagens saiu (pedido do Marcus)
 
             var spriteGo = new GameObject("Sprite");
             spriteGo.transform.SetParent(transform, false);
