@@ -113,7 +113,7 @@ namespace PangeaSkirmish
             _back = Make("← Voltar", "mobile-back", () => PointerInput.RequestBack());
             // Posições e tamanhos em % da tela (2026-11-14).
             _back.style.left = Length.Percent(1); _back.style.top = Length.Percent(2); _back.style.width = Length.Percent(11);
-            _full = Make("Tela cheia", "mobile-full", () => Screen.fullScreen = true);   // "⛶" não existe na fonte do WebGL: botão vazio
+            _full = Make("Tela cheia", "mobile-full", () => WebBridge.RequestFullscreen());   // "⛶" não existe na fonte do WebGL: botão vazio
             _full.style.left = Length.Percent(12.5f); _full.style.top = Length.Percent(2); _full.style.width = Length.Percent(11);
             _confirm = Make("✓ Confirmar", "mobile-confirm", () => PointerInput.RequestConfirm());
             _confirm.AddToClassList("pg-button--primary");
@@ -150,7 +150,7 @@ namespace PangeaSkirmish
             // Voltar só quando a tela não tem como voltar sozinha (Voltar, Fechar, Cancelar, Desfazer, Sair).
             if (Time.frameCount % 10 == 0 || _screenHasBack == null) _screenHasBack = ScreenHasOwnBack();
             Show(_back, !portrait && _screenHasBack == false);
-            Show(_full, !portrait && !Screen.fullScreen);
+            Show(_full, !portrait && !WebBridge.IsFullscreen);
             // ✓ só no planejamento, com ação escolhida e o alvo tocado (prévia na tela) — 2026-11-15.
             Show(_confirm, !portrait && PlanningController.ArmedForTouch && PointerInput.HasPendingTap);
 
@@ -193,10 +193,10 @@ namespace PangeaSkirmish
         private void Update()
         {
             // 1º toque pede tela cheia (o navegador só aceita a partir de um gesto do usuário).
-            if (!_askedFullscreen && PointerInput.IsTouch && !Screen.fullScreen)
+            if (!_askedFullscreen && PointerInput.IsTouch && !WebBridge.IsFullscreen)
             {
                 _askedFullscreen = true;
-                Screen.fullScreen = true;
+                WebBridge.RequestFullscreen();
             }
             Refresh();
         }

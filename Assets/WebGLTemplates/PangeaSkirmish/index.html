@@ -99,7 +99,9 @@
         }).then((unityInstance) => {
           document.querySelector("#unity-loading-bar").style.display = "none";
           document.querySelector("#unity-fullscreen-button").onclick = () => {
-            unityInstance.SetFullscreen(1);
+            // Página inteira, não só o canvas: senão o teclado do celular não abre.
+            var el = document.documentElement;
+            (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
           };
         }).catch((message) => {
           alert(message);
