@@ -50,6 +50,21 @@ jobs:
           restore-keys: |
             Library-WebGL-
 
+      # Memória (2026-11-30): o runner tem ~16 GB e o Unity era morto por falta de memória
+      # ("Killed", código 137) ao carregar os scripts. Liberamos disco e criamos 12 GB de swap
+      # no host; o container ganha um limite acima da RAM para poder usar esse swap.
+      - name: Free disk and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile /swapfile || true
+          sudo fallocate -l 12G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+          df -h /
+
       # Unity Editor num container. buildMethod = seu método headless (Assets/Editor/BuildWebGL.cs),
       # que já aplica a config canônica (IL2CPP, stripping Medium, Brotli + fallback,
       # exceptionSupport None) e gera em Build/WebGL/.
@@ -63,8 +78,8 @@ jobs:
           unityVersion: 6000.6.6f1
           targetPlatform: WebGL
           buildMethod: BuildWebGL.Build
-          # Se o build IL2CPP estourar memória, descomente e aumente:
-          # dockerMemoryLimit: 15500m
+          # Acima da RAM física para o container usar o swap criado acima.
+          dockerMemoryLimit: 26g
 
       # Publica na gh-pages. O script injeta o project_id UGS, arruma os URLs do index.html,
       # guarda dos 100MB/arquivo e publica como commit órfão (gh-pages sempre 1 commit).
