@@ -810,6 +810,7 @@ namespace PangeaSkirmish
 
             _grid.HighlightAnchors(_reachable, (_controlled.stats.Footprint - 1) / 2);
             EnsureCursorGhost();
+            SetCursorGhostColor(Tuning.Get().cursorGhostColor);   // a mira de magia anterior deixava o fantasma na cor dela
             SetMode(PlanMode.MovePicking);
         }
 
@@ -1554,6 +1555,7 @@ namespace PangeaSkirmish
             _mode = mode;
             if (mode == PlanMode.Idle)
             {
+                SetCursorGhostColor(Tuning.Get().cursorGhostColor);
                 _grid.ClearHighlight();  // limpa o tint de picking (movimento/tile)
                 ShowSelfAttackRange();   // range como overlay de ghost (não tinge o tile)
                 _hud.HidePrompt();
@@ -1684,6 +1686,26 @@ namespace PangeaSkirmish
                         CommitAttackTile(cell.Value);
                 }
                 else { HideCursorGhost(); ClearCursorShape(); }
+            }
+            else if (_mode == PlanMode.SpellTilePicking && _pendingSpell != null && _pendingSpell.effect == SpellEffect.Barrier)
+            {
+                // Muralha (2026-11-30): o bloco 2×2 nasce na célula sob o mouse. A mira normal centraliza pelo corpo
+                // de quem conjura, e com um corpo grande o bloco saía tiles acima/à esquerda do cursor.
+                var cell = HitCell();
+                bool ok = cell.HasValue && _grid.IsAnchorInBounds(cell.Value, 2) &&
+                          GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, cell.Value, 2)
+                              <= SpellResolver.Reach(_controlled, _pendingSpell);
+                if (ok)
+                {
+                    ShowSpellCursorCells(cell.Value, null);
+                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI()) AddWallPiece(cell.Value);
+                }
+                else
+                {
+                    HideCursorGhost(); ClearCursorShape();
+                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI())
+                        _hud.ShowPlanNote($"{_pendingSpell.displayName}: fora de alcance ({SpellResolver.Reach(_controlled, _pendingSpell)} células a partir de onde você vai estar). Esc termina.");
+                }
             }
             else if (_mode == PlanMode.SpellTilePicking)
             {
