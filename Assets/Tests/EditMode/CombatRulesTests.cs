@@ -10,30 +10,33 @@ public class CombatRulesTests
 
     // ── Dano ──
     [Test]
-    public void Melee_ScalesWithStr_At6PercentPerPoint()
+    public void Melee_ScalesWithStr_1To1()
     {
         var st = TestKit.Stats(str: 10, dex: 0);
         WeaponDef.ApplyTo(st, WeaponCatalog.Get("IronSword"), _t);
         Assert.IsTrue(st.strScalesDamage);
-        Assert.AreEqual(0.06f, _t.statFormulas.dmgPctPerAttr, 1e-4f, "STR: 6% por ponto");
-        Assert.AreEqual(WeaponCatalog.Get("IronSword").damage * (1f + 10 * 0.06f), st.DamagePerTile, 0.05f);   // os 80% de 1 mão entram em Equipment.ApplyTo
+        Assert.AreEqual(1f, _t.statFormulas.dmgPctPerAttr, 1e-4f, "GDD-028 1:1: STR 1 ponto = +1 dano/tile (sem fração)");
+        // 2026-11-29: o golpe CHEIO (forma inteira no alvo) vale arma + STR; o valor por tile é ele ÷ células da forma.
+        Assert.AreEqual(WeaponCatalog.Get("IronSword").damage + 10, st.PhysicalDamage);
+        Assert.AreEqual((WeaponCatalog.Get("IronSword").damage + 10f) / st.ShapeCells, st.DamagePerTile, 0.01f);
     }
 
     [Test]
-    public void Ranged_ScalesWithDex_At2PercentPerPoint()
+    public void Ranged_ScalesWithDex_1To1()
     {
         var st = TestKit.Stats(str: 0, dex: 10);
         WeaponDef.ApplyTo(st, WeaponCatalog.Get("LongBow"), _t);
         Assert.IsTrue(st.dexScalesDamage);
-        Assert.AreEqual(0.02f, _t.statFormulas.dexDmgPctPerAttr, 1e-4f, "DEX à distância: 2% por ponto (STR segue 6%)");
-        Assert.AreEqual(WeaponCatalog.Get("LongBow").damage * (1f + 10 * 0.02f), st.DamagePerTile, 0.05f);
+        Assert.AreEqual(1f, _t.statFormulas.dexDmgPctPerAttr, 1e-4f, "GDD-028 1:1: DEX 1 ponto = +1 dano/tile (sem fração)");
+        Assert.AreEqual(WeaponCatalog.Get("LongBow").damage + 10, st.PhysicalDamage);
+        Assert.AreEqual((WeaponCatalog.Get("LongBow").damage + 10f) / st.ShapeCells, st.DamagePerTile, 0.01f);
     }
 
     [Test]
-    public void OneHandedWeapon_Deals80Percent()
+    public void Weapons_1To1_NoHandPenalty()
     {
-        Assert.AreEqual(0.8f, _t.oneHandDamageMult, 1e-4f);
-        Assert.AreEqual(0.5f, _t.offhandDamageMult, 1e-4f);
+        Assert.AreEqual(1f, _t.oneHandDamageMult, 1e-4f, "GDD-028: arma de uma mão sem penalidade");
+        Assert.AreEqual(1f, _t.offhandDamageMult, 1e-4f, "GDD-028: mão esquerda sem penalidade");
     }
 
     [Test]
@@ -64,16 +67,16 @@ public class CombatRulesTests
         Assert.AreEqual(2, Unit.ReactionCost(ReactionKind.Dodge), "esquivar");
         Assert.AreEqual(1, Unit.ReactionCost(ReactionKind.Block), "bloquear");
         Assert.AreEqual(3, Unit.ReactionCost(ReactionKind.CounterAttack), "contra-atacar");
-        Assert.AreEqual(1, Unit.ReactionCost(ReactionKind.TrueAim), "olho certeiro");
-        Assert.AreEqual(0.6f, _t.aooDamageMult, 1e-4f, "contra-ataque com 60% do dano");
+        Assert.AreEqual(1, Unit.ReactionCost(ReactionKind.HitAgain), "olho certeiro");
+        Assert.AreEqual(1f, _t.aooDamageMult, 1e-4f, "GDD-028: contra-ataque com 100% do dano");
         Assert.AreEqual(0.60f, _t.trueAimCritBonus, 1e-4f);
     }
 
     // ── Magias ──
     [Test]
-    public void SpellValues_At75Percent_AndFreeAimBonus()
+    public void SpellValues_1To1_AndFreeAimBonus()
     {
-        Assert.AreEqual(0.75f, _t.spellValueMult, 1e-4f);
+        Assert.AreEqual(1f, _t.spellValueMult, 1e-4f, "GDD-028 1:1: sem redução de 25% no valor das magias");
         var u = TestKit.Unit(intel: 6);
         try
         {

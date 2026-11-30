@@ -1,0 +1,106 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PangeaSkirmish
+{
+    /// <summary>
+    /// GDD-029 §5: o mapa começa em 90×90 e ganha uma faixa nova no lado de que uma unidade
+    /// chegou a menos de <c>mapExpandTrigger</c> tiles. A faixa repete terreno e altura da borda
+    /// vizinha (não cria parede artificial) e é determinística: mesmo mapa = mesma faixa em todos
+    /// os clientes (lockstep).
+    /// Roda só na entrada do planejamento, nunca no meio da ação.
+    /// </summary>
+    public static class MapExpansion
+    {
+        public struct Sides
+        {
+            public int Left, Right, Down, Up;
+            public bool Any => Left > 0 || Right > 0 || Down > 0 || Up > 0;
+        }
+
+        /// <summary>Quanto crescer em cada lado (núcleo puro, testável).</summary>
+        /// <summary>2026-11-29: só UMA unidade expande o mapa por round — a primeira da lista que estiver
+        /// perto da borda (jogadores vêm antes das feras na ordem de <see cref="ExpandIfNeeded"/>).</summary>
+        public static Sides Plan(int width, int height, IEnumerable<(Vector2Int anchor, int size)> bodies, int trigger, int strip)
+        {
+            var s = new Sides();
+            if (strip <= 0) return s;
+            foreach (var (a, size) in bodies)
+            {
+                if (s.Any) break;
+                if (a.x < trigger) s.Left = strip;
+                if (width - (a.x + size) < trigger) s.Right = strip;
+                if (a.y < trigger) s.Down = strip;
+                if (height - (a.y + size) < trigger) s.Up = strip;
+            }
+            return s;
+        }
+
+        /// <summary>Expande o grid se alguma unidade viva está perto da borda. True se expandiu.</summary>
+        public static bool ExpandIfNeeded(GridManager grid, IList<Unit> units, TileEffectManager tileFx)
+        {
+            if (grid == null || units == null) return false;
+            var t = Tuning.Get();
+            int trigger = t != null ? t.mapExpandTrigger : 9;
+            int strip = t != null ? t.mapExpandWidth : 9;
+
+            // Jogadores primeiro (depois feras); dentro de cada grupo, a ordem da lista (igual em todo cliente).
+            var bodies = new List<(Vector2Int, int)>();
+            foreach (var pass in new[] { false, true })
+                foreach (var u in units)
+                    if (u != null && !u.IsDead && (u.Grid == null || u.Grid == grid) && BeastAI.Controls(u) == pass)
+                        bodies.Add((u.anchor, u.stats.Footprint));
+            var s = Plan(grid.width, grid.height, bodies, trigger, strip);
+            if (!s.Any) return false;
+
+            int ow = grid.width, oh = grid.height;
+            int nw = ow + s.Left + s.Right, nh = oh + s.Down + s.Up;
+            var map = MapData.CreateEmpty(nw, nh);
+            for (int nx = 0; nx < nw; nx++)
+            for (int ny = 0; ny < nh; ny++)
+            {
+                int ox = nx - s.Left, oy = ny - s.Down;
+                int f = map.Flat(nx, ny);
+                if (ox >= 0 && oy >= 0 && ox < ow && oy < oh)
+                {
+                    map.terrainNames[f] = grid.GetTerrainName(ox, oy);
+                    map.heights[f] = grid.GetHeight(ox, oy);
+                    map.voidCells[f] = grid.IsVoid(ox, oy);
+                    map.objectNames[f] = grid.GetObjectName(ox, oy) ?? "";
+                    continue;
+                }
+                int bx = Mathf.Clamp(ox, 0, ow - 1), by = Mathf.Clamp(oy, 0, oh - 1);
+                string terrain = grid.GetTerrainName(bx, by);
+                map.terrainNames[f] = string.IsNullOrEmpty(terrain) || grid.IsVoid(bx, by) ? "grass_tile_full" : terrain;
+                map.heights[f] = grid.IsVoid(bx, by) ? 0 : grid.GetHeight(bx, by);
+                map.voidCells[f] = false;
+                map.objectNames[f] = "";
+            }
+
+            var off = new Vector2Int(s.Left, s.Down);
+            if (off != Vector2Int.zero)
+            {
+                foreach (var u in UnitRegistry.Tracked)
+                {
+                    if (u == null || (u.Grid != null && u.Grid != grid)) continue;
+                    u.anchor += off;
+                    u.plannedAnchor += off;
+                    u.plannedBonusAnchor += off;
+                    for (int i = 0; i < u.plannedPath.Count; i++) u.plannedPath[i] += off;
+                }
+                var field = SpellField.Current;
+                if (field != null)
+                    foreach (var z in field.Zones)
+                        for (int i = 0; i < z.Cells.Count; i++) z.Cells[i] += off;
+            }
+
+            grid.RebuildFromMap(map);
+            if (off != Vector2Int.zero && tileFx != null) tileFx.RemapCells(c => c + off);
+            foreach (var u in UnitRegistry.Tracked)
+                if (u != null && !u.IsDead && (u.Grid == null || u.Grid == grid)) u.SnapToAnchor();
+
+            Debug.Log($"[MapExpansion] {ow}x{oh} → {nw}x{nh} (esq {s.Left}, dir {s.Right}, baixo {s.Down}, cima {s.Up})");
+            return true;
+        }
+    }
+}

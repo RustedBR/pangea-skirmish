@@ -329,6 +329,21 @@ MonoBehaviour:
     m_GlyphIndex: 40
     m_Scale: 1
     m_Name: box_off
+  - m_ElementType: 2
+    m_Unicode: 57392
+    m_GlyphIndex: 41
+    m_Scale: 1
+    m_Name: soaked
+  - m_ElementType: 2
+    m_Unicode: 57393
+    m_GlyphIndex: 42
+    m_Scale: 1
+    m_Name: stone
+  - m_ElementType: 2
+    m_Unicode: 57394
+    m_GlyphIndex: 43
+    m_Scale: 1
+    m_Name: hp
   m_SpriteGlyphTable:
   - m_Index: 0
     m_Metrics:
@@ -979,6 +994,54 @@ MonoBehaviour:
       m_HorizontalAdvance: 70
     m_GlyphRect:
       m_X: 0
+      m_Y: 0
+      m_Width: 64
+      m_Height: 64
+    m_Scale: 1.6
+    m_AtlasIndex: 0
+    m_ClassDefinitionType: 0
+    sprite: {fileID: 0}
+  - m_Index: 41
+    m_Metrics:
+      m_Width: 64
+      m_Height: 64
+      m_HorizontalBearingX: 0
+      m_HorizontalBearingY: 51.2
+      m_HorizontalAdvance: 70
+    m_GlyphRect:
+      m_X: 64
+      m_Y: 0
+      m_Width: 64
+      m_Height: 64
+    m_Scale: 1.6
+    m_AtlasIndex: 0
+    m_ClassDefinitionType: 0
+    sprite: {fileID: 0}
+  - m_Index: 42
+    m_Metrics:
+      m_Width: 64
+      m_Height: 64
+      m_HorizontalBearingX: 0
+      m_HorizontalBearingY: 51.2
+      m_HorizontalAdvance: 70
+    m_GlyphRect:
+      m_X: 128
+      m_Y: 0
+      m_Width: 64
+      m_Height: 64
+    m_Scale: 1.6
+    m_AtlasIndex: 0
+    m_ClassDefinitionType: 0
+    sprite: {fileID: 0}
+  - m_Index: 43
+    m_Metrics:
+      m_Width: 64
+      m_Height: 64
+      m_HorizontalBearingX: 0
+      m_HorizontalBearingY: 51.2
+      m_HorizontalAdvance: 70
+    m_GlyphRect:
+      m_X: 192
       m_Y: 0
       m_Width: 64
       m_Height: 64

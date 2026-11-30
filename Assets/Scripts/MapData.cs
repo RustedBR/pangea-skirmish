@@ -154,12 +154,12 @@ namespace PangeaSkirmish
     {
         // Fallback hardcoded das 6 armas, caso GameTuning não carregue.
         private static readonly WeaponDef[] _fallback = {
-            new WeaponDef{ id="Hatchet",     displayName="Machado",        damage=5, range=1, attackTicks=1, shape=AttackShapeKind.Arc, shapeWidth=3, shapeLength=1, blockHardness=2 },
-            new WeaponDef{ id="IronAxe",     displayName="Machado de Ferro",damage=4, range=2, attackTicks=2, shape=AttackShapeKind.Arc, shapeWidth=3, shapeLength=2, blockHardness=2 },
-            new WeaponDef{ id="WoodenSword", displayName="Espada de Madeira",damage=7, range=3, attackTicks=1, shape=AttackShapeKind.Line, shapeWidth=1, shapeLength=2, blockHardness=3 },
-            new WeaponDef{ id="IronSword",   displayName="Espada de Ferro", damage=4, range=4, attackTicks=1, shape=AttackShapeKind.Arc, shapeWidth=3, shapeLength=1, blockHardness=3 },
-            new WeaponDef{ id="WoodenStaff", displayName="Cajado",          damage=8, range=7, attackTicks=2, shape=AttackShapeKind.Line, shapeWidth=1, shapeLength=3, blockHardness=2 },
-            new WeaponDef{ id="Scepter",     displayName="Cetro",           damage=3, range=6, attackTicks=1, shape=AttackShapeKind.Square, shapeWidth=2, shapeLength=2, blockHardness=2 },
+            new WeaponDef{ id="Hatchet",     displayName="Machado",        damage=5, range=3, attackTicks=1, shape=AttackShapeKind.Arc, shapeWidth=9, shapeLength=3, blockHardness=2 },
+            new WeaponDef{ id="IronAxe",     displayName="Machado de Ferro",damage=4, range=6, attackTicks=2, shape=AttackShapeKind.Arc, shapeWidth=9, shapeLength=6, blockHardness=2 },
+            new WeaponDef{ id="WoodenSword", displayName="Espada de Madeira",damage=7, range=9, attackTicks=1, shape=AttackShapeKind.Line, shapeWidth=3, shapeLength=6, blockHardness=3 },
+            new WeaponDef{ id="IronSword",   displayName="Espada de Ferro", damage=4, range=12, attackTicks=1, shape=AttackShapeKind.Arc, shapeWidth=9, shapeLength=3, blockHardness=3 },
+            new WeaponDef{ id="WoodenStaff", displayName="Cajado",          damage=8, range=21, attackTicks=2, shape=AttackShapeKind.Line, shapeWidth=3, shapeLength=9, blockHardness=2 },
+            new WeaponDef{ id="Scepter",     displayName="Cetro",           damage=3, range=18, attackTicks=1, shape=AttackShapeKind.Square, shapeWidth=6, shapeLength=6, blockHardness=2 },
         };
 
         public static WeaponDef[] All()
@@ -180,7 +180,7 @@ namespace PangeaSkirmish
         /// <summary>
         /// Garras das feras (balanceamento 2026-11-13): arma de verdade, fora do catálogo de
         /// criação. Antes as feras batiam com o dano de desarmado (~1,5) e não tiravam vida.
-        /// A grande alcança 1 célula a mais.
+        /// 2026-11-29: dano 1 e sem alcance extra — o tamanho da fera já dá o reach (UnitSize).
         /// </summary>
         public static WeaponDef BeastClaws(bool large)
         {
@@ -189,7 +189,7 @@ namespace PangeaSkirmish
             {
                 id = large ? "ClawsLarge" : "Claws", displayName = "Garras",
                 damage = t != null ? t.beastClawDamage : 7, attackTicks = t != null ? t.beastClawTicks : 2,
-                range = large ? 1 : 0, shape = AttackShapeKind.Arc, shapeWidth = 3, shapeLength = 1, blockHardness = 1,
+                range = 0, shape = AttackShapeKind.Cross, shapeWidth = 3, shapeLength = 3, blockHardness = 1,   // cruz pequena (5 tiles)
             };
         }
     }

@@ -17,21 +17,21 @@ namespace PangeaSkirmish
     public class StatFormulas
     {
         [Header("HP / Mana")]
-        public float hpBase    = 10f;
-        public float hpPerVIT  = 2f;
-        public float manaBase  = 6f;
-        public float manaPerWIS = 1.5f;
+        public float hpBase    = 1f;
+        public float hpPerVIT  = 1f;
+        public float manaBase  = 1f;
+        public float manaPerWIS = 1f;
 
         [Header("Dano")]
         public float weaponBase = 2f;
         public float dmgPerSTR  = 1f;
         public float dmgPerINT  = 1f;
         [Tooltip("Legado (antes do dano por tile). O dano agora é dano por tile × (1 + STR × dmgPctPerAttr, ou DEX × dexDmgPctPerAttr à distância).")]
-        public float dmgPerDEXRanged = 3f;
+        public float dmgPerDEXRanged = 1f;
         [Tooltip("GDD-020: cada ponto de STR (corpo a corpo) aumenta o dano por tile nesta fração.")]
-        public float dmgPctPerAttr = 0.06f;
+        public float dmgPctPerAttr = 1f;
         [Tooltip("GDD-020: DEX (arma de longo alcance) usa esta fração por ponto. Menor que o STR p/ ranged não estourar (balance 2026-11-14).")]
-        public float dexDmgPctPerAttr = 0.02f;   // 2026-11-14: 4% → 2% (DEX à distância desbalanceava); STR segue 6%
+        public float dexDmgPctPerAttr = 1f;   // 2026-11-14: 4% → 2% (DEX à distância desbalanceava); STR segue 6%
 
         [Header("Iniciativa")]
         public float iniPerAGI = 1f;
@@ -49,8 +49,8 @@ namespace PangeaSkirmish
 
         [Header("Precisão / Esquiva")]
         public float baseHitChance = 0.70f;
-        public float hitPerDEX    = 0.03f;
-        public float dodgePerAGI   = 0.02f;
+        public float hitPerDEX    = 0.01f;
+        public float dodgePerAGI   = 0.01f;
         public float critPerDEX    = 0.01f;
         public float critDamageMul = 1.5f;
         public float damageVariance = 0.15f;
@@ -58,7 +58,7 @@ namespace PangeaSkirmish
         [Header("Defesa / Mitigação")]
         public int armorBase     = 0;
         [Tooltip("Defesa fixa por ponto de VIT (GDD-020 §7). 0,5 = 1 de defesa a cada 2 de VIT (balanceamento 2026-11-13).")]
-        public float armorPerVIT = 0.5f;
+        public float armorPerVIT = 1f;
         [Tooltip("Redução PERCENTUAL de dano físico por ponto de VIT, somada à defesa fixa (armorPerVIT). 0 = desligada (valor atual).")]
         public float armorPctPerVIT = 0f;
         public float armorPctMax    = 0.6f;
@@ -67,8 +67,8 @@ namespace PangeaSkirmish
 
         [Header("Magia")]
         [Tooltip("Legado: regen por round. A Mana agora volta por tick (GameTuning.manaRegenTicks) e Concentrar dá GameTuning.concentrateMana.")]
-        public float manaRegenBase = 2f;
-        public float manaRegenPerWIS = 0.5f;
+        public float manaRegenBase = 1f;
+        public float manaRegenPerWIS = 1f;
     }
 
     /// <summary>
@@ -79,7 +79,7 @@ namespace PangeaSkirmish
     public class UnitStatBlock
     {
         public float STR = 1f, VIT = 1f, DEX = 1f, AGI = 1f, INT = 1f, WIS = 1f;
-        public int   Footprint   = 3;
+        public int   Footprint   = AttributeStats.DefaultFootprint;   // GDD-028: unidade padrão 9×9
         public int   AttackRange = 1;
 
         public AttributeStats ToAttributeStats() => new AttributeStats
@@ -100,7 +100,7 @@ namespace PangeaSkirmish
         public float INT = 1f;
         public float WIS = 1f;
 
-        public const int DefaultFootprint = 3;
+        public const int DefaultFootprint = 9;
         public int Footprint = DefaultFootprint;
 
         public static StatFormulas Formulas = new StatFormulas();
@@ -114,8 +114,10 @@ namespace PangeaSkirmish
         /// <summary>Arma à distância: o dano escala com a DEX (antes não escalava com nada: o Arco Longo batia 1).</summary>
         public bool dexScalesDamage = false;
 
-        public int MaxHP => Mathf.RoundToInt(F.hpBase + VIT * F.hpPerVIT);
-        public int MaxMana => Mathf.RoundToInt(F.manaBase + WIS * F.manaPerWIS);
+        /// <summary>HP base + VIT × hpPerVIT × multiplicador de tamanho (maior = mais HP por VIT).</summary>
+        public int MaxHP => Mathf.RoundToInt(F.hpBase + VIT * F.hpPerVIT * UnitSize.Of(Footprint).hpPerVit);
+        /// <summary>Mana = base 1 + WIS × multiplicador de tamanho (Tiny ×6 → Gargantuan ×0,33).</summary>
+        public int MaxMana => Mathf.RoundToInt(F.manaBase + WIS * F.manaPerWIS * UnitSize.Of(Footprint).manaPerInt);
         /// <summary>
         /// GDD-020: dano de CADA tile que o golpe pega no alvo. Dano da arma × (1 + atributo × %):
         /// STR para corpo a corpo, DEX para distância. A porcentagem não favorece armas largas nem estreitas.
@@ -124,14 +126,18 @@ namespace PangeaSkirmish
         {
             get
             {
+                // GDD-028 (1:1): 1 ponto de atributo = +1 dano por tile, somado ao dano da arma.
+                // Sem multiplicadores ocultos (antes: ×(1 + STR×0.06) / ×(1 + DEX×0.02)).
                 float attr = strScalesDamage ? STR : dexScalesDamage ? DEX : 0f;
-                // DEX (ranged) usa seu próprio multiplicador; STR (melee) usa dmgPctPerAttr (GDD-020 §7, balance 2026-11-14).
-                float pct = strScalesDamage ? F.dmgPctPerAttr : F.dexDmgPctPerAttr;
-                return (WeaponDamage >= 0 ? WeaponDamage : F.weaponBase) * (1f + Mathf.Max(0f, attr) * pct);
+                // 2026-11-29 (formas 9×9): o golpe CHEIO vale arma + atributo, repartido pelas células da forma.
+                // Cada unidade tocada recebe a fração que caiu sobre ela (tiles atingidos × este valor).
+                return ((WeaponDamage >= 0 ? WeaponDamage : F.weaponBase) + Mathf.Max(0f, attr)) / Mathf.Max(1, ShapeCells);
             }
         }
         /// <summary>Tiles que a forma da arma pega num alvo 3×3 quando centralizada nele (clique na unidade).</summary>
         public int ShapeTiles = 1;
+        /// <summary>Células da forma da arma (todas, dentro ou fora do alvo). Divide o golpe cheio entre elas.</summary>
+        public int ShapeCells = 1;
         /// <summary>Dano de um golpe centralizado num alvo 3×3 (antes de defesa): dano por tile × tiles da forma.</summary>
         public int PhysicalDamage => Mathf.RoundToInt(DamagePerTile * Mathf.Max(1, ShapeTiles));
 
@@ -148,6 +154,7 @@ namespace PangeaSkirmish
             get
             {
                 var T = Tuning.Get();
+                // Movimento por AGI é o mesmo para todos os tamanhos (decisão do Marcus).
                 int tiles = Mathf.RoundToInt(T.moveTilesBase + AGI * T.moveTilesPerAGI);
                 tiles = Mathf.Min(tiles, Mathf.Max(1, T.maxTilesPerMove)) - OverWeight;   // peso acima do limite (GDD-021 §4)
                 return Mathf.Max(1, tiles);
@@ -177,6 +184,7 @@ namespace PangeaSkirmish
             get
             {
                 var T = Tuning.Get();
+                // Cada ponto de atributo vale 1 na sua própria conta; o tamanho NÃO multiplica a stamina.
                 return Mathf.Max(1, Mathf.RoundToInt(T.staminaBase + (STR + VIT + DEX) * T.staminaPerBodyPoint));
             }
         }
@@ -198,6 +206,11 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>Stamina devolvida no fim de cada round (ticks do round ÷ StaminaRegenTicks).</summary>
+        public int StaminaPerRound => Mathf.Max(1, Tuning.Get().ticksPerRound) / Mathf.Max(1, StaminaRegenTicks);
+        /// <summary>Mana devolvida no fim de cada round (ticks do round ÷ ManaRegenTicks).</summary>
+        public int ManaPerRound => Mathf.Max(1, Tuning.Get().ticksPerRound) / Mathf.Max(1, ManaRegenTicks);
+
         /// <summary>Mana imediata que a ação Concentrar dá, além da regeneração normal (GDD-019 §4).</summary>
         public int ConcentrateMana => Mathf.Max(0, Tuning.Get().concentrateMana);
 
@@ -205,7 +218,8 @@ namespace PangeaSkirmish
         public int ManaRegen => Mathf.RoundToInt(F.manaRegenBase + WIS * F.manaRegenPerWIS);
 
         public float HitChance => Mathf.Clamp01(F.baseHitChance + DEX * F.hitPerDEX);
-        public float DodgeChance => Mathf.Clamp01(AGI * F.dodgePerAGI - OverWeight * 0.04f);
+        /// <summary>Unidades menores esquivam melhor (multiplicador inverso ao tamanho).</summary>
+        public float DodgeChance => Mathf.Clamp01(AGI * F.dodgePerAGI * UnitSize.Of(Footprint).dodge - OverWeight * 0.04f);
         public float CritChance => Mathf.Clamp01(DEX * F.critPerDEX);
         public int PhysicalDefense => F.armorBase + Mathf.RoundToInt(VIT * F.armorPerVIT) + ArmorPhys;
         /// <summary>Redução percentual do dano físico pela VIT (0..armorPctMax).</summary>
@@ -238,6 +252,15 @@ namespace PangeaSkirmish
         /// Antes de 2026-11-11 a redução usava as stats do próprio atacante (VIT alta batia mais
         /// fraco e não protegia). Sem defensor, usa estas stats (compatibilidade de testes antigos).
         /// </summary>
+        /// <summary>Dano bruto (variação + redução física), sem tirar a defesa fixa: quem chama subtrai do total.</summary>
+        public int RollGross(int baseDamage, AttributeStats defender = null)
+        {
+            var d = defender ?? this;
+            int varInt = Mathf.RoundToInt(baseDamage * F.damageVariance);
+            int variance = varInt > 0 ? BattleRng.Next(-varInt, varInt + 1) : 0;
+            return Mathf.Max(0, Mathf.RoundToInt((baseDamage + variance) * (1f - d.PhysicalReduction)));
+        }
+
         public int RollDamage(int baseDamage, bool isPhysical, AttributeStats defender = null)
         {
             var d = defender ?? this;
@@ -261,7 +284,7 @@ namespace PangeaSkirmish
         public string id;          // = prefixo do sprite, ex "Hatchet" → HatchetattackNE_0
         public string displayName; // ex "Machado"
         [Tooltip("GDD-020: dano POR TILE que a forma pega no alvo.")]
-        public int    damage = 3;
+        public int    damage = 1;
         public int    range  = 1;  // alcance (tiles)
         [Tooltip("GDD-020: forma do golpe (quais tiles ele pega). Gira na direção do golpe.")]
         public AttackShapeKind shape = AttackShapeKind.Single;
@@ -294,8 +317,10 @@ namespace PangeaSkirmish
             {
                 stats.WeaponDamage = w.damage;
                 stats.ShapeTiles = AttackShape.CenteredTiles(w);
+                stats.ShapeCells = AttackShape.CellCount(w);
                 stats.AttackTicks = Mathf.Max(1, w.attackTicks);
-                stats.AttackRange = baseRange + w.range;
+                // Reach por tamanho (PF2e Table 9-1): Large +1, Huge +2, Gargantuan +3, Tiny -1.
+                stats.AttackRange = Mathf.Max(1, baseRange + w.range + UnitSize.Of(stats.Footprint).reach);
                 stats.strScalesDamage = w.range <= (tuning != null ? tuning.strDamageMaxRange : 4);
                 stats.dexScalesDamage = !stats.strScalesDamage;
             }
@@ -303,8 +328,10 @@ namespace PangeaSkirmish
             {
                 stats.WeaponDamage = tuning != null ? tuning.unarmedDamage : 1;
                 stats.ShapeTiles = 1;
+                stats.ShapeCells = 1;
                 stats.AttackTicks = tuning != null ? Mathf.Max(1, tuning.ticksUnarmed) : 1;
-                stats.AttackRange = baseRange + (tuning != null ? tuning.unarmedRange : 0);
+                stats.AttackRange = Mathf.Max(1, baseRange + (tuning != null ? tuning.unarmedRange : 0)
+                                                  + UnitSize.Of(stats.Footprint).reach);
                 stats.strScalesDamage = true;
                 stats.dexScalesDamage = false;
             }
@@ -324,6 +351,8 @@ namespace PangeaSkirmish
         public Vector2Int TargetTile;
         /// <summary>Incrementos escolhidos ao planejar (flags de SpellBoost, GDD-023).</summary>
         public int        Boosts;
+        /// <summary>Muralha (2026-11-29): âncoras dos blocos 2×2 de terreno planejados (null nas outras magias).</summary>
+        public List<Vector2Int> Pieces;
         public SpellDef   Def => SpellBoosts.Apply(SpellCatalog.Get(SpellId), Boosts);
     }
 
@@ -458,7 +487,7 @@ namespace PangeaSkirmish
     public enum AttackMode { Auto, Unit, Tile }
 
     /// <summary>Reações do rework de Ações Bônus. Disparadas por trigger na fase de ação.</summary>
-    public enum ReactionKind { None, CounterAttack, Dodge, Block, Step, Intercept, TrueAim }   // novos no fim (PlanWire usa int)
+    public enum ReactionKind { None, CounterAttack, Dodge, Block, Step, Intercept, HitAgain }   // HitAgain = antigo Olho certeiro + mira livre (2026-11-29)   // novos no fim (PlanWire usa int)
 
     /// <summary>Ataque planejado pelo jogador (ou IA) com alvo específico ou posição.</summary>
     public struct PlannedAttack
@@ -554,7 +583,7 @@ namespace PangeaSkirmish
     }
 
     /// <summary>Formas de golpe (GDD-020 §1).</summary>
-    public enum AttackShapeKind { Single, Line, Arc, Square }
+    public enum AttackShapeKind { Single, Line, Arc, Square, Semicircle, Diamond, Cross }   // novos no fim: o asset guarda o número
 
     /// <summary>
     /// Geometria das formas de ataque. A forma é posta sobre a célula mirada e gira na direção
@@ -604,6 +633,60 @@ namespace PangeaSkirmish
                         for (int y = 0; y < length; y++)
                             cells.Add(aim + new Vector2Int(x - (width - 1) / 2, y - (length - 1) / 2));
                     break;
+                case AttackShapeKind.Semicircle:
+                {
+                    // Varredura (2026-11-29): fileiras ao longo do golpe, centradas na mira; a mais perto de quem
+                    // ataca tem a largura cheia e as seguintes estreitam como um meio círculo (9×5 = 39 tiles).
+                    int half = (width - 1) / 2, r2 = half * half + 4;
+                    for (int row = 0; row < length; row++)
+                    {
+                        int span = 0;
+                        while (span + 1 <= half && (span + 1) * (span + 1) + row * row <= r2) span++;
+                        for (int k = -span; k <= span; k++)
+                            cells.Add(aim + d * (row - (length - 1) / 2) + p * k);
+                    }
+                    break;
+                }
+                case AttackShapeKind.Diamond:
+                {
+                    // Losango centrado na mira, raio (largura − 1) / 2: 7 → 25 tiles. Não gira com o golpe.
+                    int r = (width - 1) / 2;
+                    for (int x = -r; x <= r; x++)
+                        for (int y = -r; y <= r; y++)
+                            if (Mathf.Abs(x) + Mathf.Abs(y) <= r) cells.Add(aim + new Vector2Int(x, y));
+                    break;
+                }
+                case AttackShapeKind.Cross:
+                {
+                    // Cruz centrada na mira, braços de (largura − 1) / 2: 3 → 5 tiles.
+                    int r = (width - 1) / 2;
+                    cells.Add(aim);
+                    for (int i = 1; i <= r; i++)
+                    {
+                        cells.Add(aim + new Vector2Int(i, 0)); cells.Add(aim + new Vector2Int(-i, 0));
+                        cells.Add(aim + new Vector2Int(0, i)); cells.Add(aim + new Vector2Int(0, -i));
+                    }
+                    break;
+                }
+            }
+            // Diagonal (2026-11-29): somar d e p inteiros deixa um xadrez com buracos. Arco e semicírculo
+            // são redesenhados: cada célula ao redor vira coordenada local girada 45° e entra se cair na forma.
+            if (d.x != 0 && d.y != 0 && (kind == AttackShapeKind.Arc || kind == AttackShapeKind.Semicircle))
+            {
+                var local = new HashSet<Vector2Int>();   // (lado, frente) da forma desenhada reta (golpe para cima)
+                foreach (var c in Cells(w, aim + new Vector2Int(0, -20), aim)) local.Add(c - aim);
+                cells.Clear();
+                int R = width + length;
+                const float inv = 0.70710678f;
+                for (int ox = -R; ox <= R; ox++)
+                    for (int oy = -R; oy <= R; oy++)
+                    {
+                        float along = (ox * d.x + oy * d.y) * inv;
+                        float side  = (ox * p.x + oy * p.y) * inv;
+                        // golpe reto para cima: frente = +y, perpendicular p=(-1,0) → lado = −x
+                        var lc = new Vector2Int(-Mathf.RoundToInt(side), Mathf.RoundToInt(along));
+                        if (local.Contains(lc)) cells.Add(aim + new Vector2Int(ox, oy));
+                    }
             }
             // sem repetidas (diagonais podem coincidir)
             var unique = new List<Vector2Int>();
@@ -616,18 +699,22 @@ namespace PangeaSkirmish
         {
             int n = 0;
             foreach (var c in cells)
-                if (c.x >= anchor.x && c.x < anchor.x + fp && c.y >= anchor.y && c.y < anchor.y + fp) n++;
+                if (GridManager.InFootprint(anchor, fp, c)) n++;   // corpo em círculo (2026-11-29)
             return n;
         }
 
-        /// <summary>Tiles que a forma pega num alvo 3×3 quando centralizada nele (golpe vindo de baixo).</summary>
+        /// <summary>Tiles que a forma pega num alvo do tamanho padrão (9×9) quando centralizada nele (golpe vindo de baixo).</summary>
         public static int CenteredTiles(WeaponDef w)
         {
             int fp = AttributeStats.DefaultFootprint;
             var anchor = new Vector2Int(10, 10);
             var center = anchor + new Vector2Int(fp / 2, fp / 2);
-            return Mathf.Max(1, TilesOn(Cells(w, center + new Vector2Int(0, -6), center), anchor, fp));
+            return Mathf.Max(1, TilesOn(Cells(w, center + new Vector2Int(0, -2 * fp), center), anchor, fp));
         }
+
+        /// <summary>Quantas células a forma tem ao todo (golpe vindo de baixo).</summary>
+        public static int CellCount(WeaponDef w) =>
+            Mathf.Max(1, Cells(w, new Vector2Int(0, -20), Vector2Int.zero).Count);
 
         /// <summary>Centro (célula) de um footprint.</summary>
         public static Vector2Int Center(Vector2Int anchor, int fp) => anchor + new Vector2Int(fp / 2, fp / 2);
@@ -641,6 +728,9 @@ namespace PangeaSkirmish
                 case AttackShapeKind.Line:   return $"linha {Mathf.Max(1, w.shapeLength)}";
                 case AttackShapeKind.Arc:    return w.shapeLength > 1 ? $"varredura {w.shapeWidth}×{w.shapeLength}" : $"arco {w.shapeWidth}×1";
                 case AttackShapeKind.Square: return $"quadrado {w.shapeWidth}×{w.shapeLength}";
+                case AttackShapeKind.Semicircle: return $"semicírculo {w.shapeWidth}×{w.shapeLength}";
+                case AttackShapeKind.Diamond: return $"losango {w.shapeWidth}";
+                case AttackShapeKind.Cross:  return $"cruz {w.shapeWidth}";
                 default:                     return "1 tile";
             }
         }

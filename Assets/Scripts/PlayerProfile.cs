@@ -12,6 +12,8 @@ namespace PangeaSkirmish
         public int selected = 0;
         /// <summary>Dinheiro do jogador (GDD-024): feras abatidas e itens vendidos; a loja troca por XP.</summary>
         public int gold = 0;
+        /// <summary>Versão da escala de tamanho dos footprints salvos. 0 = antiga (1..4), 2 = sub-tiles (3/6/9/12).</summary>
+        public int sizeScale = 0;
     }
 
     /// <summary>
@@ -56,6 +58,24 @@ namespace PangeaSkirmish
             if (p == null || xp <= 0 || Data.gold < cost) return -1;
             Data.gold -= cost;
             return AddXp(p, xp);
+        }
+
+        /// <summary>Escala atual dos footprints salvos (ver PlayerProfileData.sizeScale).</summary>
+        private const int CurrentSizeScale = 2;
+
+        /// <summary>
+        /// Saves de antes da escala de sub-tiles guardavam o tamanho em 1..4 (Tiny..Large). Multiplica por 3
+        /// (Tiny 3, Small 6, Medium 9, Large 12). Um 9 salvo pela migração antiga do GDD-028 já é Medium e fica.
+        /// Roda uma vez por perfil (sizeScale), para não confundir o Tiny novo (3) com o Medium antigo (3).
+        /// </summary>
+        private static bool MigrateFootprint(CharacterPreset c)
+        {
+            if (c == null || c.stats == null) return false;
+            int fp = c.stats.Footprint;
+            if (fp < 1 || fp > 4) return false;
+            Debug.Log($"[Perfil] migrando footprint de '{c.presetName}': {fp} → {fp * 3}");
+            c.stats.Footprint = fp * 3;
+            return true;
         }
 
         /// <summary>Personagens de antes do GDD-024 (sem nível) entram no nível em que os pontos cabem: 30 → 4.</summary>
@@ -115,7 +135,11 @@ namespace PangeaSkirmish
             }
             if (_data.characters == null) _data.characters = new List<CharacterPreset>();
             _data.characters.RemoveAll(c => c == null || c.stats == null);
-            foreach (var c in _data.characters) { Equipment.EnsureKit(c); MigrateLevel(c); }   // GDD-021: personagens antigos ganham o kit da arma
+            bool footprintMigrated = false;
+            bool scaleOld = _data.sizeScale < CurrentSizeScale;
+            foreach (var c in _data.characters) { Equipment.EnsureKit(c); MigrateLevel(c); if (scaleOld) footprintMigrated |= MigrateFootprint(c); }   // GDD-021: kit antigo; escala de tamanho ×3
+            if (scaleOld) { _data.sizeScale = CurrentSizeScale; footprintMigrated = true; }
+            if (footprintMigrated) Save();
             Debug.Log($"[Perfil] carregado: nome='{_data.playerName}', {_data.characters.Count} personagem(ns), em uso={_data.selected}");
         }
 

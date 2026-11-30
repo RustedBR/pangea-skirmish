@@ -161,6 +161,28 @@ namespace PangeaSkirmish
         private IEnumerator StartRound()
         {
             _round++;
+            // GDD-029: quem terminou a ação sobreposto se empurra para fora, e o mapa cresce no lado
+            // de que alguém chegou perto da borda — sempre aqui, na entrada do planejamento.
+            if (_grid != null && Tuning.Get().unitsOverlapInAction)
+            {
+                var pushed = new List<(Unit u, Vector2Int from)>();
+                OverlapResolver.ResolveUnits(_grid, _units, (u, from, to) =>
+                {
+                    pushed.Add((u, from));
+                    _hud.LogAction($"<> {u.unitName} empurrado", u);
+                }, snap: false);
+                // Deslize visível antes do planejamento (todos ao mesmo tempo, 2× a velocidade de uma andada).
+                int sliding = 0;
+                foreach (var (u, from) in pushed)
+                {
+                    sliding++;
+                    StartCoroutine(SlidePushed(u, from, () => sliding--));
+                }
+                while (sliding > 0) yield return null;
+            }
+            if (_grid != null) MapExpansion.ExpandIfNeeded(_grid, _units, _tileFx);
+            // GDD-028: sincroniza a colisão real (unidades vivas + muralhas) no início de cada round.
+            if (_grid != null) UnitCollisionBridge.SyncAll(_grid);
             // Reações renovam por "round de ticks" (ver AdvanceGlobalTick), não por ponto de decisão.
             if (_round == 1) foreach (var u in _units) if (!u.IsDead) u.ResetReactionsForRound();
             AudioManager.I?.Play(AudioManager.I.sfxRound);
@@ -620,9 +642,11 @@ namespace PangeaSkirmish
             int segment = Mathf.Max(1, T.ticksPerRound);
 
             var burstMoves = new Dictionary<Unit, int>();
+            _waitingAttacks.Clear();
 
             for (int t = 0; t < segment; t++)
             {
+                _tickStart = Time.time;
                 _hud.SetPhase($"Tick {_globalTick}");
 
                 // Avança a ação da frente de cada fila; coleta as que TERMINAM neste tick.
@@ -838,6 +862,7 @@ namespace PangeaSkirmish
                             u.queue.Clear();
                             interrupted = true;
                         }
+                        _waitingAttacks.RemoveAll(w => w.u == u);   // ataque à espera também se perde
                         u.counterInterrupted = false; u.staggered = false;
                         continue;
                     }
@@ -849,15 +874,39 @@ namespace PangeaSkirmish
                     u.queue.Clear();
                     interrupted = true;
                 }
+                // Ataque à espera (2026-11-29): planejado no round, sai no fim do primeiro tick em que o alvo está no alcance.
+                if (_waitingAttacks.Count > 0)
+                {
+                    _waitingAttacks.RemoveAll(w => w.u.IsDead || w.atk.TargetUnit == null || w.atk.TargetUnit.IsDead);
+                    var ready = _waitingAttacks.FindAll(w => WillAttackHit(w.u, w.atk));
+                    if (ready.Count > 0)
+                    {
+                        _waitingAttacks.RemoveAll(w => ready.Contains(w));
+                        foreach (var w in ready) _hud.LogAction($"<color=#2456a8>⚔</color> {w.u.unitName}: {w.atk.TargetUnit.unitName} entrou no alcance — golpe planejado sai agora", w.u);
+                        yield return ResolveAttackSlot(ready);
+                    }
+                }
                 LogTimeline();
-                // Interrompido só perde a fila; o round segue até o fim para todos.
-                if (t < segment - 1) yield return IncrementWindow();
+                // Fluxo contínuo (2026-11-29): sem janela de Golpe Poderoso/Mirar entre ticks (só no planejamento).
+                // Tick de duração fixa: se tudo acabou antes, completa o tempo; animações longas seguem no próximo.
+                while (Time.time - _tickStart < Tuning.Get().tickDuration) yield return null;
 
                 if (!CheckAnyFactionAlive()) break;
 
                 if (anyAction)
                     yield return new WaitForSeconds(slotPause);
             }
+
+            // Fim do round: ataque à espera que nunca alcançou o alvo é perdido (a Stamina extra volta).
+            foreach (var w in _waitingAttacks)
+            {
+                if (w.u.IsDead) continue;
+                string alvo = w.atk.TargetUnit != null ? w.atk.TargetUnit.unitName : "alvo";
+                _hud.LogAction($"<color=#6f6a5e>x</color> {w.u.unitName}: {alvo} não entrou no alcance neste round — ataque perdido", w.u);
+                if (w.incr) w.u.GainStamina(Tuning.Get().staminaPowerStrike);
+                if (w.aimed) w.u.GainStamina(Tuning.Get().staminaAim);
+            }
+            _waitingAttacks.Clear();
 
             // Passo bônus da IA (SP) / QUALQUER unidade (MP): valida e executa o destino
             // pré-planejado contra posições atuais. Em MP nunca pula por "u == _playerUnit"
@@ -1288,17 +1337,15 @@ namespace PangeaSkirmish
         private IEnumerator AdvanceGlobalTick()
         {
             _globalTick++;
-            // Stamina volta aos poucos (GDD-016 §3).
-            foreach (var u in _units)
-                if (!u.IsDead && _globalTick % u.stats.StaminaRegenTicks == 0) u.GainStamina(1);
-            // Mana volta por tick; a WIS acelera (GDD-019 §4).
-            foreach (var u in _units)
-                if (!u.IsDead && u.stats.MaxMana > 0 && _globalTick % u.stats.ManaRegenTicks == 0) u.GainMana(1);
             int per = Mathf.Max(1, Tuning.Get().ticksPerRound);
             if (_globalTick % per != 0) yield break;
             foreach (var u in _units)
                 if (!u.IsDead)
                 {
+                    // Reações v2 (2026-11-29): Stamina e Mana voltam de uma vez no fim do round, mesmo total
+                    // de antes (um ponto a cada N ticks, com o bônus de AGI/WIS no N).
+                    u.GainStamina(u.stats.StaminaPerRound);
+                    if (u.stats.MaxMana > 0) u.GainMana(u.stats.ManaPerRound);
                     StatusEffectSystem.TickEndOfRound(u.statusEffects);
                     u.ResetReactionsForRound();
                 }
@@ -1334,8 +1381,7 @@ namespace PangeaSkirmish
                 && Mathf.Abs(size - _lastFrameSize) < 0.05f)
                 yield break;
             _lastFrameCenter = c; _lastFrameSize = size;
-            _camCtrl.FocusOnArea(c, size);
-            yield return _camCtrl.WaitUntilSettled(camMoveDuration);
+            _camCtrl.FocusOnArea(c, size);   // fluxo contínuo: a câmera desliza, a ação não espera ela parar
         }
 
         /// <summary>Chamado pelo LockstepBattleSync quando TODOS os clientes confirmaram o
@@ -1348,6 +1394,12 @@ namespace PangeaSkirmish
             StartCoroutine(NextRoundAfterPause());
         }
 
+        private IEnumerator SlidePushed(Unit u, Vector2Int from, System.Action onDone)
+        {
+            if (u != null) yield return u.AnimateMoveFrom(from, 2f);
+            onDone?.Invoke();
+        }
+
         private IEnumerator NextRoundAfterPause()
         {
             yield return new WaitForSeconds(Tuning.Get().roundEndPause);
@@ -1356,6 +1408,36 @@ namespace PangeaSkirmish
 
         /// <summary>Resolve um slot de movimento: sem colisão = simultâneo; com colisão = iniciativa decide.
         /// Após cada movimento com IsBonus, executa o passo extra se válido.</summary>
+        private float _tickStart;
+
+        /// <summary>Último ponto da reta from→dest em que o corpo não entra mais de 1/3 (do menor) em ninguém.</summary>
+        private static Vector2Int LimitOverlap(Unit u, Vector2Int from, Vector2Int dest, List<(Unit u, Vector2Int a)> others)
+        {
+            int fp = u.stats.Footprint;
+            bool Ok(Vector2Int p)
+            {
+                foreach (var (o, oa) in others)
+                {
+                    if (o == u) continue;
+                    int ofp = o.stats.Footprint;
+                    float limit = Mathf.Min(fp, ofp) / 3f;
+                    float pen = GridManager.FootprintPenetration(p, fp, oa, ofp);
+                    if (pen > limit + 0.001f && pen > GridManager.FootprintPenetration(from, fp, oa, ofp) + 0.001f) return false;   // já começou mais dentro: só não pode piorar
+                }
+                return true;
+            }
+            var d = dest - from;
+            int steps = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
+            var best = from;
+            for (int i = 1; i <= steps; i++)
+            {
+                var p = new Vector2Int(from.x + d.x * i / steps, from.y + d.y * i / steps);
+                if (!Ok(p)) break;
+                best = p;
+            }
+            return best;
+        }
+
         private IEnumerator ResolveMovementSlot(List<(Unit u, Vector2Int dest, bool incr)> moves)
         {
             _phase = RoundPhase.ActionMovement;
@@ -1373,8 +1455,10 @@ namespace PangeaSkirmish
                 if (!moves.Exists(m => m.u == u)) occupied.Add((u.anchor, u.stats.Footprint));
             }
 
-            // Detecta colisão entre os que se movem
+            // Detecta colisão entre os que se movem. GDD-029: com sobreposição na ação ligada,
+            // ninguém é bloqueado aqui; o empurrão acontece na entrada do planejamento.
             bool hasCollision = false;
+            if (!Tuning.Get().unitsOverlapInAction)
             foreach (var (u, dest, _) in moves)
             {
                 foreach (var (oAnchor, ofp) in occupied)
@@ -1384,7 +1468,7 @@ namespace PangeaSkirmish
                 }
                 if (hasCollision) break;
             }
-            if (!hasCollision)
+            if (!hasCollision && !Tuning.Get().unitsOverlapInAction)
             {
                 for (int i = 0; i < moves.Count && !hasCollision; i++)
                 for (int j = i + 1; j < moves.Count; j++)
@@ -1453,6 +1537,25 @@ namespace PangeaSkirmish
                 toMove = finalMoves;
             }
 
+            // Limite de sobreposição na ação (2026-11-29): um corpo pode entrar no outro no máximo 1/3 do
+            // tamanho do MENOR. A andada para no último ponto da reta que respeita isso. Ordem por id
+            // (determinística); quem já andou conta na posição final.
+            if (Tuning.Get().unitsOverlapInAction)
+            {
+                toMove.Sort((x, y) => UnitRegistry.GetId(x.u).CompareTo(UnitRegistry.GetId(y.u)));
+                var placed = new List<(Unit u, Vector2Int a)>();
+                foreach (var o in _units) if (!o.IsDead && !toMove.Exists(m => m.u == o)) placed.Add((o, o.anchor));
+                for (int i = 0; i < toMove.Count; i++)
+                {
+                    var (u, dest, bonus) = toMove[i];
+                    var limited = LimitOverlap(u, u.anchor, dest, placed);
+                    if (limited != dest) _hud.LogAction($"<color=#6f6a5e>▣</color> {u.unitName} encosta e para (corpo não entra mais de 1/3 no outro)", u);
+                    toMove[i] = (u, limited, bonus);
+                    placed.Add((u, limited));
+                }
+                toMove.RemoveAll(m => m.dest == m.u.anchor);
+            }
+
             // 1) Movimentos normais, simultâneos
             int moving = 0;
             foreach (var (u, dest, _) in toMove)
@@ -1460,7 +1563,7 @@ namespace PangeaSkirmish
                 moving++;
                 StartCoroutine(MoveOneStep(u, dest, () => moving--));
             }
-            while (moving > 0) yield return null;
+            while (moving > 0 && Time.time - _tickStart < Tuning.Get().tickDuration) yield return null;   // não espera além do tick
 
             // ── Golpe de oportunidade (GDD-020 §8): andar DENTRO do alcance de um inimigo provoca. ──
             // Começar o passo já no alcance de alguém é o gatilho (aproximar-se de fora não é).
@@ -1552,6 +1655,8 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Resolve um slot de ataque: rola iniciativa fresca, executa em ordem desc.</summary>
+        private readonly List<(Unit u, PlannedAttack atk, bool incr, bool aimed)> _waitingAttacks = new List<(Unit, PlannedAttack, bool, bool)>();
+
         private IEnumerator ResolveAttackSlot(List<(Unit u, PlannedAttack atk, bool incr, bool aimed)> attacks)
         {
             _phase = RoundPhase.ActionAttack;
@@ -1588,6 +1693,7 @@ namespace PangeaSkirmish
             // em ordem de iniciativa (determinístico), com a reação sim/não de cada alvo.
             var willHitMap = new Dictionary<Unit, bool>();
             int animating = 0;
+            float slotStart = Time.time;   // impacto do golpe = attackImpactAt da animação (2026-11-29)
             foreach (var (u, atk, incr, aimed) in sorted)
             {
                 if (u.IsDead) continue;
@@ -1600,13 +1706,21 @@ namespace PangeaSkirmish
                 ActionFx.MarkAttack(_grid, u, atk);      // onde na grade o golpe acontece
                 StartCoroutine(RunThen(u.PlayAttackAnim(aimPos, incr), () => animating--));
             }
-            while (animating > 0) yield return null;
+            // Reação no começo do golpe (2026-11-29): a animação segue tocando (em câmera lenta durante
+            // a escolha) e as reações/dano resolvem já; não espera a animação acabar.
 
             foreach (var (u, atk, incr, aimed) in sorted)
             {
                 if (u.IsDead || !willHitMap.TryGetValue(u, out bool willHit)) continue;
 
                 // Ataque a UNIDADE sem alcance: perdido. O PAB do Golpe Poderoso/Mirar volta.
+                if (atk.Mode == AttackMode.Unit && !willHit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
+                {
+                    // Fora de alcance agora: espera o alvo entrar no alcance até o fim do round.
+                    _waitingAttacks.Add((u, atk, incr, aimed));
+                    _hud.LogAction($"<color=#6f6a5e>…</color> {u.unitName}: {atk.TargetUnit.unitName} fora de alcance — o golpe espera até o fim do round", u);
+                    continue;
+                }
                 if (atk.Mode == AttackMode.Unit && !willHit)
                 {
                     string alvo = atk.TargetUnit != null ? atk.TargetUnit.unitName : "alvo";
@@ -1686,22 +1800,39 @@ namespace PangeaSkirmish
                 if (guardUnit != null && !guardUnit.IsDead && guardUnit.CanReact())
                     yield return React(guardUnit, DefenseOptions(guardUnit, u), u, shapeCells);
 
+                // Golpe visível (2026-11-29): a forma acende no chão até o dano sair; o dano espera o
+                // meio da animação, tem um instante de câmera lenta no impacto e uma pausa curta depois.
+                var Tv = Tuning.Get();
+                var swingMarks = ActionFx.HoldMarks(_grid, shapeCells, new Color(0.95f, 0.25f, 0.20f, 0.55f));
+                // Esquiva visível (2026-11-29): quem esquivou pula para fora ANTES do impacto; os sub-tiles do
+                // corpo que saíram da forma piscam azul, os que ficaram são os que o golpe pega.
+                yield return PlayDodgesBeforeImpact(shapeCells);
+                float impactAt = Mathf.Max(0f, Tv.attackAnimDuration * Tv.attackImpactAt);
+                while (Time.time - slotStart < impactAt) yield return null;
+                yield return SlowBeat(Tv.attackImpactSlowMo);
+
                 // O golpe fica nos tiles de onde foi mirado: quem esquivou para fora da forma escapa.
                 AttackResolver.AimLock = aimCell;
                 string log = AttackResolver.ResolveAttack(u, atkEff, _units, guardUnit, guarded);
                 AttackResolver.AimLock = null;
                 if (AttackResolver.Last.AbsorbedAll && !u.IsDead) u.staggered = true;
 
-                // Reação Olho certeiro (2026-11-13): o SEU golpe à distância ia errar → pode acertar.
+                // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
+                // você mira de novo, tile a tile, e o golpe sai com bônus de mira livre e sem errar.
                 var missed = AttackResolver.Last.Missed;
-                if (AttackResolver.Last.Ranged && missed != null && missed.Count > 0 && !u.IsDead && u.CanReact(ReactionKind.TrueAim))
+                if (missed != null && missed.Count > 0 && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
                 {
                     var miss = missed[0];
                     if (log != null) { _hud.LogAction(log, u); log = null; }
-                    _reactionAttacker = miss;
-                    yield return React(u, new List<ReactionKind> { ReactionKind.TrueAim }, miss);
-                    if (_lastApplied == ReactionKind.TrueAim && !miss.IsDead)
-                        log = AttackResolver.ResolveForcedHit(u, atkEff, _units, miss);
+                    _reactionAttacker = miss; _hitAgainTarget = miss;
+                    yield return React(u, new List<ReactionKind> { ReactionKind.HitAgain }, miss);
+                    if (_lastApplied == ReactionKind.HitAgain && !u.IsDead)
+                    {
+                        var hitAim = _hitAgainAim ?? HitAgainFallback();
+                        ActionFx.GroundFlash(_grid, AttackResolver.CellsFor(u, hitAim), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
+                        log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
+                    }
+                    _hitAgainTarget = null; _hitAgainAim = null;
                 }
                 if (log != null)
                 {
@@ -1714,6 +1845,8 @@ namespace PangeaSkirmish
                         _camCtrl?.Shake(Tfx.shakeDurationNormal, Tfx.shakeMagnitudeNormal);
                 }
                 yield return PlayPendingDodges();   // o dano entrou: agora quem esquivou anda
+                if (Tv.attackImpactPause > 0f) yield return new WaitForSecondsRealtime(Tv.attackImpactPause);
+                ActionFx.ClearMarks(swingMarks);
             }
             yield return new WaitForSeconds(postActionPause);
         }
@@ -1788,7 +1921,13 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Contra-atacar só com arma corpo a corpo (alcance da arma ≤ counterMaxRange).</summary>
-        public static bool CanCounterWith(Unit u) => u != null && u.stats.AttackRange <= Tuning.Get().counterMaxRange;
+        /// <summary>2026-11-29: golpe de oportunidade só com arma corpo a corpo (arma de alcance > 1 não contra-ataca).</summary>
+        public static bool CanCounterWith(Unit u)
+        {
+            if (u == null) return false;
+            var w = WeaponCatalog.Get(u.weaponId);
+            return w == null || w.range <= 1;
+        }
 
         /// <summary>Reação + o golpe de oportunidade que reagir no alcance de um inimigo provoca.</summary>
         private IEnumerator React(Unit reactor, List<ReactionKind> options, Unit trigger, List<Vector2Int> dodgeCells = null)
@@ -1800,7 +1939,7 @@ namespace PangeaSkirmish
         /// <summary>O que vem depois de reagir: golpe de oportunidade de quem está perto, e a esquiva anda.</summary>
         private IEnumerator AfterReaction(Unit reactor, ReactionKind applied, Unit trigger, List<Vector2Int> dodgeCells)
         {
-            if (reactor == null || applied == ReactionKind.None || applied == ReactionKind.CounterAttack || applied == ReactionKind.TrueAim) yield break;
+            if (reactor == null || applied == ReactionKind.None || applied == ReactionKind.CounterAttack || applied == ReactionKind.HitAgain) yield break;
             // Quem provocou a reação (o atacante) já está golpeando: não pune a própria vítima no mesmo tick.
             yield return Provoke(reactor, applied == ReactionKind.Dodge ? "esquivou" : "reagiu", null, trigger);
             if (reactor.counterInterrupted)
@@ -1840,6 +1979,16 @@ namespace PangeaSkirmish
                     : (far > bestFar || (far == bestFar && (d < bestD || (d == bestD && (a.y < best.y || (a.y == best.y && a.x < best.x))))));
                 if (better) { best = a; bestIn = inside; bestD = d; bestFar = far; }
             }
+            // Nada tira menos do corpo da forma? Ainda assim pula: o mais longe de quem ataca (2026-11-29).
+            if (best == u.anchor && from != null)
+            {
+                int bestFar2 = GridManager.FootprintGap(u.anchor, fp, from.anchor, from.stats.Footprint);
+                foreach (var a in reach)
+                {
+                    int far = GridManager.FootprintGap(a, fp, from.anchor, from.stats.Footprint);
+                    if (far > bestFar2 || (far == bestFar2 && best != u.anchor && (a.y < best.y || (a.y == best.y && a.x < best.x)))) { bestFar2 = far; best = a; }
+                }
+            }
             if (cells != null) u.dodgeReactTiles = 0;    // contra a forma, quem decide é onde ele parou
             if (best == u.anchor) yield break;
             _hud.LogAction($"<color=#2456a8>↯</color> {u.unitName} esquiva para ({best.x},{best.y})", u);
@@ -1852,6 +2001,24 @@ namespace PangeaSkirmish
         /// <summary>Esquivas que já valeram no dano e ainda não andaram na tela.</summary>
         private readonly List<(Unit u, Vector2Int from)> _pendingDodges = new List<(Unit, Vector2Int)>();
         public const float DodgeAnimSpeed = 2f;
+
+        /// <summary>Golpe físico: a esquiva anda antes do impacto e mostra a parte do corpo que saiu da forma.</summary>
+        private IEnumerator PlayDodgesBeforeImpact(List<Vector2Int> shape)
+        {
+            if (_pendingDodges.Count == 0) yield break;
+            var shapeSet = new HashSet<Vector2Int>(shape);
+            foreach (var (u, from) in _pendingDodges)
+            {
+                if (u == null || u.IsDead) continue;
+                var left = new List<Vector2Int>();
+                int fp = u.stats.Footprint;
+                foreach (var c in GridManager.FootprintCellsOf(from, fp))
+                    if (shapeSet.Contains(c) && !GridManager.InFootprint(u.anchor, fp, c)) left.Add(c);
+                ActionFx.GroundFlash(_grid, left, new Color(0.35f, 0.75f, 1f), 1.0f, 0.85f);
+                BattleFeedback.Status(u, left.Count > 0 ? $"Esquivou {left.Count} sub-tile{(left.Count == 1 ? "" : "s")}" : "Esquivou", new Color(0.55f, 0.85f, 1f));
+            }
+            yield return PlayPendingDodges();
+        }
 
         /// <summary>Depois do dano: quem esquivou anda até o tile novo, todos juntos, 2× mais rápido.</summary>
         private IEnumerator PlayPendingDodges()
@@ -1887,8 +2054,9 @@ namespace PangeaSkirmish
         }
 
         public static int DodgeMoveTiles(Unit u) =>
+            // 2026-11-29: em sub-tiles (×3 — a fórmula era da escala de tile cheio e andava só 1 sub-tile).
             Mathf.Max(1, 1 + Mathf.FloorToInt(u.stats.AGI / Mathf.Max(1f, Tuning.Get().dodgeAgiPerMoveTile))
-                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0));
+                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0) + (u.flowTicks > 0 ? 1 : 0)) * 3;
 
         private ReactionKind _lastApplied;
         private bool _reactionApplied;
@@ -1967,6 +2135,7 @@ namespace PangeaSkirmish
         private IEnumerator AskReaction(List<(Unit u, List<ReactionKind> opts)> cands, Unit trigger)
         {
             _lastApplied = ReactionKind.None; _lastReactor = null; _reactionApplied = false;
+            _hitAgainAim = null;
             var list = new List<(Unit u, List<ReactionKind> opts)>();
             foreach (var (u, o) in cands)
             {
@@ -1976,44 +2145,71 @@ namespace PangeaSkirmish
             }
             if (list.Count == 0) yield break;
 
-            // IA (fera do Coop, ou inimigo no solo): decide igual em toda máquina.
+            // Reações v2 (2026-11-29): deixa claro quem escolhe (chão branco + "ESCOLHE") e quem
+            // é o alvo (vermelho se é inimigo de quem reage, azul se aliado + "ALVO").
+            var spot = ReactionSpotlight(list, trigger);
+            var T = Tuning.Get();
+            float prevScale = Time.timeScale;
+            Time.timeScale = Mathf.Clamp(T.reactionSlowMo, 0.01f, 1f);   // câmera lenta enquanto escolhe
+
+            // Tela de reação v3 (2026-11-29): a tela abre para TODOS. A IA "passa o mouse" pelas opções
+            // e para na escolhida (igual em toda máquina: a escolha é determinística, o hover é só visual).
             foreach (var (u, o) in list)
                 if (BeastAI.Controls(u) || (!RuntimeMultiplayerSession.IsMultiplayer && u.team == Team.Enemy))
-                { DoApply(u, AutoPickReaction(u, o), trigger); yield break; }
+                {
+                    var k = AutoPickReaction(u, o);
+                    float beat = Mathf.Max(0.5f, T.reactionAiBeat);
+                    _hud.ShowReactionMenu(u, trigger, o, beat, null, interactive: false);
+                    yield return AiHover(o, k, beat);
+                    _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
+                    Time.timeScale = prevScale;
+                    if (k == ReactionKind.HitAgain) _hitAgainAim = HitAgainFallback();
+                    DoApply(u, k, trigger);
+                    ShowReactionChoice(u, k);
+                    EndSpotlight(spot);
+                    yield break;
+                }
 
-            float time = Mathf.Max(1f, Tuning.Get().reactionChoiceTime);
+            float time = Mathf.Max(1f, T.reactionChoiceTime);
             var sync = LockstepBattleSync.Instance;
             bool mp = RuntimeMultiplayerSession.IsMultiplayer && sync != null;
 
             if (RuntimeMultiplayerSession.IsMultiplayer && sync == null)
             {
-                // Rede sem a sincronização (testes, queda): sem janela; vale a reação padrão.
-                foreach (var (u, o) in list) if (o.Contains(u.defaultReaction)) { DoApply(u, u.defaultReaction, trigger); break; }
-                yield break;
+                Time.timeScale = prevScale; EndSpotlight(spot);
+                yield break;   // rede sem a sincronização (testes, queda): sem janela, ninguém reage
             }
             if (!mp)
             {
-                // Solo: a primeira unidade do jogador.
+                // Solo: a primeira unidade do jogador escolhe.
                 var (me, myOpts) = list[0];
-                // Item 5 (2026-11-16): se o jogador P̶ PRÉ-MARCOU UMA reação no plano (botão "−")
-                // e ela é válida agora, resolve NA HORA — não abre janela de espera. O ritmo fica
-                // bem mais rápido; a janela só abre quando não há reação padrão marcada.
-                if (myOpts.Contains(me.defaultReaction))
+                ReactionKind pick = ReactionKind.None; bool done = false, aiming = false; int aimFrom = 0;
+                _hud.ShowReactionMenu(me, trigger, myOpts, time, k =>
                 {
-                    DoApply(me, me.defaultReaction, trigger);
-                    yield break;
-                }
-                ReactionKind pick = ReactionKind.None; bool done = false;
-                _hud.ShowReactionMenu(me, myOpts, time, k => { pick = k; done = true; });
+                    if (k == ReactionKind.HitAgain) { aiming = true; aimFrom = Time.frameCount; _hud.ShowReactionAimHint(me); }
+                    else { pick = k; done = true; }
+                });
+                var marks = new List<GameObject>(); Vector2Int? lastCell = null;
                 float t = time;
-                while (!done && t > 0f) { t -= Time.deltaTime; _hud.UpdateBonusTimer(t); yield return null; }
+                while (!done && t > 0f)
+                {
+                    t -= Time.unscaledDeltaTime; _hud.UpdateBonusTimer(t);
+                    if (aiming && Time.frameCount > aimFrom && AimStep(me, marks, ref lastCell, out var clicked))
+                    { pick = ReactionKind.HitAgain; _hitAgainAim = clicked; done = true; }
+                    yield return null;
+                }
+                ActionFx.ClearMarks(marks);
+                if (!done && aiming) { pick = ReactionKind.HitAgain; _hitAgainAim = HitAgainFallback(); }
                 _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
-                if (!done && myOpts.Contains(me.defaultReaction)) pick = me.defaultReaction;
+                Time.timeScale = prevScale;
                 if (pick != ReactionKind.None) DoApply(me, pick, trigger);
+                ShowReactionChoice(me, pick);
+                EndSpotlight(spot);
                 yield break;
             }
 
             int seq = ++_reactSeq;
+            _curReactSeq = seq;
             if (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsServer)
             {
                 var ids = new List<uint>();
@@ -2022,28 +2218,40 @@ namespace PangeaSkirmish
             }
             Unit mine = null; List<ReactionKind> mineOpts = null;
             foreach (var (u, o) in list) if (IsLocalUnit(u)) { mine = u; mineOpts = o; break; }
-            bool picked = false;
-            if (mine != null)
-                _hud.ShowReactionMenu(mine, mineOpts, time, k =>
-                {
-                    if (picked) return; picked = true;
-                    sync.SubmitReactionChoiceServerRpc(seq, UnitRegistry.GetId(mine), (int)k);
-                    _hud.HideReactionMenu();
-                });
-            else
+            _curReactLocalChooser = mine != null;
+            bool picked = false, mAiming = false; int mAimFrom = 0;
+            void Submit(ReactionKind k, Vector2Int? aim)
             {
-                _hud.SetWaitingText($"Aguardando {GetPlayerName(list[0].u.ownerId)} decidir a reação...");
-                _hud.ShowWaitingForPlacement();
+                if (picked) return; picked = true;
+                sync.SubmitReactionChoiceServerRpc(seq, UnitRegistry.GetId(mine), PackReaction(k, aim));
+                _hud.HideReactionMenu();
             }
+            if (mine != null)
+                _hud.ShowReactionMenu(mine, trigger, mineOpts, time, k =>
+                {
+                    if (picked) return;
+                    if (k == ReactionKind.HitAgain) { mAiming = true; mAimFrom = Time.frameCount; _hud.ShowReactionAimHint(mine); }
+                    else Submit(k, null);
+                }, interactive: true, onHover: i => sync.SubmitReactionHoverServerRpc(seq, UnitRegistry.GetId(mine), i));
+            else
+                _hud.ShowReactionMenu(list[0].u, trigger, list[0].opts, time, null, interactive: false);   // todos veem a tela
+            var mMarks = new List<GameObject>(); Vector2Int? mLast = null;
             float left = time, guard = time + 8f;
             while (_reactClosedSeq < seq && guard > 0f)
             {
-                left -= Time.deltaTime; guard -= Time.deltaTime;
-                if (mine != null && !picked) _hud.UpdateBonusTimer(Mathf.Max(0f, left));
+                left -= Time.unscaledDeltaTime; guard -= Time.unscaledDeltaTime;
+                _hud.UpdateBonusTimer(Mathf.Max(0f, left));
+                if (mine != null && !picked && mAiming)
+                {
+                    if (Time.frameCount > mAimFrom && AimStep(mine, mMarks, ref mLast, out var clicked)) Submit(ReactionKind.HitAgain, clicked);
+                    else if (left < 0.4f) Submit(ReactionKind.HitAgain, HitAgainFallback());   // tempo acabando: sai no alvo
+                }
                 yield return null;
             }
-            if (mine != null) _hud.HideReactionMenu(); else _hud.HideWaitingForPlacement();
-            _hud.UpdateBonusTimer(0f);
+            ActionFx.ClearMarks(mMarks);
+            _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
+            Time.timeScale = prevScale;
+            _curReactSeq = 0; _curReactLocalChooser = false;
 
             // Aplica o que o anfitrião repassou (igual em todas as máquinas).
             int ci = _reactChoices.FindIndex(c => c.seq == seq);
@@ -2051,17 +2259,146 @@ namespace PangeaSkirmish
             {
                 var c = _reactChoices[ci];
                 var ru = UnitRegistry.Get(c.unit);
+                var ck = UnpackReaction(c.kind, out var cAim);
+                bool applied = false;
                 foreach (var (u, o) in list)
-                    if (u == ru && o.Contains((ReactionKind)c.kind)) { DoApply(u, (ReactionKind)c.kind, trigger); break; }
+                    if (u == ru && o.Contains(ck))
+                    {
+                        if (ck == ReactionKind.HitAgain) _hitAgainAim = cAim ?? HitAgainFallback();
+                        DoApply(u, ck, trigger); ShowReactionChoice(u, ck); applied = true; break;
+                    }
+                if (!applied) ShowReactionChoice(list[0].u, ReactionKind.None);
             }
-            else if (_reactTimedOut.Contains(seq))
-            {
-                foreach (var (u, o) in list)
-                    if (o.Contains(u.defaultReaction)) { DoApply(u, u.defaultReaction, trigger); break; }
-            }
+            else ShowReactionChoice(list[0].u, ReactionKind.None);   // tempo acabou: ninguém reage (sem reação padrão)
+            EndSpotlight(spot);
             _reactChoices.RemoveAll(c => c.seq <= seq);
             _reactTimedOut.Remove(seq);
         }
+
+        // ── Tela de reação v3 + Hit Again (2026-11-29) ──
+        private int _curReactSeq; private bool _curReactLocalChooser;
+        private Vector2Int? _hitAgainAim;   // célula escolhida para o Hit Again
+        private Unit _hitAgainTarget;       // quem escapou do golpe (mira padrão)
+
+        /// <summary>Hover do jogador que escolhe, vindo da rede: destaca a opção para quem só assiste.</summary>
+        public void OnReactionHover(int seq, uint unitId, int index)
+        {
+            if (seq == _curReactSeq && !_curReactLocalChooser) _hud.SetReactionHover(index);
+        }
+
+        private Vector2Int HitAgainFallback() =>
+            _hitAgainTarget != null ? AttackShape.Center(_hitAgainTarget.anchor, _hitAgainTarget.stats.Footprint) : Vector2Int.zero;
+
+        // Tipo + célula num int só (PlanWire/RPC já levam int): bits 0-7 tipo, 8-19 x+1, 20-30 y+1.
+        public static int PackReaction(ReactionKind k, Vector2Int? aim) =>
+            aim.HasValue ? ((int)k | ((aim.Value.x + 1) & 0xFFF) << 8 | ((aim.Value.y + 1) & 0x7FF) << 20) : (int)k;
+        public static ReactionKind UnpackReaction(int v, out Vector2Int? aim)
+        {
+            int x = (v >> 8) & 0xFFF, y = (v >> 20) & 0x7FF;
+            aim = (x > 0 && y > 0) ? new Vector2Int(x - 1, y - 1) : (Vector2Int?)null;
+            return (ReactionKind)(v & 0xFF);
+        }
+
+        /// <summary>Um quadro da mira do Hit Again: pinta a forma sob o cursor; true no clique válido.</summary>
+        private bool AimStep(Unit u, List<GameObject> marks, ref Vector2Int? lastCell, out Vector2Int clicked)
+        {
+            clicked = default;
+            if (!PointerInput.Available || !_grid.ScreenToGround(_cam, PointerInput.Position, out var w)) return false;
+            var cell = _grid.WorldToCell(w);
+            bool inRange = GridManager.FootprintGap(u.anchor, u.stats.Footprint, cell, 1) <= u.EffectiveAttackRange;
+            if (lastCell != cell)
+            {
+                lastCell = cell;
+                ActionFx.ClearMarks(marks);
+                var col = inRange ? new Color(0.33f, 0.80f, 1f, 0.6f) : new Color(0.6f, 0.6f, 0.6f, 0.35f);
+                marks.AddRange(ActionFx.HoldMarks(_grid, AttackResolver.CellsFor(u, cell), col));
+            }
+            if (inRange && PointerInput.ClickThisFrame) { clicked = cell; return true; }
+            return false;
+        }
+
+        /// <summary>Hover da IA: passa pelas opções e para na escolhida (só visual, tempo real).</summary>
+        private IEnumerator AiHover(List<ReactionKind> opts, ReactionKind pick, float total)
+        {
+            int target = pick == ReactionKind.None ? opts.Count : Mathf.Max(0, opts.IndexOf(pick));
+            int n = opts.Count + 1;
+            float wander = total * 0.6f, e = 0f; int idx = 0;
+            float step = Mathf.Clamp(wander / Mathf.Max(2, n + 1), 0.25f, 0.6f), next = 0f;
+            while (e < total)
+            {
+                if (e < wander) { if (e >= next) { _hud.SetReactionHover(idx % n); idx++; next += step; } }
+                else _hud.SetReactionHover(target);
+                _hud.UpdateBonusTimer(total - e);
+                e += Time.unscaledDeltaTime;
+                yield return null;
+            }
+        }
+
+        // ── Destaque da janela de reação (2026-11-29) ──
+        private List<BattleLabel> ReactionSpotlight(List<(Unit u, List<ReactionKind> opts)> list, Unit trigger)
+        {
+            var labels = new List<BattleLabel>();
+            float dur = Mathf.Max(Tuning.Get().reactionChoiceTime, Tuning.Get().reactionAiBeat) + 0.5f;
+            foreach (var (u, _) in list)
+            {
+                ActionFx.GroundFlash(_grid, FootprintCells(u), Color.white, dur, 0.55f);
+                labels.Add(BattleLabel.CreateTag(_cam, u.HeadWorld + Vector3.up * 0.6f, "ESCOLHE", Color.black, new Color32(255, 255, 255, 230)));
+            }
+            if (trigger != null && !trigger.IsDead)
+            {
+                bool hostile = list.Count > 0 && trigger.IsHostileTo(list[0].u);
+                var c = hostile ? new Color(1f, 0.25f, 0.22f) : new Color(0.30f, 0.55f, 1f);
+                ActionFx.GroundFlash(_grid, FootprintCells(trigger), c, dur, 0.55f);
+                labels.Add(BattleLabel.CreateTag(_cam, trigger.HeadWorld + Vector3.up * 0.6f, "ALVO", Color.white,
+                    hostile ? new Color32(190, 40, 36, 230) : new Color32(40, 90, 200, 230)));
+            }
+            return labels;
+        }
+
+        private static List<Vector2Int> FootprintCells(Unit u)
+        {
+            var cells = new List<Vector2Int>();
+            int fp = u.stats.Footprint;
+            cells.AddRange(GridManager.FootprintCellsOf(u.anchor, fp));
+            return cells;
+        }
+
+        private static void EndSpotlight(List<BattleLabel> labels)
+        {
+            if (labels == null) return;
+            foreach (var l in labels) if (l != null) Destroy(l.gameObject);
+        }
+
+        private void ShowReactionChoice(Unit u, ReactionKind k)
+        {
+            if (u == null) return;
+            string name = k == ReactionKind.None ? "Não reagiu" : ReactionLabel(k);
+            BattleFeedback.Status(u, name, k == ReactionKind.None ? new Color(0.75f, 0.75f, 0.75f) : Color.white);
+        }
+
+        private static string ReactionLabel(ReactionKind k)
+        {
+            switch (k)
+            {
+                case ReactionKind.Dodge: return "Esquivar";
+                case ReactionKind.Block: return "Bloquear";
+                case ReactionKind.CounterAttack: return "Golpe de oportunidade";
+                case ReactionKind.Intercept: return "Interpor";
+                case ReactionKind.HitAgain: return "Hit Again";
+                default: return k.ToString();
+            }
+        }
+
+        /// <summary>Pausa curta em câmera lenta (tempo real), para a reação da IA ser vista.</summary>
+        private IEnumerator SlowBeat(float seconds)
+        {
+            if (seconds <= 0f) yield break;
+            float prev = Time.timeScale;
+            Time.timeScale = Mathf.Clamp(Tuning.Get().reactionSlowMo, 0.01f, 1f);
+            for (float e = 0f; e < seconds; e += Time.unscaledDeltaTime) yield return null;
+            Time.timeScale = prev;
+        }
+
 
         private void DoApply(Unit u, ReactionKind k, Unit trigger)
         {
@@ -2186,9 +2523,9 @@ namespace PangeaSkirmish
                     BattleFeedback.Status(reactor, $"Escudo erguido (−{reactor.blockFlat})", new Color(1f, 0.86f, 0.40f));
                     _hud.LogAction($"<color=#8f5a0c>🛡</color> {reactor.unitName}: Bloquear! −{reactor.blockFlat} de dano; se absorver tudo, desequilibra o atacante (−{Unit.ReactionCost(kind)} Stamina)", reactor);
                     break;
-                case ReactionKind.TrueAim:
-                    BattleFeedback.Status(reactor, "Olho certeiro!", new Color(0.33f, 0.80f, 1f));
-                    _hud.LogAction($"<color=#2456a8>◎</color> {reactor.unitName}: Olho certeiro! o tiro acerta (−{Unit.ReactionCost(kind)} Stamina)", reactor);
+                case ReactionKind.HitAgain:
+                    BattleFeedback.Status(reactor, "Hit Again!", new Color(0.33f, 0.80f, 1f));
+                    _hud.LogAction($"<color=#2456a8>◎</color> {reactor.unitName}: Hit Again! refaz o golpe na mira escolhida (−{Unit.ReactionCost(kind)} Stamina)", reactor);
                     break;
                 case ReactionKind.Intercept:
                     _interceptedBy = reactor;    // o golpe divide os tiles do protegido com quem interpôs

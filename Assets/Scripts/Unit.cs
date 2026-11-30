@@ -177,7 +177,8 @@ namespace PangeaSkirmish
                     if (q.Type == ActionType.Spell && !q.Paid) { var cd = q.Spell.Def; if (cd != null) { mana -= cd.ManaPart; st -= cd.StaminaPart; } }
             int lowM = mana, lowS = st, t = carriedTicks, regM = 0, regS = 0;
             bool ok = st >= 0 && mana >= 0;
-            int rm = Mathf.Max(1, stats.ManaRegenTicks), rs = Mathf.Max(1, stats.StaminaRegenTicks);
+            // Reações v2: a regeneração vem no fim do round, então não entra na projeção de dentro do round.
+            int rm = int.MaxValue, rs = int.MaxValue;
             foreach (var a in actionSequence)
             {
                 var s = TickRules.SpellOf(this, a);
@@ -358,7 +359,7 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             switch (k)
             {
-                case ReactionKind.TrueAim:       return T.reactCostTrueAim;
+                case ReactionKind.HitAgain:       return T.reactCostTrueAim;
                 case ReactionKind.Dodge:         return T.reactCostDodge;
                 case ReactionKind.Block:         return T.reactCostBlock;
                 case ReactionKind.CounterAttack: return T.reactCostCounter;
@@ -421,6 +422,10 @@ namespace PangeaSkirmish
         [System.NonSerialized] public float trueAimCrit;    // Olho certeiro: bônus de crítico do próximo ataque (0 = nada)
         [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra
         [System.NonSerialized] public float stoneSkinMult = 1f;
+        [System.NonSerialized] public int   magicShieldTicks; // Escudo mágico (Física + Mágico)
+        [System.NonSerialized] public float magicShieldMult = 1f;
+        [System.NonSerialized] public int   flowTicks;
+        [System.NonSerialized] public int   physDamageTaken, magicDamageTaken;   // desde o último plano (IA das feras)        // Fluxo (Física + Água): +1 andada e Esquiva
         [System.NonSerialized] public int   burningTicks, burningDamage; // Queimando
         [System.NonSerialized] public int   soakedTicks;    // Encharcado: −1 tile de andada
         [System.NonSerialized] public int   foresightTicks; // Visão arcana
@@ -431,7 +436,7 @@ namespace PangeaSkirmish
             get
             {
                 if (SpellField.Current != null && SpellField.Current.InZone(this, SpellEffect.ZoneMud)) return 1;
-                return Mathf.Max(1, stats.MoveStep - (soakedTicks > 0 ? 1 : 0));
+                return Mathf.Max(1, stats.MoveStep - (soakedTicks > 0 ? 1 : 0) + (flowTicks > 0 ? 1 : 0));
             }
         }
 
@@ -478,7 +483,7 @@ namespace PangeaSkirmish
         /// <summary>Chance de acerto com o embotamento aplicado.</summary>
         public float EffectiveHitChance =>
             Mathf.Clamp01(stats.HitChance - (IsDulled ? Tuning.Get().dullHitPenalty : 0f)
-                          - (SpellField.Current != null && SpellField.Current.InZone(this, SpellEffect.ZoneSteam) ? 0.20f : 0f));
+                          - (SpellField.Current != null && SpellField.Current.InZone(this, SpellEffect.ZoneSteam) ? 0.10f : 0f));
 
         public Vector2Int FinalAnchor => hasPlannedBonus ? plannedBonusAnchor : plannedAnchor;
 
@@ -505,6 +510,7 @@ namespace PangeaSkirmish
         public static event System.Action<Unit, int, bool> OnDamageTaken;
 
         private GridManager _grid;
+        public GridManager Grid => _grid;
         private SpriteRenderer _sr;
         private WeaponOverlay _weapon;
         private UnitModel3D _model;   // corpo 3D (mundo 3D); o sprite vira só estado
@@ -646,6 +652,7 @@ namespace PangeaSkirmish
             // cor e o slider não fazia nada.
             _footprintBaseColor.a = T.footprintAlpha;
             _footprint.color = _footprintBaseColor;
+            _footprint.enabled = false;   // 2026-11-29: a placa deu lugar aos sub-tiles pintados (PaintBody)
             footprintGo.transform.localScale = new Vector3(footprintScale, footprintScale, 1f);
             footprintGo.transform.localPosition = Vector3.zero;
 
@@ -1060,11 +1067,14 @@ namespace PangeaSkirmish
         private void LateUpdate()
         {
             if (_barsRoot != null) UpdateBars();
+            if (IsDead) { if (_moveMarks.Count > 0) ClearBodyPaint(); }
+            else if (!_bodyMoving && _grid != null) PaintBody(anchor, stats.Footprint);   // parado: corpo no anchor
             BobMarker(_activeMarker);
             BobMarker(_targetMarker);
         }
 
-        private void OnDestroy() => UnitRegistry.Untrack(this);
+        private void OnDestroy() { UnitRegistry.Untrack(this); ClearBodyPaint(); }
+        private void OnDisable() => ClearBodyPaint();
 
         // ------------------------------------------------------------------ MARCADORES NO MUNDO
 
@@ -1164,9 +1174,9 @@ namespace PangeaSkirmish
             for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++)
             {
-                float dx = Mathf.Abs(x - 32) / 32f;
-                float dy = Mathf.Abs(y - 16) / 16f;
-                // Contorno nítido + preenchimento leve: lê como "placa" no chão, não como mancha.
+                float dx = Mathf.Abs(x + 0.5f - 32) / 32f;
+                float dy = Mathf.Abs(y + 0.5f - 16) / 16f;
+                // 2026-11-29: o corpo é um CÍRCULO no chão (elipse na vista isométrica), não mais o losango.
                 float d = dx + dy;
                 Color px = Color.clear;
                 // Aro grosso e cheio + miolo leve. O aro termina em 0.90 (não 0.95): duas unidades
@@ -1235,6 +1245,7 @@ namespace PangeaSkirmish
         {
             if (_footprint != null) _footprint.color = c ?? _footprintBaseColor;
             if (_sr != null) _sr.color = c ?? _baseTint;
+            _bodyTint = c; if (_grid != null) PaintBody(anchor, stats.Footprint, force: true);
         }
 
         // ------------------------------------------------------------------ DIRECAO
@@ -1495,6 +1506,26 @@ namespace PangeaSkirmish
             StartIdleAnim();
         }
 
+        private int _moveToken;
+        // Corpo pintado no chão enquanto anda (2026-11-29): os sub-tiles do círculo, na cor do time.
+        private readonly List<GameObject> _moveMarks = new List<GameObject>();
+        private Vector2Int _moveMarkCell = new Vector2Int(int.MinValue, int.MinValue);
+        // 2026-11-29: os sub-tiles pintados SUBSTITUEM a placa debaixo da unidade e ficam sempre visíveis.
+        private Color? _bodyTint;   // mira de ataque (SetTargeted) troca a cor
+        private bool _bodyMoving;
+        private void PaintBody(Vector2Int cell, int fp, bool force = false)
+        {
+            if (cell == _moveMarkCell && !force) return;
+            _moveMarkCell = cell;
+            ActionFx.ClearMarks(_moveMarks);
+            if (IsDead || _grid == null || !gameObject.activeInHierarchy) return;
+            var T = Tuning.Get();
+            var c = _bodyTint ?? (team == Team.Player ? T.playerTeamColor : T.enemyTeamColor);
+            // Todos os sub-tiles na mesma cor (2026-11-29: a borda destacada formava triângulos; o Marcus tirou).
+            _moveMarks.AddRange(ActionFx.HoldMarks(_grid, GridManager.FootprintCellsOf(cell, fp), new Color(c.r, c.g, c.b, 0.32f)));
+        }
+        private void ClearBodyPaint() { ActionFx.ClearMarks(_moveMarks); _moveMarkCell = new Vector2Int(int.MinValue, int.MinValue); }
+
         private IEnumerator MoveSegment(Vector2Int dest, float duration)
         {
             // Fix (2026-07-29): guardamos as CÉLULAS de origem e destino em vez das
@@ -1506,6 +1537,10 @@ namespace PangeaSkirmish
             Vector2Int fromCell = anchor;
             int fp = stats.Footprint;
             anchor = dest;
+            // Fluxo contínuo (2026-11-29): o tick seguinte pode começar outra andada antes desta acabar.
+            // A nova assume (token) e parte de onde o corpo está, sem pular.
+            int token = ++_moveToken;
+            Vector3 carry = transform.position - _grid.AnchorToWorldCenter(fromCell, fp);
             Vector3 start = _grid.AnchorToWorldCenter(fromCell, fp);
             Vector3 end   = _grid.AnchorToWorldCenter(dest, fp);
             SetDirectionFromDelta(end - start);
@@ -1524,9 +1559,13 @@ namespace PangeaSkirmish
                 t += Time.deltaTime;
                 // Reavaliados a cada frame: se a vista girar no meio do passo, as
                 // duas pontas do trajeto acompanham a reindexação.
-                start = _grid.AnchorToWorldCenter(fromCell, fp);
+                if (token != _moveToken) yield break;   // outra andada assumiu o corpo (ela segue pintando)
+                _bodyMoving = true;
+                start = _grid.AnchorToWorldCenter(fromCell, fp) + carry;
                 end   = _grid.AnchorToWorldCenter(dest, fp);
-                transform.position = Vector3.Lerp(start, end, Mathf.SmoothStep(0f, 1f, t / duration));
+                float k = Mathf.SmoothStep(0f, 1f, t / duration);
+                transform.position = Vector3.Lerp(start, end, k);
+                PaintBody(new Vector2Int(Mathf.RoundToInt(Mathf.Lerp(fromCell.x, dest.x, k)), Mathf.RoundToInt(Mathf.Lerp(fromCell.y, dest.y, k))), fp);
                 if (t >= nextFrameTime)
                 {
                     frameIdx = (frameIdx + 1) % n;
@@ -1537,6 +1576,7 @@ namespace PangeaSkirmish
             }
             transform.position = _grid.AnchorToWorldCenter(dest, fp);
             ShowFrame("walking", 0);
+            if (token == _moveToken) _bodyMoving = false;   // parado: LateUpdate pinta no anchor
         }
 
         public IEnumerator MoveBonusToPlanned(float duration = -1f)

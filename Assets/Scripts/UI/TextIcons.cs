@@ -14,7 +14,8 @@ namespace PangeaSkirmish
     public class TextIcons : MonoBehaviour
     {
         public const string BoostPower = "\uE010", BoostEffect = "\uE011", BoostRange = "\uE012", BoostArea = "\uE013",
-                            BoostQuick = "\uE014", BoxOn = "\uE020", BoxOff = "\uE021";
+                            BoostQuick = "\uE014", BoxOn = "\uE020", BoxOff = "\uE021",
+                            TagSoaked = "\uE030", TagStone = "\uE031", TagHp = "\uE032";
 
         public static readonly (string sym, string icon)[] Map =
         {
@@ -27,6 +28,8 @@ namespace PangeaSkirmish
             // Incrementos de magia e caixa de marcar (2026-11-15): área de uso privado do Unicode, só a UI escreve.
             (BoostPower,"boost_power"), (BoostEffect,"boost_effect"), (BoostRange,"boost_range"), (BoostArea,"boost_area"),
             (BoostQuick,"boost_quick"), (BoxOn,"box_on"), (BoxOff,"box_off"),
+            // Etiquetas do efeito no menu de magias (2026-11-29).
+            (TagSoaked,"soaked"), (TagStone,"stone"), (TagHp,"hp"),
         };
 
         private static HashSet<char> _first;
