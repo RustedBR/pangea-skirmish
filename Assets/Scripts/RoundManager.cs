@@ -401,7 +401,7 @@ namespace PangeaSkirmish
             }
 
             _hud.SetPhase($"Tick {_globalTick} — Decisão");
-            planningTime = decisionTime;
+            planningTime = SandboxLauncher.Active ? SandboxLauncher.RoundSeconds : decisionTime;   // Sandbox: 30 s por round
 
             // Jogador morto ou ocupado: pula direto para a simulação de ticks
             if (_playerUnit != null && !_playerUnit.IsDead && !_playerUnit.CanPlanThisRound)
@@ -436,7 +436,8 @@ namespace PangeaSkirmish
             // Tutorial: o relógio de decisão fica desligado (GDD-027 §8).
             if (TutorialSession.Active) return;
             // Pausa o relógio enquanto o jogador monta a jogada, até o teto por ponto de decisão.
-            float pauseBudget = Tuning.Get().planningPauseBudget;
+            // Sandbox: o round passa a cada 30 s cravados (sem pausa nem tempo extra).
+            float pauseBudget = SandboxLauncher.Active ? 0f : Tuning.Get().planningPauseBudget;
             if (_planner != null && _planner.IsEngaged && _pauseUsed < pauseBudget && !_waitingLockstep)
             {
                 _pauseUsed += Time.deltaTime;
@@ -450,7 +451,7 @@ namespace PangeaSkirmish
             if (_timer <= 0f)
             {
                 // Grace period só em SP (MP usa auto-submit via ConfirmPlan)
-                if (!RuntimeMultiplayerSession.IsMultiplayer
+                if (!RuntimeMultiplayerSession.IsMultiplayer && !SandboxLauncher.Active
                     && !_gracePeriodUsed
                     && _playerUnit != null && !_playerUnit.IsDead
                     && _playerUnit.remainingAP > 0)
@@ -962,7 +963,8 @@ namespace PangeaSkirmish
             else
             {
                 if (!AnyAlive(Team.Player)) { GameOver("Derrota! Inimigos venceram."); yield break; }
-                if (!AnyAlive(Team.Enemy))  { GameOver("Vitória! Todos os inimigos eliminados."); yield break; }
+                // Sandbox: não há inimigos, então "sem inimigos vivos" não é vitória — segue para o próximo round.
+                if (!AnyAlive(Team.Enemy) && !SandboxLauncher.Active) { GameOver("Vitória! Todos os inimigos eliminados."); yield break; }
             }
 
             if (RuntimeMultiplayerSession.IsMultiplayer)
@@ -2736,6 +2738,8 @@ namespace PangeaSkirmish
                 Debug.Log("[Tutorial] GameOver suprimido: " + message);
                 return;
             }
+            // Sandbox: sem inimigos, a partida não acaba (sai pelo Esc → Sair da sala).
+            if (SandboxLauncher.Active) { Debug.Log("[Sandbox] GameOver suprimido: " + message); return; }
             _phase = RoundPhase.GameOver;
             bool victory = message.StartsWith("Vitória") || message.Contains("venceu");
             AudioManager.I?.Play(victory ? AudioManager.I.sfxVictory : AudioManager.I.sfxDefeat);
@@ -2831,6 +2835,7 @@ namespace PangeaSkirmish
                     return CountAliveTeams(out _) >= 2;
                 return CountAliveOwners(out _) >= 2;
             }
+            if (SandboxLauncher.Active) return AnyAlive(Team.Player);   // Sandbox: não há inimigos para vencer
             return AnyAlive(Team.Player) && AnyAlive(Team.Enemy);
         }
 

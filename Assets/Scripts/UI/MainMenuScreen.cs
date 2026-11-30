@@ -14,6 +14,7 @@ namespace PangeaSkirmish.UI
 
         public Action OnMultiplayer;
         public Action OnTutorial;
+        public Action OnSandbox;
         public Action OnProfile;
         public Action OnOptions;
         public Action OnQuit;
@@ -29,6 +30,8 @@ namespace PangeaSkirmish.UI
 
             var mp = Root.Q<Button>("btn-multiplayer");
             if (mp != null) mp.clicked += () => OnMultiplayer?.Invoke();
+            var sb = Root.Q<Button>("btn-sandbox");
+            if (sb != null) sb.clicked += () => OnSandbox?.Invoke();
             var tut = Root.Q<Button>("btn-tutorial");
             if (tut != null) tut.clicked += () => OnTutorial?.Invoke();
             var pf = Root.Q<Button>("btn-profile");
