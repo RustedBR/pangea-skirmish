@@ -227,12 +227,12 @@ namespace PangeaSkirmish
             SetOpen(true);
         }
 
+        // Não desliga o modo aqui: trocar/criar personagem recarrega a cena da Sandbox, e o OnDestroy da cena que
+        // sai rodava antes do GameBootstrap da nova (que então subia como partida em rede). Quem desliga é o
+        // menu principal (MainMenuManager) e o "Sair da sala".
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
-            if (!SandboxLauncher.Active) return;
-            // Saiu da cena por outro caminho: não deixa o modo ligado para a próxima partida.
-            if (!gameObject.scene.isLoaded) SandboxLauncher.Deactivate();
         }
     }
 }
