@@ -476,6 +476,11 @@ namespace PangeaSkirmish
                     Enabled = () => _controlled.CanFit(ActionType.Breathe),
                     Badge = () => { int n = CountPlanned(ActionType.Breathe); return n > 0 ? "×" + n : $"{_controlled.ProjectedStaminaEnd}/{_controlled.stats.MaxStamina}"; },
                     OnClick = fill => AddRepeat(OnBreatheClick, ActionType.Breathe, fill) },
+                new BattleHUD.ActionBarItem { Id = "item", Glyph = "⬢", Icon = "act_concentrate", Key = "7", Name = "Poção",
+                    Tip = () => $"Bebe uma poção da mochila: recupera na hora em que o tick termina. {Ticks(ActionType.UseItem)}.",
+                    Enabled = () => _controlled.CanFit(ActionType.UseItem) && FreePotions().Count > 0,
+                    Badge = () => { int n = FreePotions().Count; return n > 0 ? "×" + n : ""; },
+                    OnClick = _ => OnUseItemClick() },
                 new BattleHUD.ActionBarItem { Id = "wait", Glyph = "…", Icon = "act_wait", Key = "7", Name = "Esperar",
                     Tip = () => $"Passa {Ticks(ActionType.Wait)} sem agir (a Stamina e a Mana seguem voltando). Shift: até o próximo ponto de decisão.",
                     Enabled = () => _controlled.CanFit(ActionType.Wait),
@@ -492,6 +497,7 @@ namespace PangeaSkirmish
             };
             // Esperar saiu da barra por enquanto (2026-11-30); o tutorial ainda usa nas lições de tick/Interpor.
             if (!TutorialHud.Active) items.RemoveAll(i => i != null && i.Id == "wait");
+            else items.RemoveAll(i => i != null && i.Id == "item");   // tutorial: Esperar fica com a tecla 7
             // Tutorial (GDD-027): só as ações da lição atual aparecem e funcionam.
             if (TutorialHud.Active && TutorialHud.Actions != null)
             {
@@ -558,6 +564,47 @@ namespace PangeaSkirmish
                 add();
                 if (_controlled.actionSequence.Count == before) break;
             } while (fill && _controlled.CanFit(t) && ++guard < 32);
+            _hud.RefreshActionBar();
+        }
+
+        /// <summary>Poções da mochila que ainda não estão no plano deste round.</summary>
+        private List<string> FreePotions()
+        {
+            var free = new List<string>();
+            if (_controlled == null) return free;
+            var left = new List<string>(_controlled.plannedItems);
+            foreach (var id in _controlled.backpack)
+            {
+                if (!Loot.IsPotion(id)) continue;
+                if (left.Remove(id)) continue;
+                free.Add(id);
+            }
+            return free;
+        }
+
+        private void OnUseItemClick()
+        {
+            if (!_active || _controlled == null) return;
+            if (!_controlled.CanFit(ActionType.UseItem))
+            { _hud.LogAction($"<color=#6f6a5e>x</color> {_controlled.unitName}: sem tempo na fila para a poção", _controlled); return; }
+            var kinds = new List<string>();
+            foreach (var id in FreePotions()) if (!kinds.Contains(id)) kinds.Add(id);
+            if (kinds.Count == 0) { _hud.ShowPlanNote("Nenhuma poção na mochila."); return; }
+            if (kinds.Count == 1) { PlanPotion(kinds[0]); return; }
+            var opts = new List<(string, System.Action)>();
+            foreach (var k in kinds) { var kk = k; opts.Add(($"{Loot.NameOf(kk)}  <size=12>{Loot.EffectText(kk)}</size>", () => { _hud.HideReactionMenu(); PlanPotion(kk); })); }
+            opts.Add(("Cancelar", () => _hud.HideReactionMenu()));
+            _hud.ShowChoiceTitled("POÇÃO", "Qual poção beber?", opts.ToArray());
+        }
+
+        private void PlanPotion(string id)
+        {
+            _controlled.plannedItems.Add(id);
+            _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.UseItem, Index = _controlled.plannedItems.Count - 1 });
+            _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
+            _hud.LogAction($"⬢ {_controlled.unitName} planejou <b>{Loot.NameOf(id)}</b>", _controlled);
+            SyncButtonStates();
+            RefreshSequenceVisuals();
             _hud.RefreshActionBar();
         }
 
@@ -998,6 +1045,7 @@ namespace PangeaSkirmish
             {
                 if (_controlled.plannedConcentrations > 0) _controlled.plannedConcentrations--;
             }
+            else if (last.Type == ActionType.UseItem) RemovePlannedItem(last.Index);
             else if (last.Type == ActionType.Spell)
             {
                 // Desfazer tirava a magia da sequência mas a deixava em plannedSpells (e ia assim pelo
@@ -1403,6 +1451,16 @@ namespace PangeaSkirmish
             RebuildPlanVisuals();
         }
 
+        /// <summary>Tira a poção do plano e reindexa as outras UseItem (a sequência já não tem a ação removida, ou ainda tem: ambos funcionam).</summary>
+        private void RemovePlannedItem(int index)
+        {
+            if (index < 0 || index >= _controlled.plannedItems.Count) return;
+            _controlled.plannedItems.RemoveAt(index);
+            for (int i = 0; i < _controlled.actionSequence.Count; i++)
+                if (_controlled.actionSequence[i].Type == ActionType.UseItem && _controlled.actionSequence[i].Index > index)
+                { var x = _controlled.actionSequence[i]; x.Index--; _controlled.actionSequence[i] = x; }
+        }
+
         private void RemoveAction(int seqIdx)
         {
             if (seqIdx < 0 || seqIdx >= _controlled.actionSequence.Count) return;
@@ -1424,6 +1482,7 @@ namespace PangeaSkirmish
                     { var x = _controlled.actionSequence[i]; x.Index--; _controlled.actionSequence[i] = x; }
             }
             else if (a.Type == ActionType.Concentrate && _controlled.plannedConcentrations > 0) _controlled.plannedConcentrations--;
+            else if (a.Type == ActionType.UseItem) RemovePlannedItem(a.Index);
             else if (a.Type == ActionType.Spell && a.Index < _controlled.plannedSpells.Count)
             {
                 _controlled.plannedSpells.RemoveAt(a.Index);

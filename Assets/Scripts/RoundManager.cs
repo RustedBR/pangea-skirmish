@@ -723,6 +723,18 @@ namespace PangeaSkirmish
                         case ActionType.Spell:
                             spellsThisSlot.Add((u, head.Spell));
                             break;
+                        case ActionType.UseItem:
+                        {
+                            // Poção (2026-11-30): sai da mochila e faz efeito no fim do tick; sem poção, nada.
+                            int bi = head.ItemId != null ? u.backpack.IndexOf(head.ItemId) : -1;
+                            if (bi < 0) { _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName}: a poção não está mais na mochila", u); break; }
+                            u.backpack.RemoveAt(bi);
+                            Loot.ApplyEffect(u, head.ItemId);
+                            BattleFeedback.Status(u, Loot.NameOf(head.ItemId), new Color(0.50f, 0.79f, 0.48f));
+                            _hud.LogAction($"⬢ {u.unitName} bebeu <b>{Loot.NameOf(head.ItemId)}</b>", u);
+                            _hud.RefreshUnitInfo();
+                            break;
+                        }
                     }
                 }
 
@@ -1031,6 +1043,9 @@ namespace PangeaSkirmish
             int killed = 0;
             foreach (var u in _units) if (BeastAI.Controls(u) && u.IsDead) killed++;
             var (xp, gold) = CoopReward(Layer, killed, cleared);
+            // Pote do grupo (2026-11-30, Marcus): moedas de todas as feras divididas igual entre os jogadores.
+            int players = 0; foreach (var u in _units) if (!BeastAI.Controls(u)) players++;
+            gold = Mathf.CeilToInt(gold / (float)Mathf.Max(1, players));
             var p = PlayerProfile.Selected;
             if (p == null || (xp <= 0 && gold <= 0)) return;
             int ups = PlayerProfile.AddXp(p, xp);
@@ -1097,29 +1112,27 @@ namespace PangeaSkirmish
             for (int i = 0; i < ps.Rolls.Count; i++)
             {
                 var r = ps.Rolls[i]; int idx = i;
-                var it = ItemCatalog.Get(r.ItemId);
-                if (it == null) continue;
-                var cur = ItemCatalog.Get(Loot.Current(mine, it.slot));
+                string rid = r.ItemId;
                 var votes = new List<string>();
                 foreach (var kv in r.Votes) { var vu = UnitRegistry.Get(kv.Key); votes.Add($"{(vu != null ? vu.unitName : "?")}: {VoteName(kv.Value)}"); }
                 string result = null;
                 if (r.Done)
                 {
                     var wu = UnitRegistry.Get(r.Winner);
-                    result = r.Winner == 0 ? $"Ninguém quis: +{Loot.SellPrice(it)} moedas para cada um"
+                    result = r.Winner == 0 ? $"Ninguém quis: +{Loot.SellPrice(rid)} moedas para cada um"
                            : $"Levou: {(wu != null ? wu.unitName : "?")}";
                 }
                 r.Votes.TryGetValue(myId, out var myVote);
                 views.Add(new BattleHUD.LootRollView
                 {
-                    Name = it.displayName,
-                    Rarity = it.rarity == Rarity.Epic ? "Épico" : it.rarity == Rarity.Rare ? "Raro" : "Comum",
-                    RarityColor = RarityColor(it.rarity),
-                    Slot = it.slot == ItemSlot.Head ? "Cabeça" : it.slot == ItemSlot.Torso ? "Torso" : it.slot == ItemSlot.Legs ? "Pernas" : "Mão esq.",
-                    Details = Loot.Details(it, cur).Replace("#227446", "#7fc97a").Replace("#a82c2c", "#e89a7a"),
+                    Name = Loot.NameOf(rid),
+                    Rarity = RarityLabel((Rarity)Loot.RarityIndex(rid)),
+                    RarityColor = RarityColor((Rarity)Loot.RarityIndex(rid)),
+                    Slot = Loot.KindLabel(rid),
+                    Details = DetailsOf(mine, rid),
                     Votes = votes.Count > 0 ? string.Join(" · ", votes) : "Ninguém votou ainda",
                     Result = result, Done = r.Done,
-                    CanNeed = Loot.CanEquip(mine, it, out _),
+                    CanNeed = Loot.CanNeed(mine, rid),
                     Mine = myVote,
                     Vote = v => ps.LootVoteServerRpc(myId, idx, (int)v),
                 });
@@ -1127,6 +1140,7 @@ namespace PangeaSkirmish
             int killed = 0;
             foreach (var u in _units) if (BeastAI.Controls(u) && u.IsDead) killed++;
             var (xp, gold) = CoopReward(Layer, killed, true);
+            { int pl = 0; foreach (var u in _units) if (!BeastAI.Controls(u)) pl++; gold = Mathf.CeilToInt(gold / (float)Mathf.Max(1, pl)); }
             _hud.ShowLootRolls("Baú do grupo",
                 $"Camada {Layer} vencida · {killed} fera{(killed == 1 ? "" : "s")} · +{xp} XP, +{gold} moedas · {PlayerProfile.Gold} moedas",
                 views, () => ps.RollsCloseAt - Time.realtimeSinceStartup,
@@ -1148,6 +1162,35 @@ namespace PangeaSkirmish
             Name = it.displayName, Rarity = RarityLabel(it.rarity), RarityColor = RarityColor(it.rarity),
             Slot = Equipment.SlotName(it.slot, it.isShield),
         };
+        /// <summary>Qualquer prêmio do baú (equipamento, arma com raridade, atributo, consumível).</summary>
+        private static BattleHUD.InvItem InvItemOfId(string id)
+        {
+            if (string.IsNullOrEmpty(id) || (!Loot.IsBagItem(id) && !Loot.AppliesOnWin(id))) return null;
+            var r = (Rarity)Loot.RarityIndex(id);
+            return new BattleHUD.InvItem { Name = Loot.NameOf(id), Rarity = RarityLabel(r), Slot = Loot.KindLabel(id), RarityColor = RarityColor(r) };
+        }
+
+        /// <summary>Texto de detalhe com a comparação ao que a unidade usa (cores claras para o painel escuro).</summary>
+        private static string DetailsOf(Unit mine, string id)
+        {
+            var it = ItemCatalog.Get(id);
+            if (it != null) return Loot.Details(it, ItemCatalog.Get(Loot.Current(mine, it.slot))).Replace("#227446", "#7fc97a").Replace("#a82c2c", "#e89a7a");
+            var w = Loot.BagWeapon(id);
+            if (w != null) return WeaponDetails(w, WeaponCatalog.Get(mine.weaponId));
+            return Loot.EffectText(id);
+        }
+
+        private static string WeaponDetails(WeaponDef w, WeaponDef cur)
+        {
+            string Line(WeaponDef x) => $"Dano {x.damage} · alcance {x.range} · {x.attackTicks} tick{(x.attackTicks == 1 ? "" : "s")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
+            string s = Line(w);
+            if (cur == null) return s + "\n<size=12>Você está desarmado.</size>";
+            if (cur.id == w.id) return s + "\n<size=12>Igual ao que você já usa.</size>";
+            s += $"\n<size=12>No lugar de {cur.displayName}: {Line(cur)}</size>";
+            if (Equipment.IsTwoHanded(w)) s += "\n<color=#e89a7a>Ocupa as duas mãos: o que estiver na esquerda vai para a mochila.</color>";
+            return s;
+        }
+
         private static string RarityLabel(Rarity r) => r == Rarity.Epic ? "Épico" : r == Rarity.Rare ? "Raro" : "Comum";
         private static Color RarityColor(Rarity r) => r == Rarity.Epic ? new Color32(0xc3, 0x8b, 0xf0, 255)
                                                     : r == Rarity.Rare ? new Color32(0x5a, 0xa9, 0xe6, 255) : new Color32(0x8d, 0x86, 0x76, 255);
@@ -1165,14 +1208,13 @@ namespace PangeaSkirmish
                 Title = "Inventário",
                 Sub = $"{mine.unitName} · <color=#f2b544>{PlayerProfile.Gold} moedas</color> · itens valem só nesta descida",
             };
-            foreach (var slot in new[] { ItemSlot.Head, ItemSlot.Torso, ItemSlot.Legs, ItemSlot.LeftHand })
+            foreach (var slot in new[] { ItemSlot.Head, ItemSlot.Torso, ItemSlot.Legs, ItemSlot.RightHand, ItemSlot.LeftHand })
             {
-                var it = ItemCatalog.Get(Loot.Current(mine, slot)); var sl = slot;
-                v.Equipped.Add((Equipment.SlotName(slot), InvItemOf(it),
-                    it != null && Loot.BagHasRoom(mine) ? (System.Action)(() => ps.InvServerRpc(id, (int)PlacementSync.InvAction.Unequip, (int)sl, it.id, 0)) : null));
+                string cid = Loot.Current(mine, slot); var sl = slot;
+                string label = Equipment.SlotName(slot) + (slot == ItemSlot.RightHand && Equipment.IsTwoHanded(cid) ? " (2 mãos)" : "");
+                v.Equipped.Add((label, InvItemOfId(cid),
+                    Loot.IsBagItem(cid) && Loot.BagHasRoom(mine) ? (System.Action)(() => ps.InvServerRpc(id, (int)PlacementSync.InvAction.Unequip, (int)sl, cid, 0)) : null));
             }
-            var wpn = WeaponCatalog.Get(mine.weaponId);
-            v.Equipped.Insert(3, ("mão direita", wpn != null ? new BattleHUD.InvItem { Name = wpn.displayName, RarityColor = new Color32(0x4a, 0x56, 0x50, 255) } : null, null));
 
             var list = _invTab == 0 ? mine.backpack : ps.Stash;
             if (_invSel >= list.Count) _invSel = -1;
@@ -1181,26 +1223,30 @@ namespace PangeaSkirmish
             v.GridSub = _invTab == 0 ? "Seus itens. Toque num item para comparar, equipar, vender, dar ou largar."
                                      : "Itens que sobraram ou que alguém largou. Qualquer um pode pegar.";
             v.GridSize = _invTab == 0 ? Unit.BackpackSize : Mathf.Max(4, ps.Stash.Count);
-            foreach (var itemId in list) v.Grid.Add(InvItemOf(ItemCatalog.Get(itemId)) ?? new BattleHUD.InvItem { Name = itemId, RarityColor = Color.gray });
+            foreach (var itemId in list) v.Grid.Add(InvItemOfId(itemId) ?? new BattleHUD.InvItem { Name = itemId, RarityColor = Color.gray });
             v.Selected = _invSel;
             v.Select = i => { _invSel = i; ShowInventory(); };
 
             if (_invSel >= 0)
             {
                 int idx = _invSel; string itemId = list[idx];
-                var it = ItemCatalog.Get(itemId);
-                var cur = it != null ? ItemCatalog.Get(Loot.Current(mine, it.slot)) : null;
-                v.DetailTitle = it?.displayName ?? itemId;
-                v.DetailRarity = it != null ? $"{RarityLabel(it.rarity).ToUpperInvariant()} · {Equipment.SlotName(it.slot, it.isShield)}" : "";
-                v.DetailColor = it != null ? RarityColor(it.rarity) : Color.gray;
-                // Loot.Details usa verde/vermelho escuros (pergaminho); no painel escuro troca por tons claros.
-                v.DetailText = Loot.Details(it, cur).Replace("#227446", "#7fc97a").Replace("#a82c2c", "#e89a7a");
+                var rr = (Rarity)Loot.RarityIndex(itemId);
+                v.DetailTitle = Loot.NameOf(itemId);
+                v.DetailRarity = $"{RarityLabel(rr).ToUpperInvariant()} · {Loot.KindLabel(itemId)}";
+                v.DetailColor = RarityColor(rr);
+                v.DetailText = DetailsOf(mine, itemId);
                 if (_invTab == 0)
                 {
-                    bool can = Loot.CanEquip(mine, it, out string why);
-                    v.Actions.Add(new BattleHUD.InvButton { Label = can ? "Equipar" : $"Não equipa: {why}", Enabled = can, On = can,
-                        Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Equip, idx, itemId, 0); _invSel = -1; } });
-                    v.Actions.Add(new BattleHUD.InvButton { Label = $"Vender +{Loot.SellPrice(it)}",
+                    if (Loot.IsPotion(itemId))
+                        v.Actions.Add(new BattleHUD.InvButton { Label = "Usar agora", On = true, Enabled = !mine.IsDead,
+                            Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Use, idx, itemId, 0); _invSel = -1; } });
+                    else
+                    {
+                        bool can = Loot.CanEquipId(mine, itemId, out string why);
+                        v.Actions.Add(new BattleHUD.InvButton { Label = can ? "Equipar" : $"Não equipa: {why}", Enabled = can, On = can,
+                            Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Equip, idx, itemId, 0); _invSel = -1; } });
+                    }
+                    v.Actions.Add(new BattleHUD.InvButton { Label = $"Vender +{Loot.SellPrice(itemId)}",
                         Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Sell, idx, itemId, 0); _invSel = -1; } });
                     v.Actions.Add(new BattleHUD.InvButton { Label = "Largar no baú",
                         Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Drop, idx, itemId, 0); _invSel = -1; } });

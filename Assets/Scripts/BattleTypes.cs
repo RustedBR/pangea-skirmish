@@ -281,6 +281,7 @@ namespace PangeaSkirmish
     [Serializable]
     public class WeaponDef
     {
+        public WeaponDef MemberwiseCloneShallow() => (WeaponDef)MemberwiseClone();
         public string id;          // = prefixo do sprite, ex "Hatchet" → HatchetattackNE_0
         public string displayName; // ex "Machado"
         [Tooltip("GDD-020: dano POR TILE que a forma pega no alvo.")]
@@ -343,7 +344,7 @@ namespace PangeaSkirmish
     // ------------------------------------------------------------------ SEQUÊNCIA DE AÇÕES
 
     /// <summary>Novos tipos entram no FIM para manter os inteiros do PlanWire estáveis (Spell=4, Breathe=5).</summary>
-    public enum ActionType { Move, Attack, Concentrate, Wait, Spell, Breathe }
+    public enum ActionType { Move, Attack, Concentrate, Wait, Spell, Breathe, UseItem }   // UseItem (2026-11-30): poção da mochila
 
     /// <summary>Magia planejada (GDD-019): id do catálogo + alvo (unidade ou tile; alcance −1 = sem alvo).</summary>
     public struct PlannedSpell
@@ -391,6 +392,7 @@ namespace PangeaSkirmish
         public Vector2Int    Dest;       // Move
         public PlannedAttack Attack;     // Attack
         public PlannedSpell  Spell;      // Spell
+        public string        ItemId;     // UseItem: id da poção (ex.: "pot:heal")
         public bool          IsBonus;
         public bool          IsAimed;
         public int           Duration;   // ticks totais
@@ -418,6 +420,7 @@ namespace PangeaSkirmish
                 case ActionType.Attack:      return T.ticksUnarmed + (isBonus ? T.ticksPowerStrikeExtra : 0);
                 case ActionType.Concentrate: return T.ticksConcentrate;
                 case ActionType.Breathe:     return T.ticksConcentrate;   // Respirar: espelho do Concentrar
+                case ActionType.UseItem:     return 1;                    // beber uma poção: 1 tick
                 case ActionType.Spell:       return T.ticksConcentrate; // sem SpellDef: usa Duration(u, type, bonus, spell)
                 default:                     return T.ticksWait;
             }
