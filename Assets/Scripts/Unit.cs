@@ -91,8 +91,54 @@ namespace PangeaSkirmish
         /// <summary>Começo do planejamento: guarda quanto do round a fila antiga ocupa e zera o plano.</summary>
         public void BeginPlanning()
         {
+            // 2026-11-30: o que veio do round anterior volta para o PLANO (editável: trocar, mover, remover),
+            // nada fica travado. Só ficam na fila as marcas de custo (espera da reação, tempo perdido).
+            // Feras e o aliado de treino seguem a fila como antes (a IA não replaneja o que está fazendo).
+            List<QueuedAction> carried = null;
+            if (!tutorialAlly && !BeastAI.Controls(this) && queue.Count > 0)
+            {
+                int keep = 0;
+                while (keep < queue.Count && (queue[keep].IsReaction || queue[keep].IsLost)) keep++;
+                if (keep < queue.Count)
+                {
+                    carried = queue.GetRange(keep, queue.Count - keep);
+                    queue.RemoveRange(keep, queue.Count - keep);
+                }
+            }
             carriedTicks = Mathf.Min(QueueTicksRemaining, Tuning.Get().maxQueueTicks);
             ResetPlan();
+            if (carried != null) AppendCarriedToPlan(carried);
+        }
+
+        /// <summary>Põe a fila que veio do round anterior no começo do plano, marcada como carregada.</summary>
+        private void AppendCarriedToPlan(List<QueuedAction> carried)
+        {
+            foreach (var q in carried)
+            {
+                var a = new ScheduledAction { Type = q.Type, IsBonus = q.IsBonus, IsAimed = q.IsAimed, BonusStep = Vector2Int.zero,
+                                              Carried = true, CarriedElapsed = q.Elapsed, CarriedPaid = q.Paid, CarriedDuration = q.Duration };
+                switch (q.Type)
+                {
+                    case ActionType.Move:
+                        a.Index = plannedMoveCount;
+                        plannedPath.Add(q.Dest); plannedMoveCount++; plannedAnchor = q.Dest; plannedBonusAnchor = q.Dest;
+                        break;
+                    case ActionType.Attack:
+                        a.Index = plannedAttacks.Count; plannedAttacks.Add(q.Attack);
+                        break;
+                    case ActionType.Spell:
+                        a.Index = plannedSpells.Count; plannedSpells.Add(q.Spell);
+                        var dst = SpellMoveDest(q.Spell); if (dst.HasValue) { plannedAnchor = dst.Value; plannedBonusAnchor = dst.Value; }
+                        break;
+                    case ActionType.Concentrate:
+                        plannedConcentrations++;
+                        break;
+                }
+                var paid = a; paid.Carried = false;
+                a.CarriedPaidStamina = TickRules.StaminaCost(paid);   // golpe poderoso/mirar já cobrados
+                actionSequence.Add(a);
+            }
+            RecomputeTickBudget();
         }
         /// <summary>Inimigos em cujo alcance esta unidade ENTROU andando e ainda não atacou (gatilho de AoO ao sair).</summary>
         public readonly HashSet<Unit> enteredReach = new HashSet<Unit>();
@@ -182,7 +228,7 @@ namespace PangeaSkirmish
             foreach (var a in actionSequence)
             {
                 var s = TickRules.SpellOf(this, a);
-                if (s != null)
+                if (s != null && !(a.Carried && a.CarriedPaid))
                 {
                     mana -= s.ManaPart; st -= s.StaminaPart;
                     if (mana < 0 || st < 0) ok = false;
@@ -266,7 +312,8 @@ namespace PangeaSkirmish
             foreach (var a in actionSequence)
             {
                 var q = new QueuedAction { Type = a.Type, IsBonus = a.IsBonus, IsAimed = a.IsAimed,
-                                           Duration = TickRules.Duration(this, a) };
+                                           Duration = TickRules.FullDuration(this, a) };
+                if (a.Carried) { q.Elapsed = Mathf.Min(a.CarriedElapsed, Mathf.Max(0, q.Duration - 1)); q.Paid = a.CarriedPaid; }
                 if (a.Type == ActionType.Spell)
                 {
                     if (a.Index >= plannedSpells.Count) continue;
@@ -323,8 +370,11 @@ namespace PangeaSkirmish
         /// </summary>
         public void ReactionPushQueue()
         {
-            if (queue.Count > 0 && queue[0].Elapsed > 0) { queue[0].Elapsed = 0; return; }
-            queue.Insert(0, new QueuedAction { Type = ActionType.Wait, Duration = 1 });
+            // Marcas para a barra (2026-11-30): o pedaço perdido e/ou o tick da reação, e quem foi empurrado.
+            int tick = RoundManager.CurrentGlobalTick;
+            foreach (var w in queue) w.PushedAtTick = tick;
+            if (queue.Count > 0 && queue[0].Elapsed > 0) { queue[0].LostTicks += queue[0].Elapsed; queue[0].Elapsed = 0; return; }
+            queue.Insert(0, new QueuedAction { Type = ActionType.Wait, Duration = 1, IsReaction = true });
         }
 
         /// <summary>Insere uma espera no início da fila (custo de reação).</summary>
@@ -664,6 +714,7 @@ namespace PangeaSkirmish
             _footprintShadow = shadowGo.AddComponent<SpriteRenderer>();
             _footprintShadow.sprite = BuildFootprintShadowSprite();
             _footprintShadow.color = new Color(0f, 0f, 0f, 0.38f);
+            _footprintShadow.enabled = false;   // 2026-11-30: a borda preta sob os personagens saiu (pedido do Marcus)
 
             var spriteGo = new GameObject("Sprite");
             spriteGo.transform.SetParent(transform, false);

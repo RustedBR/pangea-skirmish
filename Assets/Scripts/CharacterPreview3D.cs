@@ -11,7 +11,11 @@ namespace PangeaSkirmish
     /// </summary>
     public class CharacterPreview3D : MonoBehaviour
     {
-        private static readonly Vector3 Stage = new Vector3(4000f, 0f, 4000f);
+        // Cada prévia ganha o seu palco (2026-11-30): com duas abertas ao mesmo tempo (ficha da HUD + editor de
+        // personagem na Sandbox), a câmera de uma enxergava o modelo da outra no mesmo ponto.
+        private static readonly Vector3 StageBase = new Vector3(4000f, 0f, 4000f);
+        private static int _stageCount;
+        private Vector3 Stage;
 
         public RenderTexture Texture { get; private set; }
         public string BodyModel { get; private set; }
@@ -34,6 +38,7 @@ namespace PangeaSkirmish
 
         private void Build(int size)
         {
+            Stage = StageBase + new Vector3(50f * (_stageCount++ % 64), 0f, 0f);
             transform.position = Stage;
             Texture = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32) { name = "CharacterPreviewRT" };
             Texture.Create();
@@ -141,15 +146,26 @@ namespace PangeaSkirmish
         public bool Visible { get; set; }
         private float _renderTimer;
 
+        // Prévias ligadas abertas agora (2026-11-30). Com uma delas na tela (editor de personagem por cima da
+        // Sandbox), o desenho manual da ficha da HUD (_cam.Render fora do ciclo) misturava os dois retratos no URP.
+        private static readonly List<CharacterPreview3D> _liveOnes = new List<CharacterPreview3D>();
+        private static bool AnotherLive(CharacterPreview3D me)
+        {
+            foreach (var p in _liveOnes) if (p != null && p != me && p._live && p.isActiveAndEnabled) return true;
+            return false;
+        }
+        private void OnEnable() { if (!_liveOnes.Contains(this)) _liveOnes.Add(this); }
+        private void OnDisable() { _liveOnes.Remove(this); }
+
         /// <summary>Renderiza agora (troca de unidade com a câmera desligada).</summary>
-        public void RenderNow() { if (_cam != null && !_live) _cam.Render(); }
+        public void RenderNow() { if (_cam != null && !_live && !AnotherLive(this)) _cam.Render(); }
 
         private void Update()
         {
             if (_pivot == null) return;
             if (!_live)
             {
-                if (!Visible) return;
+                if (!Visible || AnotherLive(this)) return;
                 _renderTimer -= Time.unscaledDeltaTime;
                 if (_renderTimer > 0f) return;
                 _renderTimer = MobileHUD.Active ? 0.5f : 0.125f;   // celular: quase parado
