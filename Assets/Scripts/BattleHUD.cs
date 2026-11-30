@@ -1373,7 +1373,7 @@ namespace PangeaSkirmish
         private static Color TlBonus  => new Color(1.00f, 0.80f, 0.33f);
         private static Color TlConc   => new Color(0.59f, 0.47f, 1.00f);
         private static Color TlWait   => new Color(0.36f, 0.38f, 0.46f);
-        private static Color TlEmpty  => new Color(0.07f, 0.10f, 0.22f);
+        private static Color TlEmpty  => new Color(0.13f, 0.17f, 0.16f);   // v2: trilho grafite
         private static readonly System.Text.RegularExpressions.Regex RichTag =
             new System.Text.RegularExpressions.Regex("<[^>]+>");
 
@@ -1557,7 +1557,9 @@ namespace PangeaSkirmish
             int maxTicks = Mathf.Max(1, Tuning.Get().maxQueueTicks);
 
             Unit planUnit = _lastUnit;
-            bool planning = _planSeq != null && _planSeq.Count > 0 && planUnit != null;
+            // v2: planejando, a barra é só a SUA fileira — aparece mesmo com o plano vazio.
+            bool planning = TimelinePlanning && planUnit != null && !planUnit.IsDead;
+            if (_planSeq == null) _planSeq = new List<ActionType>();
             int planTotal = 0;
             if (planning)
             {
@@ -1569,17 +1571,16 @@ namespace PangeaSkirmish
             {
                 int Rh = Mathf.Max(1, Tuning.Get().ticksPerRound);
                 int roundN = _tlTick / Rh + 1, k = ((_tlTick % Rh) + Rh) % Rh + 1;
-                _headBase = TimelinePlanning ? $"ROUND {roundN}  •  PLANEJAMENTO" : $"ROUND {roundN}  •  TICK {k}/{Rh}";
+                _headBase = TimelinePlanning ? $"PLANEJANDO  •  Round {roundN}" : $"RESOLVENDO  •  Round {roundN}  •  tick {k}/{Rh}";
             }
             if (planning)
             {
                 int carriedNow = planUnit.carriedTicks;
                 int free = Mathf.Max(0, maxTicks - carriedNow - planTotal);
                 int over = Mathf.Max(0, carriedNow + planTotal - maxTicks);
-                _headBase += $"  •  PLANO {Mathf.Min(planTotal, maxTicks - carriedNow)}/{maxTicks - carriedNow} ticks  " +
-                             (over > 0 ? $"(↷ {over} no próximo round)" : $"({free} livre{(free == 1 ? "" : "s")})");
-                _headCosts = $"Custo: Andar {TickRules.Duration(planUnit, ActionType.Move, false)} tick  •  " +
-                             $"Atacar {TickRules.Duration(planUnit, ActionType.Attack, false)}  •  Golpe poderoso {TickRules.Duration(planUnit, ActionType.Attack, true)}";
+                _headBase += $"  •  {Mathf.Min(carriedNow + planTotal, maxTicks)}/{maxTicks} ticks" +
+                             (over > 0 ? $"   ↷ {over} no próximo round" : "");
+                _headCosts = null;   // v2: custos ficam no tooltip de cada ação
             }
             else _headCosts = null;
             RefreshHeader();
@@ -1628,6 +1629,7 @@ namespace PangeaSkirmish
 
             BuildPips(planning ? planUnit : null);
             UpdatePreviewLine(planning ? planUnit : null);
+            if (_previewLine != null) _previewLine.style.display = DisplayStyle.None;   // v2: sem linha de texto embaixo
 
             // Quem é "eu" e quem é aliado: aliados mostram a fila inteira sempre (2026-11-15).
             Unit meRef = null;
@@ -1665,6 +1667,8 @@ namespace PangeaSkirmish
                 bool ally = IsAlly(u);
                 bool isPlanRow = planning && u == planUnit;
                 bool enemy = !mine && !ally && !isPlanRow;
+                // v2: planejando, só a sua fileira (e as feras previstas, com Visão arcana). Resolvendo, todo mundo.
+                if (planPhase && !isPlanRow && !(enemy && visionPlan) && !ShowsOthers) continue;
                 // Inimigos: durante o tick todos veem a ação atual; no planejamento só com visão (Esc ainda mostra tudo).
                 if (enemy && planPhase && !visionPlan && !ShowsOthers) continue;
                 if (enemy && !planPhase && !visionAll && !TB.tickBarEnemyCurrentAction && !ShowsOthers) continue;
@@ -1677,7 +1681,8 @@ namespace PangeaSkirmish
                 var name = new Label((visionAll && enemy ? "👁 " : "") + u.unitName) { pickingMode = PickingMode.Ignore };
                 name.style.width = 78; name.style.fontSize = 11; name.style.overflow = Overflow.Hidden;
                 name.style.unityTextAlign = TextAnchor.MiddleLeft;
-                name.style.color = enemy ? new Color(0.55f, 0.16f, 0.14f) : (u.IsBusy || isPlanRow) ? new Color(0.14f, 0.16f, 0.27f) : new Color(0.13f, 0.45f, 0.27f);
+                // v2 (tema grafite): você em dourado, aliado em verde-água, inimigo em vermelho claro.
+                name.style.color = enemy ? new Color(1f, 0.45f, 0.42f) : (mine || isPlanRow) ? new Color(0.95f, 0.71f, 0.27f) : new Color(0.37f, 0.78f, 0.69f);
                 name.style.unityFontStyleAndWeight = mine ? FontStyle.Bold : FontStyle.Normal;
                 row.Add(name);
 
@@ -1689,13 +1694,32 @@ namespace PangeaSkirmish
                 int segN = 0;
                 bool firstSeg = true;
 
+                int roundStartTick = _tlTick - inRound;
+                var headQ = !planPhase && u.queue.Count > 0 ? u.queue[0] : null;
+                bool pushedNow = headQ != null && headQ.PushedAtTick >= roundStartTick && headQ.PushedAtTick >= 0;
+                int lostPast = pushedNow ? Mathf.Clamp(headQ.LostTicks, 0, start) : 0;
                 if (start > 0)
                 {   // Ticks que já passaram neste round.
-                    var past = MakeSegment(start, new Color(0.80f, 0.74f, 0.62f, 0.45f), "", false);
-                    past.style.borderTopWidth = past.style.borderBottomWidth = past.style.borderLeftWidth = past.style.borderRightWidth = 0;
-                    track.Add(past);
-                    AnimateGrow(past, uid + ":past", start, false);
+                    int pastN = start - lostPast;
+                    if (pastN > 0)
+                    {
+                        var past = MakeSegment(pastN, new Color(0.80f, 0.74f, 0.62f, 0.25f), "", false);
+                        past.style.borderTopWidth = past.style.borderBottomWidth = past.style.borderLeftWidth = past.style.borderRightWidth = 0;
+                        track.Add(past);
+                        AnimateGrow(past, uid + ":past", pastN, false);
+                    }
+                    if (lostPast > 0)
+                    {   // A reação jogou fora o que a ação já tinha feito: ela recomeça do zero.
+                        var lostSeg = MakeSegment(lostPast, TlLost, "", false);
+                        Iconize(lostSeg, lostPast, "Tempo perdido: a reação fez a ação recomeçar do zero.", "x");
+                        Stripes(lostSeg, new Color(1f, 0.35f, 0.35f, 0.40f));
+                        track.Add(lostSeg);
+                        AnimateGrow(lostSeg, uid + ":lost", lostPast, false);
+                    }
                 }
+                // Onde as ações estavam antes da reação (contorno dourado claro): mostra que foram empurradas.
+                int pushShift = !pushedNow ? 0 : (headQ.IsReaction ? 1 : headQ.LostTicks);
+                var ghosts = new List<(int col, int d, string icon)>();
 
                 // Coloca um bloco, marcando quando passa da linha do round (↷ = vai para o próximo round).
                 VisualElement Put(VisualElement seg, int d, string key, bool enter)
@@ -1703,11 +1727,9 @@ namespace PangeaSkirmish
                     int s0 = used, e0 = used + d;
                     if (flagCross && e0 > R && s0 < cols)
                     {
-                        var l = seg.childCount > 0 ? seg.ElementAt(0) as Label : null;
-                        if (l != null && !l.text.StartsWith("↷")) l.text = "↷ " + l.text;
                         string why = s0 >= R ? "Fica inteira para o próximo round." : $"Começa neste round e termina no próximo (tick {e0 - R} dele).";
                         seg.tooltip = string.IsNullOrEmpty(seg.tooltip) ? why : seg.tooltip + "\n" + why;
-                        if (s0 >= R) seg.style.opacity = 0.78f;
+                        CarryStripe(seg, d > 0 ? (float)(R - s0) / d : 0f);
                     }
                     track.Add(seg);
                     AnimateGrow(seg, key, Mathf.Max(1, d), enter);
@@ -1725,8 +1747,10 @@ namespace PangeaSkirmish
                     if (planUnit.carriedTicks > 0)
                     {
                         int cd = Mathf.Min(planUnit.carriedTicks, cols - used);
-                        var carried = MakeSegment(cd, TlWait, flagCross ? "↷ do round anterior" : "em andamento", true);
-                        carried.tooltip = "Ação que atravessou o round: termina primeiro, e o seu plano novo entra depois dela.";
+                        bool lostHead = planUnit.queue.Count > 0 && planUnit.queue[0].IsLost;
+                        var carried = MakeSegment(cd, lostHead ? TlLost : TlReact, "", true);
+                        Iconize(carried, cd, lostHead ? "Tempo perdido pela interrupção no round anterior." : "Custo da reação do round anterior: 1 tick.", lostHead ? "x" : "dodge");
+                        if (lostHead) Stripes(carried, new Color(1f, 0.35f, 0.35f, 0.35f));
                         Put(carried, cd, uid + ":carried", false);
                         planUsed += cd;
                     }
@@ -1755,7 +1779,16 @@ namespace PangeaSkirmish
                         }
                         string planText = planSpell != null ? SpellBlockText(planUnit, planSpell, planTarget) : BlockText(planUnit, _planSeq[i], bonus, aimed, tiles, planTarget);
                         int dd = Mathf.Min(d, cols - used);
-                        var seg = MakeSegment(dd, SegColor(_planSeq[i], bonus, planSpell), $"{idx + 1} {planText}", true);
+                        var seg = MakeSegment(dd, SegColor(_planSeq[i], bonus, planSpell), "", true);
+                        bool carriedIn = _planSched != null && i < _planSched.Count && _planSched[i].Carried;
+                        Iconize(seg, dd, (carriedIn ? "↷ Veio do round anterior. Toque para trocar, mover ou remover.\n" : "") + $"{idx + 1}. {planText} ({d} tick{(d == 1 ? "" : "s")})",
+                                IconFor(_planSeq[i], planSpell), bonus, _planSeq[i] == ActionType.Attack || _planSeq[i] == ActionType.Spell);
+                        if (carriedIn)
+                        {
+                            Outline(seg, new Color(0.95f, 0.71f, 0.27f), 2);
+                            var cin = IconImage("round_next", 12); cin.style.position = Position.Absolute; cin.style.left = 2; cin.style.top = 2;
+                            seg.Add(cin);
+                        }
                         if (planSpell != null && !planSpell.IsPhysical)
                         {   // borda clara fina = interrompível (GDD-019 §9.1)
                             seg.style.borderTopWidth = seg.style.borderBottomWidth = 1;
@@ -1785,7 +1818,8 @@ namespace PangeaSkirmish
                     int planFree = Mathf.Max(0, maxTicks - planUsed);
                     if (used < cols)
                     {
-                        var rest = MakeSegment(cols - used, TlEmpty, planFree > 0 ? $"+ {planFree} livre{(planFree == 1 ? "" : "s")}" : "", false);
+                        var rest = MakeSegment(cols - used, TlEmpty, "", false);
+                        rest.tooltip = planFree > 0 ? $"{planFree} tick{(planFree == 1 ? "" : "s")} livre{(planFree == 1 ? "" : "s")} neste round." : "";
                         ((Label)rest.ElementAt(0)).style.color = new Color(0.55f, 0.62f, 0.80f);
                         track.Add(rest);
                         AnimateGrow(rest, uid + ":rest", cols - used, false);
@@ -1814,8 +1848,18 @@ namespace PangeaSkirmish
                         if (threat && !mine) label = "⚠ " + label;
                         if (flagCross && fromPrev) label = "↷ " + label;   // veio do round anterior
                         bool colored = mine || ally || threat || visionAll;
-                        var baseCol = threat && !mine ? new Color(0.72f, 0.20f, 0.18f) : colored ? SegColor(q.Type, q.IsBonus, qSpell) : TlWait;
+                        var baseCol = q.IsReaction ? TlReact : q.IsLost ? TlLost
+                                    : threat && !mine ? new Color(0.72f, 0.20f, 0.18f) : colored ? SegColor(q.Type, q.IsBonus, qSpell) : TlWait;
                         var seg = MakeSegment(d, baseCol, label, mine || threat);
+                        bool full = d >= q.Remaining;   // o fim do bloco está na barra (dá para marcar onde resolve)
+                        if (q.IsReaction) Iconize(seg, d, "Reação: custou 1 tick e empurrou o resto da fila.", "dodge");
+                        else if (q.IsLost) { Iconize(seg, d, "Tempo perdido: o resto da ação interrompida.", "x"); Stripes(seg, new Color(1f, 0.35f, 0.35f, 0.40f)); }
+                        else Iconize(seg, d, label + $" ({q.Remaining} tick{(q.Remaining == 1 ? "" : "s")})", IconFor(q.Type, qSpell), q.IsBonus,
+                                     full && (q.Type == ActionType.Attack || q.Type == ActionType.Spell));
+                        if (!planPhase && qi == 0) Outline(seg, new Color(0.95f, 0.71f, 0.27f), 2);   // ação acontecendo agora
+                        else if (enemy && visionAll && qi > 0) Outline(seg, new Color(0.60f, 0.52f, 1f), 1);   // revelada pela Visão
+                        if (pushedNow && !q.IsReaction && q.PushedAtTick == headQ.PushedAtTick && !(qi == 0 && q.LostTicks > 0))
+                            ghosts.Add((used - pushShift, d, IconFor(q.Type, qSpell)));
                         if (threat && !mine) ((Label)seg.ElementAt(0)).style.color = new Color(1f, 0.82f, 0.80f);
                         if (enemy && !visionAll) seg.tooltip = "Ação que este inimigo está fazendo agora. O resto da fila dele fica escondido (Visão arcana revela).";
                         Put(seg, d, $"{uid}:q{qi}:{q.Type}", false);
@@ -1846,7 +1890,7 @@ namespace PangeaSkirmish
                         int left = 0; int k2 = 0;
                         foreach (var q in u.queue) { if (k2++ >= qi) left += q.Remaining; }
                         int d = Mathf.Min(Mathf.Max(1, left), cols - used);
-                        var hid = MakeSegment(d, TlWait, "?", false);
+                        var hid = MakeSegment(d, new Color(0.16f, 0.20f, 0.19f), "?", false);
                         hid.style.opacity = 0.6f;
                         hid.tooltip = "Fila escondida. Com Visão arcana você vê as ações de todas as unidades.";
                         Put(hid, d, uid + ":hidden", false);
@@ -1859,8 +1903,10 @@ namespace PangeaSkirmish
                         {
                             if (used >= cols) break;
                             int d = Mathf.Min(pd, cols - used);
-                            var seg = MakeSegment(d, pcol, "👁 " + ptext, false);
-                            seg.style.opacity = 0.85f;
+                            var seg = MakeSegment(d, pcol, "", false);
+                            Iconize(seg, d, "Previsto: " + ptext, IconFor(pt, null));
+                            Outline(seg, new Color(0.60f, 0.52f, 1f), 1);
+                            seg.style.opacity = 0.6f;
                             seg.tooltip = BeastAI.Controls(u) ? "Previsão: é o que a fera vai fazer com o mapa como está agora. Pode mudar se o seu plano mudar o que ela vê."
                                                              : "Plano que este jogador já confirmou.";
                             Put(seg, d, $"{uid}:pred{segN}:{pt}", true);
@@ -1884,7 +1930,20 @@ namespace PangeaSkirmish
                     }
                 }
 
+                foreach (var g in ghosts)
+                {
+                    if (g.col < start || g.col >= cols) continue;
+                    var gh = new VisualElement { pickingMode = PickingMode.Ignore };
+                    gh.style.position = Position.Absolute; gh.style.top = 2; gh.style.bottom = 2;
+                    gh.style.left = Length.Percent(g.col * 100f / cols); gh.style.width = Length.Percent(Mathf.Min(g.d, cols - g.col) * 100f / cols);
+                    Outline(gh, new Color(0.95f, 0.71f, 0.27f, 0.55f), 1);
+                    gh.style.borderTopLeftRadius = gh.style.borderTopRightRadius = gh.style.borderBottomLeftRadius = gh.style.borderBottomRightRadius = 4;
+                    gh.style.alignItems = Align.Center; gh.style.justifyContent = Justify.Center;
+                    var gi = IconImage(g.icon, 16); gi.style.opacity = 0.3f; gh.Add(gi);
+                    track.Insert(0, gh);
+                }
                 if (cols > R) track.Add(RoundDivider(R, cols));
+                if (!planPhase) track.Add(Playhead(nowCol, cols));
                 if (mine)
                     foreach (var th in threats)
                     {
@@ -1922,6 +1981,28 @@ namespace PangeaSkirmish
 
         /// <summary>A linha planejando ou resolvendo? (a régua começa no 1º tick do round ao planejar)</summary>
         public bool TimelinePlanning { get; set; }
+
+        private static readonly List<StylePropertyName> LeftProp = new List<StylePropertyName> { new StylePropertyName("left") };
+        private static readonly List<EasingFunction> LinearEase = new List<EasingFunction> { new EasingFunction(EasingMode.Linear) };
+
+        /// <summary>
+        /// Cabeça de leitura (v2): desliza sem parar pela coluna do tick que está rodando, do começo ao fim dele,
+        /// no tempo do tick. A barra é refeita a cada tick, então a próxima continua de onde esta parou.
+        /// </summary>
+        private static VisualElement Playhead(int col, int cols)
+        {
+            var ph = new VisualElement { pickingMode = PickingMode.Ignore, name = "playhead" };
+            ph.style.position = Position.Absolute; ph.style.top = -2; ph.style.bottom = -2; ph.style.width = 2; ph.style.marginLeft = -1;
+            ph.style.backgroundColor = new Color(1f, 0.84f, 0.55f);
+            float from = Mathf.Clamp(col, 0, cols) * 100f / cols, to = Mathf.Clamp(col + 1, 0, cols) * 100f / cols;
+            ph.style.left = Length.Percent(from);
+            float secs = Mathf.Max(0.05f, Tuning.Get().tickDuration);
+            ph.style.transitionProperty = LeftProp;
+            ph.style.transitionDuration = new List<TimeValue> { new TimeValue(secs, TimeUnit.Second) };
+            ph.style.transitionTimingFunction = LinearEase;
+            ph.schedule.Execute(() => ph.style.left = Length.Percent(to)).StartingIn(16);
+            return ph;
+        }
 
         /// <summary>Linha vertical que separa este round do próximo na barra de ticks.</summary>
         private static VisualElement RoundDivider(int R, int cols)
@@ -2078,6 +2159,109 @@ namespace PangeaSkirmish
             return $"{SpellGlyph} {s.displayName}{(target != null ? " em " + target.unitName : "")}";
         }
 
+        // ── Barra de ticks v2 (2026-11-30, protótipo aprovado): blocos só com ícone (o texto vai para o tooltip),
+        // divisória por tick, a última casa marca onde a ação resolve, listras douradas no que passa para o
+        // próximo round e listras vermelhas no tempo perdido.
+        private static string IconFor(ActionType t, SpellDef sp)
+        {
+            switch (t)
+            {
+                case ActionType.Move:        return "act_move";
+                case ActionType.Attack:      return "act_attack";
+                case ActionType.Concentrate: return "act_concentrate";
+                case ActionType.Breathe:     return "act_breathe";
+                case ActionType.Spell:       return sp != null ? SpellIcon(sp.PrimaryElement) : "act_spell";
+                default:                     return "act_wait";
+            }
+        }
+
+        private static VisualElement IconImage(string name, float size)
+        {
+            var im = new VisualElement { pickingMode = PickingMode.Ignore };
+            im.style.width = size; im.style.height = size; im.style.flexShrink = 0;
+            var tx = IconTex(name); if (tx != null) im.style.backgroundImage = new StyleBackground(tx);
+            return im;
+        }
+
+        private static readonly Dictionary<int, Texture2D> _stripeTex = new Dictionary<int, Texture2D>();
+        /// <summary>Listra diagonal 8×8 que se repete (UI Toolkit não tem gradiente).</summary>
+        private static Texture2D StripeTex(Color c)
+        {
+            int key = ((Color32)c).GetHashCode();
+            if (_stripeTex.TryGetValue(key, out var t) && t != null) return t;
+            t = new Texture2D(8, 8, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat };
+            var clear = new Color(0, 0, 0, 0);
+            for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) t.SetPixel(x, y, ((x + y) % 8) < 3 ? c : clear);
+            t.Apply();
+            _stripeTex[key] = t;
+            return t;
+        }
+
+        private static VisualElement Overlay(float leftPct, float rightPct)
+        {
+            var o = new VisualElement { pickingMode = PickingMode.Ignore };
+            o.style.position = Position.Absolute; o.style.top = 0; o.style.bottom = 0;
+            o.style.left = Length.Percent(leftPct); o.style.right = Length.Percent(rightPct);
+            return o;
+        }
+
+        private static void Stripes(VisualElement el, Color c)
+        {
+            el.style.backgroundImage = new StyleBackground(StripeTex(c));
+            el.style.backgroundRepeat = new BackgroundRepeat(Repeat.Repeat, Repeat.Repeat);
+            el.style.backgroundSize = new BackgroundSize(new Length(8, LengthUnit.Pixel), new Length(8, LengthUnit.Pixel));
+        }
+
+        /// <summary>
+        /// Troca o texto do bloco por ícone: o ícone fica na 1ª casa (ao lado das divisórias, nunca em cima),
+        /// uma divisória por tick e, em ataque/magia, a última casa clara com o impacto (é ali que resolve).
+        /// </summary>
+        private static void Iconize(VisualElement seg, int ticks, string tip, string icon, bool power = false, bool resolves = false)
+        {
+            ticks = Mathf.Max(1, ticks);
+            if (seg.childCount > 0 && seg.ElementAt(0) is Label l) { l.text = ""; l.style.display = DisplayStyle.None; }
+            if (!string.IsNullOrEmpty(tip)) seg.tooltip = string.IsNullOrEmpty(seg.tooltip) ? tip : tip + "\n" + seg.tooltip;
+            for (int k = 1; k < ticks; k++)
+            {
+                var dv = new VisualElement { pickingMode = PickingMode.Ignore };
+                dv.style.position = Position.Absolute; dv.style.top = 4; dv.style.bottom = 4; dv.style.width = 1;
+                dv.style.left = Length.Percent(k * 100f / ticks); dv.style.backgroundColor = new Color(1f, 1f, 1f, 0.18f);
+                seg.Add(dv);
+            }
+            if (resolves)
+            {
+                var last = Overlay((ticks - 1) * 100f / ticks, 0f);
+                last.style.backgroundColor = new Color(1f, 1f, 1f, 0.14f);
+                var hit = IconImage("hit", 12); hit.style.position = Position.Absolute; hit.style.top = 2; hit.style.right = 3;
+                last.Add(hit);
+                seg.Add(last);
+            }
+            var box = Overlay(0f, 100f - 100f / ticks);
+            box.style.flexDirection = FlexDirection.Row; box.style.alignItems = Align.Center; box.style.justifyContent = Justify.Center;
+            if (!string.IsNullOrEmpty(icon)) box.Add(IconImage(icon, 20));
+            if (power) { var pw = IconImage("power", 13); pw.style.marginLeft = 2; box.Add(pw); }
+            seg.Add(box);
+        }
+
+        /// <summary>O pedaço do bloco que passa da linha do round fica listrado em dourado e ganha o ↷.</summary>
+        private static void CarryStripe(VisualElement seg, float fromFrac)
+        {
+            var o = Overlay(Mathf.Clamp01(fromFrac) * 100f, 0f);
+            Stripes(o, new Color(0.95f, 0.71f, 0.27f, 0.55f));
+            var nx = IconImage("round_next", 12); nx.style.position = Position.Absolute; nx.style.right = 2; nx.style.bottom = 2;
+            o.Add(nx);
+            seg.Add(o);
+        }
+
+        private static void Outline(VisualElement el, Color c, float w)
+        {
+            el.style.borderTopWidth = el.style.borderBottomWidth = el.style.borderLeftWidth = el.style.borderRightWidth = w;
+            el.style.borderTopColor = el.style.borderBottomColor = el.style.borderLeftColor = el.style.borderRightColor = c;
+        }
+
+        private static readonly Color TlReact = new Color(0.18f, 0.49f, 0.45f);
+        private static readonly Color TlLost  = new Color(0.17f, 0.20f, 0.19f);
+
         /// <summary>Bloco de ação: largura proporcional aos ticks, texto dentro.</summary>
         private static VisualElement MakeSegment(int ticks, Color color, string text, bool strong)
         {
@@ -2138,10 +2322,8 @@ namespace PangeaSkirmish
             {
                 float age = Time.unscaledTime - e.time;
                 k = Mathf.Clamp01(1f - age / RowFlashSeconds);   // 1 = acabou de acontecer
-                string want = k > 0f ? e.text : r.defaultText;
-                if (r.label.text != want) r.label.text = want;
+                // Barra v2: o bloco só acende; o que aconteceu fica no mapa e no histórico (menos texto).
             }
-            else if (r.label.text != r.defaultText) r.label.text = r.defaultText;
             // Destaque: o bloco clareia e ganha contorno dourado enquanto o evento é recente.
             r.seg.style.backgroundColor = Color.Lerp(r.baseColor, Color.Lerp(r.baseColor, Color.white, 0.38f), k);
             var gold = Color.Lerp(new Color(r.baseColor.r * 0.7f, r.baseColor.g * 0.7f, r.baseColor.b * 0.7f), new Color(1f, 0.9f, 0.5f), k);

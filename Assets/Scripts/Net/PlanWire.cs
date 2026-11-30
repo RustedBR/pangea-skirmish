@@ -41,6 +41,12 @@ namespace PangeaSkirmish
         public bool isAimed;
         public int  bonusStepX;
         public int  bonusStepY;
+        // Ação que veio do round anterior (2026-11-30)
+        public bool carried;
+        public int  carriedElapsed;
+        public bool carriedPaid;
+        public int  carriedPaidStamina;
+        public int  carriedDuration;
     }
 
     [Serializable]
@@ -126,6 +132,11 @@ namespace PangeaSkirmish
                     isAimed    = act.IsAimed,
                     bonusStepX = act.BonusStep.x,
                     bonusStepY = act.BonusStep.y,
+                    carried            = act.Carried,
+                    carriedElapsed     = act.CarriedElapsed,
+                    carriedPaid        = act.CarriedPaid,
+                    carriedPaidStamina = act.CarriedPaidStamina,
+                    carriedDuration    = act.CarriedDuration,
                 });
             }
 
@@ -189,6 +200,11 @@ namespace PangeaSkirmish
                     IsBonus   = seq.isBonus,
                     IsAimed   = seq.isAimed,
                     BonusStep = new Vector2Int(seq.bonusStepX, seq.bonusStepY),
+                    Carried            = seq.carried,
+                    CarriedElapsed     = seq.carriedElapsed,
+                    CarriedPaid        = seq.carriedPaid,
+                    CarriedPaidStamina = seq.carriedPaidStamina,
+                    CarriedDuration    = seq.carriedDuration,
                 });
             }
         }

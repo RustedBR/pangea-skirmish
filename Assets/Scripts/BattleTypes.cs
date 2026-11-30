@@ -369,6 +369,13 @@ namespace PangeaSkirmish
         public bool       IsBonus;     // potencializada com 1 PAB (Golpe Poderoso/Incremento)
         public bool       IsAimed;     // mirada com 1 PAB (Mirar): +DEX no próximo ataque
         public Vector2Int BonusStep;   // destino do passo extra (Type==Move && IsBonus)
+        // Veio do round anterior (2026-11-30): continua editável no planejamento. Se for mantida,
+        // segue de onde parou (CarriedElapsed); o que já foi pago (Stamina/Mana) não é cobrado de novo.
+        public bool       Carried;
+        public int        CarriedElapsed;
+        public bool       CarriedPaid;
+        public int        CarriedPaidStamina;
+        public int        CarriedDuration;   // duração na fila (Esperar não segue a regra: pode ser longo)
     }
 
     /// <summary>
@@ -389,6 +396,11 @@ namespace PangeaSkirmish
         public int           DamageTaken; // Spell Elemental: dano recebido durante a conjuração
         public bool          Interrupted; // Spell Elemental: passou do limite (GDD-019 §1)
         public bool          Paid;        // Spell: custo pago no tick em que começou (2026-11-14)
+        // Marcas da barra de ticks (2026-11-30)
+        public bool          IsReaction;  // espera de 1 tick que a reação pôs na frente da fila
+        public bool          IsLost;      // tempo perdido: resto de uma ação interrompida
+        public int           LostTicks;   // ticks já feitos que a reação jogou fora (a ação recomeçou do zero)
+        public int           PushedAtTick = -1; // tick global em que uma reação empurrou esta ação
         public int Remaining => Mathf.Max(0, Duration - Elapsed);
     }
 
@@ -452,11 +464,16 @@ namespace PangeaSkirmish
             if (a.Type == ActionType.Attack && a.IsBonus) c += T.staminaPowerStrike;
             if (a.Type == ActionType.Attack && a.IsAimed) c += T.staminaAim;
             if (a.Type == ActionType.Move   && a.IsBonus) c += T.staminaQuickStep;
-            return c;
+            return a.Carried ? Mathf.Max(0, c - a.CarriedPaidStamina) : c;   // carregada: só o que é novo
         }
 
+        /// <summary>Ticks que a ação ainda ocupa (carregada: desconta o que já andou no round anterior).</summary>
         public static int Duration(Unit u, ScheduledAction a) =>
-            Duration(u, a.Type, a.IsBonus, a.Type == ActionType.Spell ? SpellOf(u, a) : null);
+            Mathf.Max(1, FullDuration(u, a) - (a.Carried ? a.CarriedElapsed : 0));
+
+        public static int FullDuration(Unit u, ScheduledAction a) =>
+            a.Carried && a.Type == ActionType.Wait && a.CarriedDuration > 0 ? a.CarriedDuration
+          : Duration(u, a.Type, a.IsBonus, a.Type == ActionType.Spell ? SpellOf(u, a) : null);
 
         /// <summary>SpellDef de uma ação Spell do plano (ou null).</summary>
         public static SpellDef SpellOf(Unit u, ScheduledAction a)
@@ -470,7 +487,7 @@ namespace PangeaSkirmish
         {
             int c = StaminaCost(a);
             var s = SpellOf(u, a);
-            if (s != null) c += s.StaminaPart;
+            if (s != null && !(a.Carried && a.CarriedPaid)) c += s.StaminaPart;
             return c;
         }
 
@@ -478,7 +495,7 @@ namespace PangeaSkirmish
         public static int ManaCost(Unit u, ScheduledAction a)
         {
             var s = SpellOf(u, a);
-            return s != null ? s.ManaPart : 0;
+            return s != null && !(a.Carried && a.CarriedPaid) ? s.ManaPart : 0;
         }
     }
 
