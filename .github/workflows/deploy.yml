@@ -69,6 +69,8 @@ jobs:
       # que já aplica a config canônica (IL2CPP, stripping Medium, Brotli + fallback,
       # exceptionSupport None) e gera em Build/WebGL/.
       - name: Build WebGL
+        id: build1
+        continue-on-error: true
         uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -78,8 +80,25 @@ jobs:
           unityVersion: 6000.6.6f1
           targetPlatform: WebGL
           buildMethod: BuildWebGL.Build
-          # Acima da RAM física para o container usar o swap criado acima.
-          dockerMemoryLimit: 26g
+          # Abaixo da RAM física (15 GB): o cgroup do container usa o swap antes de estourar,
+          # em vez do OOM killer do host matar o Unity (exit 137 ao abrir o build).
+          dockerMemoryLimit: 13g
+
+      # O runner às vezes mata o Unity logo na abertura (exit 137, instável): uma segunda tentativa.
+      - name: Build WebGL (nova tentativa)
+        if: steps.build1.outcome == 'failure'
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.6.6f1
+          targetPlatform: WebGL
+          buildMethod: BuildWebGL.Build
+          # Abaixo da RAM física (15 GB): o cgroup do container usa o swap antes de estourar,
+          # em vez do OOM killer do host matar o Unity (exit 137 ao abrir o build).
+          dockerMemoryLimit: 13g
 
       # Publica na gh-pages. O script injeta o project_id UGS, arruma os URLs do index.html,
       # guarda dos 100MB/arquivo e publica como commit órfão (gh-pages sempre 1 commit).
