@@ -41,27 +41,44 @@ namespace PangeaSkirmish
             if (hitPhysical && self.stoneSkinTicks <= 0) TrySelfSpell(self, "StoneSkin");
             if (hitMagical && self.magicShieldTicks <= 0) TrySelfSpell(self, "MagicShield");
 
-            // Longe: o que uma andada por tick ainda não alcança neste round.
+            // 2026-12-01 (Marcus): feras com pequenas diferenças por tamanho.
+            // Pequena pula sempre que o alvo está fora do alcance; média/grande só quando está longe.
+            bool small = self.stats.Footprint <= BeastAI.FootprintOf(BeastAI.BeastSize.Small);
+            int range = self.EffectiveAttackRange;
             int moveTicks = Mathf.Max(1, TickRules.Duration(self, ActionType.Move, false));
             int walkReach = self.EffectiveMoveStep * Mathf.Max(1, self.remainingAP / moveTicks);
             int gap0 = Gap(self.plannedAnchor, fp, target);
-            if (gap0 > self.EffectiveAttackRange + walkReach / 2)
+            bool leapt = false;
+            if (gap0 > range + (small ? 0 : walkReach / 2))
             {
-                if (!TryLeap(self, target, grid, blockers)) TrySelfSpell(self, "Flow");
+                leapt = TryLeap(self, target, grid, blockers);
+                if (!leapt && !small) TrySelfSpell(self, "Flow");
             }
 
+            // Anda até o alcance guardando tempo para UM golpe.
             int atkCost = TickRules.Duration(self, ActionType.Attack, false);
             Approach(self, target, grid, blockers, int.MaxValue, reserveTicks: atkCost + 1);
-            if (Gap(self.plannedAnchor, fp, target) <= self.EffectiveAttackRange && self.furyReady <= 0f)
-                TrySelfSpell(self, "Fury");
-            while (TryAttack(self, target)) { }
-            // 2026-11-29: a fera SEMPRE enche os ticks do round. Sobrou tempo e o alvo ainda está longe:
-            // golpes planejados mesmo fora do alcance (o golpe espera o alvo entrar, até o fim do round).
-            for (int guard = 0; self.remainingAP > 0 && guard < 8; guard++)
+            // Não chegou só andando: tenta o pulo (se ainda não pulou) e anda de novo, ainda guardando o golpe.
+            if (Gap(self.plannedAnchor, fp, target) > range && !leapt && TryLeap(self, target, grid, blockers))
+                Approach(self, target, grid, blockers, int.MaxValue, reserveTicks: atkCost + 1);
+
+            if (Gap(self.plannedAnchor, fp, target) <= range)
             {
-                self.plannedAttacks.Add(new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target, TargetTile = target.anchor });
-                self.actionSequence.Add(new ScheduledAction { Type = ActionType.Attack, Index = self.plannedAttacks.Count - 1 });
-                self.RecomputeTickBudget();
+                // Vai chegar ao alcance neste round: Fúria se couber e golpeia ao menos uma vez.
+                if (self.furyReady <= 0f) TrySelfSpell(self, "Fury");
+                while (TryAttack(self, target)) { }
+                // Sobra de tempo: golpes planejados (se o alvo sair, esperam ele voltar até o fim do round).
+                for (int guard = 0; self.remainingAP >= atkCost && guard < 8; guard++)
+                {
+                    self.plannedAttacks.Add(new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target, TargetTile = target.anchor });
+                    self.actionSequence.Add(new ScheduledAction { Type = ActionType.Attack, Index = self.plannedAttacks.Count - 1 });
+                    self.RecomputeTickBudget();
+                }
+            }
+            else
+            {
+                // Não alcança neste round: usa todo o tempo para chegar o mais perto possível.
+                Approach(self, target, grid, blockers, int.MaxValue, reserveTicks: 0);
             }
             return Finish(self);
         }

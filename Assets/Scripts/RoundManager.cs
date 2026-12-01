@@ -1971,6 +1971,7 @@ namespace PangeaSkirmish
                     var gs = FindInterceptors(hitU, u);
                     if (gs.Count == 0) continue;
                     _interceptedBy = null;
+                    _interceptFor = hitU;
                     var gl = new List<(Unit, List<ReactionKind>)>();
                     foreach (var g in gs) gl.Add((g, new List<ReactionKind> { ReactionKind.Intercept }));
                     yield return AskReaction(gl, u);
@@ -2710,11 +2711,27 @@ namespace PangeaSkirmish
             if (guardAt != g.anchor) yield return g.MoveToDestination(guardAt);
         }
 
+        /// <summary>Quem seria protegido no pedido de Interpor em andamento (decisão da IA).</summary>
+        private Unit _interceptFor;
+
         private ReactionKind AutoPickReaction(Unit reactor, List<ReactionKind> options)
         {
             // AoO sempre prioritário se disponível
             if (options.Contains(ReactionKind.CounterAttack)) return ReactionKind.CounterAttack;
-            if (options.Contains(ReactionKind.Intercept)) return ReactionKind.Intercept;
+            // Interpor (2026-12-01, Marcus: "em TODOS os ataques está demais"): a fera só se põe na frente de
+            // uma aliada já ferida (≤ 50% de HP) e só se ela própria está mais inteira que a protegida.
+            if (options.Contains(ReactionKind.Intercept))
+            {
+                var p = _interceptFor;
+                // Fera grande (2026-12-01) interpõe mais: basta a aliada ter perdido 25% e ela estar inteira o bastante.
+                bool large = reactor.stats.Footprint >= BeastAI.FootprintOf(BeastAI.BeastSize.Large);
+                bool worth = p != null && !p.IsDead && (large
+                    ? p.currentHP * 4 <= p.stats.MaxHP * 3 && reactor.currentHP * 2 > reactor.stats.MaxHP
+                    : p.currentHP * 2 <= p.stats.MaxHP
+                      && reactor.currentHP * p.stats.MaxHP > p.currentHP * reactor.stats.MaxHP);
+                if (worth) return ReactionKind.Intercept;
+                if (options.Count == 1) return ReactionKind.None;
+            }
             // Esquiva se AGI > VIT, senão Bloqueio
             if (options.Contains(ReactionKind.Dodge) && options.Contains(ReactionKind.Block))
                 return reactor.stats.AGI >= reactor.stats.VIT ? ReactionKind.Dodge : ReactionKind.Block;
