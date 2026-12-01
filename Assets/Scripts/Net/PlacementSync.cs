@@ -166,6 +166,7 @@ namespace PangeaSkirmish
             // com a lista de unidades apontando para objetos já destruídos e com o OnBattleStart
             // inscrito duas vezes.
             _placementDone = false;
+            _battleJoined = false;
             _controlled = null;
             _allUnits.Clear();
             _myZoneHighlights.Clear();
@@ -195,6 +196,118 @@ namespace PangeaSkirmish
             // Escutar StartBattle
             if (RoomManager.Instance != null)
                 RoomManager.Instance.OnBattleStart += OnBattleStart;
+
+            // Spawns que chegaram antes da grade ficar pronta.
+            var queued = new List<(uint id, ulong owner, int team, string json, int x, int y)>(_pendingSpawns);
+            _pendingSpawns.Clear();
+            foreach (var q in queued) CreateUnitLocally(q.id, q.owner, q.team, q.json, q.x, q.y);
+
+            // Garantia: pede ao host tudo o que já existe (unidades já colocadas e, se a batalha
+            // já começou, a reentrada nela). Duplicatas são ignoradas no CreateUnitLocally.
+            if (!IsServer) RequestSyncServerRpc(PlayerKey);
+        }
+
+        /// <summary>Identidade estável do jogador entre conexões (o clientId muda ao reconectar).</summary>
+        public static string PlayerKey
+        {
+            get
+            {
+                try
+                {
+                    var auth = Unity.Services.Authentication.AuthenticationService.Instance;
+                    if (auth != null && auth.IsSignedIn && !string.IsNullOrEmpty(auth.PlayerId)) return auth.PlayerId;
+                }
+                catch { }
+                return "name:" + RuntimeMultiplayerSession.PlayerName;
+            }
+        }
+
+        // ---- Fila de spawns que chegaram antes da grade (cliente) ----------------
+        private readonly List<(uint id, ulong owner, int team, string json, int x, int y)> _pendingSpawns =
+            new List<(uint, ulong, int, string, int, int)>();
+
+        // ---- Host: playerKey → clientId que é dono das unidades dele -------------
+        private readonly Dictionary<string, ulong> _ownerByKey = new Dictionary<string, ulong>();
+
+        [ServerRpc(RequireOwnership = false)]
+        private void RequestSyncServerRpc(string playerKey, ServerRpcParams rpc = default)
+        {
+            HostSyncClient(rpc.Receive.SenderClientId, playerKey);
+        }
+
+        /// <summary>
+        /// Host: um cliente carregou a Battle (ou reconectou). Se ele é um jogador que caiu e voltou
+        /// com outro clientId, devolve-lhe o slot e as unidades (RemapOwner). Depois reenvia todas as
+        /// unidades; com a batalha rodando, também o põe dentro dela e manda o estado completo.
+        /// </summary>
+        public void HostSyncClient(ulong clientId, string playerKey)
+        {
+            if (!IsServer) return;
+            var nm = NetworkManager.Singleton;
+            if (!string.IsNullOrEmpty(playerKey))
+            {
+                if (_ownerByKey.TryGetValue(playerKey, out var oldId) && oldId != clientId
+                    && (nm == null || !nm.ConnectedClients.ContainsKey(oldId)))
+                {
+                    int team = -1;
+                    foreach (var u in _allUnits) if (u != null && u.ownerId == oldId) { team = u.teamId; break; }
+                    RemapOwner(oldId, clientId);
+                    RoomManager.Instance?.TakeOverSlot(oldId, clientId, team);
+                    MpDiag.Log("Replay", $"Jogador {playerKey} voltou: unidades de {oldId} passam para {clientId}.");
+                }
+                _ownerByKey[playerKey] = clientId;
+            }
+
+            bool inBattle = RoomManager.Instance != null && RoomManager.Instance.CurrentPhase == RoomPhase.Battle
+                            && LockstepBattleSync.Instance != null;
+            var target = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } } };
+            int sent = 0;
+            foreach (var u in _allUnits)
+            {
+                if (u == null) continue;
+                uint id = UnitRegistry.GetId(u);
+                if (!_unitPresets.TryGetValue(id, out var presetJson) || string.IsNullOrEmpty(presetJson)) continue;
+                if (!_unitSpawn.TryGetValue(id, out var sp)) sp = (u.ownerId, u.teamId, u.anchor.x, u.anchor.y);
+                ReplayUnitClientRpc(id, u.ownerId, u.teamId, presetJson, sp.x, sp.y, target);
+                sent++;
+            }
+            MpDiag.Log("Replay", $"Sync p/ cliente {clientId}: {sent} unidades, batalha={(inBattle ? "rodando" : "não")}.");
+            if (inBattle)
+            {
+                JoinRunningBattleClientRpc(RuntimeMultiplayerSession.BattleSeed, target);
+                LockstepBattleSync.Instance.SendStateSnapshotToClient(clientId);
+            }
+        }
+
+        /// <summary>Cliente que entrou com a batalha já rodando: pula o posicionamento e entra nela.</summary>
+        [ClientRpc]
+        private void JoinRunningBattleClientRpc(int seed, ClientRpcParams target = default)
+        {
+            if (!_gridReady || _round == null) return;
+            if (_battleJoined) return;
+            _placementDone = true;
+            Debug.Log("[PlacementSync] Entrando na batalha em andamento.");
+            OnBattleStart(seed);
+        }
+
+        /// <summary>Host: endereço da unidade para recriá-la num cliente que não a tem (resync).</summary>
+        public bool TryGetSpawnInfo(uint unitId, out ulong owner, out int team, out string presetJson)
+        {
+            owner = 0; team = 0; presetJson = null;
+            if (!_unitPresets.TryGetValue(unitId, out presetJson)) return false;
+            var u = UnitRegistry.Get(unitId);
+            if (u != null) { owner = u.ownerId; team = u.teamId; }
+            else if (_unitSpawn.TryGetValue(unitId, out var sp)) { owner = sp.owner; team = sp.team; }
+            return true;
+        }
+
+        /// <summary>Cliente: tira do jogo uma unidade que o host não tem (resync).</summary>
+        public void RemoveUnitLocally(Unit u)
+        {
+            if (u == null) return;
+            _allUnits.Remove(u);
+            UnitRegistry.Unregister(u);
+            Destroy(u.gameObject);
         }
 
         public override void OnDestroy()
@@ -901,7 +1014,7 @@ namespace PangeaSkirmish
         [ClientRpc]
         private void SpawnUnitClientRpc(uint unitId, ulong ownerId, int team, string presetJson, int x, int y)
         {
-            CreateUnitLocally(unitId, ownerId, team, presetJson, x, y);
+            _ = CreateUnitLocally(unitId, ownerId, team, presetJson, x, y);
         }
 
         /// <summary>
@@ -912,7 +1025,7 @@ namespace PangeaSkirmish
         [ClientRpc]
         private void ReplayUnitClientRpc(uint unitId, ulong ownerId, int team, string presetJson, int x, int y, ClientRpcParams target = default)
         {
-            CreateUnitLocally(unitId, ownerId, team, presetJson, x, y);
+            _ = CreateUnitLocally(unitId, ownerId, team, presetJson, x, y);
             MpDiag.Log("Replay", $"Unidade {unitId} reentregue (owner={ownerId} team={team} at ({x},{y})).");
         }
 
@@ -920,13 +1033,25 @@ namespace PangeaSkirmish
         /// Versão local da criação de unidade (sem NetworkObject). Após criar, dispara a
         /// (re)sinálnização do RoundManager/UnitRegistry se a batalha já rola.
         /// </summary>
-        private void CreateUnitLocally(uint unitId, ulong ownerId, int team, string presetJson, int x, int y)
+        internal Unit CreateUnitLocally(uint unitId, ulong ownerId, int team, string presetJson, int x, int y)
         {
-            if (_grid == null) return;
+            // Playtest 2026-11-30: o spawn de uma unidade chegou antes da cena Battle terminar de
+            // carregar e era descartado aqui — o cliente jogava a partida inteira sem ela (DESYNC
+            // todo round). Agora fica numa fila e é aplicado no OnGridReady.
+            if (_grid == null)
+            {
+                _pendingSpawns.RemoveAll(p => p.id == unitId);
+                _pendingSpawns.Add((unitId, ownerId, team, presetJson, x, y));
+                Debug.Log($"[PlacementSync] spawn {unitId} chegou antes da grade — na fila");
+                return null;
+            }
+            // Fila + replay do host podem entregar a mesma unidade duas vezes.
+            var existing = UnitRegistry.Get(unitId);
+            if (existing != null && _allUnits.Contains(existing)) return existing;
 
             CharacterPreset preset;
             try { preset = JsonUtility.FromJson<CharacterPreset>(presetJson); }
-            catch { Debug.LogError("[PlacementSync] Falha ao desserializar preset"); return; }
+            catch { Debug.LogError("[PlacementSync] Falha ao desserializar preset"); return null; }
 
             // Cores/lado RELATIVOS ao jogador LOCAL (cada cliente vê o próprio lado como
             // aliado): FFA = só a minha unidade é aliada; TDM = meu time é aliado.
@@ -970,7 +1095,11 @@ namespace PangeaSkirmish
                 !string.IsNullOrEmpty(preset.spritePath) ? preset.spritePath : CharacterSpriteCatalog.Default);
 
             UnitRegistry.Register(unitId, unit);
-            _allUnits.Add(unit);
+            // Ordem por unitId em toda máquina: uma unidade que chega atrasada (replay/resync)
+            // não pode mudar a ordem de resolução em relação aos outros jogadores.
+            int at = 0;
+            while (at < _allUnits.Count && _allUnits[at] != null && UnitRegistry.GetId(_allUnits[at]) < unitId) at++;
+            _allUnits.Insert(at, unit);
 
             // A primeira unidade controlada é a local do jogador
             if (unit.isPlayerCharacter && _controlled == null)
@@ -980,6 +1109,7 @@ namespace PangeaSkirmish
                 _placementDone = true;
 
             Debug.Log($"[PlacementSync] Unidade {preset.presetName} spawnada em ({x},{y}), team={team}, owner={ownerId}");
+            return unit;
         }
 
         // =========================================================================
@@ -1034,8 +1164,12 @@ namespace PangeaSkirmish
         // =========================================================================
         // StartBattle → Begin()
         // =========================================================================
+        private bool _battleJoined;
+
         private void OnBattleStart(int seed)
         {
+            if (_battleJoined) return;
+            _battleJoined = true;
             if (_hud != null) _hud.HideWaitingForPlacement();
 
             if (_round == null || _planner == null) return;

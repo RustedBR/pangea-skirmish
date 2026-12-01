@@ -154,7 +154,7 @@ namespace PangeaSkirmish
             // Se a batalha ainda não começou, ele re-ocupa o slot e re-entra na fase atual.
             // Este código roda no CLIENTE — usa ServerRpc (OnClientRejoined é host-only).
             if (RoomManager.Instance != null)
-                RoomManager.Instance.RequestRejoinServerRpc();
+                RoomManager.Instance.RequestRejoinServerRpc(PlacementSync.PlayerKey);
 
             RaiseReconnected();
         }

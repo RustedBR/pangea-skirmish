@@ -448,6 +448,8 @@ namespace PangeaSkirmish
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.anchor.x);
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.anchor.y);
                 hash = FnvMix(hash, FnvPrime, u.IsDead ? 1UL : 0UL);
+                hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.currentStamina);
+                hash = FnvMix(hash, FnvPrime, (ulong)u.statusEffects.Count);
             }
             return hash;
         }
@@ -469,15 +471,7 @@ namespace PangeaSkirmish
             sorted.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
             foreach (var u in sorted)
             {
-                snapshot.entries.Add(new UnitStateEntry
-                {
-                    unitId   = UnitRegistry.GetId(u),
-                    hp       = u.currentHP,
-                    mana     = u.currentMana,
-                    anchorX  = u.anchor.x,
-                    anchorY  = u.anchor.y,
-                    isDead   = u.IsDead,
-                });
+                snapshot.entries.Add(UnitStateEntry.From(u));
             }
 
             string json = JsonUtility.ToJson(snapshot);
@@ -515,15 +509,7 @@ namespace PangeaSkirmish
             foreach (var u in sorted)
             {
                 if (u == null) continue;
-                snapshot.entries.Add(new UnitStateEntry
-                {
-                    unitId   = UnitRegistry.GetId(u),
-                    hp       = u.currentHP,
-                    mana     = u.currentMana,
-                    anchorX  = u.anchor.x,
-                    anchorY  = u.anchor.y,
-                    isDead   = u.IsDead,
-                });
+                snapshot.entries.Add(UnitStateEntry.From(u));
             }
             string json = JsonUtility.ToJson(snapshot);
             byte[] gz   = NetCompression.GzipCompress(Encoding.UTF8.GetBytes(json));
@@ -574,22 +560,55 @@ namespace PangeaSkirmish
             {
                 string json     = Encoding.UTF8.GetString(NetCompression.GzipDecompress(_snapshotBuffer));
                 var snapshot    = JsonUtility.FromJson<StateSnapshot>(json);
-                foreach (var entry in snapshot.entries)
-                {
-                    var unit = UnitRegistry.Get(entry.unitId);
-                    if (unit == null) continue;
-                    unit.currentHP   = entry.hp;
-                    unit.currentMana = entry.mana;
-                    unit.anchor      = new Vector2Int(entry.anchorX, entry.anchorY);
-                    unit.SnapToAnchor();
-                    if (entry.isDead && !unit.IsDead) unit.TakeDamage(unit.currentHP + 1);
-                }
+                ApplySnapshot(snapshot);
                 Debug.Log("[Lockstep] Resync aplicado.");
             }
             catch (Exception e)
             {
                 Debug.LogError($"[Lockstep] Falha ao aplicar snapshot: {e}");
             }
+        }
+
+        /// <summary>
+        /// Cliente: compara o próprio estado com o do host (log de cada diferença), recria unidades
+        /// que faltam, remove as que o host não tem e copia o estado completo (HP, mana, stamina,
+        /// posição, morte e efeitos).
+        /// </summary>
+        private void ApplySnapshot(StateSnapshot snapshot)
+        {
+            EnsureWired();
+            var diff = new StringBuilder();
+            var hostIds = new HashSet<uint>();
+            foreach (var e in snapshot.entries)
+            {
+                hostIds.Add(e.unitId);
+                var unit = UnitRegistry.Get(e.unitId);
+                if (unit == null)
+                {
+                    if (PlacementSync.Instance != null && !string.IsNullOrEmpty(e.presetJson))
+                        unit = PlacementSync.Instance.CreateUnitLocally(e.unitId, e.owner, e.team, e.presetJson, e.anchorX, e.anchorY);
+                    diff.Append($"  uid={e.unitId}: FALTAVA aqui — {(unit != null ? "recriada" : "não deu para recriar")}\n");
+                    if (unit == null) continue;
+                    if (_units != null && !_units.Contains(unit)) _units.Add(unit);
+                }
+                else
+                {
+                    var mine = UnitStateEntry.From(unit);
+                    string d = mine.DiffTo(e);
+                    if (d.Length > 0) diff.Append($"  uid={e.unitId} {unit.unitName}: {d}\n");
+                }
+                e.ApplyTo(unit);
+            }
+            if (_units != null)
+                foreach (var u in new List<Unit>(_units))
+                {
+                    if (u == null || hostIds.Contains(UnitRegistry.GetId(u))) continue;
+                    diff.Append($"  uid={UnitRegistry.GetId(u)} {u.unitName}: SOBRANDO aqui — removida\n");
+                    _units.Remove(u);
+                    PlacementSync.Instance?.RemoveUnitLocally(u);
+                }
+            if (diff.Length > 0) Debug.LogWarning($"[Lockstep] diferenças em relação ao host (round {_currentRound}):\n{diff}");
+            else Debug.Log("[Lockstep] snapshot igual ao estado local.");
         }
 
         // =========================================================================
@@ -814,9 +833,62 @@ namespace PangeaSkirmish
         public uint unitId;
         public int  hp;
         public int  mana;
+        public int  stamina;
         public int  anchorX;
         public int  anchorY;
         public bool isDead;
+        public List<StatusEffect> effects = new List<StatusEffect>();
+        // Para recriar a unidade num cliente que não a tem.
+        public ulong  owner;
+        public int    team;
+        public string presetJson;
+
+        public static UnitStateEntry From(Unit u)
+        {
+            var e = new UnitStateEntry
+            {
+                unitId  = UnitRegistry.GetId(u),
+                hp      = u.currentHP,
+                mana    = u.currentMana,
+                stamina = u.currentStamina,
+                anchorX = u.anchor.x,
+                anchorY = u.anchor.y,
+                isDead  = u.IsDead,
+                owner   = u.ownerId,
+                team    = u.teamId,
+            };
+            foreach (var se in u.statusEffects) e.effects.Add(JsonUtility.FromJson<StatusEffect>(JsonUtility.ToJson(se)));
+            if (PlacementSync.Instance != null && PlacementSync.Instance.TryGetSpawnInfo(e.unitId, out _, out _, out var pj))
+                e.presetJson = pj;
+            return e;
+        }
+
+        public void ApplyTo(Unit u)
+        {
+            u.currentHP      = hp;
+            u.currentMana    = mana;
+            u.currentStamina = stamina;
+            u.anchor         = new Vector2Int(anchorX, anchorY);
+            u.statusEffects.Clear();
+            foreach (var se in effects) u.statusEffects.Add(se);
+            u.SnapToAnchor();
+            if (isDead && !u.IsDead) u.TakeDamage(u.currentHP + 1);
+        }
+
+        /// <summary>Texto com cada campo diferente: "HP 3→0, pos (57,49)→(55,49)". Vazio se igual.</summary>
+        public string DiffTo(UnitStateEntry host)
+        {
+            var sb = new StringBuilder();
+            void Add(string k, object a, object b) { if (!Equals(a, b)) sb.Append(sb.Length > 0 ? ", " : "").Append($"{k} {a}→{b}"); }
+            Add("HP", hp, host.hp);
+            Add("mana", mana, host.mana);
+            Add("stamina", stamina, host.stamina);
+            Add("pos", $"({anchorX},{anchorY})", $"({host.anchorX},{host.anchorY})");
+            Add("morto", isDead, host.isDead);
+            Add("efeitos", effects.Count, host.effects.Count);
+            Add("dono", owner, host.owner);
+            return sb.ToString();
+        }
     }
 
     [Serializable]

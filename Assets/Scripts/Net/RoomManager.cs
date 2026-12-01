@@ -244,39 +244,43 @@ namespace PangeaSkirmish
         /// (slot + unidades + snapshot) para a sessão atual. Só funciona se o RoomManager replicado
         /// ainda existe (host vivo).</summary>
         [ServerRpc(RequireOwnership = false)]
-        public void RequestRejoinServerRpc(ServerRpcParams rpc = default)
+        public void RequestRejoinServerRpc(string playerKey, ServerRpcParams rpc = default)
         {
-            OnClientRejoined(rpc.Receive.SenderClientId);
+            OnClientRejoined(rpc.Receive.SenderClientId, playerKey);
         }
 
         /// <summary>
-        /// Host: cliente voltou (reconexão). Re-adiciona o slot e pede re-entrega de estado,
-        /// remapeando o ownerId antigo → novo (NGO troca o clientId na reconexão; sem isso o
-        /// reconectado não retoma o controle das próprias unidades).
+        /// Host: cliente voltou (reconexão). O PlacementSync reconhece o jogador pela playerKey
+        /// (estável entre conexões — o clientId muda), devolve slot e unidades e reenvia o estado.
+        /// Antes usava RuntimeMultiplayerSession.PreviousClientId, que no HOST é o id do próprio
+        /// host, nunca o do cliente (playtest 2026-11-30: SJ voltou como clientId=3 sem slot).
         /// </summary>
-        public void OnClientRejoined(ulong clientId)
+        public void OnClientRejoined(ulong clientId, string playerKey)
         {
             if (!IsServer) return;
-            MpDiag.Log("RoomManager", $"Cliente {clientId} reconectou — reocupando slot (anterior={RuntimeMultiplayerSession.PreviousClientId}).");
+            MpDiag.Log("RoomManager", $"Cliente {clientId} reconectou (key={playerKey}).");
+            if (PlacementSync.Instance != null)
+                PlacementSync.Instance.HostSyncClient(clientId, playerKey);
+        }
 
-            // Se havia eliminação pendente para este cliente, cancela.
-            if (_pendingElimination.TryGetValue(clientId, out var co) && co != null) StopCoroutine(co);
-            if (_pendingElimination.ContainsKey(clientId)) _pendingElimination.Remove(clientId);
-
-            // Se o clientId foi trocado na reconexão, remapeia as unidades do id antigo.
-            ulong oldId = RuntimeMultiplayerSession.PreviousClientId;
-            if (oldId != 0 && oldId != clientId && PlacementSync.Instance != null)
-                PlacementSync.Instance.RemapOwner(oldId, clientId);
-
-            // Re-adiciona slot com o nome salvo (ou genérico até o SetPlayerNameRpc).
-            string name = string.IsNullOrEmpty(RuntimeMultiplayerSession.PendingRelayCode)
-                ? $"Jogador({clientId})" : RuntimeMultiplayerSession.PlayerName;
-            AddSlot(clientId, name);
-
-            // Durante batalha: o host re-entrega o estado completo (unidades + snapshot)
-            // para o cliente que voltou, via RPC direcionado (não broadcast).
-            if (_phase.Value == RoomPhase.Battle && PlacementSync.Instance != null)
-                PlacementSync.Instance.HostReplayUnitsTo(clientId, NetworkManager.Singleton.LocalClientId);
+        /// <summary>Host: <paramref name="newId"/> assume o lugar de <paramref name="oldId"/> (mesmo
+        /// jogador que reconectou): cancela a eliminação pendente e herda time e "posicionado".</summary>
+        public void TakeOverSlot(ulong oldId, ulong newId, int team)
+        {
+            if (!IsServer) return;
+            if (_pendingElimination.TryGetValue(oldId, out var co) && co != null) StopCoroutine(co);
+            _pendingElimination.Remove(oldId);
+            RemoveSlot(oldId);
+            for (int i = 0; i < _slots.Count; i++)
+            {
+                if (_slots[i].ClientId != newId) continue;
+                var s = _slots[i];
+                if (team >= 0) s.Team = team;
+                s.ReadyChar = true;
+                s.Placed = true;
+                _slots[i] = s;
+                return;
+            }
         }
 
         [ClientRpc]
