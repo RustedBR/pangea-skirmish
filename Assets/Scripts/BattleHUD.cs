@@ -2054,7 +2054,7 @@ namespace PangeaSkirmish
             {
                 if (_gridCache == null) _gridCache = UnityEngine.Object.FindFirstObjectByType<GridManager>();
                 if (_gridCache == null) return list;
-                BeastAI.Plan(u, _tlUnits, _gridCache);
+                BeastAI.Plan(u, _tlUnits, _gridCache, preview: true);
             }
             Vector2Int prev = u.PlanStartAnchor;
             foreach (var a in u.actionSequence)
