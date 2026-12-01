@@ -108,14 +108,43 @@ public class CombatRulesTests
     }
 
     [Test]
-    public void Boosts_CopyTheSpell_AndChargeMana()
+    public void PresetBag_SwapsKeepWhatTheCharacterOwns()
+    {
+        var p = new CharacterPreset { weaponId = "IronSword", offhandId = "WoodenShield", headId = "LeatherHelm", torsoId = "LeatherVest", legsId = "LeatherBoots", level = 4 };
+        p.backpack = new System.Collections.Generic.List<string> { "IronHelm", "WoodenStaff", "pot:heal" };
+        var old = PlayerProfile.Clone(p);
+        Assert.IsTrue(Loot.Equip(p, 0, out _), "elmo da mochila");
+        Assert.AreEqual("IronHelm", p.headId);
+        Assert.AreEqual("LeatherHelm", p.backpack[0], "o antigo volta no mesmo lugar");
+        int i = p.backpack.IndexOf("WoodenStaff");
+        Assert.IsTrue(Loot.Equip(p, i, out _), "cajado de 2 mãos");
+        Assert.AreEqual("", p.offhandId, "2 mãos tira o escudo");
+        Assert.Contains("WoodenShield", p.backpack);
+        Assert.Contains("IronSword", p.backpack);
+        Assert.IsFalse(Loot.Equip(p, p.backpack.IndexOf("WoodenShield"), out _), "escudo não entra com arma de 2 mãos");
+        Assert.IsFalse(Loot.Equip(p, p.backpack.IndexOf("pot:heal"), out _), "poção não equipa");
+        Assert.IsFalse(Loot.Unequip(p, ItemSlot.RightHand, out _), "mão direita não esvazia");
+        Assert.IsTrue(Loot.Unequip(p, ItemSlot.Legs, out _));
+        Assert.IsTrue(PlayerProfile.SameOwned(old, p), "trocar com a mochila não cria nem some item");
+        p.backpack.Add("ChainMail");
+        Assert.IsFalse(PlayerProfile.SameOwned(old, p));
+    }
+
+    [Test]
+    public void Boosts_CopyTheSpell_AndChargeByKind()
     {
         var ember = SpellCatalog.Get("Ember");
-        var b = SpellBoosts.Apply(ember, (int)(SpellBoost.Power | SpellBoost.Effect));
+        int packed = SpellBoosts.WithLevel(SpellBoosts.WithLevel(0, SpellBoost.Power, 1), SpellBoost.Effect, 2);
+        var b = SpellBoosts.Apply(ember, packed);
         Assert.AreNotSame(ember, b);
-        Assert.AreEqual(ember.durationRounds + SpellBoosts.EffectRounds, b.durationRounds);
-        Assert.AreEqual(ember.ManaPart + SpellBoosts.Cost(SpellBoost.Power) + SpellBoosts.Cost(SpellBoost.Effect), b.ManaPart);
-        Assert.AreEqual(0, ember.boostMana, "o catálogo não muda");
+        Assert.AreEqual(ember.durationRounds + 2 * SpellBoosts.EffectRounds, b.durationRounds, "Duração nível 2");
+        Assert.AreEqual(ember.StaminaPart, b.StaminaPart, "elemental: incremento não gasta Stamina");
+        Assert.AreEqual(ember.ManaPart + SpellBoosts.Cost(ember, SpellBoost.Power) + 2 * SpellBoosts.Cost(ember, SpellBoost.Effect), b.ManaPart);
+        Assert.AreEqual(0, ember.boostCost, "o catálogo não muda");
+        var fury = SpellCatalog.Get("Fury");
+        var fb = SpellBoosts.Apply(fury, SpellBoosts.WithLevel(0, SpellBoost.Power, 1));
+        Assert.AreEqual(fury.ManaPart, fb.ManaPart, "física: incremento não gasta Mana");
+        Assert.AreEqual(fury.StaminaPart + SpellBoosts.Cost(fury, SpellBoost.Power), fb.StaminaPart);
         Assert.IsTrue(SpellBoosts.Allowed(SpellCatalog.Get("Fury"), SpellBoost.Power), "físicas também incrementam");
         Assert.IsTrue(SpellBoosts.Allowed(SpellCatalog.Get("Leap"), SpellBoost.Range));
     }

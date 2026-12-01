@@ -188,14 +188,34 @@ namespace PangeaSkirmish
         {
             if (old == null || neu == null || !IsLocked(old)) return "";
             if (Level(neu) != Level(old)) return "o nível não muda na edição";
-            if (neu.weaponId != old.weaponId || (neu.offhandId ?? "") != (old.offhandId ?? "") || (neu.headId ?? "") != (old.headId ?? "")
-                || (neu.torsoId ?? "") != (old.torsoId ?? "") || (neu.legsId ?? "") != (old.legsId ?? "")
-                || (neu.modelId ?? "") != (old.modelId ?? "") || neu.presetName != old.presetName)
+            if ((neu.modelId ?? "") != (old.modelId ?? "") || neu.presetName != old.presetName)
                 return $"acima do nível {FreeEditMaxLevel} só dá para adicionar pontos";
+            // 2026-12-01: o equipamento pode trocar com a mochila, mas os itens do personagem são os mesmos.
+            if (!SameOwned(old, neu)) return "só dá para trocar itens com a mochila";
             var a = old.stats; var b = neu.stats;
             if (b.STR < a.STR || b.VIT < a.VIT || b.DEX < a.DEX || b.AGI < a.AGI || b.INT < a.INT || b.WIS < a.WIS)
                 return "pontos já gastos não voltam";
             return "";
+        }
+
+        /// <summary>Tudo o que o personagem tem: os 5 slots e a mochila.</summary>
+        public static List<string> Owned(CharacterPreset p)
+        {
+            var l = new List<string>();
+            if (p == null) return l;
+            foreach (var id in new[] { p.weaponId, p.offhandId, p.headId, p.torsoId, p.legsId })
+                if (!string.IsNullOrEmpty(id)) l.Add(id);
+            if (p.backpack != null) foreach (var id in p.backpack) if (!string.IsNullOrEmpty(id)) l.Add(id);
+            l.Sort(StringComparer.Ordinal);
+            return l;
+        }
+
+        public static bool SameOwned(CharacterPreset a, CharacterPreset b)
+        {
+            var x = Owned(a); var y = Owned(b);
+            if (x.Count != y.Count) return false;
+            for (int i = 0; i < x.Count; i++) if (x[i] != y[i]) return false;
+            return true;
         }
 
         public static int Put(int index, CharacterPreset preset)

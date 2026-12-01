@@ -87,15 +87,18 @@ namespace PangeaSkirmish
 
         public bool IsPhysical => kind == SpellKind.Physical;
         /// <summary>GDD-020 §6: magia Física gasta metade Stamina (arredondada para baixo) e o resto em Mana. Elemental: só Mana.</summary>
-        public int StaminaPart => IsPhysical ? cost / 2 : 0;
-        public int ManaPart => cost - StaminaPart + boostMana;
-        /// <summary>Mana extra dos incrementos escolhidos ao planejar (GDD-023). Só nas cópias de SpellBoosts.Apply.</summary>
-        [NonSerialized] public int boostMana;
-        /// <summary>Incrementos aplicados nesta cópia (flags de SpellBoost).</summary>
+        public int StaminaPart => (IsPhysical ? cost / 2 + boostCost : 0);
+        public int ManaPart => cost - (IsPhysical ? cost / 2 : 0) + (IsPhysical ? 0 : boostCost);
+        /// <summary>Custo dos incrementos escolhidos ao planejar: Stamina nas magias Físicas, Mana nas outras (2026-12-01). Só nas cópias de SpellBoosts.Apply.</summary>
+        [NonSerialized] public int boostCost;
+        /// <summary>Recurso que paga os incrementos desta magia.</summary>
+        public string BoostResource => IsPhysical ? "Stamina" : "Mana";
+        /// <summary>Níveis dos incrementos desta cópia (2 bits por SpellBoost).</summary>
         [NonSerialized] public int boosts;
+        public int BoostLevel(SpellBoost b) => SpellBoosts.Level(boosts, b);
         public SpellDef CloneDef() => (SpellDef)MemberwiseClone();
         /// <summary>Custo para a UI: "2 Mana + 1 Stamina" ou "4 Mana".</summary>
-        public string CostText => StaminaPart > 0 ? $"{ManaPart} Mana + {StaminaPart} Stamina" : $"{ManaPart} Mana";
+        public string CostText => StaminaPart > 0 ? (ManaPart > 0 ? $"{ManaPart} Mana + {StaminaPart} Stamina" : $"{StaminaPart} Stamina") : $"{ManaPart} Mana";
         public bool IsPure => elements != null && elements.Length == 1;
         public bool IsPair => elements != null && elements.Length == 2;
         public SpellElement PrimaryElement => (elements != null && elements.Length > 0) ? elements[0] : SpellElement.None;
@@ -218,106 +221,198 @@ namespace PangeaSkirmish
         public static float ArmorPierce(SpellDef s)
         {
             if (s == null) return 0f;
-            if (s.IsPure && s.PrimaryElement == SpellElement.Magic) return Mathf.Max(s.armorPierce, 0.5f);
-            return s.armorPierce;
+            float p = s.armorPierce;
+            if (s.IsPure && s.PrimaryElement == SpellElement.Magic) p = Mathf.Max(p, 0.5f);
+            p += SpellBoosts.PiercePart * s.BoostLevel(SpellBoost.Pierce);   // incremento Perfurante
+            return Mathf.Clamp01(p);
         }
     }
 
-    /// <summary>Incrementos de magia escolhidos ao planejar (GDD-023). Flags somáveis; pagos em Mana.</summary>
-    [Flags]
-    public enum SpellBoost { None = 0, Power = 1, Effect = 2, Range = 4, Area = 8, Quick = 16 }
+    /// <summary>
+    /// Incrementos de magia (GDD-023; níveis e Stamina em 2026-12-01). O valor é o ÍNDICE do incremento:
+    /// o nível de cada um ocupa 2 bits em PlannedSpell.Boosts (0 a 3). <see cref="Element"/> é o incremento
+    /// próprio da combinação (Lâmina em brasa na Fúria, Espinhos na Pele de pedra…), ver SpellBoosts.ElementOf.
+    /// </summary>
+    public enum SpellBoost { Power = 0, Effect = 1, Range = 2, Area = 3, Quick = 4, Share = 5, Echo = 6, Impact = 7, Pierce = 8, Element = 9 }
+
+    /// <summary>Incremento próprio de uma combinação (um por magia, no máximo).</summary>
+    public class ElementBoost
+    {
+        public string id, name, desc;
+        public int cost, max;
+        public SpellElement element;
+    }
 
     public static class SpellBoosts
     {
-        public static readonly SpellBoost[] All = { SpellBoost.Power, SpellBoost.Effect, SpellBoost.Range, SpellBoost.Area, SpellBoost.Quick };
+        public static readonly SpellBoost[] All = { SpellBoost.Power, SpellBoost.Effect, SpellBoost.Range, SpellBoost.Area, SpellBoost.Quick,
+                                                     SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce, SpellBoost.Element };
+        /// <summary>Os gerais (sem o da combinação).</summary>
+        public static readonly SpellBoost[] General = { SpellBoost.Power, SpellBoost.Effect, SpellBoost.Range, SpellBoost.Area, SpellBoost.Quick,
+                                                         SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce };
 
-        /// <summary>Mana de cada incremento.</summary>
-        public static int Cost(SpellBoost b) => b switch
+        // ---- empacotamento: 2 bits por incremento ----
+        public static int Level(int packed, SpellBoost b) => (packed >> (2 * (int)b)) & 3;
+        public static int WithLevel(int packed, SpellBoost b, int lv)
         {
-            SpellBoost.Power => 2, SpellBoost.Effect => 1, SpellBoost.Range => 1, SpellBoost.Area => 2, SpellBoost.Quick => 2, _ => 0
+            int sh = 2 * (int)b;
+            return (packed & ~(3 << sh)) | (Mathf.Clamp(lv, 0, 3) << sh);
+        }
+
+        // ---- números ----
+        public const float PowerMult = 1.5f;            // dano/cura: +50% por nível
+        public const float PhysicalPowerMult = 1.3f;    // físicas: +30% por nível
+        public const int EffectRounds = 1;              // por nível
+        public const int RangeCells = 2;                // por nível
+        public const float ImpactStrFraction = 0.5f;    // por nível
+        public const float PiercePart = 0.25f;          // por nível
+
+        // ---- incrementos da combinação ----
+        public static readonly Dictionary<string, ElementBoost> ByElement = new Dictionary<string, ElementBoost>
+        {
+            ["Fury"]        = new ElementBoost { id = "Brasa",     name = "Lâmina em brasa", desc = "cada golpe da Fúria aplica Queimando",     cost = 2, max = 1, element = SpellElement.Fire },
+            ["StoneSkin"]   = new ElementBoost { id = "Espinhos",  name = "Espinhos",        desc = "quem bate leva 1 de dano por nível",       cost = 2, max = 2, element = SpellElement.Earth },
+            ["Curve"]       = new ElementBoost { id = "Ricochete", name = "Ricochete",       desc = "metade do golpe pula para outro a 2 células", cost = 2, max = 1, element = SpellElement.Air },
+            ["MagicShield"] = new ElementBoost { id = "Absorver",  name = "Absorver",        desc = "metade do dano mágico segurado vira Mana", cost = 2, max = 1, element = SpellElement.Magic },
+            ["Flow"]        = new ElementBoost { id = "Correnteza",name = "Correnteza",      desc = "+1 tile de Esquiva por nível",             cost = 1, max = 2, element = SpellElement.Water },
+            ["Explosion"]   = new ElementBoost { id = "Rastro",    name = "Rastro de fogo",  desc = "deixa lava no centro por 1 round",         cost = 2, max = 1, element = SpellElement.Fire },
+            ["WaterJet"]    = new ElementBoost { id = "Onda",      name = "Onda",            desc = "empurra +1 tile por nível",                cost = 1, max = 2, element = SpellElement.Water },
+            ["StoneShard"]  = new ElementBoost { id = "Estilhacos",name = "Estilhaços",      desc = "acerta também quem está colado no alvo",   cost = 2, max = 1, element = SpellElement.Earth },
         };
 
-        public static int TotalCost(int flags)
+        public static ElementBoost ElementOf(SpellDef s) =>
+            s != null && s.id != null && ByElement.TryGetValue(s.id, out var e) ? e : null;
+
+        /// <summary>Custo de UM nível do incremento (Stamina nas Físicas, Mana nas outras).</summary>
+        public static int Cost(SpellDef s, SpellBoost b) => b switch
+        {
+            SpellBoost.Power => 2, SpellBoost.Effect => 1, SpellBoost.Range => 1, SpellBoost.Area => 2, SpellBoost.Quick => 2,
+            SpellBoost.Share => 2, SpellBoost.Echo => 2, SpellBoost.Impact => 1, SpellBoost.Pierce => 1,
+            SpellBoost.Element => ElementOf(s)?.cost ?? 0, _ => 0
+        };
+
+        /// <summary>Nível máximo (0 = não vale nesta magia).</summary>
+        public static int MaxLevel(SpellDef s, SpellBoost b)
+        {
+            if (s == null) return 0;
+            switch (b)
+            {
+                case SpellBoost.Power:  return (s.baseAmount > 0f || s.potFactor > 0f || s.tickDamage > 0
+                                            || (s.IsPhysical && s.multiplier >= 1f && s.effect != SpellEffect.Leap && s.effect != SpellEffect.PrepCurve && s.effect != SpellEffect.PrepFlow)) ? 2 : 0;
+                case SpellBoost.Effect: return (s.durationRounds > 0 || s.effect == SpellEffect.PrepStoneSkin
+                                            || s.effect == SpellEffect.PrepMagicShield || s.effect == SpellEffect.PrepFlow) ? 3 : 0;
+                case SpellBoost.Range:  return (s.effect == SpellEffect.Leap || (!s.IsPhysical && s.range > 0)) ? 3 : 0;
+                case SpellBoost.Area:   return s.area > 0 ? 2 : 0;
+                case SpellBoost.Quick:  return s.ticksBase > 1 ? 1 : 0;
+                case SpellBoost.Share:  return s.IsPhysical && s.effect != SpellEffect.Leap ? 2 : 0;
+                case SpellBoost.Echo:   return s.effect == SpellEffect.PrepFury || s.effect == SpellEffect.PrepCurve ? 2 : 0;
+                case SpellBoost.Impact: return s.effect == SpellEffect.Leap ? 2 : 0;
+                case SpellBoost.Pierce: return !s.IsPhysical && s.effect == SpellEffect.Damage ? 2 : 0;
+                case SpellBoost.Element: return ElementOf(s)?.max ?? 0;
+            }
+            return 0;
+        }
+
+        public static bool Allowed(SpellDef s, SpellBoost b) => MaxLevel(s, b) > 0;
+
+        /// <summary>Stamina total dos níveis escolhidos.</summary>
+        public static int TotalCost(SpellDef s, int packed)
         {
             int c = 0;
-            foreach (var b in All) if ((flags & (int)b) != 0) c += Cost(b);
+            foreach (var b in All) c += Cost(s, b) * Mathf.Min(Level(packed, b), MaxLevel(s, b));
             return c;
         }
 
-        public const float PowerMult = 1.5f;
-        /// <summary>Potência nas físicas: multiplicador da Fúria/Pele de pedra ×1,3.</summary>
-        public const float PhysicalPowerMult = 1.3f;
-        /// <summary>Incremento Efeito: rounds a mais de duração.</summary>
-        public const int EffectRounds = 1;
-        /// <summary>Células a mais de alcance de conjuração.</summary>
-        public const int RangeCells = 2;
-
-        /// <summary>O incremento faz sentido nesta magia?</summary>
-        public static bool Allowed(SpellDef s, SpellBoost b)
+        /// <summary>Tira níveis que a magia não aceita.</summary>
+        public static int Clamp(SpellDef s, int packed)
         {
-            if (s == null) return false;
-            switch (b)
-            {
-                // Físicas (2026-11-14): Potência sobe o multiplicador (Fúria, Pele de pedra), Alcance o Salto,
-                // Efeito a duração da Pele de pedra.
-                case SpellBoost.Power:  return s.baseAmount > 0f || s.potFactor > 0f || s.tickDamage > 0
-                                            || (s.IsPhysical && s.multiplier >= 1f && s.effect != SpellEffect.Leap);
-                case SpellBoost.Effect: return s.durationRounds > 0 || s.effect == SpellEffect.PrepStoneSkin
-                                            || s.effect == SpellEffect.PrepMagicShield || s.effect == SpellEffect.PrepFlow;
-                case SpellBoost.Range:  return (s.range > 0 && s.effect != SpellEffect.Leap) || s.effect == SpellEffect.Leap;
-                case SpellBoost.Area:   return s.area > 0;
-                case SpellBoost.Quick:  return s.ticksBase > 1;
-            }
-            return false;
+            int r = 0;
+            foreach (var b in All) r = WithLevel(r, b, Mathf.Min(Level(packed, b), MaxLevel(s, b)));
+            return r;
         }
 
-        /// <summary>Ícone do incremento (sprite de texto, 2026-11-15).</summary>
         public static string Icon(SpellBoost b) => b switch
         {
             SpellBoost.Power => TextIcons.BoostPower, SpellBoost.Effect => TextIcons.BoostEffect,
             SpellBoost.Range => TextIcons.BoostRange, SpellBoost.Area => TextIcons.BoostArea,
-            SpellBoost.Quick => TextIcons.BoostQuick, _ => ""
+            SpellBoost.Quick => TextIcons.BoostQuick,
+            SpellBoost.Share => TextIcons.BoostShare, SpellBoost.Echo => TextIcons.BoostEcho,
+            SpellBoost.Impact => TextIcons.BoostImpact, SpellBoost.Pierce => TextIcons.BoostPierce, _ => ""
         };
 
-        public static string Label(SpellBoost b) => b switch
+        /// <summary>Nome do ícone (Resources/UI/Icons) para a UI com sprite.</summary>
+        public static string IconName(SpellDef s, SpellBoost b) => b switch
         {
-            SpellBoost.Power  => $"Potência: dano/cura ×{PowerMult:0.#}, físicas ×{PhysicalPowerMult:0.#} (+1 tick)",
-            SpellBoost.Effect => $"Efeito: +{EffectRounds} round de duração",
-            SpellBoost.Range  => $"Alcance: +{RangeCells} células (Salto: +1 andada)",
-            SpellBoost.Area   => "Área: +1 de raio",
-            SpellBoost.Quick  => "Rápida: −1 tick de conjuração",
+            SpellBoost.Power => "boost_power", SpellBoost.Effect => "boost_effect", SpellBoost.Range => "boost_range",
+            SpellBoost.Area => "boost_area", SpellBoost.Quick => "boost_quick", SpellBoost.Share => "boost_share",
+            SpellBoost.Echo => "boost_echo", SpellBoost.Impact => "boost_impact", SpellBoost.Pierce => "boost_pierce",
+            SpellBoost.Element => ElementOf(s)?.element switch
+            {
+                SpellElement.Fire => "burn", SpellElement.Water => "soaked", SpellElement.Earth => "stone",
+                SpellElement.Air => "wind", SpellElement.Magic => "mdef", _ => "star"
+            },
+            _ => "star"
+        };
+
+        public static string Name(SpellDef s, SpellBoost b) => b switch
+        {
+            SpellBoost.Power => "Potência", SpellBoost.Effect => "Duração", SpellBoost.Range => "Alcance",
+            SpellBoost.Area => "Área", SpellBoost.Quick => "Rápida", SpellBoost.Share => "Compartilhar",
+            SpellBoost.Echo => "Eco", SpellBoost.Impact => "Impacto", SpellBoost.Pierce => "Perfurante",
+            SpellBoost.Element => ElementOf(s)?.name ?? "", _ => ""
+        };
+
+        /// <summary>Descrição curta, por nível (cabe numa linha).</summary>
+        public static string Desc(SpellDef s, SpellBoost b) => b switch
+        {
+            SpellBoost.Power  => s != null && s.IsPhysical ? "+30% no efeito por nível, +1 tick" : "+50% dano/cura por nível, +1 tick",
+            SpellBoost.Effect => "+1 round por nível",
+            SpellBoost.Range  => s != null && s.effect == SpellEffect.Leap ? "+1 andada por nível" : $"+{RangeCells} células por nível",
+            SpellBoost.Area   => "+1 de raio por nível",
+            SpellBoost.Quick  => "−1 tick de conjuração",
+            SpellBoost.Share  => "aliados a 1 célula por nível recebem",
+            SpellBoost.Echo   => "+1 ataque coberto por nível",
+            SpellBoost.Impact => "½ STR no pouso por nível, trava passo",
+            SpellBoost.Pierce => $"ignora +{Mathf.RoundToInt(PiercePart * 100)}% da defesa por nível",
+            SpellBoost.Element => ElementOf(s)?.desc ?? "",
             _ => ""
         };
 
-        /// <summary>Cópia da magia com os incrementos aplicados (flags 0 = a própria magia do catálogo).</summary>
-        public static SpellDef Apply(SpellDef s, int flags)
+        /// <summary>Texto antigo "Nome: descrição" (notas de plano).</summary>
+        public static string Label(SpellDef s, SpellBoost b) => $"{Name(s, b)}: {Desc(s, b)}";
+
+        /// <summary>Cópia da magia com os níveis aplicados (0 = a própria magia do catálogo).</summary>
+        public static SpellDef Apply(SpellDef s, int packed)
         {
-            if (s == null || flags == 0) return s;
+            if (s == null || packed == 0) return s;
+            packed = Clamp(s, packed);
+            if (packed == 0) return s;
             var d = s.CloneDef();
-            d.boosts = flags;
-            foreach (var b in All)
+            d.boosts = packed;
+            d.boostCost = TotalCost(s, packed);
+            int pw = Level(packed, SpellBoost.Power);
+            if (pw > 0)
             {
-                if ((flags & (int)b) == 0 || !Allowed(s, b)) continue;
-                d.boostMana += Cost(b);
-                switch (b)
-                {
-                    case SpellBoost.Power:
-                        if (s.IsPhysical && s.multiplier >= 1f) d.multiplier = s.multiplier * PhysicalPowerMult;
-                        d.baseAmount *= PowerMult; d.potFactor *= PowerMult;
-                        d.tickDamage = Mathf.RoundToInt(d.tickDamage * PowerMult);
-                        d.ticksBase += 1;
-                        break;
-                    case SpellBoost.Effect: d.durationRounds += EffectRounds; break;
-                    case SpellBoost.Range when s.effect == SpellEffect.Leap:
-                        d.multiplier += 1f;   // Salto: +1 andada de alcance
-                        break;
-                    case SpellBoost.Range:
-                        // Reach = range × spellRangeMult + ...: soma em unidades de range.
-                        d.range += Mathf.Max(1, Mathf.RoundToInt(RangeCells / Mathf.Max(0.01f, Tuning.Get().spellRangeMult)));
-                        break;
-                    case SpellBoost.Area:   d.area += 1; break;
-                    case SpellBoost.Quick:  d.ticksBase = Mathf.Max(1, d.ticksBase - 1); break;
-                }
+                if (s.IsPhysical && s.multiplier >= 1f) d.multiplier = s.multiplier * (1f + (PhysicalPowerMult - 1f) * pw);
+                float m = 1f + (PowerMult - 1f) * pw;
+                d.baseAmount *= m; d.potFactor *= m;
+                d.tickDamage = Mathf.RoundToInt(d.tickDamage * m);
+                d.ticksBase += 1;
+            }
+            d.durationRounds += EffectRounds * Level(packed, SpellBoost.Effect);
+            int rg = Level(packed, SpellBoost.Range);
+            if (rg > 0)
+            {
+                if (s.effect == SpellEffect.Leap) d.multiplier += rg;   // Salto: +1 andada por nível
+                else d.range += rg * Mathf.Max(1, Mathf.RoundToInt(RangeCells / Mathf.Max(0.01f, Tuning.Get().spellRangeMult)));
+            }
+            d.area += Level(packed, SpellBoost.Area);
+            if (Level(packed, SpellBoost.Quick) > 0) d.ticksBase = Mathf.Max(1, d.ticksBase - 1);
+            int el = Level(packed, SpellBoost.Element);
+            if (el > 0)
+            {
+                if (s.id == "WaterJet") d.pushTiles += el;            // Onda
+                if (s.id == "StoneShard") d.area = Mathf.Max(d.area, 1); // Estilhaços: vira área 1
             }
             return d;
         }
