@@ -28,6 +28,11 @@
   flex-direction: row; align-items: center; justify-content: space-between;
   padding: 0 14px;
 }
+/* Sair (2026-12-01): mora dentro da barra do topo. */
+.bh-leave-btn { margin: 2px 8px 2px 0; padding: 2px 12px; font-size: 13px; flex-shrink: 0;
+  background-color: rgba(26, 28, 43, 0.85); color: rgb(237, 242, 255);
+  border-width: 1px; border-radius: 6px; border-color: rgb(140, 66, 61); }
+.bh-leave-btn:hover { border-color: rgb(242, 181, 68); }
 .bh-phase { font-size: 15px; color: var(--pg-text, white); -unity-font-style: bold; flex-grow: 1; -unity-text-align: middle-center; }
 .bh-timer { font-size: 17px; color: var(--pg-ok, rgb(90, 209, 138)); -unity-font-style: bold; -unity-text-align: middle-center; }
 
@@ -193,8 +198,11 @@
   background-color: rgba(0,0,0,0.55); align-items: center; justify-content: center;
   display: none;
 }
-.bh-end-win { width: 42.7%; height: 22.2%; align-items: center; justify-content: center; flex-direction: column; gap: 20px; }
-.bh-end-text { font-size: 40px; color: var(--pg-text, white); -unity-text-align: middle-center; }
+/* 2026-12-01: a janela cresce com o texto (antes 42,7% x 22,2% fixos e o texto de 40px vazava pelos lados e por cima). */
+.bh-end-win { width: auto; min-width: 42.7%; max-width: 86%; height: auto; min-height: 22.2%; padding: 2.2% 3%;
+  align-items: center; justify-content: center; flex-direction: column; gap: 20px; }
+.bh-end-text { font-size: 32px; color: var(--pg-text, white); -unity-text-align: middle-center; white-space: normal; margin-bottom: 4px; }
+.bh-end-win .bh-confirm-btn { min-width: 30%; }
 .bh-confirm-btn {
   height: 42px; background-color: rgb(36, 107, 56); color: white;
   border-radius: 6px; border-width: 1px; border-color: rgb(140, 217, 158); border-style: solid;
@@ -531,7 +539,9 @@
 .bh-inv-col--det { width: 27%; margin-right: 0; }
 .bh-inv-h2 { font-size: 20px; -unity-font-style: bold; margin-bottom: 3%; white-space: normal; color: rgb(237, 230, 214); }
 .bh-inv-slot { flex-direction: row; align-items: center; background-color: rgb(26, 34, 32); border-width: 1px; border-color: rgb(46, 56, 51);
-  border-radius: 8px; padding: 2% 3%; margin-bottom: 3%; }
+  border-radius: 8px; padding: 1.4% 3%; margin-bottom: 2%; flex-shrink: 0; }
+.bh-inv-col { min-height: 0; }
+.bh-inv-scroll { flex-grow: 1; flex-shrink: 1; min-height: 0; }
 .bh-inv-name { font-size: 14px; -unity-font-style: bold; color: rgb(237, 230, 214); }
 .bh-inv-btn--small { flex-grow: 0; flex-basis: auto; min-height: 32px; font-size: 12px; padding: 0 4%; }
 .bh-inv-tabs { flex-direction: row; margin-bottom: 1.5%; }

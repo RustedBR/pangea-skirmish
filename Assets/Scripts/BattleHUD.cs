@@ -2653,6 +2653,9 @@ namespace PangeaSkirmish
             // Equipado
             var eq = new VisualElement(); eq.AddToClassList("bh-inv-col"); eq.AddToClassList("bh-inv-col--eq");
             eq.Add(L2("Equipado", "bh-inv-h2"));
+            // 2026-12-01: em janela baixa os 5 slots passavam da borda da coluna — agora rolam.
+            var eqList = new ScrollView(ScrollViewMode.Vertical); eqList.AddToClassList("bh-inv-scroll");
+            eq.Add(eqList);
             foreach (var (slot, item, unequip) in v.Equipped)
             {
                 var row = new VisualElement(); row.AddToClassList("bh-inv-slot");
@@ -2662,7 +2665,7 @@ namespace PangeaSkirmish
                 txt.Add(L2(item != null ? item.Name : "—", "bh-inv-name"));
                 row.Add(txt);
                 if (unequip != null) row.Add(InvBtn(new InvButton { Label = "Guardar", Act = unequip }, "bh-inv-btn--small"));
-                eq.Add(row);
+                eqList.Add(row);
             }
             body.Add(eq);
 
@@ -2688,7 +2691,9 @@ namespace PangeaSkirmish
                 else { cell.AddToClassList("bh-inv-cell--empty"); cell.SetEnabled(false); }
                 grid.Add(cell);
             }
-            mid.Add(grid);
+            var gridScroll = new ScrollView(ScrollViewMode.Vertical); gridScroll.AddToClassList("bh-inv-scroll");
+            gridScroll.Add(grid);
+            mid.Add(gridScroll);
             body.Add(mid);
 
             // Detalhe
@@ -2916,28 +2921,27 @@ namespace PangeaSkirmish
         /// <summary>Saída antecipada: (feedback?) → RoundManager decide (abre o feedback e/ou sai).</summary>
         public Action<bool> OnLeaveEarly;
         private Button _leaveButton;
-        private VisualElement _leaveConfirm;
+        private VisualElement _leaveConfirm, _leaveRoot;
 
         private void BuildLeaveButton(VisualElement r)
         {
-            var host = r.Q<VisualElement>("root") ?? r;
+            // 2026-12-01: dentro da barra do topo (fase + tempo). Antes ficava solto no canto e, com a barra
+            // arrastada para a esquerda (Alt), um ficava por cima do outro.
+            var topbar = r.Q<VisualElement>("topbar");
+            _leaveRoot = r.Q<VisualElement>("root") ?? r;
             _leaveButton = new Button(ShowLeaveConfirm) { text = "Sair", name = "btn-leave" };
             _leaveButton.AddToClassList(UIHelper.NoFitClass);
-            var st = _leaveButton.style;
-            st.position = Position.Absolute; st.left = Length.Percent(0.8f); st.top = Length.Percent(1.2f);   // canto livre (a bússola fica à direita)
-            st.width = Length.Percent(5.5f); st.height = Length.Percent(5f); st.fontSize = 14;
-            st.backgroundColor = new Color(0.10f, 0.11f, 0.17f, 0.85f); st.color = new Color(0.93f, 0.95f, 1f);
-            foreach (var setter in new System.Action<StyleColor>[] { c => st.borderLeftColor = c, c => st.borderRightColor = c, c => st.borderTopColor = c, c => st.borderBottomColor = c })
-                setter(new Color(0.55f, 0.26f, 0.24f));
+            _leaveButton.AddToClassList("bh-leave-btn");
             // Sandbox e tutorial já saem pelo próprio menu (Esc).
             if (SandboxLauncher.Active || TutorialSession.Active) _leaveButton.style.display = DisplayStyle.None;
-            host.Add(_leaveButton);
+            if (topbar != null) topbar.Insert(0, _leaveButton);
+            else { _leaveButton.style.position = Position.Absolute; _leaveRoot.Add(_leaveButton); }
         }
 
         private void ShowLeaveConfirm()
         {
             if (_leaveConfirm != null) { _leaveConfirm.BringToFront(); return; }
-            var host = _leaveButton.parent;
+            var host = _leaveRoot ?? _leaveButton.parent;
             _leaveConfirm = new VisualElement { name = "leave-confirm" };
             var s = _leaveConfirm.style;
             s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0;
