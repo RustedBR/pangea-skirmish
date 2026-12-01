@@ -1088,6 +1088,8 @@ namespace PangeaSkirmish
             unit.offhandId = preset.offhandId ?? ""; unit.headId = preset.headId ?? "";
             unit.torsoId = preset.torsoId ?? ""; unit.legsId = preset.legsId ?? "";
             if (Equipment.IsTwoHanded(unit.weaponId)) unit.offhandId = "";
+            if (!BeastAI.Controls(unit) && preset.backpack != null)   // 2026-12-01: a mochila do personagem salvo desce junto
+                foreach (var id in preset.backpack) if (Loot.IsBagItem(id) && unit.backpack.Count < Unit.BackpackSize) unit.backpack.Add(id);
             if (BeastAI.Controls(unit)) unit.definitionId = "monster"; // usa o modelo 3D da fera
             unit.modelId  = preset.modelId ?? "";                        // aparência escolhida na criação
             unit.stats    = (preset.stats ?? new UnitStatBlock()).ToAttributeStats();

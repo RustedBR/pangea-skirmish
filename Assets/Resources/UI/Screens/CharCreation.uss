@@ -1,186 +1,171 @@
-/* Layout da tela de Criação de Personagem.
-   Cores/botões/inputs vêm de PangeaTheme.uss (.pg-*). Aqui só o layout específico. */
+/* Criação de personagem — layout do mockup aprovado (2026-12-01).
+   Três colunas: identidade | atributos + pergaminho | equipamento + ficha.
+   Mesma paleta da tela de edição (CharacterEditScreen). Tamanhos em % da tela. */
 
 .cc-root { flex-grow: 1; }
 
-/* Fundo full-screen que cobre a cena e captura cliques (equivalente ao dimmer do UGUI) */
 .cc-dimmer {
     position: absolute;
     top: 0; left: 0; right: 0; bottom: 0;
-    background-color: rgba(5, 8, 13, 0.92);
-    align-items: center;
-    justify-content: center;
+    background-color: rgb(16, 18, 30);
 }
 
-/* Antes: 720px com min-height 640px, sem teto. Em janela baixa (navegador com barras) o
-   painel passava da tela e o Confirmar ficava cortado embaixo. Agora o painel nunca passa
-   de 96% da altura: o meio rola e o rodapé com os botões fica fixo. */
 .cc-panel {
-    width: 49%; min-width: 70%;
-    max-width: 96%;
-    max-height: 96%;
-    padding: 16px 22px;
-    align-items: stretch;
-    flex-direction: column;
-}
-.cc-scroll { flex-grow: 1; flex-shrink: 1; min-height: 120px; }
-.cc-footer { flex-shrink: 0; margin-top: 6px; }
-.cc-footer-buttons { flex-direction: row; justify-content: center; }
-.cc-footer-buttons .cc-confirm { margin-left: 8px; margin-right: 8px; margin-top: 4px; }
-
-.cc-title { align-self: center; margin-bottom: 4px; }
-
-.cc-budget {
-    align-self: center;
-    font-size: 16px;
-    color: var(--pg-ok, rgb(90, 209, 138));
-    margin-bottom: 6px;
-    -unity-text-align: middle-center;
-}
-
-.cc-budget-stepper {
-    flex-direction: row;
-    align-items: center;
-    align-self: center;
-    margin-bottom: 12px;
-}
-.cc-budget-stepper .cc-field-label { margin-bottom: 0; margin-right: 6px; }
-
-/* Corpo: duas colunas (formulário + preview) */
-.cc-body {
-    flex-direction: row;
-    align-items: flex-start;
-    justify-content: space-between;
-}
-
-.cc-form {
-    flex-direction: column;
     flex-grow: 1;
-    flex-basis: 0;
-    margin-right: 20px;
-}
-
-.cc-side {
     flex-direction: column;
-    align-items: stretch;
-    width: 35%;
-    flex-shrink: 0;
-    padding-top: 4px;
+    padding: 1.8% 2.5%;
+    color: rgb(238, 242, 255);
 }
 
-.cc-side-title {
-    font-size: 14px;
-    color: var(--pg-text-dim, rgb(185, 176, 156));
-    margin-bottom: 8px;
-    -unity-text-align: middle-center;
+/* ── topo ── */
+.cc-top { flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; margin-bottom: 1%; }
+.cc-top-left { flex-direction: row; align-items: center; }
+.cc-title { font-size: 32px; -unity-font-style: bold; color: rgb(242, 181, 68); margin-left: 12px; padding: 0; }
+.cc-chip {
+    flex-direction: row; align-items: center;
+    background-color: rgb(28, 31, 51);
+    border-width: 2px; border-color: rgb(46, 51, 84);
+    padding: 6px 16px;
 }
+.cc-budget { font-size: 20px; margin-left: 10px; color: rgb(238, 242, 255); padding: 0; }
 
+/* ── corpo ── */
+.cc-scroll { flex-grow: 1; flex-shrink: 1; }
+.cc-scroll > .unity-scroll-view__content-viewport > .unity-scroll-view__content-container { flex-grow: 1; }
+.cc-body { flex-direction: row; align-items: stretch; flex-grow: 1; }
+.cc-col { flex-direction: column; }
+.cc-col--id {
+    width: 23%; margin-right: 1.4%;
+    background-color: rgb(28, 31, 51);
+    border-width: 2px; border-color: rgb(46, 51, 84);
+    padding: 1.2%;
+}
+.cc-col--attrs { flex-grow: 1; flex-basis: 0; margin-right: 1.4%; }
+.cc-col--equip { width: 28%; }
+
+.cc-h2 { font-size: 20px; -unity-font-style: bold; color: rgb(242, 181, 68); margin: 0 0 8px 0; padding: 0; }
+.cc-caption { font-size: 12px; color: rgb(169, 176, 207); letter-spacing: 1px; margin: 0 0 4px 0; padding: 0; }
+
+/* ── coluna 1 ── */
+.cc-input { margin: 0 0 10px 0; }
+.cc-input > .unity-base-text-field__input {
+    font-size: 20px; color: rgb(238, 242, 255);
+    background-color: rgb(16, 18, 30);
+    border-width: 2px; border-color: rgb(61, 67, 112);
+    padding: 6px 8px;
+}
 .cc-sprite-preview {
-    width: 75%;   /* quadrado: altura segue a largura (KeepAspect) */
-    align-self: center;
-    background-color: rgba(0, 0, 0, 0.35);
-    border-radius: 10px;
-    margin-bottom: 8px;
+    flex-grow: 1; min-height: 140px;
+    background-color: rgb(11, 13, 22);
+    border-width: 2px; border-color: rgb(46, 51, 84);
+    -unity-background-scale-mode: scale-to-fit;
+    margin-bottom: 10px;
+}
+.cc-pick-row { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 6px; }
+.cc-pick-caption { font-size: 13px; color: rgb(169, 176, 207); padding: 0; margin: 0; flex-grow: 1; }
+.cc-pick-value { font-size: 17px; -unity-text-align: middle-center; flex-grow: 1; padding: 0; margin: 0 6px; }
+
+/* ── botões de passo (◀ ▶ − +) ── */
+.cc-step {
+    width: 40px; height: 40px; flex-shrink: 0;
+    margin: 0; padding: 0;
+    background-color: rgb(42, 47, 77);
+    border-width: 2px; border-color: rgb(61, 67, 112);
+    border-radius: 0;
     -unity-background-scale-mode: scale-to-fit;
 }
-/* Ficha: números derivados do que está escolhido agora. */
-.cc-derived {
-    color: var(--pg-text, rgb(237, 230, 214));
-    font-size: 13px;
-    white-space: normal;
-    background-color: rgba(0, 0, 0, 0.25);
-    border-radius: 8px;
-    padding: 8px 10px;
-    margin-bottom: 8px;
-    height: 112px;
-    overflow: hidden;
-    flex-shrink: 0;
-}
-/* Explicação do que está sob o mouse (atributo, arma, aparência). */
-.cc-info {
-    color: var(--pg-gold, rgb(255, 204, 85));
-    font-size: 13px;
-    white-space: normal;
-    /* Altura FIXA: o texto muda com o hover (a ajuda da arma é longa). Com altura livre o painel
-       crescia, se deslocava, o botão saía de baixo do cursor e o texto voltava — o menu "saltava"
-       e não dava para clicar nas setas da arma. */
-    font-size: 12px;
-    height: 176px;
-    overflow: hidden;
-    flex-shrink: 0;
-    padding: 6px 10px;
-}
-.cc-weapon-info {
-    color: var(--pg-text-dim, rgb(185, 176, 156));
-    font-size: 12px;
-    white-space: normal;
-    margin-left: 96px;
-    margin-bottom: 4px;
-    height: 34px;          /* fixo: muda de tamanho a cada arma */
-    overflow: hidden;
-    flex-shrink: 0;
-}
-.cc-attr-row:hover, .cc-row:hover { background-color: rgba(106, 169, 255, 0.14); }
+.cc-step:hover { background-color: rgb(58, 64, 104); border-color: rgb(242, 181, 68); }
+.cc-step:disabled { opacity: 0.35; }
+.cc-step--sm { width: 32px; height: 32px; }
+.cc-step--minus { background-image: resource("UI/Icons/minus"); }
+.cc-step--plus  { background-image: resource("UI/Icons/num_plus"); }
+.cc-step--prev  { background-image: resource("UI/Icons/arrow_l"); }
+.cc-step--next  { background-image: resource("UI/Icons/arrow_r"); }
 
-.cc-field { margin-bottom: 6px; }
-.cc-field-label { margin-bottom: 2px; }
-.cc-input { width: 100%; }
+/* ── ícones ── */
+.cc-ico { flex-shrink: 0; -unity-background-scale-mode: scale-to-fit; }
+.cc-ico--lg { width: 36px; height: 36px; }
+.cc-ico--md { width: 28px; height: 28px; }
+.cc-ico-pencil { background-image: resource("UI/Icons/pencil"); }
+.cc-ico-geq    { background-image: resource("UI/Icons/geq"); }
+.cc-ico-str    { background-image: resource("UI/Icons/str"); }
+.cc-ico-vit    { background-image: resource("UI/Icons/vit"); }
+.cc-ico-dex    { background-image: resource("UI/Icons/dex"); }
+.cc-ico-agi    { background-image: resource("UI/Icons/agi"); }
+.cc-ico-int    { background-image: resource("UI/Icons/int"); }
+.cc-ico-wis    { background-image: resource("UI/Icons/wis"); }
+.cc-ico-dmg    { background-image: resource("UI/Icons/dmg"); }
+.cc-ico-shield { background-image: resource("UI/Icons/shield"); }
+.cc-ico-helm   { background-image: resource("UI/Icons/helm"); }
+.cc-ico-chest  { background-image: resource("UI/Icons/chest"); }
+.cc-ico-boots  { background-image: resource("UI/Icons/boots"); }
 
-.cc-load {
-    margin-left: 8px;
-    width: 22%;
-}
-
-.cc-row {
-    flex-direction: row;
-    align-items: center;
-    margin-top: 6px;
-    margin-bottom: 6px;
-}
-.cc-row-label { width: 22%; }
-
-.cc-step {
-    width: 40px;
-    padding-top: 2px;
-    padding-bottom: 2px;
-}
-
-.cc-value {
-    width: 30%;
-    -unity-text-align: middle-center;
-    color: var(--pg-text, rgb(237, 230, 214));
-    margin-left: 6px;
-    margin-right: 6px;
-}
-.cc-value--wide { width: 45%; }
-
-/* Atributos em duas colunas: metade da altura. */
-.cc-attrs { margin-top: 6px; margin-bottom: 4px; flex-direction: row; flex-wrap: wrap; }
+/* ── coluna 2: atributos em grade 2×3 ── */
+.cc-attrs { flex-direction: row; flex-wrap: wrap; justify-content: space-between; flex-shrink: 0; }
 .cc-attr-row {
-    flex-direction: row;
-    align-items: center;
-    width: 50%;
-    margin-top: 3px;
-    margin-bottom: 3px;
-    border-radius: 6px;
+    width: 49.2%; flex-direction: row; align-items: center;
+    background-color: rgb(28, 31, 51);
+    border-width: 2px; border-color: rgb(46, 51, 84);
+    padding: 8px 10px; margin-bottom: 8px;
 }
-.cc-attr-label { width: 18%; }
-.cc-step-value {
-    width: 50px;
-    -unity-text-align: middle-center;
-    color: var(--pg-text, rgb(237, 230, 214));
-    margin-left: 6px;
-    margin-right: 6px;
-}
+.cc-attr-row:hover { background-color: rgb(38, 43, 72); border-color: rgb(242, 181, 68); }
+.cc-attr-text { flex-grow: 1; flex-shrink: 1; margin-left: 10px; overflow: hidden; }
+.cc-attr-label { font-size: 18px; -unity-font-style: bold; padding: 0; margin: 0; white-space: normal; }
+.cc-attr-short { font-size: 12px; color: rgb(169, 176, 207); padding: 0; margin: 0; white-space: normal; }
+.cc-step-value { width: 36px; font-size: 24px; color: rgb(242, 181, 68); -unity-text-align: middle-center; padding: 0; margin: 0; }
 
-.cc-status {
-    align-self: center;
-    min-height: 20px;
-    margin-top: 2px;
-    margin-bottom: 2px;
-    color: var(--pg-danger, rgb(255, 102, 102));
-    -unity-text-align: middle-center;
+/* pergaminho (igual à tela de magia) */
+.cc-info {
+    flex-grow: 1; min-height: 110px;
+    background-color: rgb(233, 217, 180);
+    color: rgb(59, 42, 20);
+    border-width: 3px; border-color: rgb(107, 74, 30);
+    padding: 12px 16px;
+    font-size: 14px;
     white-space: normal;
+    -unity-text-align: upper-left;
+    margin: 0;
 }
 
-.cc-confirm { align-self: center; width: 200px; margin-top: 8px; }
+/* ── coluna 3: equipamento ── */
+.cc-eq-row {
+    flex-direction: row; align-items: center;
+    background-color: rgb(28, 31, 51);
+    border-width: 2px; border-color: rgb(46, 51, 84);
+    padding: 5px 8px; margin-bottom: 6px;
+}
+.cc-eq-row:hover { border-color: rgb(242, 181, 68); }
+.cc-eq-text { flex-grow: 1; flex-shrink: 1; margin: 0 8px; overflow: hidden; }
+.cc-eq-slot { font-size: 10px; color: rgb(169, 176, 207); letter-spacing: 1px; padding: 0; margin: 0; }
+.cc-eq-item { font-size: 16px; padding: 0; margin: 0; white-space: nowrap; text-overflow: ellipsis; }
+.cc-eq-row .cc-step--sm { margin-left: 4px; }
+.cc-weapon-info { font-size: 11px; color: rgb(169, 176, 207); white-space: normal; margin: -2px 0 6px 0; padding: 0; }
+.cc-derived {
+    background-color: rgb(28, 31, 51);
+    border-width: 2px; border-color: rgb(46, 51, 84);
+    padding: 10px 12px;
+    font-size: 13px; color: rgb(238, 242, 255);
+    white-space: normal;
+    margin: 4px 0 0 0;
+}
+
+/* ── rodapé ── */
+.cc-footer { flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; margin-top: 1%; }
+.cc-status { font-size: 13px; color: rgb(232, 107, 94); white-space: normal; flex-shrink: 1; padding: 0; margin: 0; }
+.cc-footer-buttons { flex-direction: row; width: 28%; }
+.cc-btn { height: 52px; margin: 0; border-radius: 0; border-width: 2px; font-size: 18px; }
+.cc-btn--back { flex-grow: 1; background-color: rgba(0, 0, 0, 0); color: rgb(238, 242, 255); border-color: rgb(61, 67, 112); }
+.cc-btn--back:hover { border-color: rgb(242, 181, 68); }
+.cc-btn--primary {
+    flex-grow: 2; margin-left: 10px;
+    background-color: rgb(242, 181, 68); color: rgb(16, 18, 30);
+    border-color: rgb(255, 210, 122);
+    -unity-font-style: bold; font-size: 20px;
+}
+.cc-btn--primary:hover { background-color: rgb(255, 204, 100); }
+.cc-btn:disabled { opacity: 0.45; }
+
+/* ── tela baixa / celular ── */
+.pg-mobile .cc-title { font-size: 24px; }
+.pg-mobile .cc-attr-short { display: none; }
+.pg-mobile .cc-step { width: 44px; height: 44px; }

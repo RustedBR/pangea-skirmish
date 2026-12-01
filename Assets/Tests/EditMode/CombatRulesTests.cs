@@ -108,6 +108,29 @@ public class CombatRulesTests
     }
 
     [Test]
+    public void PresetBag_SwapsKeepWhatTheCharacterOwns()
+    {
+        var p = new CharacterPreset { weaponId = "IronSword", offhandId = "WoodenShield", headId = "LeatherHelm", torsoId = "LeatherVest", legsId = "LeatherBoots", level = 4 };
+        p.backpack = new System.Collections.Generic.List<string> { "IronHelm", "WoodenStaff", "pot:heal" };
+        var old = PlayerProfile.Clone(p);
+        Assert.IsTrue(Loot.Equip(p, 0, out _), "elmo da mochila");
+        Assert.AreEqual("IronHelm", p.headId);
+        Assert.AreEqual("LeatherHelm", p.backpack[0], "o antigo volta no mesmo lugar");
+        int i = p.backpack.IndexOf("WoodenStaff");
+        Assert.IsTrue(Loot.Equip(p, i, out _), "cajado de 2 mãos");
+        Assert.AreEqual("", p.offhandId, "2 mãos tira o escudo");
+        Assert.Contains("WoodenShield", p.backpack);
+        Assert.Contains("IronSword", p.backpack);
+        Assert.IsFalse(Loot.Equip(p, p.backpack.IndexOf("WoodenShield"), out _), "escudo não entra com arma de 2 mãos");
+        Assert.IsFalse(Loot.Equip(p, p.backpack.IndexOf("pot:heal"), out _), "poção não equipa");
+        Assert.IsFalse(Loot.Unequip(p, ItemSlot.RightHand, out _), "mão direita não esvazia");
+        Assert.IsTrue(Loot.Unequip(p, ItemSlot.Legs, out _));
+        Assert.IsTrue(PlayerProfile.SameOwned(old, p), "trocar com a mochila não cria nem some item");
+        p.backpack.Add("ChainMail");
+        Assert.IsFalse(PlayerProfile.SameOwned(old, p));
+    }
+
+    [Test]
     public void Boosts_CopyTheSpell_AndChargeByKind()
     {
         var ember = SpellCatalog.Get("Ember");
