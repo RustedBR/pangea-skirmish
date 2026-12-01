@@ -450,6 +450,8 @@ namespace PangeaSkirmish
                 hash = FnvMix(hash, FnvPrime, u.IsDead ? 1UL : 0UL);
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.currentStamina);
                 hash = FnvMix(hash, FnvPrime, (ulong)u.statusEffects.Count);
+                hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.physDamageTaken);
+                hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.magicDamageTaken);
             }
             return hash;
         }
@@ -834,6 +836,7 @@ namespace PangeaSkirmish
         public int  hp;
         public int  mana;
         public int  stamina;
+        public int  physTaken, magicTaken;   // memória da IA das feras
         public int  anchorX;
         public int  anchorY;
         public bool isDead;
@@ -851,6 +854,8 @@ namespace PangeaSkirmish
                 hp      = u.currentHP,
                 mana    = u.currentMana,
                 stamina = u.currentStamina,
+                physTaken  = u.physDamageTaken,
+                magicTaken = u.magicDamageTaken,
                 anchorX = u.anchor.x,
                 anchorY = u.anchor.y,
                 isDead  = u.IsDead,
@@ -868,6 +873,8 @@ namespace PangeaSkirmish
             u.currentHP      = hp;
             u.currentMana    = mana;
             u.currentStamina = stamina;
+            u.physDamageTaken  = physTaken;
+            u.magicDamageTaken = magicTaken;
             u.anchor         = new Vector2Int(anchorX, anchorY);
             u.statusEffects.Clear();
             foreach (var se in effects) u.statusEffects.Add(se);
@@ -886,6 +893,8 @@ namespace PangeaSkirmish
             Add("pos", $"({anchorX},{anchorY})", $"({host.anchorX},{host.anchorY})");
             Add("morto", isDead, host.isDead);
             Add("efeitos", effects.Count, host.effects.Count);
+            Add("dano físico (IA)", physTaken, host.physTaken);
+            Add("dano mágico (IA)", magicTaken, host.magicTaken);
             Add("dono", owner, host.owner);
             return sb.ToString();
         }
