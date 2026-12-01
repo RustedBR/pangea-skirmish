@@ -2284,7 +2284,7 @@ namespace PangeaSkirmish
         public static int DodgeMoveTiles(Unit u) =>
             // 2026-11-29: em sub-tiles (×3 — a fórmula era da escala de tile cheio e andava só 1 sub-tile).
             Mathf.Max(1, 1 + Mathf.FloorToInt(u.stats.AGI / Mathf.Max(1f, Tuning.Get().dodgeAgiPerMoveTile))
-                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0) + (u.flowTicks > 0 ? 1 : 0)) * 3;
+                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0) + (u.flowTicks > 0 ? 1 + u.flowDodgeBonus : 0)) * 3;
 
         private ReactionKind _lastApplied;
         private bool _reactionApplied;

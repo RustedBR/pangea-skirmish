@@ -488,6 +488,15 @@ namespace PangeaSkirmish
         [System.NonSerialized] public float furyReady;      // Fúria: multiplicador do próximo ataque (0 = nada)
         /// <summary>Curva preparada: o próximo ataque à distância segue o alvo e contorna obstáculos.</summary>
         [System.NonSerialized] public bool curveReady;
+        /// <summary>Incremento Eco (2026-12-01): ataques extras que a Fúria/Curva ainda cobre depois do primeiro.</summary>
+        [System.NonSerialized] public int furyCharges, curveCharges;
+        /// <summary>Incrementos da combinação (2026-12-01): Lâmina em brasa, Ricochete, Espinhos, Absorver, Correnteza.</summary>
+        [System.NonSerialized] public bool furyBurn, curveRicochet, shieldAbsorb;
+        [System.NonSerialized] public int thornsDamage, flowDodgeBonus;
+        /// <summary>Gasta uma carga da Fúria; sem Eco, apaga.</summary>
+        public void SpendFury() { if (furyCharges > 0) furyCharges--; else { furyReady = 0f; furyBurn = false; } }
+        /// <summary>Gasta uma carga da Curva; sem Eco, apaga.</summary>
+        public void SpendCurve() { if (curveCharges > 0) curveCharges--; else { curveReady = false; curveRicochet = false; } }
         public bool curveReadyForSpell => curveReady;
         [System.NonSerialized] public float trueAimCrit;    // Olho certeiro: bônus de crítico do próximo ataque (0 = nada)
         [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra

@@ -248,38 +248,22 @@ namespace PangeaSkirmish
             string head = $"<color=#5a3fa8>◈</color> {caster.unitName} — <b>{s.displayName}</b> [{s.MontageText()}]";
 
             // ---------------- Física: preparos (consomem-se depois) ----------------
+            if (IsPrep(s.effect))
+            {
+                ApplyPrep(caster, caster, s, head, log);
+                // Incremento Compartilhar (2026-12-01): o preparo vale também para aliados colados no conjurador.
+                int shareCells = s.BoostLevel(SpellBoost.Share);
+                if (shareCells > 0)
+                    foreach (var ally in all)
+                    {
+                        if (ally == null || ally == caster || ally.IsDead || ally.team != caster.team) continue;
+                        if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, ally.anchor, ally.stats.Footprint) > shareCells) continue;
+                        ApplyPrep(caster, ally, s, $"  ↳ {ally.unitName}", log);
+                    }
+                return log;
+            }
             switch (s.effect)
             {
-                case SpellEffect.PrepFury:
-                    caster.furyReady = s.multiplier;
-                    log.Add($"{head}: o próximo ataque causa +{Mathf.RoundToInt(caster.stats.STR * s.multiplier)} de dano (STR)");
-                    return log;
-                case SpellEffect.PrepCurve:
-                    caster.curveReady = true;
-                    BattleFeedback.Status(caster, "Curva pronta", new Color(0.55f, 0.85f, 1f));
-                    log.Add($"{head}: o próximo ataque à distância segue o alvo e contorna obstáculos");
-                    return log;
-                case SpellEffect.PrepTrueAim:
-                    caster.trueAimCrit = Mathf.Max(0.0001f, s.critBonus);
-                    log.Add($"{head}: o próximo ataque não erra (+{Mathf.RoundToInt(s.critBonus * 100)}% crítico)");
-                    return log;
-                case SpellEffect.PrepStoneSkin:
-                    caster.stoneSkinTicks = Mathf.Max(1, Tuning.Get().ticksPerRound) + DurationTicks(s);   // 1 round + incremento Efeito
-                    caster.stoneSkinMult = s.multiplier;
-                    BattleFeedback.Status(caster, "Pele de pedra", new Color(0.86f, 0.80f, 0.70f));
-                    log.Add($"{head}: +{Mathf.RoundToInt(caster.stats.VIT * s.multiplier)} de defesa física (VIT) por {caster.stoneSkinTicks} ticks");
-                    return log;
-                case SpellEffect.PrepMagicShield:
-                    caster.magicShieldTicks = Mathf.Max(1, Tuning.Get().ticksPerRound) + DurationTicks(s);
-                    caster.magicShieldMult = s.multiplier;
-                    BattleFeedback.Status(caster, "Escudo mágico", new Color(0.66f, 0.55f, 0.91f));
-                    log.Add($"{head}: +{Mathf.RoundToInt(caster.stats.WIS * s.multiplier)} de defesa mágica (WIS) por {caster.magicShieldTicks} ticks");
-                    return log;
-                case SpellEffect.PrepFlow:
-                    caster.flowTicks = Mathf.Max(1, Tuning.Get().ticksPerRound) + DurationTicks(s);
-                    BattleFeedback.Status(caster, "Fluxo", new Color(0.29f, 0.64f, 0.91f));
-                    log.Add($"{head}: +1 tile de andada e de Esquiva por {caster.flowTicks} ticks");
-                    return log;
                 case SpellEffect.Leap:
                 {
                     var dest = ps.TargetTile;
@@ -302,18 +286,27 @@ namespace PangeaSkirmish
                     { log.Add($"{head}: <color=#6f6a5e>longe demais</color>"); return log; }
                     caster.TeleportTo(dest);
                     log.Add($"{head}: salta por cima de tudo, sem ataque de oportunidade");
+                    if (s.BoostLevel(SpellBoost.Impact) > 0) LeapImpact(caster, all, log, s.BoostLevel(SpellBoost.Impact));
                     return log;
                 }
             }
 
             // ---------------- Elemental ----------------
+            // Rastro de fogo (incremento da Explosão, 2026-12-01): lava no centro por 1 round.
+            if (s.id == "Explosion" && s.BoostLevel(SpellBoost.Element) > 0 && field != null)
+            {
+                var z = new SpellZone { Kind = SpellEffect.ZoneLava, TicksLeft = Mathf.Max(1, Tuning.Get().ticksPerRound), TickDamage = 1, Caster = caster, Name = "Rastro de fogo" };
+                z.Cells.Add(ps.TargetTile);
+                field.Add(z, grid);
+                log.Add($"{head}: deixa um rastro de fogo");
+            }
             // Curva (magia física preparada): a magia segue a unidade mirada e contorna obstáculos.
             bool curved = caster.curveReady && s.range > 0 && ps.TargetUnit != null && !ps.TargetUnit.IsDead
                           && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
             if (curved)
             {
                 ps.TargetTile = ps.TargetUnit.anchor;
-                caster.curveReady = false;
+                caster.SpendCurve();
                 BattleFeedback.Status(caster, "Curva!", new Color(0.55f, 0.85f, 1f));
             }
             int fp = caster.stats.Footprint;
@@ -468,7 +461,17 @@ namespace PangeaSkirmish
                 int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def);
                 dmg = StoneSkin(t, dmg, physical: false);
                 if (t.magicShieldTicks > 0)   // Escudo mágico: a defesa mágica conta de novo (×mult)
+                {
+                    int beforeShield = dmg;
                     dmg = Mathf.Max(Tuning.Get().minDamageFloor, dmg - Mathf.RoundToInt(t.stats.WIS * Mathf.Max(0f, t.magicShieldMult)));   // +WIS
+                    int held = beforeShield - dmg;
+                    if (t.shieldAbsorb && held >= 2)   // Absorver: metade do que o escudo segurou vira Mana
+                    {
+                        int gain = held / 2;
+                        t.currentMana = Mathf.Min(t.stats.MaxMana, t.currentMana + gain);
+                        BattleFeedback.Status(t, $"+{gain} Mana", new Color(0.43f, 0.71f, 1f));
+                    }
+                }
                 t.TakeDamage(dmg);
                 t.magicDamageTaken += dmg;
                 string hp = t.IsDead ? "<color=#a82c2c>MORTO</color>" : $"{t.currentHP}/{t.stats.MaxHP} HP";
@@ -516,9 +519,9 @@ namespace PangeaSkirmish
                     u.burningTicks--;
                 }
                 if (u.soakedTicks > 0) u.soakedTicks--;
-                if (u.stoneSkinTicks > 0) u.stoneSkinTicks--;
-                if (u.magicShieldTicks > 0) u.magicShieldTicks--;
-                if (u.flowTicks > 0) u.flowTicks--;
+                if (u.stoneSkinTicks > 0 && --u.stoneSkinTicks == 0) u.thornsDamage = 0;
+                if (u.magicShieldTicks > 0 && --u.magicShieldTicks == 0) u.shieldAbsorb = false;
+                if (u.flowTicks > 0 && --u.flowTicks == 0) u.flowDodgeBonus = 0;
                 if (u.foresightTicks > 0) u.foresightTicks--;
             }
             if (field == null) return log;
@@ -537,6 +540,72 @@ namespace PangeaSkirmish
             return log;
         }
 
+        // ---------------------------------------------------------------- Física: preparos
+
+        public static bool IsPrep(SpellEffect fx) => fx == SpellEffect.PrepFury || fx == SpellEffect.PrepCurve
+            || fx == SpellEffect.PrepTrueAim || fx == SpellEffect.PrepStoneSkin || fx == SpellEffect.PrepMagicShield || fx == SpellEffect.PrepFlow;
+
+        /// <summary>Aplica o preparo físico em <paramref name="u"/> (o conjurador ou, com Compartilhar, um aliado).
+        /// Os números escalam com o atributo de quem RECEBE.</summary>
+        private static void ApplyPrep(Unit caster, Unit u, SpellDef s, string head, List<string> log)
+        {
+            int echo = s.BoostLevel(SpellBoost.Echo);
+            int elem = s.BoostLevel(SpellBoost.Element);
+            int roundTicks = Mathf.Max(1, Tuning.Get().ticksPerRound);
+            switch (s.effect)
+            {
+                case SpellEffect.PrepFury:
+                    u.furyReady = s.multiplier; u.furyCharges = echo; u.furyBurn = elem > 0;
+                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques causam" : "o próximo ataque causa")} +{Mathf.RoundToInt(u.stats.STR * s.multiplier)} de dano (STR)");
+                    break;
+                case SpellEffect.PrepCurve:
+                    u.curveReady = true; u.curveCharges = echo; u.curveRicochet = elem > 0;
+                    BattleFeedback.Status(u, "Curva pronta", new Color(0.55f, 0.85f, 1f));
+                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância seguem" : "o próximo ataque à distância segue")} o alvo e contornam obstáculos");
+                    break;
+                case SpellEffect.PrepTrueAim:
+                    u.trueAimCrit = Mathf.Max(0.0001f, s.critBonus);
+                    log.Add($"{head}: o próximo ataque não erra (+{Mathf.RoundToInt(s.critBonus * 100)}% crítico)");
+                    break;
+                case SpellEffect.PrepStoneSkin:
+                    u.stoneSkinTicks = roundTicks + DurationTicks(s);   // 1 round + incremento Efeito
+                    u.stoneSkinMult = s.multiplier;
+                    u.thornsDamage = elem;   // Espinhos
+                    BattleFeedback.Status(u, "Pele de pedra", new Color(0.86f, 0.80f, 0.70f));
+                    log.Add($"{head}: +{Mathf.RoundToInt(u.stats.VIT * s.multiplier)} de defesa física (VIT) por {u.stoneSkinTicks} ticks");
+                    break;
+                case SpellEffect.PrepMagicShield:
+                    u.magicShieldTicks = roundTicks + DurationTicks(s);
+                    u.magicShieldMult = s.multiplier;
+                    u.shieldAbsorb = elem > 0;   // Absorver
+                    BattleFeedback.Status(u, "Escudo mágico", new Color(0.66f, 0.55f, 0.91f));
+                    log.Add($"{head}: +{Mathf.RoundToInt(u.stats.WIS * s.multiplier)} de defesa mágica (WIS) por {u.magicShieldTicks} ticks");
+                    break;
+                case SpellEffect.PrepFlow:
+                    u.flowTicks = roundTicks + DurationTicks(s);
+                    u.flowDodgeBonus = elem;   // Correnteza
+                    BattleFeedback.Status(u, "Fluxo", new Color(0.29f, 0.64f, 0.91f));
+                    log.Add($"{head}: +1 tile de andada e de Esquiva por {u.flowTicks} ticks");
+                    break;
+            }
+        }
+
+        /// <summary>Incremento Impacto no Salto (2026-12-01): inimigos colados no pouso levam metade da STR e perdem o passo seguinte.</summary>
+        private static void LeapImpact(Unit caster, List<Unit> all, List<string> log, int level)
+        {
+            int dmg = Mathf.Max(1, Mathf.RoundToInt(caster.stats.STR * SpellBoosts.ImpactStrFraction * level));
+            foreach (var e in all)
+            {
+                if (e == null || e.IsDead || e.team == caster.team) continue;
+                if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, e.anchor, e.stats.Footprint) > 1) continue;
+                e.TakeDamage(dmg);
+                e.moveCancelledThisTick = true;
+                if (e.queue.Count > 0 && e.queue[0].Type == ActionType.Move) e.queue.RemoveAt(0);
+                BattleFeedback.Status(e, "Impacto!", new Color(0.86f, 0.62f, 0.35f));
+                log.Add($"  ↳ impacto em {e.unitName}: {dmg} de dano e perde o próximo passo");
+            }
+        }
+
         // ---------------------------------------------------------------- Física no ataque
 
         /// <summary>Fúria: o maior entre o golpe atual e base × multiplicador (não acumula com Golpe poderoso).</summary>
@@ -544,7 +613,7 @@ namespace PangeaSkirmish
         {
             if (attacker.furyReady <= 0f) return dmg;
             int fury = Mathf.RoundToInt(attacker.stats.PhysicalDamage * attacker.furyReady) + aimDmg;
-            attacker.furyReady = 0f;
+            attacker.SpendFury();
             return Mathf.Max(dmg, fury);
         }
 

@@ -22,6 +22,7 @@ namespace PangeaSkirmish
             public List<Unit> Hit;       // quem tomou dano
             public List<Unit> Missed;    // quem estava na forma e escapou (errou ou esquivou tudo)
             public bool Ranged;          // golpe à distância (mais de 1 célula até o alvo)
+            public bool Ricocheted;      // o Ricochete da Curva já pulou neste golpe
         }
         public static LastStrike Last;
 
@@ -270,7 +271,8 @@ namespace PangeaSkirmish
             bool power  = ConsumeBonus(attacker);
             int  aimDmg = ConsumeAim(attacker) ? Mathf.RoundToInt(attacker.stats.DEX * T.aimDexMultiplier) : 0;
             float fury  = attacker.furyReady;
-            attacker.furyReady = 0f;
+            bool furyBurn = fury > 0f && attacker.furyBurn;
+            attacker.SpendFury();
 
             if (order.Count == 0)
             {
@@ -282,10 +284,18 @@ namespace PangeaSkirmish
             var field = SpellField.Current;
             var lineTarget = primary ?? order[0];
             Last.Ranged = GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint) > 1;
+            bool ricochet = false;
             if (curve && Last.Ranged)
             {
-                attacker.curveReady = false;
+                ricochet = attacker.curveRicochet;
+                attacker.SpendCurve();
                 BattleFeedback.Status(attacker, "Curva!", new Color(0.55f, 0.85f, 1f));
+            }
+            else if (curve && freeAim)
+            {
+                // 2026-12-01: a Curva libera a mira livre também no corpo a corpo; gasta uma carga.
+                attacker.SpendCurve();
+                curve = false;
             }
             else curve = false;
             if (!curve && field != null && GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint) > 1)
@@ -388,6 +398,37 @@ namespace PangeaSkirmish
                     t.TakeDamage(rolled, res == HitResult.Critical);
                     t.physDamageTaken += rolled;
                     Last.AnyHit = true; Last.Hit.Add(t);
+                    // Incrementos da combinação (2026-12-01).
+                    if (furyBurn && !t.IsDead)   // Lâmina em brasa
+                    {
+                        int burnTicks = Mathf.Max(1, Tuning.Get().ticksPerRound);
+                        t.burningTicks = Mathf.Max(t.burningTicks, Equipment.HasEffect(t, ItemEffect.FireResist) ? Mathf.Max(1, burnTicks / 2) : burnTicks);
+                        t.burningDamage = Mathf.Max(t.burningDamage, 1);
+                        BattleFeedback.Status(t, "Queimando", new Color(1f, 0.55f, 0.20f));
+                    }
+                    if (t.thornsDamage > 0 && t.stoneSkinTicks > 0 && !Last.Ranged && !attacker.IsDead)   // Espinhos
+                    {
+                        attacker.TakeDamage(t.thornsDamage);
+                        BattleFeedback.Status(attacker, $"Espinhos −{t.thornsDamage}", new Color(0.82f, 0.63f, 0.44f));
+                    }
+                    if (ricochet && !Last.Ricocheted)   // Ricochete: metade pula para outro inimigo a até 2 células
+                    {
+                        Last.Ricocheted = true;
+                        Unit best = null; int bestGap = int.MaxValue;
+                        foreach (var o in all)
+                        {
+                            if (o == null || o == t || o.IsDead || !o.IsHostileTo(attacker)) continue;
+                            int g = GridManager.FootprintGap(t.anchor, t.stats.Footprint, o.anchor, o.stats.Footprint);
+                            if (g <= 2 && g < bestGap) { best = o; bestGap = g; }
+                        }
+                        if (best != null)
+                        {
+                            int half = Mathf.Max(1, rolled / 2);
+                            best.TakeDamage(half);
+                            best.physDamageTaken += half;
+                            BattleFeedback.Status(best, $"Ricochete −{half}", new Color(0.55f, 0.85f, 1f));
+                        }
+                    }
                 }
                 ClearDefense(t);
 
