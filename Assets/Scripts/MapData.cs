@@ -82,6 +82,9 @@ namespace PangeaSkirmish
         // Progressão (GDD-024). 0 = sem nível gravado (preset antigo): o perfil migra ao carregar.
         public int level = 0;
         public int xp = 0;
+        /// <summary>Mochila do personagem salvo (2026-12-01): ids de itens, armas e poções. Volta da descida e
+        /// troca com o equipamento na tela de edição. Até Unit.BackpackSize.</summary>
+        public List<string> backpack = new List<string>();
     }
 
     // Personagem selecionado no menu principal para usar na batalha default.

@@ -414,8 +414,25 @@ namespace PangeaSkirmish
 
         /// <summary>Tiles que a reação Esquivar tira do próximo golpe (garantido, GDD-020 §8).</summary>
         public int dodgeReactTiles;
-        /// <summary>Golpe de oportunidade acertou: perde o resto da fila no fim do tick.</summary>
+        /// <summary>Golpe de oportunidade acertou: a ação atingida atrasa 1 tick (2026-12-01; antes era cortada).</summary>
         public bool counterInterrupted;
+        /// <summary>Tick em que a ação atrasada sai: nele esta unidade não provoca de novo (senão o tiro nunca sairia).</summary>
+        public int provokeImmuneTick = -1;
+
+        /// <summary>Golpe de oportunidade (2026-12-01): a fila inteira anda 1 tick para trás (o tick vira tempo perdido).</summary>
+        public void DelayOneTick(int tick)
+        {
+            foreach (var w in queue) w.PushedAtTick = tick;
+            queue.Insert(0, new QueuedAction { Type = ActionType.Wait, Duration = 1, IsLost = true, PushedAtTick = tick });
+        }
+
+        /// <summary>Volta para a frente da fila uma ação que ia resolver agora (o tiro atrasado), empurrando o resto.</summary>
+        public void DelayAction(QueuedAction q, int tick)
+        {
+            foreach (var w in queue) w.PushedAtTick = tick;
+            q.PushedAtTick = tick;
+            queue.Insert(0, q);
+        }
         /// <summary>O bloqueio do alvo absorveu o golpe inteiro: perde o resto da fila no fim do tick.</summary>
         public bool staggered;
         /// <summary>Postura escolhida no plano; aplicada ao comprometer a fila (vai no PlanWire).</summary>
@@ -488,6 +505,15 @@ namespace PangeaSkirmish
         [System.NonSerialized] public float furyReady;      // Fúria: multiplicador do próximo ataque (0 = nada)
         /// <summary>Curva preparada: o próximo ataque à distância segue o alvo e contorna obstáculos.</summary>
         [System.NonSerialized] public bool curveReady;
+        /// <summary>Incremento Eco (2026-12-01): ataques extras que a Fúria/Curva ainda cobre depois do primeiro.</summary>
+        [System.NonSerialized] public int furyCharges, curveCharges;
+        /// <summary>Incrementos da combinação (2026-12-01): Lâmina em brasa, Ricochete, Espinhos, Absorver, Correnteza.</summary>
+        [System.NonSerialized] public bool furyBurn, curveRicochet, shieldAbsorb;
+        [System.NonSerialized] public int thornsDamage, flowDodgeBonus;
+        /// <summary>Gasta uma carga da Fúria; sem Eco, apaga.</summary>
+        public void SpendFury() { if (furyCharges > 0) furyCharges--; else { furyReady = 0f; furyBurn = false; } }
+        /// <summary>Gasta uma carga da Curva; sem Eco, apaga.</summary>
+        public void SpendCurve() { if (curveCharges > 0) curveCharges--; else { curveReady = false; curveRicochet = false; } }
         public bool curveReadyForSpell => curveReady;
         [System.NonSerialized] public float trueAimCrit;    // Olho certeiro: bônus de crítico do próximo ataque (0 = nada)
         [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra
@@ -1417,6 +1443,11 @@ namespace PangeaSkirmish
         /// <summary>Teleporte (magia Physical-Tile): move o caster para o tile alvo.</summary>
         public void TeleportTo(Vector2Int cell)
         {
+            // 2026-12-01 (bug do playtest): a andada do tick anterior ainda animava (dura mais que o tick)
+            // e puxava o corpo de volta ao destino dela depois do Salto — a fera ficava longe na tela e
+            // colada na regra. O teleporte assume o corpo: a andada em curso para no próximo quadro.
+            ++_moveToken;
+            _bodyMoving = false;
             anchor = cell;
             plannedAnchor = cell;
             plannedBonusAnchor = cell;
@@ -1646,9 +1677,10 @@ namespace PangeaSkirmish
                 }
                 yield return null;
             }
+            if (token != _moveToken) yield break;   // assumido no último quadro (teleporte ou outra andada)
             transform.position = _grid.AnchorToWorldCenter(dest, fp);
             ShowFrame("walking", 0);
-            if (token == _moveToken) _bodyMoving = false;   // parado: LateUpdate pinta no anchor
+            _bodyMoving = false;   // parado: LateUpdate pinta no anchor
         }
 
         public IEnumerator MoveBonusToPlanned(float duration = -1f)
@@ -1660,6 +1692,7 @@ namespace PangeaSkirmish
             Vector2Int dest = plannedBonusAnchor;
             int fp = stats.Footprint;
             anchor = dest;
+            int token = ++_moveToken;
             Vector3 start = _grid.AnchorToWorldCenter(fromCell, fp);
             Vector3 end   = _grid.AnchorToWorldCenter(dest, fp);
             SetDirectionFromDelta(end - start);
@@ -1669,11 +1702,13 @@ namespace PangeaSkirmish
             while (t < duration)
             {
                 t += Time.deltaTime;
+                if (token != _moveToken) yield break;   // teleporte/andada nova assumiu o corpo
                 start = _grid.AnchorToWorldCenter(fromCell, fp);
                 end   = _grid.AnchorToWorldCenter(dest, fp);
                 transform.position = Vector3.Lerp(start, end, Mathf.SmoothStep(0f, 1f, t / duration));
                 yield return null;
             }
+            if (token != _moveToken) yield break;
             transform.position = _grid.AnchorToWorldCenter(dest, fp);
             StartIdleAnim();
         }

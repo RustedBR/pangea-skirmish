@@ -320,28 +320,48 @@ MonoBehaviour:
     m_Scale: 1
     m_Name: boost_quick
   - m_ElementType: 2
-    m_Unicode: 57376
+    m_Unicode: 57365
     m_GlyphIndex: 39
+    m_Scale: 1
+    m_Name: boost_share
+  - m_ElementType: 2
+    m_Unicode: 57366
+    m_GlyphIndex: 40
+    m_Scale: 1
+    m_Name: boost_echo
+  - m_ElementType: 2
+    m_Unicode: 57367
+    m_GlyphIndex: 41
+    m_Scale: 1
+    m_Name: boost_impact
+  - m_ElementType: 2
+    m_Unicode: 57368
+    m_GlyphIndex: 42
+    m_Scale: 1
+    m_Name: boost_pierce
+  - m_ElementType: 2
+    m_Unicode: 57376
+    m_GlyphIndex: 43
     m_Scale: 1
     m_Name: box_on
   - m_ElementType: 2
     m_Unicode: 57377
-    m_GlyphIndex: 40
+    m_GlyphIndex: 44
     m_Scale: 1
     m_Name: box_off
   - m_ElementType: 2
     m_Unicode: 57392
-    m_GlyphIndex: 41
+    m_GlyphIndex: 45
     m_Scale: 1
     m_Name: soaked
   - m_ElementType: 2
     m_Unicode: 57393
-    m_GlyphIndex: 42
+    m_GlyphIndex: 46
     m_Scale: 1
     m_Name: stone
   - m_ElementType: 2
     m_Unicode: 57394
-    m_GlyphIndex: 43
+    m_GlyphIndex: 47
     m_Scale: 1
     m_Name: hp
   m_SpriteGlyphTable:
@@ -1042,6 +1062,70 @@ MonoBehaviour:
       m_HorizontalAdvance: 70
     m_GlyphRect:
       m_X: 192
+      m_Y: 0
+      m_Width: 64
+      m_Height: 64
+    m_Scale: 1.6
+    m_AtlasIndex: 0
+    m_ClassDefinitionType: 0
+    sprite: {fileID: 0}
+  - m_Index: 44
+    m_Metrics:
+      m_Width: 64
+      m_Height: 64
+      m_HorizontalBearingX: 0
+      m_HorizontalBearingY: 51.2
+      m_HorizontalAdvance: 70
+    m_GlyphRect:
+      m_X: 256
+      m_Y: 0
+      m_Width: 64
+      m_Height: 64
+    m_Scale: 1.6
+    m_AtlasIndex: 0
+    m_ClassDefinitionType: 0
+    sprite: {fileID: 0}
+  - m_Index: 45
+    m_Metrics:
+      m_Width: 64
+      m_Height: 64
+      m_HorizontalBearingX: 0
+      m_HorizontalBearingY: 51.2
+      m_HorizontalAdvance: 70
+    m_GlyphRect:
+      m_X: 320
+      m_Y: 0
+      m_Width: 64
+      m_Height: 64
+    m_Scale: 1.6
+    m_AtlasIndex: 0
+    m_ClassDefinitionType: 0
+    sprite: {fileID: 0}
+  - m_Index: 46
+    m_Metrics:
+      m_Width: 64
+      m_Height: 64
+      m_HorizontalBearingX: 0
+      m_HorizontalBearingY: 51.2
+      m_HorizontalAdvance: 70
+    m_GlyphRect:
+      m_X: 384
+      m_Y: 0
+      m_Width: 64
+      m_Height: 64
+    m_Scale: 1.6
+    m_AtlasIndex: 0
+    m_ClassDefinitionType: 0
+    sprite: {fileID: 0}
+  - m_Index: 47
+    m_Metrics:
+      m_Width: 64
+      m_Height: 64
+      m_HorizontalBearingX: 0
+      m_HorizontalBearingY: 51.2
+      m_HorizontalAdvance: 70
+    m_GlyphRect:
+      m_X: 448
       m_Y: 0
       m_Width: 64
       m_Height: 64

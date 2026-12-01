@@ -927,6 +927,28 @@ namespace PangeaSkirmish
             // mostramos o range de ataque no grid para o jogador saber o alcance.
             SetMode(PlanMode.AttackUnitPicking);
             ShowSelfAttackRange();
+            // 2026-12-01: com a Curva pronta (ou planejada antes), a mira aceita também uma célula livre.
+            _attackable.Clear();
+            if (CurveFreeAim())
+            {
+                var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
+                foreach (var c in ReachCells(from, fp, _controlled.EffectiveAttackRange))
+                    if (!GridManager.FootprintsOverlap(from, fp, c, 1)) _attackable.Add(c);
+                _hud.ShowPlanNote("Curva: clique num inimigo ou numa célula livre (mira livre).");
+            }
+        }
+
+        /// <summary>A Curva está pronta agora ou já está na fila antes deste ataque?</summary>
+        private bool CurveFreeAim()
+        {
+            if (_controlled == null) return false;
+            if (_controlled.curveReady) return true;
+            foreach (var ps in _controlled.plannedSpells)
+            {
+                var d = ps.Def;
+                if (d != null && d.effect == SpellEffect.PrepCurve) return true;
+            }
+            return false;
         }
 
         private void CommitAttackUnit(Unit target)
@@ -1223,12 +1245,13 @@ namespace PangeaSkirmish
             {
                 if (!SpellBoosts.Allowed(baseDef, b)) continue;
                 var bb = b;
-                bool on = (flags & (int)b) != 0;
-                opts.Add(($"{(on ? TextIcons.BoxOn : TextIcons.BoxOff)} {SpellBoosts.Icon(b)} {SpellBoosts.Label(b)}  <size=12><color=#6b4a1e>{SpellBoosts.Cost(b)} Mana</color></size>", () =>
+                int lv = SpellBoosts.Level(flags, b), max = SpellBoosts.MaxLevel(baseDef, b);
+                // Menu antigo (2026-12-01): cada toque sobe um nível; passou do máximo volta a 0.
+                opts.Add(($"{(lv > 0 ? TextIcons.BoxOn : TextIcons.BoxOff)} {SpellBoosts.Icon(b)} {SpellBoosts.Label(baseDef, b)}  <size=12><color=#6b4a1e>nível {lv}/{max} · {SpellBoosts.Cost(baseDef, b)} {baseDef.BoostResource}/nível</color></size>", () =>
                 {
-                    int next = flags ^ (int)bb;
-                    if (!on && !_controlled.CanFitSpell(SpellBoosts.Apply(baseDef, next), out string why))
-                        _hud.ShowPlanNote($"{SpellBoosts.Label(bb)}: {why}");
+                    int next = SpellBoosts.WithLevel(flags, bb, lv >= max ? 0 : lv + 1);
+                    if (lv < max && !_controlled.CanFitSpell(SpellBoosts.Apply(baseDef, next), out string why))
+                        _hud.ShowPlanNote($"{SpellBoosts.Label(baseDef, bb)}: {why}");
                     else flags = next;
                     ShowSpellBoostMenu(baseDef, flags);
                 }));
@@ -1745,6 +1768,14 @@ namespace PangeaSkirmish
                     if (_lastTargetedUnit != null) _lastTargetedUnit.SetTargeted(false);
                     _lastTargetedUnit = null;
                     HideCursorGhost();
+                    // Curva: mira livre do corpo a corpo numa célula ao alcance.
+                    var freeCell = _attackable.Count > 0 ? HitCell() : null;
+                    if (freeCell.HasValue && _attackable.Contains(freeCell.Value))
+                    {
+                        ShowCursorShape(freeCell.Value, true);
+                        if (PointerInput.ClickThisFrame && !PointerOverUI()) CommitAttackTile(freeCell.Value);
+                    }
+                    else
                     ClearCursorShape();
                 }
             }

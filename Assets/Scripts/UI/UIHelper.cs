@@ -98,6 +98,56 @@ namespace PangeaSkirmish.UI
             l.RegisterCallback<GeometryChangedEvent>(_ => Fit());
         }
 
+        /// <summary>
+        /// Texto de botão nunca vaza (2026-12-01): encolhe a fonte do próprio botão, ou de um rótulo dentro
+        /// dele, até caber na caixa (largura; altura também quando o texto quebra linha). Ligado uma vez por
+        /// elemento pelo TextIcons, em toda tela. Mínimo <paramref name="minSize"/>.
+        /// </summary>
+        public static void AutoFitInButton(TextElement t, float minSize = 8f)
+        {
+            if (t == null || t.ClassListContains(NoFitClass)) return;
+            float baseSize = -1f; bool busy = false;
+            void Fit()
+            {
+                if (busy || string.IsNullOrEmpty(t.text)) return;
+                VisualElement box = t is Button ? t : t.parent;
+                if (box == null) return;
+                float w = box.contentRect.width, h = box.contentRect.height;
+                if (box != t) { w -= t.resolvedStyle.marginLeft + t.resolvedStyle.marginRight; }
+                if (float.IsNaN(w) || w <= 1f) return;
+                if (baseSize < 0f) baseSize = t.resolvedStyle.fontSize;
+                if (baseSize <= 0f) return;
+                bool wraps = t.resolvedStyle.whiteSpace == WhiteSpace.Normal || t.text.IndexOf('\n') >= 0;
+                float size = baseSize;
+                busy = true;
+                try
+                {
+                    for (int i = 0; i < 12 && size > minSize; i++)
+                    {
+                        t.style.fontSize = size;
+                        bool fits;
+                        if (wraps && !float.IsNaN(h) && h > 1f && box != t)
+                            fits = t.MeasureTextSize(t.text, w, VisualElement.MeasureMode.Exactly, 0, VisualElement.MeasureMode.Undefined).y <= h + 0.5f;
+                        else
+                            fits = wraps || t.MeasureTextSize(t.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x <= w + 0.5f;
+                        if (fits) break;
+                        size = Mathf.Max(minSize, Mathf.Floor(size * 0.9f));
+                    }
+                    t.style.fontSize = size;
+                }
+                finally { busy = false; }
+            }
+            t.RegisterCallback<GeometryChangedEvent>(_ => Fit());
+            if (t.parent != null && !(t is Button)) t.parent.RegisterCallback<GeometryChangedEvent>(_ => Fit());
+            t.schedule.Execute(Fit);
+        }
+
+        /// <summary>Classe USS para um botão que deve ficar com a fonte original (ex.: ícone).</summary>
+        public const string NoFitClass = "no-autofit";
+
+        /// <summary>Volta a medir depois que o texto mudou.</summary>
+        public static void RefitSoon(TextElement t) => t?.schedule.Execute(() => t.SendEvent(GeometryChangedEvent.GetPooled(t.layout, t.layout)));
+
         /// <summary>Texto para busca simples: minúsculo e sem acento ("Água" acha "agua"). 2026-11-14.</summary>
         public static string Fold(string t)
         {

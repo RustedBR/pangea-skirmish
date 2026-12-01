@@ -1,134 +1,175 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <Style src="../Theme/PangeaTheme.uss" />
     <Style src="CharCreation.uss" />
-
+    <!-- 2026-12-01: layout do mockup "Criação de personagem" (canvas de design). Os nomes dos elementos
+         são os mesmos de antes: o CharCreationHUD, o tutorial e os testes continuam valendo. -->
     <ui:VisualElement name="root" class="pg-theme cc-root">
-
         <ui:VisualElement name="dimmer" class="cc-dimmer">
-            <ui:VisualElement name="panel" class="pg-panel cc-panel">
-
-                <ui:Label name="cc-title" text="Novo Personagem" class="pg-title cc-title" />
-
-                <ui:Label name="budget-label" text="Pontos: 30/30" class="cc-budget" />
+            <ui:VisualElement name="panel" class="cc-panel">
+                <ui:VisualElement class="cc-top">
+                    <ui:VisualElement class="cc-top-left">
+                        <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-pencil" />
+                        <ui:Label name="cc-title" text="Criar personagem" class="cc-title" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="cc-chip">
+                        <ui:VisualElement class="cc-ico cc-ico--md cc-ico-geq" />
+                        <ui:Label name="budget-label" text="Pontos livres 0" class="cc-budget" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
 
                 <ui:ScrollView name="cc-scroll" class="cc-scroll">
                 <ui:VisualElement name="cc-body" class="cc-body">
 
-                    <ui:VisualElement name="cc-form" class="cc-form">
-
-                        <ui:VisualElement class="cc-field">
-                            <ui:Label text="Nome:" class="pg-label--dim cc-field-label" />
-                            <ui:TextField name="name-input" value="" class="pg-input cc-input" />
+                    <!-- coluna 1: nome, prévia, aparência, tamanho -->
+                    <ui:VisualElement name="cc-side" class="cc-col cc-col--id">
+                        <ui:Label text="NOME" class="cc-caption" />
+                        <ui:TextField name="name-input" value="" class="cc-input" />
+                        <ui:VisualElement name="sprite-preview" class="cc-sprite-preview" />
+                        <ui:VisualElement class="cc-pick-row">
+                            <ui:Button name="sprite-prev" text="" class="cc-step cc-step--prev no-autofit" />
+                            <ui:Label name="sprite-label" text="Guerreiro" class="cc-pick-value" />
+                            <ui:Button name="sprite-next" text="" class="cc-step cc-step--next no-autofit" />
                         </ui:VisualElement>
-
-                        <ui:VisualElement class="cc-row">
-                            <ui:Label text="Aparência:" class="pg-label--dim cc-row-label" />
-                            <ui:Button name="sprite-prev" text="&lt;" class="pg-button cc-step" />
-                            <ui:Label name="sprite-label" text="Guerreiro" class="cc-value" />
-                            <ui:Button name="sprite-next" text="&gt;" class="pg-button cc-step" />
+                        <ui:VisualElement class="cc-pick-row">
+                            <ui:Label text="Tamanho" class="cc-pick-caption" />
+                            <ui:Button name="size-prev" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                            <ui:Label name="size-label" text="Medium (9×9)" class="cc-pick-value" />
+                            <ui:Button name="size-next" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
                         </ui:VisualElement>
-
-                        <ui:VisualElement class="cc-row">
-                            <ui:Label text="Tamanho:" class="pg-label--dim cc-row-label" />
-                            <ui:Button name="size-prev" text="&lt;" class="pg-button cc-step" />
-                            <ui:Label name="size-label" text="Medium (9×9)" class="cc-value cc-value--wide" />
-                            <ui:Button name="size-next" text="&gt;" class="pg-button cc-step" />
-                        </ui:VisualElement>
-
-                        <ui:VisualElement class="cc-row">
-                            <ui:Label text="Mão dir.:" class="pg-label--dim cc-row-label" />
-                            <ui:Button name="weapon-prev" text="&lt;" class="pg-button cc-step" />
-                            <ui:Label name="weapon-label" text="Machado" class="cc-value cc-value--wide" />
-                            <ui:Button name="weapon-next" text="&gt;" class="pg-button cc-step" />
-                        </ui:VisualElement>
-                        <ui:Label name="weapon-info" text="" class="cc-weapon-info" />
-                        <ui:VisualElement class="cc-row" name="eq-row-left">
-                            <ui:Label text="Mão esq.:" class="pg-label--dim cc-row-label" />
-                            <ui:Button name="eq-prev-left" text="&lt;" class="pg-button cc-step" />
-                            <ui:Label name="eq-label-left" text="—" class="cc-value cc-value--wide" />
-                            <ui:Button name="eq-next-left" text="&gt;" class="pg-button cc-step" />
-                        </ui:VisualElement>
-                        <ui:VisualElement class="cc-row" name="eq-row-head">
-                            <ui:Label text="Cabeça:" class="pg-label--dim cc-row-label" />
-                            <ui:Button name="eq-prev-head" text="&lt;" class="pg-button cc-step" />
-                            <ui:Label name="eq-label-head" text="—" class="cc-value cc-value--wide" />
-                            <ui:Button name="eq-next-head" text="&gt;" class="pg-button cc-step" />
-                        </ui:VisualElement>
-                        <ui:VisualElement class="cc-row" name="eq-row-torso">
-                            <ui:Label text="Torso:" class="pg-label--dim cc-row-label" />
-                            <ui:Button name="eq-prev-torso" text="&lt;" class="pg-button cc-step" />
-                            <ui:Label name="eq-label-torso" text="—" class="cc-value cc-value--wide" />
-                            <ui:Button name="eq-next-torso" text="&gt;" class="pg-button cc-step" />
-                        </ui:VisualElement>
-                        <ui:VisualElement class="cc-row" name="eq-row-legs">
-                            <ui:Label text="Pernas:" class="pg-label--dim cc-row-label" />
-                            <ui:Button name="eq-prev-legs" text="&lt;" class="pg-button cc-step" />
-                            <ui:Label name="eq-label-legs" text="—" class="cc-value cc-value--wide" />
-                            <ui:Button name="eq-next-legs" text="&gt;" class="pg-button cc-step" />
-                        </ui:VisualElement>
-                        <ui:Label name="eq-weight" text="" class="cc-weapon-info" />
-
-                        <ui:VisualElement name="attrs" class="cc-attrs">
-                            <ui:VisualElement class="cc-attr-row" name="attr-row-0">
-                                <ui:Label text="STR:" class="pg-label--dim cc-attr-label" />
-                                <ui:Button name="attr-minus-0" text="-" class="pg-button cc-step" />
-                                <ui:Label name="attr-val-0" text="0" class="cc-step-value" />
-                                <ui:Button name="attr-plus-0" text="+" class="pg-button cc-step" />
-                            </ui:VisualElement>
-                            <ui:VisualElement class="cc-attr-row" name="attr-row-1">
-                                <ui:Label text="VIT:" class="pg-label--dim cc-attr-label" />
-                                <ui:Button name="attr-minus-1" text="-" class="pg-button cc-step" />
-                                <ui:Label name="attr-val-1" text="0" class="cc-step-value" />
-                                <ui:Button name="attr-plus-1" text="+" class="pg-button cc-step" />
-                            </ui:VisualElement>
-                            <ui:VisualElement class="cc-attr-row" name="attr-row-2">
-                                <ui:Label text="DEX:" class="pg-label--dim cc-attr-label" />
-                                <ui:Button name="attr-minus-2" text="-" class="pg-button cc-step" />
-                                <ui:Label name="attr-val-2" text="0" class="cc-step-value" />
-                                <ui:Button name="attr-plus-2" text="+" class="pg-button cc-step" />
-                            </ui:VisualElement>
-                            <ui:VisualElement class="cc-attr-row" name="attr-row-3">
-                                <ui:Label text="AGI:" class="pg-label--dim cc-attr-label" />
-                                <ui:Button name="attr-minus-3" text="-" class="pg-button cc-step" />
-                                <ui:Label name="attr-val-3" text="0" class="cc-step-value" />
-                                <ui:Button name="attr-plus-3" text="+" class="pg-button cc-step" />
-                            </ui:VisualElement>
-                            <ui:VisualElement class="cc-attr-row" name="attr-row-4">
-                                <ui:Label text="INT:" class="pg-label--dim cc-attr-label" />
-                                <ui:Button name="attr-minus-4" text="-" class="pg-button cc-step" />
-                                <ui:Label name="attr-val-4" text="0" class="cc-step-value" />
-                                <ui:Button name="attr-plus-4" text="+" class="pg-button cc-step" />
-                            </ui:VisualElement>
-                            <ui:VisualElement class="cc-attr-row" name="attr-row-5">
-                                <ui:Label text="WIS:" class="pg-label--dim cc-attr-label" />
-                                <ui:Button name="attr-minus-5" text="-" class="pg-button cc-step" />
-                                <ui:Label name="attr-val-5" text="0" class="cc-step-value" />
-                                <ui:Button name="attr-plus-5" text="+" class="pg-button cc-step" />
-                            </ui:VisualElement>
-                        </ui:VisualElement>
-
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="cc-side" class="cc-side">
-                        <ui:VisualElement name="sprite-preview" class="cc-sprite-preview" />
-                        <ui:Label text="Ficha" class="cc-side-title" />
-                        <ui:Label name="derived-label" text="" class="cc-derived" />
+                    <!-- coluna 2: atributos em grade + pergaminho -->
+                    <ui:VisualElement name="cc-form" class="cc-col cc-col--attrs">
+                        <ui:Label text="Atributos" class="cc-h2" />
+                        <ui:VisualElement name="attrs" class="cc-attrs">
+                        <ui:VisualElement class="cc-attr-row" name="attr-row-0">
+                            <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-str" />
+                            <ui:VisualElement class="cc-attr-text">
+                                <ui:Label text="STR &lt;size=13&gt;&lt;color=#a9b0cf&gt;Força&lt;/color&gt;&lt;/size&gt;" class="cc-attr-label" />
+                                <ui:Label text="Dano corpo a corpo, Stamina" class="cc-attr-short" />
+                            </ui:VisualElement>
+                            <ui:Button name="attr-minus-0" text="" class="cc-step cc-step--minus no-autofit" />
+                            <ui:Label name="attr-val-0" text="0" class="cc-step-value" />
+                            <ui:Button name="attr-plus-0" text="" class="cc-step cc-step--plus no-autofit" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="cc-attr-row" name="attr-row-1">
+                            <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-vit" />
+                            <ui:VisualElement class="cc-attr-text">
+                                <ui:Label text="VIT &lt;size=13&gt;&lt;color=#a9b0cf&gt;Vitalidade&lt;/color&gt;&lt;/size&gt;" class="cc-attr-label" />
+                                <ui:Label text="Vida, defesa física, bloqueio" class="cc-attr-short" />
+                            </ui:VisualElement>
+                            <ui:Button name="attr-minus-1" text="" class="cc-step cc-step--minus no-autofit" />
+                            <ui:Label name="attr-val-1" text="0" class="cc-step-value" />
+                            <ui:Button name="attr-plus-1" text="" class="cc-step cc-step--plus no-autofit" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="cc-attr-row" name="attr-row-2">
+                            <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-dex" />
+                            <ui:VisualElement class="cc-attr-text">
+                                <ui:Label text="DEX &lt;size=13&gt;&lt;color=#a9b0cf&gt;Destreza&lt;/color&gt;&lt;/size&gt;" class="cc-attr-label" />
+                                <ui:Label text="Ticks de magia, acerto, crítico" class="cc-attr-short" />
+                            </ui:VisualElement>
+                            <ui:Button name="attr-minus-2" text="" class="cc-step cc-step--minus no-autofit" />
+                            <ui:Label name="attr-val-2" text="0" class="cc-step-value" />
+                            <ui:Button name="attr-plus-2" text="" class="cc-step cc-step--plus no-autofit" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="cc-attr-row" name="attr-row-3">
+                            <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-agi" />
+                            <ui:VisualElement class="cc-attr-text">
+                                <ui:Label text="AGI &lt;size=13&gt;&lt;color=#a9b0cf&gt;Agilidade&lt;/color&gt;&lt;/size&gt;" class="cc-attr-label" />
+                                <ui:Label text="Andada e esquiva" class="cc-attr-short" />
+                            </ui:VisualElement>
+                            <ui:Button name="attr-minus-3" text="" class="cc-step cc-step--minus no-autofit" />
+                            <ui:Label name="attr-val-3" text="0" class="cc-step-value" />
+                            <ui:Button name="attr-plus-3" text="" class="cc-step cc-step--plus no-autofit" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="cc-attr-row" name="attr-row-4">
+                            <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-int" />
+                            <ui:VisualElement class="cc-attr-text">
+                                <ui:Label text="INT &lt;size=13&gt;&lt;color=#a9b0cf&gt;Inteligência&lt;/color&gt;&lt;/size&gt;" class="cc-attr-label" />
+                                <ui:Label text="Poder e alcance das magias" class="cc-attr-short" />
+                            </ui:VisualElement>
+                            <ui:Button name="attr-minus-4" text="" class="cc-step cc-step--minus no-autofit" />
+                            <ui:Label name="attr-val-4" text="0" class="cc-step-value" />
+                            <ui:Button name="attr-plus-4" text="" class="cc-step cc-step--plus no-autofit" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="cc-attr-row" name="attr-row-5">
+                            <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-wis" />
+                            <ui:VisualElement class="cc-attr-text">
+                                <ui:Label text="WIS &lt;size=13&gt;&lt;color=#a9b0cf&gt;Sabedoria&lt;/color&gt;&lt;/size&gt;" class="cc-attr-label" />
+                                <ui:Label text="Mana e defesa mágica" class="cc-attr-short" />
+                            </ui:VisualElement>
+                            <ui:Button name="attr-minus-5" text="" class="cc-step cc-step--minus no-autofit" />
+                            <ui:Label name="attr-val-5" text="0" class="cc-step-value" />
+                            <ui:Button name="attr-plus-5" text="" class="cc-step cc-step--plus no-autofit" />
+                        </ui:VisualElement>
+                        </ui:VisualElement>
                         <ui:Label name="info-label" text="" class="cc-info" />
+                    </ui:VisualElement>
+
+                    <!-- coluna 3: equipamento + ficha -->
+                    <ui:VisualElement class="cc-col cc-col--equip">
+                        <ui:Label text="Equipamento" class="cc-h2" />
+                        <ui:VisualElement class="cc-eq-row">
+                        <ui:VisualElement class="cc-ico cc-ico--md cc-ico-dmg" />
+                        <ui:VisualElement class="cc-eq-text">
+                            <ui:Label text="MÃO DIREITA" class="cc-eq-slot" />
+                            <ui:Label name="weapon-label" text="—" class="cc-eq-item" />
+                        </ui:VisualElement>
+                        <ui:Button name="weapon-prev" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="weapon-next" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                    </ui:VisualElement>
+                        <ui:Label name="weapon-info" text="" class="cc-weapon-info" />
+                        <ui:VisualElement class="cc-eq-row" name="eq-row-left">
+                        <ui:VisualElement class="cc-ico cc-ico--md cc-ico-shield" />
+                        <ui:VisualElement class="cc-eq-text">
+                            <ui:Label text="MÃO ESQUERDA" class="cc-eq-slot" />
+                            <ui:Label name="eq-label-left" text="—" class="cc-eq-item" />
+                        </ui:VisualElement>
+                        <ui:Button name="eq-prev-left" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="eq-next-left" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                    </ui:VisualElement>
+                        <ui:VisualElement class="cc-eq-row" name="eq-row-head">
+                        <ui:VisualElement class="cc-ico cc-ico--md cc-ico-helm" />
+                        <ui:VisualElement class="cc-eq-text">
+                            <ui:Label text="CABEÇA" class="cc-eq-slot" />
+                            <ui:Label name="eq-label-head" text="—" class="cc-eq-item" />
+                        </ui:VisualElement>
+                        <ui:Button name="eq-prev-head" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="eq-next-head" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                    </ui:VisualElement>
+                        <ui:VisualElement class="cc-eq-row" name="eq-row-torso">
+                        <ui:VisualElement class="cc-ico cc-ico--md cc-ico-chest" />
+                        <ui:VisualElement class="cc-eq-text">
+                            <ui:Label text="TORSO" class="cc-eq-slot" />
+                            <ui:Label name="eq-label-torso" text="—" class="cc-eq-item" />
+                        </ui:VisualElement>
+                        <ui:Button name="eq-prev-torso" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="eq-next-torso" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                    </ui:VisualElement>
+                        <ui:VisualElement class="cc-eq-row" name="eq-row-legs">
+                        <ui:VisualElement class="cc-ico cc-ico--md cc-ico-boots" />
+                        <ui:VisualElement class="cc-eq-text">
+                            <ui:Label text="PERNAS" class="cc-eq-slot" />
+                            <ui:Label name="eq-label-legs" text="—" class="cc-eq-item" />
+                        </ui:VisualElement>
+                        <ui:Button name="eq-prev-legs" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="eq-next-legs" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                    </ui:VisualElement>
+                        <ui:Label name="eq-weight" text="" class="cc-weapon-info" />
+                        <ui:Label name="derived-label" text="" class="cc-derived" />
                     </ui:VisualElement>
 
                 </ui:VisualElement>
                 </ui:ScrollView>
 
-                <!-- Rodapé fixo: fica sempre visível, fora da área que rola. -->
                 <ui:VisualElement name="cc-footer" class="cc-footer">
                     <ui:Label name="status-label" text="" class="cc-status" />
                     <ui:VisualElement class="cc-footer-buttons">
-                        <ui:Button name="back-btn" text="← Voltar" class="pg-button cc-confirm" />
-                        <ui:Button name="confirm-btn" text="Salvar personagem" class="pg-button pg-button--primary cc-confirm" />
+                        <ui:Button name="back-btn" text="Voltar" class="cc-btn cc-btn--back" />
+                        <ui:Button name="confirm-btn" text="✔ Confirmar" class="cc-btn cc-btn--primary" />
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
-
     </ui:VisualElement>
 </ui:UXML>

@@ -157,7 +157,8 @@ namespace PangeaSkirmish
         /// <summary>Duração escrita com a unidade: rodadas, 1 ataque ou instantânea.</summary>
         private static string SpellDurationText(SpellDef s)
         {
-            if (s.effect == SpellEffect.PrepFury || s.effect == SpellEffect.PrepCurve) return "1 ataque";
+            if (s.effect == SpellEffect.PrepFury || s.effect == SpellEffect.PrepCurve)
+                { int n = 1 + s.BoostLevel(SpellBoost.Echo); return n == 1 ? "1 ataque" : $"{n} ataques"; }
             if (s.effect == SpellEffect.PrepStoneSkin || s.effect == SpellEffect.PrepMagicShield || s.effect == SpellEffect.PrepFlow)
             { int r = 1 + Mathf.Max(0, s.durationRounds); return $"{r} rodada{(r == 1 ? "" : "s")}"; }   // 1 round + incremento Efeito
             if (s.durationRounds > 0) return $"{s.durationRounds} rodada{(s.durationRounds == 1 ? "" : "s")}";
@@ -270,13 +271,14 @@ namespace PangeaSkirmish
             // ── direita: incrementos ──
             var right = new VisualElement(); right.AddToClassList("bh-sr-col"); right.AddToClassList("bh-sr-boosts");
             var rt = new Label("INCREMENTOS"); rt.AddToClassList("bh-sr-head"); right.Add(rt);
-            var boostBtns = new List<(SpellBoost b, Button btn, Label lbl)>();
-            foreach (var bo in SpellBoosts.All)
-            {
-                var bb = new Button(); bb.AddToClassList("bh-sr-boost");
-                var bl = new Label { pickingMode = PickingMode.Ignore }; bl.AddToClassList("bh-sr-boost-text"); bb.Add(bl);
-                right.Add(bb); boostBtns.Add((bo, bb, bl));
-            }
+            // 2026-12-01 (mockup aprovado): só os incrementos que a magia aceita, cada um com nível (−/+),
+            // pagos em Stamina (Físicas) ou Mana (as outras); o incremento da combinação fica embaixo, em "DA COMBINAÇÃO".
+            var boostEmpty = new Label("Escolha uma magia para ver os incrementos dela."); boostEmpty.AddToClassList("bh-sr-boost-empty"); right.Add(boostEmpty);
+            var boostList = new VisualElement(); right.Add(boostList);
+            var comboHead = new Label("DA COMBINAÇÃO"); comboHead.AddToClassList("bh-sr-sub"); right.Add(comboHead);
+            var comboList = new VisualElement(); right.Add(comboList);
+            var boostRows = new List<(SpellBoost b, VisualElement row, Label name, Label desc, VisualElement pips, Label cost, Button minus, Button plus)>();
+            SpellDef rowsFor = null;
             var res = new Label { pickingMode = PickingMode.Ignore }; res.AddToClassList("bh-sr-res"); right.Add(res);
 
             var body = new VisualElement(); body.AddToClassList("bh-sr-body");
@@ -311,7 +313,7 @@ namespace PangeaSkirmish
                 diskText.style.display = isPhys ? DisplayStyle.None : DisplayStyle.Flex;
 
                 if (baseDef == null) flags = 0;
-                else foreach (var bo in SpellBoosts.All) if (!SpellBoosts.Allowed(baseDef, bo)) flags &= ~(int)bo;
+                else flags = SpellBoosts.Clamp(baseDef, flags);
                 var cur = baseDef != null ? SpellBoosts.Apply(baseDef, flags) : null;
 
                 var dcol = sel.Count > 0 ? ElementInfo.Color(sel[0]) : new Color(0.23f, 0.25f, 0.28f);
@@ -325,7 +327,7 @@ namespace PangeaSkirmish
                 {
                     ok = u.CanFitSpell(cur, out why);
                     int ticks = TickRules.Duration(u, ActionType.Spell, false, cur);
-                    int nBoost = 0; foreach (var bo in SpellBoosts.All) if ((flags & (int)bo) != 0) nBoost++;
+                    int nBoost = 0; foreach (var bo in SpellBoosts.All) nBoost += SpellBoosts.Level(flags, bo);
                     var white = new Color(0.93f, 0.90f, 0.84f);
                     rows["Dano"].text = SpellDamageText(u, cur); rows["Dano"].style.color = white;
                     rows["Custo"].text = cur.CostText;
@@ -336,6 +338,11 @@ namespace PangeaSkirmish
                     rows["Interrompível"].text = cur.IsPhysical ? "Não" : $"{SpellResolver.InterruptThreshold(u)}+ de dano";
                     rows["Interrompível"].style.color = cur.IsPhysical ? new Color(0.91f, 0.42f, 0.37f) : new Color(0.50f, 0.83f, 0.50f);
                     eff.text = TagEffect(SpellResolver.Describe(u, cur));
+                    foreach (var bo in SpellBoosts.All)   // incrementos escolhidos, em amarelo (2026-12-01)
+                    {
+                        int lvE = SpellBoosts.Level(flags, bo);
+                        if (lvE > 0) eff.text += $"\n<color=#f2c94c>{SpellBoosts.Name(baseDef, bo)}{(SpellBoosts.MaxLevel(baseDef, bo) > 1 ? $" {lvE}" : "")}: {SpellBoosts.Desc(baseDef, bo)}</color>";
+                    }
                 }
                 else
                 {
@@ -347,16 +354,20 @@ namespace PangeaSkirmish
                 cast.text = cur != null ? $"Conjurar · {cur.CostText}" : "Conjurar";
                 cast.SetEnabled(cur != null && ok);
 
-                foreach (var (bo, btn, lbl) in boostBtns)
+                if (rowsFor != baseDef) { rowsFor = baseDef; BuildBoostRows(baseDef); }
+                boostEmpty.style.display = baseDef == null ? DisplayStyle.Flex : DisplayStyle.None;
+                bool hasCombo = false;
+                foreach (var (bo, row, nameL, descL, pips, costL, minus, plus) in boostRows)
                 {
-                    bool allowed = baseDef != null && SpellBoosts.Allowed(baseDef, bo);
-                    bool on = (flags & (int)bo) != 0;
-                    string full = SpellBoosts.Label(bo); int ci = full.IndexOf(':');
-                    string bname = ci > 0 ? full.Substring(0, ci) : full, bdesc = ci > 0 ? full.Substring(ci + 1).Trim() : "";
-                    lbl.text = $"{(on ? TextIcons.BoxOn : TextIcons.BoxOff)} {SpellBoosts.Icon(bo)} <b>{bname}</b>  <color=#f2b544>{SpellBoosts.Cost(bo)} Mana</color>\n<size=11><color=#9a9384>{bdesc}</color></size>";
-                    btn.SetEnabled(allowed);
-                    btn.EnableInClassList("bh-sr-boost--on", on);
+                    int lv = SpellBoosts.Level(flags, bo), max = SpellBoosts.MaxLevel(baseDef, bo);
+                    if (bo == SpellBoost.Element) hasCombo = true;
+                    row.EnableInClassList("bh-sr-boost--on", lv > 0);
+                    for (int i = 0; i < pips.childCount; i++) pips[i].EnableInClassList("bh-sr-pip--on", i < lv);
+                    costL.text = $"{SpellBoosts.Cost(baseDef, bo)} {(baseDef.IsPhysical ? "St" : "Mn")}/nv";
+                    minus.SetEnabled(lv > 0);
+                    plus.SetEnabled(lv < max && u.CanFitSpell(SpellBoosts.Apply(baseDef, SpellBoosts.WithLevel(flags, bo, lv + 1)), out _));
                 }
+                comboHead.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
                 res.text = $"<color=#6fb6ff>✦ {u.AvailableMana}</color>   <color=#e8c25a>❂ {u.remainingBAP}</color>";
             }
 
@@ -373,18 +384,44 @@ namespace PangeaSkirmish
                 };
             }
             foreach (var (ps, pb) in physBtns) { var cap = ps; pb.clicked += () => { phys = cap; Refresh(); }; }
-            foreach (var (bo, btn, _) in boostBtns)
+            void BuildBoostRows(SpellDef def)
             {
-                var cap = bo;
-                btn.clicked += () =>
+                boostList.Clear(); comboList.Clear(); boostRows.Clear();
+                if (def == null) return;
+                foreach (var bo in SpellBoosts.All)
                 {
-                    var bd = Current(); if (bd == null) return;
-                    int next = flags ^ (int)cap;
-                    if ((flags & (int)cap) == 0 && !u.CanFitSpell(SpellBoosts.Apply(bd, next), out string why2))
-                    { ShowPlanNote($"{SpellBoosts.Label(cap)}: {why2}"); return; }
-                    flags = next; Refresh();
-                };
+                    int max = SpellBoosts.MaxLevel(def, bo);
+                    if (max <= 0) continue;
+                    var cap = bo;
+                    var row = new VisualElement(); row.AddToClassList("bh-sr-boost");
+                    var ic = new VisualElement { pickingMode = PickingMode.Ignore }; ic.AddToClassList("bh-sr-boost-icon");
+                    var tex = IconTex(SpellBoosts.IconName(def, bo)); if (tex != null) ic.style.backgroundImage = new StyleBackground(tex);
+                    var txt = new VisualElement { pickingMode = PickingMode.Ignore }; txt.AddToClassList("bh-sr-boost-txt");
+                    var nameL = new Label(SpellBoosts.Name(def, bo)); nameL.AddToClassList("bh-sr-boost-name");
+                    if (bo == SpellBoost.Element) nameL.style.color = Color.Lerp(ElementInfo.Color(SpellBoosts.ElementOf(def).element), Color.white, 0.3f);
+                    var descL = new Label(SpellBoosts.Desc(def, bo)); descL.AddToClassList("bh-sr-boost-desc");
+                    txt.Add(nameL); txt.Add(descL);
+                    var pips = new VisualElement { pickingMode = PickingMode.Ignore }; pips.AddToClassList("bh-sr-pips");
+                    for (int i = 0; i < max; i++) { var p = new VisualElement(); p.AddToClassList("bh-sr-pip"); if (bo == SpellBoost.Element) p.AddToClassList("bh-sr-pip--combo"); pips.Add(p); }
+                    var costL = new Label(); costL.AddToClassList("bh-sr-boost-cost");
+                    var minus = new Button { text = "−" }; minus.AddToClassList("bh-sr-lv"); minus.AddToClassList(UIHelper.NoFitClass);
+                    var plus = new Button { text = "+" }; plus.AddToClassList("bh-sr-lv"); plus.AddToClassList(UIHelper.NoFitClass);
+                    minus.clicked += () => { flags = SpellBoosts.WithLevel(flags, cap, SpellBoosts.Level(flags, cap) - 1); AudioManager.I?.Play(AudioManager.I.sfxUIClick); Refresh(); };
+                    plus.clicked += () =>
+                    {
+                        var bd = Current(); if (bd == null) return;
+                        int lv = SpellBoosts.Level(flags, cap);
+                        if (lv >= SpellBoosts.MaxLevel(bd, cap)) return;
+                        int next = SpellBoosts.WithLevel(flags, cap, lv + 1);
+                        if (!u.CanFitSpell(SpellBoosts.Apply(bd, next), out string why2)) { ShowPlanNote($"{SpellBoosts.Name(bd, cap)}: {why2}"); return; }
+                        flags = next; AudioManager.I?.Play(AudioManager.I.sfxUIClick); Refresh();
+                    };
+                    row.Add(ic); row.Add(txt); row.Add(pips); row.Add(costL); row.Add(minus); row.Add(plus);
+                    (bo == SpellBoost.Element ? comboList : boostList).Add(row);
+                    boostRows.Add((bo, row, nameL, descL, pips, costL, minus, plus));
+                }
             }
+
             cast.clicked += () =>
             {
                 var bd = Current(); if (bd == null) return;
@@ -513,6 +550,8 @@ namespace PangeaSkirmish
             if (_mpWaitingOverlay != null) _mpWaitingOverlay.style.display = DisplayStyle.None;
             HideUnitInfo();
             if (_reactionMenu != null) _reactionMenu.style.display = DisplayStyle.None;
+
+            BuildLeaveButton(r);
 
             // Tooltip no indicador de câmera
             r.Q<VisualElement>("camera-mode").RegisterCallback<PointerEnterEvent>(_ => ShowCameraTooltip());
@@ -2614,6 +2653,9 @@ namespace PangeaSkirmish
             // Equipado
             var eq = new VisualElement(); eq.AddToClassList("bh-inv-col"); eq.AddToClassList("bh-inv-col--eq");
             eq.Add(L2("Equipado", "bh-inv-h2"));
+            // 2026-12-01: em janela baixa os 5 slots passavam da borda da coluna — agora rolam.
+            var eqList = new ScrollView(ScrollViewMode.Vertical); eqList.AddToClassList("bh-inv-scroll");
+            eq.Add(eqList);
             foreach (var (slot, item, unequip) in v.Equipped)
             {
                 var row = new VisualElement(); row.AddToClassList("bh-inv-slot");
@@ -2623,7 +2665,7 @@ namespace PangeaSkirmish
                 txt.Add(L2(item != null ? item.Name : "—", "bh-inv-name"));
                 row.Add(txt);
                 if (unequip != null) row.Add(InvBtn(new InvButton { Label = "Guardar", Act = unequip }, "bh-inv-btn--small"));
-                eq.Add(row);
+                eqList.Add(row);
             }
             body.Add(eq);
 
@@ -2649,7 +2691,9 @@ namespace PangeaSkirmish
                 else { cell.AddToClassList("bh-inv-cell--empty"); cell.SetEnabled(false); }
                 grid.Add(cell);
             }
-            mid.Add(grid);
+            var gridScroll = new ScrollView(ScrollViewMode.Vertical); gridScroll.AddToClassList("bh-inv-scroll");
+            gridScroll.Add(grid);
+            mid.Add(gridScroll);
             body.Add(mid);
 
             // Detalhe
@@ -2849,7 +2893,7 @@ namespace PangeaSkirmish
             {
                 case ReactionKind.Dodge:         return L($"anda até {RoundManager.DodgeMoveTiles(u)} tile{(RoundManager.DodgeMoveTiles(u) == 1 ? "" : "s")} para fora do golpe");
                 case ReactionKind.Block:         return L($"segura {RoundManager.BlockAmount(u)} de dano; se absorver tudo, desequilibra o atacante");
-                case ReactionKind.CounterAttack: return L("golpe da arma; se acertar, interrompe a ação dele");
+                case ReactionKind.CounterAttack: return L("golpe da arma; se acertar, atrasa a ação dele 1 tick");
                 case ReactionKind.Intercept:     return L("fica entre o atacante e o aliado e leva o golpe; o aliado não defende nem esquiva");
                 case ReactionKind.HitAgain:      return L($"refaz o golpe onde você mirar: não erra, +{(T.freeAimDamageMult - 1f) * 100:0}% de dano (mira livre)");
                 default:                         return baseText;
@@ -2869,9 +2913,63 @@ namespace PangeaSkirmish
         {
             if (_endText != null) _endText.text = msg;
             if (_endPanel != null) { _endPanel.style.display = DisplayStyle.Flex; _endPanel.BringToFront(); }
+            if (_leaveButton != null) _leaveButton.style.display = DisplayStyle.None;   // a tela de fim já tem feedback e menu
+            CloseLeaveConfirm();
         }
 
-        private Button _endRestartButton;
+        // ── SAIR NO MEIO DA PARTIDA (2026-12-01) ──
+        /// <summary>Saída antecipada: (feedback?) → RoundManager decide (abre o feedback e/ou sai).</summary>
+        public Action<bool> OnLeaveEarly;
+        private Button _leaveButton;
+        private VisualElement _leaveConfirm, _leaveRoot;
+
+        private void BuildLeaveButton(VisualElement r)
+        {
+            // 2026-12-01: dentro da barra do topo (fase + tempo). Antes ficava solto no canto e, com a barra
+            // arrastada para a esquerda (Alt), um ficava por cima do outro.
+            var topbar = r.Q<VisualElement>("topbar");
+            _leaveRoot = r.Q<VisualElement>("root") ?? r;
+            _leaveButton = new Button(ShowLeaveConfirm) { text = "Sair", name = "btn-leave" };
+            _leaveButton.AddToClassList(UIHelper.NoFitClass);
+            _leaveButton.AddToClassList("bh-leave-btn");
+            // Sandbox e tutorial já saem pelo próprio menu (Esc).
+            if (SandboxLauncher.Active || TutorialSession.Active) _leaveButton.style.display = DisplayStyle.None;
+            if (topbar != null) topbar.Insert(0, _leaveButton);
+            else { _leaveButton.style.position = Position.Absolute; _leaveRoot.Add(_leaveButton); }
+        }
+
+        private void ShowLeaveConfirm()
+        {
+            if (_leaveConfirm != null) { _leaveConfirm.BringToFront(); return; }
+            var host = _leaveRoot ?? _leaveButton.parent;
+            _leaveConfirm = new VisualElement { name = "leave-confirm" };
+            var s = _leaveConfirm.style;
+            s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0;
+            s.backgroundColor = new Color(0.03f, 0.04f, 0.08f, 0.75f); s.alignItems = Align.Center; s.justifyContent = Justify.Center;
+            var box = new VisualElement();
+            box.style.width = Length.Percent(34); box.style.backgroundColor = new Color(0.11f, 0.12f, 0.20f);
+            box.style.paddingLeft = box.style.paddingRight = Length.Percent(1.5f); box.style.paddingTop = box.style.paddingBottom = Length.Percent(1.5f);
+            var t = new Label("Sair da partida?"); t.style.fontSize = 22; t.style.color = new Color(0.95f, 0.71f, 0.27f); t.style.unityFontStyleAndWeight = FontStyle.Bold;
+            var sub = new Label("A partida não continua para você. Conte o que achou antes de sair — o registro da partida vai junto.");
+            sub.style.whiteSpace = WhiteSpace.Normal; sub.style.fontSize = 13; sub.style.color = new Color(0.66f, 0.69f, 0.81f); sub.style.marginBottom = 10;
+            box.Add(t); box.Add(sub);
+            Button B(string text, bool primary, Action act)
+            {
+                var b = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); act(); }) { text = text };
+                b.AddToClassList("bh-confirm-btn"); b.style.marginBottom = 6; b.style.height = 44;
+                if (!primary) { b.style.backgroundColor = new Color(0, 0, 0, 0); b.style.color = new Color(0.93f, 0.95f, 1f); }
+                box.Add(b); return b;
+            }
+            B("✎ Enviar feedback e sair", true, () => { CloseLeaveConfirm(); OnLeaveEarly?.Invoke(true); });
+            B("Sair sem feedback", false, () => { CloseLeaveConfirm(); OnLeaveEarly?.Invoke(false); });
+            B("Continuar jogando", false, CloseLeaveConfirm);
+            _leaveConfirm.Add(box);
+            host.Add(_leaveConfirm);
+        }
+
+        private void CloseLeaveConfirm() { _leaveConfirm?.RemoveFromHierarchy(); _leaveConfirm = null; }
+
+        private Button _endRestartButton, _endFeedbackButton;
         private Action _endMenuAction;
 
         /// <summary>
@@ -2889,6 +2987,15 @@ namespace PangeaSkirmish
                 _endRestartButton.style.marginBottom = 8;
                 var parent = _endMenuButton.parent;
                 parent.Insert(parent.IndexOf(_endMenuButton), _endRestartButton);
+            }
+            if (_endFeedbackButton == null)
+            {
+                // 2026-12-01: feedback de balanceamento direto da tela de fim.
+                _endFeedbackButton = new Button(() => FeedbackScreen.Open(_endText != null ? _endText.text : "")) { text = "✎ Enviar feedback" };
+                _endFeedbackButton.AddToClassList("bh-confirm-btn");
+                _endFeedbackButton.style.marginBottom = 8;
+                var parent = _endMenuButton.parent;
+                parent.Insert(parent.IndexOf(_endMenuButton), _endFeedbackButton);
             }
             _endRestartButton.clickable = new Clickable(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); restart?.Invoke(); });
             _endRestartButton.style.display = restart != null ? DisplayStyle.Flex : DisplayStyle.None;

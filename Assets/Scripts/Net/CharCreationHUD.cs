@@ -86,11 +86,10 @@ namespace PangeaSkirmish
             _nameInput  = r.Q<TextField>("name-input");
             _spriteLbl  = r.Q<Label>("sprite-label");
             _spritePreview = r.Q<VisualElement>("sprite-preview");
-            PangeaSkirmish.UI.UIHelper.KeepAspect(_spritePreview, 1f);
             _weaponInfoLbl = r.Q<Label>("weapon-info");
             _derivedLbl    = r.Q<Label>("derived-label");
             _infoLbl       = r.Q<Label>("info-label");
-            if (_infoLbl != null) _infoLbl.text = _infoDefault;
+            if (_infoLbl != null) { _infoLbl.enableRichText = true; _pinned = () => AttrHelp(0); }
             // Prévia 3D: o corpo que entra na batalha, com a arma na mão (antes: sprite 2D sem arma).
             if (_spritePreview != null && World3D.Has("Character"))
             {
@@ -241,10 +240,10 @@ namespace PangeaSkirmish
             bool ok = used == _budget;
             if (_budgetLbl != null)
             {
-                _budgetLbl.text = $"Pontos: {used}/{_budget}";
-                _budgetLbl.style.color = ok
-                    ? new StyleColor(new Color(0.13f, 0.45f, 0.27f))    // tinta verde/vermelha: legível no pergaminho
-                    : new StyleColor(new Color(0.66f, 0.17f, 0.17f));
+                // 2026-12-01 (mockup): "Pontos livres N" no chip do topo; dourado faltando, verde quando fecha.
+                int free = _budget - used;
+                _budgetLbl.text = free >= 0 ? $"Pontos livres <b><color=#{(ok ? "80d480" : "f2b544")}>{free}</color></b>"
+                                            : $"Pontos <b><color=#e86b5e>{-free} acima</color></b>";
             }
             if (_confirmBtn != null) _confirmBtn.SetEnabled(ok);
         }
@@ -290,14 +289,19 @@ namespace PangeaSkirmish
         {
             if (el == null || _infoLbl == null) return;
             el.RegisterCallback<PointerEnterEvent>(_ => { _hoverText = text; _infoLbl.text = text(); });
-            el.RegisterCallback<PointerLeaveEvent>(_ => { _hoverText = null; _infoLbl.text = _infoDefault; });
+            // Toque/clique fixa a explicação no pergaminho (no celular não há hover); sair do mouse volta para ela.
+            el.RegisterCallback<PointerDownEvent>(_ => { _pinned = text; _hoverText = text; _infoLbl.text = text(); }, TrickleDown.TrickleDown);
+            el.RegisterCallback<PointerLeaveEvent>(_ => { _hoverText = _pinned; _infoLbl.text = _pinned != null ? _pinned() : _infoDefault; });
         }
 
         /// <summary>Explicação da linha sob o mouse; recalculada quando a escolha muda (◀ ▶).</summary>
         private Func<string> _hoverText;
+        /// <summary>Explicação fixada por toque (começa no STR, como no mockup).</summary>
+        private Func<string> _pinned;
         private void RefreshHoverInfo()
         {
-            if (_hoverText != null && _infoLbl != null) _infoLbl.text = _hoverText();
+            var f = _hoverText ?? _pinned;
+            if (f != null && _infoLbl != null) _infoLbl.text = f();
         }
 
         /// <summary>Stats completos da escolha atual, com a arma aplicada pela mesma regra da batalha.</summary>
@@ -412,6 +416,7 @@ namespace PangeaSkirmish
                 offhandId  = p.offhandId ?? "", headId = p.headId ?? "", torsoId = p.torsoId ?? "", legsId = p.legsId ?? "",
                 modelId    = p.modelId ?? "",
                 level      = PlayerProfile.Level(p), xp = p.xp,
+                backpack   = p.backpack != null ? new System.Collections.Generic.List<string>(p.backpack) : new System.Collections.Generic.List<string>(),
                 stats      = new UnitStatBlock
                 {
                     STR = p.stats.STR, VIT = p.stats.VIT,
