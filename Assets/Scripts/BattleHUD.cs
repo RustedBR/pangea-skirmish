@@ -551,6 +551,8 @@ namespace PangeaSkirmish
             HideUnitInfo();
             if (_reactionMenu != null) _reactionMenu.style.display = DisplayStyle.None;
 
+            BuildLeaveButton(r);
+
             // Tooltip no indicador de câmera
             r.Q<VisualElement>("camera-mode").RegisterCallback<PointerEnterEvent>(_ => ShowCameraTooltip());
             r.Q<VisualElement>("camera-mode").RegisterCallback<PointerLeaveEvent>(_ => HideCameraTooltip());
@@ -2886,7 +2888,7 @@ namespace PangeaSkirmish
             {
                 case ReactionKind.Dodge:         return L($"anda até {RoundManager.DodgeMoveTiles(u)} tile{(RoundManager.DodgeMoveTiles(u) == 1 ? "" : "s")} para fora do golpe");
                 case ReactionKind.Block:         return L($"segura {RoundManager.BlockAmount(u)} de dano; se absorver tudo, desequilibra o atacante");
-                case ReactionKind.CounterAttack: return L("golpe da arma; se acertar, interrompe a ação dele");
+                case ReactionKind.CounterAttack: return L("golpe da arma; se acertar, atrasa a ação dele 1 tick");
                 case ReactionKind.Intercept:     return L("fica entre o atacante e o aliado e leva o golpe; o aliado não defende nem esquiva");
                 case ReactionKind.HitAgain:      return L($"refaz o golpe onde você mirar: não erra, +{(T.freeAimDamageMult - 1f) * 100:0}% de dano (mira livre)");
                 default:                         return baseText;
@@ -2906,7 +2908,62 @@ namespace PangeaSkirmish
         {
             if (_endText != null) _endText.text = msg;
             if (_endPanel != null) { _endPanel.style.display = DisplayStyle.Flex; _endPanel.BringToFront(); }
+            if (_leaveButton != null) _leaveButton.style.display = DisplayStyle.None;   // a tela de fim já tem feedback e menu
+            CloseLeaveConfirm();
         }
+
+        // ── SAIR NO MEIO DA PARTIDA (2026-12-01) ──
+        /// <summary>Saída antecipada: (feedback?) → RoundManager decide (abre o feedback e/ou sai).</summary>
+        public Action<bool> OnLeaveEarly;
+        private Button _leaveButton;
+        private VisualElement _leaveConfirm;
+
+        private void BuildLeaveButton(VisualElement r)
+        {
+            var host = r.Q<VisualElement>("root") ?? r;
+            _leaveButton = new Button(ShowLeaveConfirm) { text = "Sair", name = "btn-leave" };
+            _leaveButton.AddToClassList(UIHelper.NoFitClass);
+            var st = _leaveButton.style;
+            st.position = Position.Absolute; st.left = Length.Percent(0.8f); st.top = Length.Percent(1.2f);   // canto livre (a bússola fica à direita)
+            st.width = Length.Percent(5.5f); st.height = Length.Percent(5f); st.fontSize = 14;
+            st.backgroundColor = new Color(0.10f, 0.11f, 0.17f, 0.85f); st.color = new Color(0.93f, 0.95f, 1f);
+            foreach (var setter in new System.Action<StyleColor>[] { c => st.borderLeftColor = c, c => st.borderRightColor = c, c => st.borderTopColor = c, c => st.borderBottomColor = c })
+                setter(new Color(0.55f, 0.26f, 0.24f));
+            // Sandbox e tutorial já saem pelo próprio menu (Esc).
+            if (SandboxLauncher.Active || TutorialSession.Active) _leaveButton.style.display = DisplayStyle.None;
+            host.Add(_leaveButton);
+        }
+
+        private void ShowLeaveConfirm()
+        {
+            if (_leaveConfirm != null) { _leaveConfirm.BringToFront(); return; }
+            var host = _leaveButton.parent;
+            _leaveConfirm = new VisualElement { name = "leave-confirm" };
+            var s = _leaveConfirm.style;
+            s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0;
+            s.backgroundColor = new Color(0.03f, 0.04f, 0.08f, 0.75f); s.alignItems = Align.Center; s.justifyContent = Justify.Center;
+            var box = new VisualElement();
+            box.style.width = Length.Percent(34); box.style.backgroundColor = new Color(0.11f, 0.12f, 0.20f);
+            box.style.paddingLeft = box.style.paddingRight = Length.Percent(1.5f); box.style.paddingTop = box.style.paddingBottom = Length.Percent(1.5f);
+            var t = new Label("Sair da partida?"); t.style.fontSize = 22; t.style.color = new Color(0.95f, 0.71f, 0.27f); t.style.unityFontStyleAndWeight = FontStyle.Bold;
+            var sub = new Label("A partida não continua para você. Conte o que achou antes de sair — o registro da partida vai junto.");
+            sub.style.whiteSpace = WhiteSpace.Normal; sub.style.fontSize = 13; sub.style.color = new Color(0.66f, 0.69f, 0.81f); sub.style.marginBottom = 10;
+            box.Add(t); box.Add(sub);
+            Button B(string text, bool primary, Action act)
+            {
+                var b = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); act(); }) { text = text };
+                b.AddToClassList("bh-confirm-btn"); b.style.marginBottom = 6; b.style.height = 44;
+                if (!primary) { b.style.backgroundColor = new Color(0, 0, 0, 0); b.style.color = new Color(0.93f, 0.95f, 1f); }
+                box.Add(b); return b;
+            }
+            B("✎ Enviar feedback e sair", true, () => { CloseLeaveConfirm(); OnLeaveEarly?.Invoke(true); });
+            B("Sair sem feedback", false, () => { CloseLeaveConfirm(); OnLeaveEarly?.Invoke(false); });
+            B("Continuar jogando", false, CloseLeaveConfirm);
+            _leaveConfirm.Add(box);
+            host.Add(_leaveConfirm);
+        }
+
+        private void CloseLeaveConfirm() { _leaveConfirm?.RemoveFromHierarchy(); _leaveConfirm = null; }
 
         private Button _endRestartButton, _endFeedbackButton;
         private Action _endMenuAction;

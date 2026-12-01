@@ -14,13 +14,13 @@ O jogo manda um POST anônimo para este Worker; o Worker abre uma issue com as l
    npx wrangler secret put GITHUB_TOKEN   # cole o token
    npx wrangler deploy
    ```
-4. Copie a URL que o deploy mostra (`https://pangea-feedback.<sua-conta>.workers.dev`) para
+4. Copie a URL que o deploy mostra (`https://pangea-feedback.rusted.workers.dev`) para
    `FeedbackReporter.Endpoint` em `Assets/Scripts/Feedback/FeedbackReporter.cs`.
 
 ## Testar
 
 ```bash
-curl -X POST https://pangea-feedback.<sua-conta>.workers.dev -H 'Content-Type: application/json' \
+curl -X POST https://pangea-feedback.rusted.workers.dev -H 'Content-Type: application/json' \
   -d '{"comment":"teste","ratings":{"fun":5},"version":"dev","platform":"curl"}'
 ```
 

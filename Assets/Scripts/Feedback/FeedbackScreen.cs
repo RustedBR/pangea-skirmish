@@ -20,13 +20,17 @@ namespace PangeaSkirmish
         private Button _send;
 
         /// <summary>Abre a tela (uma por vez). <paramref name="result"/>: texto do fim de partida.</summary>
-        public static void Open(string result)
+        public static void Open(string result, System.Action onClosed = null)
         {
             if (_open != null) return;
             var go = new GameObject("FeedbackScreen");
             _open = go.AddComponent<FeedbackScreen>();
             _open._result = result;
+            _open._onClosed = onClosed;
         }
+
+        /// <summary>Chamado quando a tela fecha (enviou ou não) — ex.: sair da partida depois do feedback.</summary>
+        private System.Action _onClosed;
 
         private void Start()
         {
@@ -37,7 +41,12 @@ namespace PangeaSkirmish
             TextIcons.Attach();
         }
 
-        private void OnDestroy() { if (_open == this) _open = null; }
+        private void OnDestroy()
+        {
+            if (_open == this) _open = null;
+            var cb = _onClosed; _onClosed = null;
+            if (cb != null && gameObject.scene.isLoaded) cb();   // cena descarregando: quem fechou foi a troca de cena
+        }
 
         private static readonly Color Bg = new Color32(16, 18, 30, 235), Panel = new Color32(28, 31, 51, 255),
                                       Line = new Color32(61, 67, 112, 255), Gold = new Color32(242, 181, 68, 255),

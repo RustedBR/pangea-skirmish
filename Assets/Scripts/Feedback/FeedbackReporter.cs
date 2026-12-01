@@ -14,7 +14,7 @@ namespace PangeaSkirmish
     public static class FeedbackReporter
     {
         /// <summary>URL do Worker publicado. Vazio = só salva em arquivo.</summary>
-        public const string Endpoint = "";
+        public const string Endpoint = "https://pangea-feedback.rusted.workers.dev";
 
         [Serializable]
         public class Ratings { public int difficulty, elemental, physical, fun; }
@@ -37,9 +37,22 @@ namespace PangeaSkirmish
                 result = result ?? "",
                 comment = comment ?? "",
                 ratings = ratings ?? new Ratings(),
-                build = includeBuild ? RuntimeSelectedCharacter.Active : null,
-                gameLog = includeLog ? GameLog.Dump() : "",
+                build = includeBuild ? (RuntimeSelectedCharacter.Active ?? PlayerProfile.Selected) : null,
+                gameLog = includeLog ? Tail(GameLog.Dump(), MaxLogChars) : "",
             };
+        }
+
+        /// <summary>O Worker aceita 200 KB; o log cheio (3000 linhas) passa disso. Fica o cabeçalho e o FIM da partida.</summary>
+        public const int MaxLogChars = 120_000;
+
+        public static string Tail(string log, int max)
+        {
+            if (string.IsNullOrEmpty(log) || log.Length <= max) return log ?? "";
+            int headEnd = log.IndexOf("========================================", StringComparison.Ordinal);
+            string head = headEnd > 0 ? log.Substring(0, Mathf.Min(headEnd + 41, 600)) : "";
+            string tail = log.Substring(log.Length - (max - head.Length - 60));
+            int nl = tail.IndexOf('\n'); if (nl >= 0 && nl < 400) tail = tail.Substring(nl + 1);   // começa numa linha inteira
+            return head + "… (início do log cortado) …\n" + tail;
         }
 
         /// <summary>Envia; <paramref name="done"/> recebe (ok, mensagem para o jogador).</summary>

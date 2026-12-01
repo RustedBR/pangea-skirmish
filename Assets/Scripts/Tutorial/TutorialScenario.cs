@@ -361,7 +361,7 @@ namespace PangeaSkirmish
             // A lição só fecha se você usar Contra-atacar (a única defesa ativa dessa situação).
             int reactFeraHp0 = 0;
             var react = new TutorialLesson("react", 4, "Contra-ataque", "Reação Contra-atacar (golpe de oportunidade)",
-                "A fera vai <b>se aproximar</b> de você. Quando abrir a janela <b>REAGIR</b>, escolha <b>Contra-atacar</b> (clique, toque ou tecla 1): você bate primeiro e, se acertar, interrompe a ação dela. Custa Stamina e só vale <b>1 por round</b>. Depois <b>Confirme</b> (Enter) para o round andar.", "", "reaction-menu");
+                "A fera vai <b>se aproximar</b> de você. Quando abrir a janela <b>REAGIR</b>, escolha <b>Contra-atacar</b> (clique, toque ou tecla 1): você bate primeiro e, se acertar, atrasa a ação dela 1 tick. Custa Stamina e só vale <b>1 por round</b>. Depois <b>Confirme</b> (Enter) para o round andar.", "", "reaction-menu");
             react.setup = () =>
             {
                 ClearPlan(d); KeepFeraAlive(d);
@@ -401,7 +401,7 @@ namespace PangeaSkirmish
                 if (d.Round == null || d.Fera == null) return null;
                 int dealt = reactFeraHp0 - d.Fera.currentHP;
                 string result = dealt > 0
-                    ? $"O golpe acertou e tirou <b>{dealt} de vida</b> da fera, interrompendo a ação dela."
+                    ? $"O golpe acertou e tirou <b>{dealt} de vida</b> da fera e atrasou a ação dela 1 tick."
                     : "O golpe errou: Contra-atacar não garante o acerto.";
                 return $"Você usou <b>Contra-atacar</b> por <b>{Unit.ReactionCost(ReactionKind.CounterAttack)} de Stamina</b>. {result} Só 1 reação por round: ela já foi usada.";
             };
