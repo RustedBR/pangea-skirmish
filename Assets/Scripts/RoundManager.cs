@@ -3016,6 +3016,9 @@ namespace PangeaSkirmish
         public void LeaveToMenu()
         {
             Debug.Log("[RoundManager] LeaveToMenu");
+            // Saída voluntária: sem isto o NetBootstrap via a sessão pendente e tentava reconectar
+            // sozinho (playtest 2026-11-30), voltando à Battle preso no posicionamento.
+            RuntimeMultiplayerSession.ClearPendingSession();
             RuntimeMultiplayerSession.Reset();
             if (Unity.Netcode.NetworkManager.Singleton != null)
                 Unity.Netcode.NetworkManager.Singleton.Shutdown();
