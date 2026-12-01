@@ -26,7 +26,7 @@ namespace PangeaSkirmish
         /// curta (1 andada + 1 ataque) para reagir ao jogador a cada ponto de decisão.
         /// Usa o mesmo montador de intenções do jogador (IntentBuilder).
         /// </summary>
-        public static void Plan(Unit self, List<Unit> units, GridManager grid)
+        public static void Plan(Unit self, List<Unit> units, GridManager grid, bool preview = false)
         {
             if (self == null || self.IsDead || grid == null) return;
             var target = NearestHostile(self, units, self.anchor);
@@ -37,7 +37,9 @@ namespace PangeaSkirmish
             // 2026-11-29: magias físicas (Pele de pedra/Escudo mágico pelo dano do round anterior, Salto/Fluxo
             // para fechar distância, Fúria antes do golpe). O dano registrado zera a cada plano.
             bool hitPhys = self.physDamageTaken > 0, hitMag = self.magicDamageTaken > 0;
-            self.physDamageTaken = 0; self.magicDamageTaken = 0;
+            // Previsão (Visão arcana, só na máquina de quem a tem) NÃO consome o dano registrado: antes zerava
+            // aqui e o plano real daquela máquina saía diferente das outras (DESYNC, playtest 2026-12-01).
+            if (!preview) { self.physDamageTaken = 0; self.magicDamageTaken = 0; }
             IntentBuilder.BeastCharge(self, target, units, grid, hitPhys, hitMag);
         }
 
