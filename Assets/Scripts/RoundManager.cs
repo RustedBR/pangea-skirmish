@@ -109,6 +109,7 @@ namespace PangeaSkirmish
             Debug.Log($"[RoundManager] Setup: {units?.Count ?? 0} unidade(s), multiplayer={RuntimeMultiplayerSession.IsMultiplayer}, host={RuntimeMultiplayerSession.IsHost}, modo={RuntimeMultiplayerSession.CurrentConfig?.gameMode}");
             _planner = planner;
             _hud = hud;
+            _hud.OnLeaveEarly = LeaveEarly;
             _cam = cam;
             _camCtrl = camCtrl;
             _units = units;
@@ -688,10 +689,14 @@ namespace PangeaSkirmish
                     yield return Provoke(cu, "começou a conjurar", null);
                     if (cu.counterInterrupted && cu.queue.Count > 0 && cu.queue[0].Type == ActionType.Spell)
                     {
+                        // 2026-12-01 (Marcus): o acerto não corta mais a magia — ela começa 1 tick depois.
+                        cu.counterInterrupted = false;
                         var q0 = cu.queue[0];
                         string nm = q0.Spell.Def != null ? q0.Spell.Def.displayName : q0.Spell.SpellId;
-                        _hud.LogAction($"<color=#a82c2c>✕</color> {cu.unitName}: <b>{nm}</b> cortada pelo golpe de oportunidade", cu);
-                        cu.queue.RemoveAt(0);
+                        _hud.LogAction($"<color=#8f5a0c>↷</color> {cu.unitName}: <b>{nm}</b> atrasada 1 tick pelo golpe de oportunidade", cu);
+                        BattleFeedback.Status(cu, "Atrasado", new Color(1f, 0.70f, 0.35f));
+                        cu.DelayOneTick(_globalTick);
+                        cu.provokeImmuneTick = _globalTick + 1;
                     }
                 }
                 _tickHeadsAdvanced = true;    // daqui em diante a fila já não inclui este tick
@@ -868,17 +873,31 @@ namespace PangeaSkirmish
                 foreach (var u in _units)
                 {
                     // Golpe de oportunidade que acertou ou bloqueio que absorveu tudo: perde a ação atual.
-                    if (u.counterInterrupted || u.staggered)
+                    if (u.staggered)
                     {
                         if (!u.IsDead && u.queue.Count > 0)
                         {
-                            _hud.LogAction($"<color=#a82c2c>✕</color> {u.unitName}: {(u.staggered ? "desequilibrado pelo bloqueio" : "interrompido pelo golpe de oportunidade")} — perde a ação atual", u);
-                            BattleFeedback.Status(u, u.staggered ? "Desequilibrado" : "Interrompido", new Color(1f, 0.48f, 0.42f));
+                            _hud.LogAction($"<color=#a82c2c>✕</color> {u.unitName}: desequilibrado pelo bloqueio — perde a ação atual", u);
+                            BattleFeedback.Status(u, "Desequilibrado", new Color(1f, 0.48f, 0.42f));
                             CutCurrentAction(u);
                             interrupted = true;
                         }
                         _waitingAttacks.RemoveAll(w => w.u == u);   // ataque à espera também se perde
                         u.counterInterrupted = false; u.staggered = false;
+                        continue;
+                    }
+                    if (u.counterInterrupted)
+                    {
+                        // 2026-12-01 (Marcus): golpe de oportunidade que acertou (andando) não corta mais nada:
+                        // a fila anda 1 tick para trás e tudo acontece depois.
+                        if (!u.IsDead && u.queue.Count > 0)
+                        {
+                            _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou a fila 1 tick", u);
+                            BattleFeedback.Status(u, "Atrasado", new Color(1f, 0.70f, 0.35f));
+                            u.DelayOneTick(_globalTick);
+                            interrupted = true;
+                        }
+                        u.counterInterrupted = false;
                         continue;
                     }
                     if (u.IsDead || u.queue.Count == 0 || !u.queue[0].Interrupted) continue;
@@ -1899,17 +1918,20 @@ namespace PangeaSkirmish
             var willHitMap = new Dictionary<Unit, bool>();
             int animating = 0;
             float slotStart = Time.time;   // impacto do golpe = attackImpactAt da animação (2026-11-29)
+            var animStart = new Dictionary<Unit, float>();
+            var deferredAnim = new HashSet<Unit>();
             foreach (var (u, atk, incr, aimed) in sorted)
             {
                 if (u.IsDead) continue;
                 bool willHit = WillAttackHit(u, atk);
                 willHitMap[u] = willHit;
                 if (atk.Mode == AttackMode.Unit && !willHit) continue;
-                Vector3 aimPos = AttackAimPos(u, atk);
-                BattleLabel.CreateAttack(_cam, u.HeadWorld, u.unitName);
+                // 2026-12-01 (Marcus): quem vai provocar ao atirar só puxa o arco DEPOIS do golpe de oportunidade —
+                // a flecha não sai na tela se a regra atrasar o tiro.
+                if (WillProvokeShot(u)) { deferredAnim.Add(u); continue; }
+                StartAttackAnim(u, atk, incr, () => animating--);
                 animating++;
-                ActionFx.MarkAttack(_grid, u, atk);      // onde na grade o golpe acontece
-                StartCoroutine(RunThen(u.PlayAttackAnim(aimPos, incr), () => animating--));
+                animStart[u] = slotStart;
             }
             // Reação no começo do golpe (2026-11-29): a animação segue tocando (em câmera lenta durante
             // a escolha) e as reações/dano resolvem já; não espera a animação acabar.
@@ -1939,14 +1961,8 @@ namespace PangeaSkirmish
                     continue;
                 }
 
-                if (incr && willHit) u.bonusDamageThisAttack = true;
-                u.aimBonusThisAttack = aimed;
-
                 Unit attackTarget = (atk.Mode == AttackMode.Unit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
                     ? atk.TargetUnit : null;
-
-                if (incr && willHit)
-                    AudioManager.I?.PlayAtPoint(AudioManager.I.sfxCritical, AttackAimPos(u, atk));
 
                 // ── Reações de quem está na forma do golpe (GDD-020 §8) ──
                 u.swingVertical = atk.Vertical;   // a forma sai na orientação planejada (R)
@@ -1963,18 +1979,39 @@ namespace PangeaSkirmish
                 var inShape = AttackResolver.Preview(u, u.anchor, aimCell, atk.Mode == AttackMode.Tile, _units);
                 var shapeCells = AttackResolver.CellsFor(u, aimCell);
 
-                // Tiro à distância perto de um inimigo corpo a corpo provoca o contra-ataque; se acertar, cancela o tiro.
+                // Tiro à distância perto de um inimigo corpo a corpo provoca o golpe de oportunidade.
                 // 2026-11-30 (Marcus): só ARMA à distância provoca ao atirar; golpe corpo a corpo não (mesmo com alcance longo).
+                // 2026-12-01 (Marcus): se acertar, o tiro NÃO é cancelado — atrasa 1 tick (no fim do round, sai no
+                // começo do próximo). A ação volta à frente da fila com só o último tick faltando.
                 bool rangedShot = !CanCounterWith(u) && inShape.Count > 0;
                 if (rangedShot)
                 {
                     yield return Provoke(u, "atirou", null);
-                    if (u.counterInterrupted || u.IsDead)
+                    if (u.IsDead) continue;
+                    if (u.counterInterrupted)
                     {
-                        _hud.LogAction($"<color=#a82c2c>✕</color> {u.unitName}: o tiro foi cortado pelo contra-ataque", u);
+                        u.counterInterrupted = false;
+                        int d = Mathf.Max(1, TickRules.Duration(u, ActionType.Attack, incr));
+                        u.DelayAction(new QueuedAction { Type = ActionType.Attack, Attack = atk, IsBonus = incr, IsAimed = aimed,
+                                                         Duration = d, Elapsed = d - 1, Paid = true }, _globalTick);
+                        u.provokeImmuneTick = _globalTick + 1;
+                        _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou o tiro 1 tick", u);
+                        BattleFeedback.Status(u, "Tiro atrasado", new Color(1f, 0.70f, 0.35f));
                         continue;
                     }
                 }
+                if (deferredAnim.Contains(u))
+                {
+                    // O tiro vai sair: agora sim o arco puxa e a flecha voa; o impacto conta a partir daqui.
+                    StartAttackAnim(u, atk, incr, () => animating--);
+                    animating++;
+                    animStart[u] = Time.time;
+                }
+
+                if (incr && willHit) u.bonusDamageThisAttack = true;
+                u.aimBonusThisAttack = aimed;
+                if (incr && willHit)
+                    AudioManager.I?.PlayAtPoint(AudioManager.I.sfxCritical, AttackAimPos(u, atk));
 
                 // Interpor (2026-11-13): qualquer aliado que chegue colado ao atingido com uma andada.
                 Unit guardUnit = null, guarded = null;
@@ -2016,7 +2053,8 @@ namespace PangeaSkirmish
                 // corpo que saíram da forma piscam azul, os que ficaram são os que o golpe pega.
                 yield return PlayDodgesBeforeImpact(shapeCells);
                 float impactAt = Mathf.Max(0f, Tv.attackAnimDuration * Tv.attackImpactAt);
-                while (Time.time - slotStart < impactAt) yield return null;
+                float swingAt = animStart.TryGetValue(u, out var st0) ? st0 : slotStart;
+                while (Time.time - swingAt < impactAt) yield return null;
                 yield return SlowBeat(Tv.attackImpactSlowMo);
 
                 // O golpe fica nos tiles de onde foi mirado: quem esquivou para fora da forma escapa.
@@ -2058,6 +2096,22 @@ namespace PangeaSkirmish
                 ActionFx.ClearMarks(swingMarks);
             }
             yield return new WaitForSeconds(postActionPause);
+        }
+
+        /// <summary>Começa a animação do golpe (marca na grade, rótulo e o golpe/flecha).</summary>
+        private void StartAttackAnim(Unit u, PlannedAttack atk, bool incr, System.Action onDone)
+        {
+            BattleLabel.CreateAttack(_cam, u.HeadWorld, u.unitName);
+            ActionFx.MarkAttack(_grid, u, atk);      // onde na grade o golpe acontece
+            StartCoroutine(RunThen(u.PlayAttackAnim(AttackAimPos(u, atk), incr), onDone));
+        }
+
+        /// <summary>Este tiro vai provocar golpe de oportunidade? (arma à distância e um inimigo corpo a corpo que alcança)</summary>
+        private bool WillProvokeShot(Unit u)
+        {
+            if (u == null || u.IsDead || CanCounterWith(u)) return false;
+            if (u.provokeImmuneTick == _globalTick || _provokedThisTick.Contains(u)) return false;
+            return CounterCandidates(u, u.anchor, null).Count > 0;
         }
 
         private Vector3 AttackAimPos(Unit u, PlannedAttack atk)
@@ -2105,17 +2159,10 @@ namespace PangeaSkirmish
         private IEnumerator Provoke(Unit provoker, string why, Vector2Int? fromAnchor, Unit exclude = null)
         {
             if (provoker == null || provoker.IsDead || _provokedThisTick.Contains(provoker)) yield break;
+            // A ação que um golpe de oportunidade já atrasou não provoca de novo no tick em que sai (2026-12-01).
+            if (provoker.provokeImmuneTick == _globalTick) yield break;
             var at = fromAnchor ?? provoker.anchor;
-            // Contra-atacar (2026-11-13): só arma corpo a corpo (alcance ≤ counterMaxRange); todos os que
-            // podem recebem a janela e vale o primeiro que confirmar. Ordem: maior DEX, empate menor id.
-            var cands = new List<Unit>();
-            foreach (var e in _units)
-            {
-                if (e == provoker || e == exclude || e.IsDead || !e.IsHostileTo(provoker) || !e.CanReact(ReactionKind.CounterAttack)) continue;
-                if (!CanCounterWith(e)) continue;
-                if (GridManager.FootprintGap(at, provoker.stats.Footprint, e.anchor, e.stats.Footprint) > e.EffectiveAttackRange) continue;
-                cands.Add(e);
-            }
+            var cands = CounterCandidates(provoker, at, exclude);
             if (cands.Count == 0) yield break;
             cands.Sort((a, b) => a.stats.DEX != b.stats.DEX ? b.stats.DEX.CompareTo(a.stats.DEX) : UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
             // 2026-11-30 (Marcus): só o inimigo de maior DEX recebe a janela (empate: menor id).
@@ -2158,6 +2205,23 @@ namespace PangeaSkirmish
             _reactionAttacker = savedAttacker;
             // Acertou: corta SÓ a ação deste tick; o resto da fila segue.
             if (_lastCounterHit && !provoker.IsDead) provoker.counterInterrupted = true;
+        }
+
+        /// <summary>
+        /// Quem pode dar o golpe de oportunidade em <paramref name="provoker"/> parado em <paramref name="at"/>:
+        /// inimigo vivo, com arma corpo a corpo, reação e Stamina, e alcance até ele (2026-11-13).
+        /// </summary>
+        private List<Unit> CounterCandidates(Unit provoker, Vector2Int at, Unit exclude)
+        {
+            var cands = new List<Unit>();
+            foreach (var e in _units)
+            {
+                if (e == provoker || e == exclude || e.IsDead || !e.IsHostileTo(provoker) || !e.CanReact(ReactionKind.CounterAttack)) continue;
+                if (!CanCounterWith(e)) continue;
+                if (GridManager.FootprintGap(at, provoker.stats.Footprint, e.anchor, e.stats.Footprint) > e.EffectiveAttackRange) continue;
+                cands.Add(e);
+            }
+            return cands;
         }
 
         /// <summary>Contra-atacar só com arma corpo a corpo (alcance da arma ≤ counterMaxRange).</summary>
@@ -3039,6 +3103,15 @@ namespace PangeaSkirmish
                 nm.SceneManager.LoadScene("Battle", UnityEngine.SceneManagement.LoadSceneMode.Single);
             else
                 UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+        }
+
+        /// <summary>"Sair" no meio da partida (2026-12-01): com feedback, a tela abre e a saída vem quando ela fecha.</summary>
+        public void LeaveEarly(bool feedback)
+        {
+            Debug.Log($"[RoundManager] saída antecipada na rodada {_round} (feedback={feedback})");
+            if (!feedback) { LeaveToMenu(); return; }
+            string result = $"Saiu no meio da partida (rodada {_round}" + (GameModes.IsCoop ? $", camada {Layer})" : ")");
+            FeedbackScreen.Open(result, LeaveToMenu);
         }
 
         /// <summary>Sai da sala direito (encerra a rede) e volta ao menu.</summary>

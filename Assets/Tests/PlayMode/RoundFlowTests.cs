@@ -98,4 +98,23 @@ public class RoundFlowTests
         yield return _b.Step();
         Assert.AreEqual(dest, u.anchor, "a andada planejada depois da ação antiga aconteceu");
     }
+
+    /// <summary>2026-12-01 (Marcus): o golpe de oportunidade não gasta a Fúria e o Bloquear que segura tudo zera o dano.</summary>
+    [UnityTest]
+    public IEnumerator OpportunityStrike_KeepsFury_AndFullBlockIsZero()
+    {
+        var archer = _b.Add("Arqueiro", Team.Player, new Vector2Int(4, 4), "LongBow", 0);
+        var beast = _b.Add("Fera", Team.Enemy, new Vector2Int(4 + archer.stats.Footprint, 4), "Claws", 1);
+        yield return null;
+        beast.furyReady = 1f;
+        for (int i = 0; i < 8; i++)
+        {
+            int hp = archer.currentHP;
+            archer.blockFlat = 999;
+            AttackResolver.ResolveOpportunityStrike(beast, archer, _b.Units);
+            Assert.AreEqual(hp, archer.currentHP, "bloqueio que segura tudo: 0 de dano (sem o dano mínimo)");
+            Assert.IsFalse(AttackResolver.Last.AnyHit, "sem dano não conta como acerto (não atrasa o tiro)");
+        }
+        Assert.AreEqual(1f, beast.furyReady, "a Fúria fica para o ataque planejado");
+    }
 }

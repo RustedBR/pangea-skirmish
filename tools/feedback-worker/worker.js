@@ -6,7 +6,7 @@
 // KV opcional FEEDBACK_RL: limite de envios por IP.
 
 const MAX_BODY = 200_000;      // bytes aceitos do jogo
-const MAX_LOG = 60_000;        // caracteres do GameLog que entram na issue
+const MAX_ISSUE = 64_000;      // o GitHub recusa corpo de issue acima de 65 536 caracteres
 const PER_IP_PER_HOUR = 5;
 
 const CORS = {
@@ -40,7 +40,6 @@ export default {
     const r = fb.ratings || {};
     const clean = (s, n) => String(s ?? "").replace(/@/g, "@​").slice(0, n); // sem @menções
     const comment = clean(fb.comment, 4000);
-    const log = clean(fb.gameLog, MAX_LOG);
     const build = JSON.stringify(fb.build ?? null, null, 2).slice(0, 20_000);
     const firstLine = comment.split("\n")[0].slice(0, 60) || "sem comentário";
 
@@ -56,8 +55,18 @@ export default {
       "",
       "<details><summary>Build do personagem</summary>\n\n```json\n" + build + "\n```\n</details>",
       "",
-      "<details><summary>GameLog</summary>\n\n```\n" + (log || "(sem log)") + "\n```\n</details>",
     ].join("\n");
+    // O log vai por último e fica com o espaço que sobrar: cabeçalho + o FIM da partida (o que mais importa).
+    const room = MAX_ISSUE - body.length - 120;
+    let log = String(fb.gameLog ?? "").replace(/@/g, "@\u200b");
+    if (log.length > room) {
+      const cut = log.indexOf("========================================");
+      const head = cut > 0 ? log.slice(0, Math.min(cut + 41, 600)) : "";
+      let tail = log.slice(log.length - Math.max(0, room - head.length - 40));
+      const nl = tail.indexOf("\n"); if (nl >= 0 && nl < 400) tail = tail.slice(nl + 1);
+      log = head + "… (início cortado) …\n" + tail;
+    }
+    const fullBody = body + "\n\n<details><summary>GameLog</summary>\n\n```\n" + (log || "(sem log)") + "\n```\n</details>";
 
     const gh = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/issues`, {
       method: "POST",
@@ -67,7 +76,7 @@ export default {
         "User-Agent": "pangea-feedback-worker",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ title: `[feedback] ${firstLine}`, body, labels: ["feedback", "balanceamento"] }),
+      body: JSON.stringify({ title: `[feedback] ${firstLine}`, body: fullBody, labels: ["feedback", "balanceamento"] }),
     });
     if (!gh.ok) return reply(502, { ok: false, error: `github ${gh.status}` });
     const issue = await gh.json();
