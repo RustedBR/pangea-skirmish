@@ -476,11 +476,23 @@
 .bh-sr-actions { flex-direction: row; margin-top: 6px; }
 .bh-sr-act { height: 32px; font-size: 13px; margin: 0 6px; padding: 0 16px; }
 .bh-sr-cast { background-color: rgb(242, 181, 68); color: rgb(22, 24, 28); -unity-font-style: bold; }
-.bh-sr-boost { min-height: 12%; margin: 2px 0; padding: 4px 8px; border-radius: 6px; -unity-text-align: middle-left; background-color: rgb(31, 34, 39); border-width: 1px; border-color: rgb(58, 63, 71); color: rgb(237, 230, 214); }
-.bh-sr-boost:hover { background-color: rgb(48, 52, 58); }
-.bh-sr-boost-text { color: rgb(237, 230, 214); }
-.bh-sr-boost-text { font-size: 12px; white-space: normal; -unity-text-align: middle-left; }
+/* Incrementos com nível (2026-12-01, mockup aprovado) */
+.bh-sr-boost { flex-direction: row; align-items: center; min-height: 32px; margin: 2px 0; padding: 4px 6px; border-radius: 6px; background-color: rgb(31, 34, 39); border-width: 1px; border-color: rgb(58, 63, 71); }
 .bh-sr-boost--on { background-color: rgb(42, 51, 36); border-color: rgb(242, 181, 68); }
+.bh-sr-boost-icon { width: 22px; height: 22px; flex-shrink: 0; margin-right: 6px; -unity-background-scale-mode: scale-to-fit; }
+.bh-sr-boost-txt { flex-grow: 1; flex-shrink: 1; width: 0; }
+.bh-sr-boost-name { font-size: 12px; -unity-font-style: bold; color: rgb(237, 230, 214); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bh-sr-boost-desc { font-size: 10px; color: rgb(154, 147, 132); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bh-sr-boost-empty { font-size: 12px; color: rgb(154, 147, 132); white-space: normal; padding: 8px; }
+.bh-sr-pips { flex-direction: row; flex-shrink: 0; margin: 0 4px; }
+.bh-sr-pip { width: 6px; height: 14px; margin-left: 2px; border-radius: 1px; background-color: rgb(58, 63, 71); }
+.bh-sr-pip--on { background-color: rgb(242, 181, 68); }
+.bh-sr-pip--combo.bh-sr-pip--on { background-color: rgb(255, 138, 80); }
+.bh-sr-boost-cost { width: 32px; flex-shrink: 0; font-size: 11px; color: rgb(232, 194, 90); -unity-text-align: middle-right; margin-right: 4px; }
+.bh-sr-lv { width: 24px; height: 24px; flex-shrink: 0; margin: 0 0 0 2px; padding: 0; font-size: 14px; border-radius: 4px; background-color: rgb(30, 37, 34); border-width: 1px; border-color: rgb(46, 56, 51); color: rgb(237, 230, 214); -unity-text-align: middle-center; }
+.bh-sr-lv:hover { background-color: rgb(242, 181, 68); color: rgb(22, 24, 28); }
+.bh-mobile .bh-sr-lv { width: 36px; height: 36px; font-size: 18px; }
+.bh-mobile .bh-sr-boost { min-height: 44px; }
 .bh-sr-res { margin-top: auto; font-size: 14px; -unity-font-style: bold; -unity-text-align: middle-right; padding: 6px 10px; background-color: rgb(31, 34, 39); border-radius: 8px; }
 .bh-mobile .bh-sr { left: 2%; width: 96%; height: 80%; bottom: 6%; }
 

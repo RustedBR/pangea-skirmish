@@ -1,0 +1,12 @@
+name = "pangea-feedback"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+GITHUB_REPO = "RustedBR/pangea-skirmish"
+
+# Opcional: limite de envios por IP. Crie com `npx wrangler kv namespace create FEEDBACK_RL`
+# e cole o id aqui.
+# [[kv_namespaces]]
+# binding = "FEEDBACK_RL"
+# id = "COLE_O_ID"

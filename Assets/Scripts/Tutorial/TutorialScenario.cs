@@ -597,14 +597,14 @@ namespace PangeaSkirmish
 
             float incBase = 0, incBoosted = 0;
             var increment = new TutorialLesson("increment", 6, "Incremento: Potência", "Incremento de magia",
-                "Incrementos melhoram a magia por mais Mana. Potência aumenta o dano ×1.5 (e +1 tick). Veja o valor subir.",
+                "Incrementos melhoram a magia por mais Mana (nas Físicas, por Stamina). Potência aumenta o dano ×1.5 (e +1 tick). Veja o valor subir.",
                 "Incremento Potência aumenta o valor.");
             increment.kind = TutorialLessonKind.Info;
             increment.setup = () =>
             {
                 var b = SpellCatalog.Get("Ember");
                 incBase = b != null ? b.baseAmount : 0;
-                var boosted = SpellBoosts.Apply(b, (int)SpellBoost.Power);
+                var boosted = SpellBoosts.Apply(b, SpellBoosts.WithLevel(0, SpellBoost.Power, 1));
                 incBoosted = boosted != null ? boosted.baseAmount : 0;
             };
             increment.gate = () => incBoosted > incBase;

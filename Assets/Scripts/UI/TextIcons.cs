@@ -14,7 +14,7 @@ namespace PangeaSkirmish
     public class TextIcons : MonoBehaviour
     {
         public const string BoostPower = "\uE010", BoostEffect = "\uE011", BoostRange = "\uE012", BoostArea = "\uE013",
-                            BoostQuick = "\uE014", BoxOn = "\uE020", BoxOff = "\uE021",
+                            BoostQuick = "\uE014", BoostShare = "\uE015", BoostEcho = "\uE016", BoostImpact = "\uE017", BoostPierce = "\uE018", BoxOn = "\uE020", BoxOff = "\uE021",
                             TagSoaked = "\uE030", TagStone = "\uE031", TagHp = "\uE032";
 
         public static readonly (string sym, string icon)[] Map =
@@ -27,7 +27,7 @@ namespace PangeaSkirmish
             ("👁","eye"), ("💥","boom"), ("💨","wind"), ("→","arrow_r"), ("←","arrow_l"), ("−","minus"), ("≥","geq"), ("✓","check"), ("↷","round_next"), ("☀","sun"), ("◐","dusk"), ("☾","moon"), ("➜","arrow_r"), ("⬢","star"),   // ↷: no WebGL a fonte não tem o glifo
             // Incrementos de magia e caixa de marcar (2026-11-15): área de uso privado do Unicode, só a UI escreve.
             (BoostPower,"boost_power"), (BoostEffect,"boost_effect"), (BoostRange,"boost_range"), (BoostArea,"boost_area"),
-            (BoostQuick,"boost_quick"), (BoxOn,"box_on"), (BoxOff,"box_off"),
+            (BoostQuick,"boost_quick"), (BoostShare,"boost_share"), (BoostEcho,"boost_echo"), (BoostImpact,"boost_impact"), (BoostPierce,"boost_pierce"), (BoxOn,"box_on"), (BoxOff,"box_off"),
             // Etiquetas do efeito no menu de magias (2026-11-29).
             (TagSoaked,"soaked"), (TagStone,"stone"), (TagHp,"hp"),
         };
@@ -64,6 +64,7 @@ namespace PangeaSkirmish
         private readonly List<TextElement> _buf = new List<TextElement>();
         private Dictionary<TextElement, string> _seen = new Dictionary<TextElement, string>();
         private Dictionary<TextElement, string> _seenNext = new Dictionary<TextElement, string>();
+        private readonly HashSet<TextElement> _fitted = new HashSet<TextElement>();
 
         /// <summary>Garante o componente em todos os UIDocument da cena.</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -98,9 +99,16 @@ namespace PangeaSkirmish
                 if (_seen.TryGetValue(t, out var last) && ReferenceEquals(last, s)) { _seenNext[t] = s; continue; }
                 string r = Apply(s);
                 if (!ReferenceEquals(r, s)) { t.enableRichText = true; t.text = r; }
+                // 2026-12-01: texto de botão (ou dentro de botão) encolhe para não vazar.
+                if (t is Button || t.GetFirstAncestorOfType<Button>() != null)
+                {
+                    if (_fitted.Add(t)) UI.UIHelper.AutoFitInButton(t);
+                    else UI.UIHelper.RefitSoon(t);
+                }
                 _seenNext[t] = t.text;
             }
-            (_seen, _seenNext) = (_seenNext, _seen);   // só guarda quem ainda existe
+            (_seen, _seenNext) = (_seenNext, _seen);
+            if (_fitted.Count > 2048) _fitted.RemoveWhere(e => e.panel == null);   // só guarda quem ainda existe
         }
     }
 }
