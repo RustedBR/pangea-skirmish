@@ -1055,6 +1055,17 @@ namespace PangeaSkirmish
                      (ups > 0 ? $" — <b>subiu para o nível {p.level}!</b> +{ups * PlayerProfile.PointsPerLevel} pontos para distribuir no perfil" : ""));
         }
 
+        /// <summary>Vitória na descida (2026-12-01): o equipamento e a mochila do meu personagem voltam para o perfil.</summary>
+        private void KeepLoadout()
+        {
+            var u = LocalPlayerUnit(); var p = PlayerProfile.Selected;
+            if (u == null || p == null || u.IsDead) return;
+            p.weaponId = u.weaponId; p.offhandId = u.offhandId; p.headId = u.headId; p.torsoId = u.torsoId; p.legsId = u.legsId;
+            p.backpack = new System.Collections.Generic.List<string>(u.backpack);
+            PlayerProfile.Save();
+            _hud.Log($"<color=#8f5a0c>★</color> {p.presetName} guardou o equipamento e a mochila ({u.backpack.Count}/{Unit.BackpackSize}).");
+        }
+
         /// <summary>Uma carta foi aplicada (aqui ou em outra máquina): avisa no histórico e atualiza a ficha.</summary>
         public void OnCardApplied(Unit u, string what)
         {
@@ -1370,6 +1381,7 @@ namespace PangeaSkirmish
         public void EndDescent(int layersCleared)
         {
             _awaitingDescent = false;
+            KeepLoadout();
             _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
             _hud.HideReactionMenu();
             GameOver($"Vitória! O grupo recuou depois de vencer {layersCleared} camada{(layersCleared > 1 ? "s" : "")}.");

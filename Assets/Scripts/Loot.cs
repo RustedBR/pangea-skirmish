@@ -226,6 +226,90 @@ namespace PangeaSkirmish
             return true;
         }
 
+        // ── Mochila do personagem salvo (2026-12-01): as mesmas regras, fora da batalha (tela de edição) ──
+        public static string Slot(CharacterPreset p, ItemSlot s) => (s switch
+        {
+            ItemSlot.Head => p.headId, ItemSlot.Torso => p.torsoId, ItemSlot.Legs => p.legsId,
+            ItemSlot.RightHand => p.weaponId, _ => p.offhandId,
+        }) ?? "";
+
+        private static void SetSlot(CharacterPreset p, ItemSlot s, string id)
+        {
+            switch (s)
+            {
+                case ItemSlot.Head: p.headId = id; break;
+                case ItemSlot.Torso: p.torsoId = id; break;
+                case ItemSlot.Legs: p.legsId = id; break;
+                case ItemSlot.RightHand: p.weaponId = id; break;
+                default: p.offhandId = id; break;
+            }
+        }
+
+        /// <summary>Slot que o item da mochila ocupa (armas sempre na mão direita). Null = não é equipamento.</summary>
+        public static ItemSlot? TargetSlot(string id)
+        {
+            if (BagWeapon(id) != null) return ItemSlot.RightHand;
+            var it = ItemCatalog.Get(id);
+            return it != null ? it.slot : (ItemSlot?)null;
+        }
+
+        /// <summary>O que sai do corpo se equipar este item: o do slot e, por causa das 2 mãos, o da outra mão.</summary>
+        public static List<string> WouldUnequip(CharacterPreset p, string id)
+        {
+            var l = new List<string>();
+            var slot = TargetSlot(id);
+            if (p == null || slot == null) return l;
+            string cur = Slot(p, slot.Value);
+            if (!string.IsNullOrEmpty(cur)) l.Add(cur);
+            if (slot == ItemSlot.RightHand && Equipment.IsTwoHanded(id) && !string.IsNullOrEmpty(p.offhandId)) l.Add(p.offhandId);
+            if (slot == ItemSlot.LeftHand && Equipment.IsTwoHanded(p.weaponId)) l.Add(p.weaponId);
+            return l;
+        }
+
+        public static bool CanEquip(CharacterPreset p, int index, out string why)
+        {
+            why = "";
+            if (p?.backpack == null || index < 0 || index >= p.backpack.Count) { why = "item sumiu"; return false; }
+            string id = p.backpack[index];
+            if (TargetSlot(id) == null) { why = IsPotion(id) ? "poção: só se usa em batalha" : "não é equipamento"; return false; }
+            // A mão direita nunca fica vazia: arma de 2 mãos trocada por escudo precisa de outra arma.
+            if (TargetSlot(id) == ItemSlot.LeftHand && Equipment.IsTwoHanded(p.weaponId)) { why = "a arma atual usa as 2 mãos: equipe antes uma arma de 1 mão"; return false; }
+            int after = p.backpack.Count - 1 + WouldUnequip(p, id).Count;
+            if (after > Unit.BackpackSize) { why = "mochila cheia"; return false; }
+            return true;
+        }
+
+        /// <summary>Equipa o item da mochila; o que sai do corpo volta para a mochila (no mesmo lugar, se der).</summary>
+        public static bool Equip(CharacterPreset p, int index, out string why)
+        {
+            if (!CanEquip(p, index, out why)) return false;
+            string id = p.backpack[index];
+            var slot = TargetSlot(id).Value;
+            var outIds = WouldUnequip(p, id);
+            p.backpack.RemoveAt(index);
+            SetSlot(p, slot, id);
+            if (slot == ItemSlot.RightHand && Equipment.IsTwoHanded(id)) p.offhandId = "";
+            for (int i = 0; i < outIds.Count; i++)
+            {
+                if (i == 0) p.backpack.Insert(Mathf.Min(index, p.backpack.Count), outIds[i]); else p.backpack.Add(outIds[i]);
+            }
+            return true;
+        }
+
+        /// <summary>Guarda o item do slot na mochila. A mão direita não esvazia (a batalha daria um Machado no lugar).</summary>
+        public static bool Unequip(CharacterPreset p, ItemSlot s, out string why)
+        {
+            why = "";
+            string cur = Slot(p, s);
+            if (string.IsNullOrEmpty(cur)) { why = "slot vazio"; return false; }
+            if (s == ItemSlot.RightHand) { why = "a mão direita precisa de uma arma: troque por outra da mochila"; return false; }
+            if (p.backpack == null) p.backpack = new List<string>();
+            if (p.backpack.Count >= Unit.BackpackSize) { why = "mochila cheia"; return false; }
+            SetSlot(p, s, "");
+            p.backpack.Add(cur);
+            return true;
+        }
+
         /// <summary>Tira do corpo para a mochila (precisa de espaço).</summary>
         public static bool Unequip(Unit u, ItemSlot s)
         {

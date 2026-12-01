@@ -50,7 +50,7 @@ namespace PangeaSkirmish.UI
                 _nameInput.RegisterValueChangedCallback(e => { PlayerProfile.SetName(e.newValue); RefreshState(); });
             }
             if (_newBtn != null) _newBtn.clicked += () => OpenEditor(-1);
-            if (_editBtn != null) _editBtn.clicked += () => OpenEditor(PlayerProfile.Data.selected);
+            if (_editBtn != null) _editBtn.clicked += () => OpenEdit(PlayerProfile.Data.selected);
             if (_deleteBtn != null) _deleteBtn.clicked += () => { PlayerProfile.Remove(PlayerProfile.Data.selected); Rebuild(); };
             r.Q<Button>("btn-back").clicked += () => OnBack?.Invoke();
             if (_continueBtn != null) _continueBtn.clicked += () => { if (PlayerProfile.IsReady) OnContinue?.Invoke(); };
@@ -61,6 +61,7 @@ namespace PangeaSkirmish.UI
         {
             if (_preview3D != null) Destroy(_preview3D.gameObject);
             if (_editor != null) Destroy(_editor.gameObject);
+            if (_edit != null) Destroy(_edit.gameObject);
         }
 
         /// <summary>Mostra a tela; <paramref name="notice"/> explica por que ela abriu (ex.: falta personagem).</summary>
@@ -195,6 +196,24 @@ namespace PangeaSkirmish.UI
             };
             _editor.OnCancelled = CloseEditor;
             return _editor;
+        }
+
+        private CharacterEditScreen _edit;
+
+        /// <summary>Edição de um personagem salvo (2026-12-01): pontos novos, equipamento e mochila.</summary>
+        public CharacterEditScreen OpenEdit(int index)
+        {
+            if (_edit != null || index < 0 || index >= PlayerProfile.Count) return _edit;
+            Hide();
+            _edit = CharacterEditScreen.Open(index);
+            _edit.OnClosed = () => { _edit = null; Show(""); };
+            _edit.OnFullEditor = () =>
+            {
+                var e = _edit; _edit = null;
+                if (e != null) { e.OnClosed = null; Destroy(e.gameObject); }
+                OpenEditor(index);
+            };
+            return _edit;
         }
 
         private void CloseEditor()
