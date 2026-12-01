@@ -413,6 +413,11 @@ namespace PangeaSkirmish
         /// <summary>Escala do modelo em mundo (para dimensionar efeitos).</summary>
         public float ModelScale => _scale;
 
+        /// <summary>Onde o modelo está de verdade em mundo (para a auditoria 3D, VisualAudit).</summary>
+        public Vector3 RootWorld => _root != null ? _root.position : transform.position;
+        /// <summary>O modelo está no meio de um Salto?</summary>
+        public bool IsLeaping => _leapT >= 0f;
+
         /// <summary>Para onde o modelo olha, em mundo (palco de animação: posiciona alvo e câmeras).</summary>
         public Vector3 Forward => _root != null ? _root.forward : Vector3.forward;
 

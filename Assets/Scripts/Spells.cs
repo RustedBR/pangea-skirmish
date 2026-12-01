@@ -176,7 +176,7 @@ namespace PangeaSkirmish
 
             // ---- Elemental pares (GDD-019 §3.2): Mana ----
             E("Explosion",  "Explosão",            new[]{ SpellElement.Fire,  SpellElement.Air }, 1, 1, 1, 1, SpellEffect.Damage, 1, 1f, push: 1,
-              desc: "Área {area}: ~{amount} de dano de Fogo em quem estiver inteiro dentro (menos em quem só a ponta pegar). Empurra {push} tile para fora do centro."),
+              desc: "Área {area}: ~{amount} de dano de Fogo, proporcional a quanto da área cai no corpo (a área toda dentro de uma unidade grande dá o dano cheio; só a ponta dá menos). Empurra {push} tile para fora do centro."),
             E("Balm",       "Bálsamo",             new[]{ SpellElement.Water, SpellElement.Earth }, 1, 1, 1, 1, SpellEffect.Heal, 1, 1f,
               desc: "Área {area}: cura ~{amount} de vida dos aliados e tira Queimando e Encharcado. É a única área que toca aliados."),
             E("Steam",      "Vapor",               new[]{ SpellElement.Fire,  SpellElement.Water }, 1, 1, 1, 1, SpellEffect.ZoneSteam, dur: 1,

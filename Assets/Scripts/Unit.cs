@@ -1166,9 +1166,43 @@ namespace PangeaSkirmish
         {
             if (_barsRoot != null) UpdateBars();
             if (IsDead) { if (_moveMarks.Count > 0) ClearBodyPaint(); }
+            else if (_leapGroundOn && _grid != null)
+            {
+                // 2026-12-01 (feedback #71: "as feras teleportam em vez de acompanhar o chãozinho"): durante o Salto
+                // o chão pintado viaja junto com o modelo, na mesma curva, em vez de aparecer já no pouso.
+                _leapGroundT += Time.deltaTime;
+                float k = Mathf.Clamp01(_leapGroundT / Mathf.Max(0.01f, _leapGroundDur));
+                k = k * k * (3f - 2f * k);   // a mesma suavização do modelo (UnitModel3D.Ease)
+                var cell = new Vector2Int(Mathf.RoundToInt(Mathf.Lerp(_leapGroundFrom.x, anchor.x, k)), Mathf.RoundToInt(Mathf.Lerp(_leapGroundFrom.y, anchor.y, k)));
+                PaintBody(cell, stats.Footprint);
+                if (_leapGroundT >= _leapGroundDur) _leapGroundOn = false;
+            }
             else if (!_bodyMoving && _grid != null) PaintBody(anchor, stats.Footprint);   // parado: corpo no anchor
             BobMarker(_activeMarker);
             BobMarker(_targetMarker);
+        }
+
+        private bool _leapGroundOn; private float _leapGroundT, _leapGroundDur; private Vector2Int _leapGroundFrom;
+
+        /// <summary>Centro do chão pintado (null se não há), para a auditoria 3D.</summary>
+        public Vector3? PaintWorldCenter
+        {
+            get
+            {
+                Vector3 sum = Vector3.zero; int n = 0;
+                foreach (var o in _moveMarks) if (o != null) { sum += o.transform.position; n++; }
+                return n > 0 ? sum / n : (Vector3?)null;
+            }
+        }
+
+        /// <summary>Andando, saltando ou empurrado: o corpo está em trânsito e é normal ele não estar no anchor.</summary>
+        public bool IsVisualAnimating => _bodyMoving || _leapGroundOn || (_model != null && _model.IsLeaping);
+
+        /// <summary>Salto: o chão pintado sai de <paramref name="fromCell"/> e chega ao anchor em <paramref name="duration"/> s.</summary>
+        public void BeginLeapGround(Vector2Int fromCell, float duration)
+        {
+            if (IsDead || fromCell == anchor) return;
+            _leapGroundFrom = fromCell; _leapGroundT = 0f; _leapGroundDur = Mathf.Max(0.15f, duration); _leapGroundOn = true;
         }
 
         private void OnDestroy() { UnitRegistry.Untrack(this); ClearBodyPaint(); }
