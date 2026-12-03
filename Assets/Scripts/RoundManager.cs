@@ -932,6 +932,11 @@ namespace PangeaSkirmish
                         yield return ResolveAttackSlot(ready);
                     }
                 }
+                // A andada seguinte que o corpo esperava não veio (reação, golpe de oportunidade, atraso, morte):
+                // sai da pose de caminhada agora, não daqui a 0,7 s.
+                foreach (var hu in _units)
+                    if (hu.HoldingWalkPose && !(hu.queue.Count > 0 && hu.queue[0].Type == ActionType.Move && hu.queue[0].Remaining <= 1))
+                        hu.ReleaseWalkPose();
                 LogTimeline();
                 // Fluxo contínuo (2026-11-29): sem janela de Golpe Poderoso/Mirar entre ticks (só no planejamento).
                 // Tick de duração fixa: se tudo acabou antes, completa o tempo; animações longas seguem no próximo.
@@ -939,7 +944,10 @@ namespace PangeaSkirmish
 
                 if (!CheckAnyFactionAlive()) break;
 
-                if (anyAction)
+                // Só andou (sem golpe, magia nem reação): não há o que "respirar" — o corpo segue direto para o
+                // próximo tick de andada em vez de parar 0,1 s entre eles.
+                bool onlyWalked = attacksThisSlot.Count == 0 && spellsThisSlot.Count == 0 && _provokedThisTick.Count == 0;
+                if (anyAction && !onlyWalked)
                     yield return new WaitForSeconds(slotPause);
             }
 
@@ -1808,15 +1816,42 @@ namespace PangeaSkirmish
             }
             walkers.AddRange(pushedWalkers);
             walkers.Sort((a, b) => UnitRegistry.GetId(a.U).CompareTo(UnitRegistry.GetId(b.U)));
-            yield return WalkClock.Run(walkers, walkDur, BorderStrike);
-
-            // Andou dentro do alcance sem sair dele: o golpe sai no fim, ainda no alcance (GDD-020 §8).
+            // Andada em sequência (2026-12-03: "anda-para-anda-para"): o corpo não acelera nem freia entre ticks seguidos.
             foreach (var w in walkers)
             {
-                if (w.Pushed || w.Stopped || !w.MovedInside || w.U.IsDead) continue;
-                yield return Provoke(w.U, "andou no alcance", null, null, w.StartReach);
+                if (w.Pushed) continue;
+                w.ChainedIn = w.U.lastWalkTick == _globalTick - 1;
+                // Só liga à andada seguinte se NADA pode cortá-la: reação, golpe de oportunidade, esquiva ou um
+                // empurrão mudam a fila dele no meio do tick, e o corpo acabaria a andada em velocidade cheia e
+                // pararia seco. Com algum inimigo capaz de golpeá-lo na partida ou no destino, freia como antes.
+                w.ChainedOut = w.U.queue.Count > 0 && w.U.queue[0].Type == ActionType.Move && w.U.queue[0].Remaining <= 1
+                               && CounterCandidates(w.U, w.From, null).Count == 0 && CounterCandidates(w.U, w.Dest, null).Count == 0;
             }
+            // Golpe de oportunidade (2026-12-03, Marcus): vale em qualquer ponto entre o alcance mínimo e a borda.
+            //  • andada que fica TODA dentro do alcance de alguém: o golpe aparece na hora, com o corpo ainda parado;
+            //  • andada que SAI do alcance: o golpe aparece na borda (BorderStrike, durante a andada);
+            //  • andada que começa fora do alcance (aproximação): não provoca.
             var stoppedAtBorder = new HashSet<Unit>();
+            foreach (var w in walkers.ToArray())
+            {
+                var su = w.U;
+                if (w.Pushed || su == null || su.IsDead || su.provokeImmuneTick == _globalTick || _provokedThisTick.Contains(su)) continue;
+                var staying = CounterCandidates(su, su.anchor, null).FindAll(e => PathStaysInReach(w, e));
+                if (staying.Count == 0) continue;
+                yield return Provoke(su, "agiu no alcance", null, null, staying);
+                if (su.IsDead || !su.counterInterrupted) continue;
+                su.counterInterrupted = false;
+                int dly = Mathf.Max(1, TickRules.Duration(su, ActionType.Move, w.Incr));
+                su.DelayAction(new QueuedAction { Type = ActionType.Move, Dest = w.Dest, IsBonus = w.Incr, Duration = dly, Elapsed = dly - 1 }, _globalTick);
+                su.provokeImmuneTick = _globalTick + 1;
+                _hud.LogAction($"<color=#8f5a0c>↷</color> {su.unitName}: a andada atrasou 1 tick pelo golpe de oportunidade", su);
+                BattleFeedback.Status(su, "Atrasado", new Color(1f, 0.70f, 0.35f));
+                w.Stopped = true; stoppedAtBorder.Add(su);
+            }
+            walkers.RemoveAll(w => w.Stopped || w.U == null || w.U.IsDead);
+            yield return WalkClock.Run(walkers, walkDur, BorderStrike);
+            foreach (var w in walkers) if (!w.Pushed && w.U != null) w.U.lastWalkTick = w.Unbraked ? _globalTick : int.MinValue;
+
             foreach (var w in walkers) if (w.Stopped) stoppedAtBorder.Add(w.U);
 
             // Tile effects: unidades atravessaram tiles (fogo, orbe, vento)
@@ -2434,19 +2469,25 @@ namespace PangeaSkirmish
         /// ainda na última célula dentro dele — o relógio da andada para durante a reação. Acertou: ela para ali e
         /// o resto da andada vai para o tick seguinte (não provoca de novo nele). Quem só se aproxima não provoca.
         /// </summary>
+        /// <summary>A andada inteira (partida e todas as células) fica dentro do alcance de <paramref name="e"/>.</summary>
+        private bool PathStaysInReach(Walker w, Unit e)
+        {
+            int fp = w.U.stats.Footprint, reach = e.EffectiveAttackRange;
+            if (GridManager.FootprintGap(w.From, fp, e.anchor, e.stats.Footprint) > reach) return false;
+            foreach (var c in w.Cells)
+                if (GridManager.FootprintGap(c, fp, e.anchor, e.stats.Footprint) > reach) return false;
+            return true;
+        }
+
         private IEnumerator BorderStrike(Walker w, Vector2Int next)
         {
             if (w.Pushed) yield break;
             var u = w.U;
             if (u == null || u.IsDead || u.provokeImmuneTick == _globalTick || _provokedThisTick.Contains(u)) yield break;
             var here = CounterCandidates(u, u.anchor, null);
-            if (w.Done == 0) w.StartReach = new List<Unit>(here);   // quem já o alcançava na partida
             if (here.Count == 0) yield break;
             int fp = u.stats.Footprint;
             var leaving = here.FindAll(e => GridManager.FootprintGap(next, fp, e.anchor, e.stats.Footprint) > e.EffectiveAttackRange);
-            // "Andar dentro do alcance" só conta contra quem já o alcançava na partida: chegar perto de fora e
-            // continuar até encostar não provoca (senão todo ataque corpo a corpo provocaria).
-            if (w.StartReach != null && here.Exists(e => !leaving.Contains(e) && w.StartReach.Contains(e))) w.MovedInside = true;
             if (leaving.Count == 0) yield break;
             u.SnapToAnchor();   // o golpe acerta o corpo onde a regra está (ele estava até meia célula à frente)
             yield return Provoke(u, "saiu do alcance", null, null, leaving);

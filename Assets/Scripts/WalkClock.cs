@@ -15,10 +15,13 @@ namespace PangeaSkirmish
         public bool AnchorOnly;          // Salto: o modelo voa sozinho; o relógio só anda o anchor e o chão
         public bool Pushed;              // empurrado: não provoca
         public bool Incr;                // a andada era o passo bônus
-        public bool MovedInside;         // deu um passo dentro do alcance de quem já o alcançava na partida
-        public List<Unit> StartReach;    // inimigos que o alcançavam quando a andada começou (gancho preenche)
+        public bool ChainedIn;           // já vinha andando no tick anterior: não acelera do zero
+        public bool ChainedOut;          // anda de novo no tick seguinte: não freia até parar
+        internal bool HoldPose;          // terminou sem frear (o relógio decidiu): segura a pose da caminhada
         internal int Token;
         internal bool Ended;
+        /// <summary>A andada terminou sem frear: a próxima (se vier) continua na mesma velocidade.</summary>
+        public bool Unbraked => HoldPose && !Stopped;
     }
 
     /// <summary>
@@ -61,6 +64,20 @@ namespace PangeaSkirmish
             return Vector3.Lerp(w.U.WorldOf(a), w.U.WorldOf(b), f - i);
         }
 
+        /// <summary>
+        /// Fração do caminho no instante <paramref name="k"/> (0..1 do tempo). Sem aceleração/frenagem nas pontas
+        /// que se ligam a outra andada: a velocidade passa de um tick para o outro sem parar (2026-12-03: "anda-para-
+        /// anda-para"). Ponta livre = suave (parte/chega devagar); ponta ligada = termina/começa na velocidade média.
+        /// </summary>
+        public static float Ease(float k, bool easeIn, bool easeOut)
+        {
+            k = Mathf.Clamp01(k);
+            if (easeIn && easeOut) return k * k * (3f - 2f * k);
+            if (easeIn) return k * k * (2f - k);                      // parte devagar, chega na velocidade média
+            if (easeOut) { float j = 1f - k; return 1f - j * j * (2f - j); }   // parte na velocidade média, chega devagar
+            return k;
+        }
+
         public static Walker Make(Unit u, Vector2Int from, Vector2Int dest) =>
             new Walker { U = u, From = from, Dest = dest, Cells = LineCells(from, dest) };
 
@@ -77,16 +94,26 @@ namespace PangeaSkirmish
 
             int M = 0;
             foreach (var w in ws) M = Mathf.Max(M, w.Cells.Count);
-            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly); }
+            // O relógio é um só (a ordem dos sub-passos é a mesma em toda máquina), então a curva também: só acelera
+            // do zero se NINGUÉM já vinha andando, e só freia se NINGUÉM anda de novo no tick seguinte.
+            // Só liga se TODOS os que andam (menos empurrados e Salto) estão ligados: quem não está não pode acabar
+            // a andada em velocidade cheia, e a mistura não vale o risco de um parar seco.
+            int cand = 0, inCount = 0, outCount = 0;
+            foreach (var w in ws) { if (w.AnchorOnly || w.Pushed) continue; cand++; if (w.ChainedIn) inCount++; if (w.ChainedOut) outCount++; }
+            bool easeIn = !(cand > 0 && inCount == cand), easeOut = !(cand > 0 && outCount == cand);
+            foreach (var w in ws) w.HoldPose = !easeOut && !w.AnchorOnly && !w.Pushed;
+            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn); }
             total = Mathf.Max(0.05f, total);
 
             float t = 0f;
             int step = 0;
-            while (step < M)
+            // Segue desenhando até o fim do TEMPO, mesmo depois do último sub-passo da regra: o último sub-passo
+            // dispara na metade da última célula, e parar aí deixava o corpo parado até o fim do tick.
+            while (step < M || t < total)
             {
                 t += Time.deltaTime;
                 float k = Mathf.Clamp01(t / total);
-                float q = k * k * (3f - 2f * k);   // suave no começo e no fim do caminho, contínuo no meio
+                float q = Ease(k, easeIn, easeOut);
                 foreach (var w in ws)
                     if (!w.Ended && !w.AnchorOnly && w.U.WalkToken == w.Token)
                         w.U.WalkPose(PoseOnPath(w, q));
@@ -116,15 +143,15 @@ namespace PangeaSkirmish
                         if (w.Stopped || w.U == null || w.U.IsDead)
                         {
                             // Parou na borda: o corpo (no máximo uma célula à frente) volta para o anchor.
-                            if (w.U != null) w.U.EndWalk(w.AnchorOnly);
+                            if (w.U != null) w.U.EndWalk(w.AnchorOnly, false);
                             w.Ended = true;
                         }
                     }
                 }
-                if (step < M) yield return null;
+                if (step < M || t < total) yield return null;
             }
             foreach (var w in ws)
-                if (!w.Ended && w.U != null) { w.U.EndWalk(w.AnchorOnly); w.Ended = true; }
+                if (!w.Ended && w.U != null) { w.U.EndWalk(w.AnchorOnly, w.HoldPose && !w.Stopped); w.Ended = true; }
         }
     }
 }
