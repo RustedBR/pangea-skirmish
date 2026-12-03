@@ -495,7 +495,10 @@ namespace PangeaSkirmish
             for (int n = 1; n <= 5; n++) { var ib = r.Q<Button>("btn-intent-" + n); if (ib != null) ib.style.display = DisplayStyle.None; }
             HookUiPointerDown();
             // Layout personalizável (Alt+arrastar move, puxador ◢ redimensiona): painéis fixos da HUD.
-            HudLayout.Register(_ticksBar, "battle.ticks");
+            // 2026-12-04 (Marcus: "a barra EXPANDIR para cima"): a barra de ticks NÃO é arrastável. Uma posição salva
+            // (Alt+arrastar) a prendia pelo topo, e aí ela crescia para baixo e saía da tela. Apaga a posição salva
+            // antiga e deixa a barra ancorada no canto inferior, crescendo para cima.
+            HudLayout.ResetAllSaved("battle.ticks");
             HudLayout.Register(_intentsPanel, "battle.intents");
             HudLayout.Register(_reactionMenu, "battle.choice");
             HudLayout.Register(_inspectPanel, "battle.inspect");   // ficha: segue a unidade até o jogador movê-la
@@ -1583,12 +1586,9 @@ namespace PangeaSkirmish
                 _pipsRow = new VisualElement { pickingMode = PickingMode.Ignore };
                 _pipsRow.style.flexDirection = FlexDirection.Row; _pipsRow.style.alignItems = Align.Center;
                 _headerRow.Add(_ticksRowsHeader); _headerRow.Add(_pipsRow);
-                // 2026-12-04 (feedback: "a barra cresce para cima e sai da tela" / "as feras ficam para baixo, fora da tela"):
-                // as linhas rolam dentro de uma área com altura máxima, e a barra nunca passa do topo da tela.
-                _ticksRows = new ScrollView(ScrollViewMode.Vertical) { name = "ticks-rows" };
-                _ticksRows.style.maxHeight = Length.Percent(30f);
-                _ticksRows.style.flexShrink = 1;
-                _ticksRows.style.minHeight = 0;
+                // 2026-12-04 (Marcus: "a melhor opção seria a barra EXPANDIR para cima"): a barra cresce para cima a partir
+                // do canto inferior, sem área com rolagem. Quem fica de fora da fila fora do planejamento já não ocupa linha.
+                _ticksRows = new VisualElement { name = "ticks-rows" };
                 _previewLine = new Label { pickingMode = PickingMode.Ignore };
                 _previewLine.style.fontSize = 11; _previewLine.style.color = new Color(0.73f, 0.69f, 0.61f);
                 _previewLine.style.marginTop = 4; _previewLine.style.whiteSpace = WhiteSpace.Normal;
