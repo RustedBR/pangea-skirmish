@@ -1168,6 +1168,8 @@ namespace PangeaSkirmish
         private void LateUpdate()
         {
             if (_barsRoot != null) UpdateBars();
+            // A andada seguinte não veio (foi cortada ou bloqueada): sai da pose de caminhada e volta ao idle.
+            if (_holdWalkUntil > 0f && !_bodyMoving && Time.time > _holdWalkUntil) { _holdWalkUntil = 0f; if (!IsDead) { ShowFrame("walking", 0); StartIdleAnim(); } }
             if (IsDead) { if (_moveMarks.Count > 0) ClearBodyPaint(); }
             // 2026-12-03: o anchor anda junto do corpo (WalkClock), inclusive no Salto — o chão pinta sempre nele.
             else if (_grid != null) PaintBody(anchor, stats.Footprint);
@@ -1676,17 +1678,30 @@ namespace PangeaSkirmish
         public Vector3 WorldOf(Vector2Int cell) => _grid != null ? _grid.AnchorToWorldCenter(cell, stats.Footprint) : transform.position;
 
         /// <summary>Começa a andar para <paramref name="dest"/>; devolve o token desta andada.</summary>
-        public int BeginWalk(Vector2Int dest, bool anchorOnly)
+        public int BeginWalk(Vector2Int dest, bool anchorOnly, bool chained = false)
         {
             int token = ++_moveToken;
             if (anchorOnly) return token;   // Salto: o modelo voa por conta própria
             StopIdleAnim();
             _bodyMoving = true;
+            _holdWalkUntil = 0f;
             SetDirectionFromDelta(WorldOf(dest) - WorldOf(anchor));
             ApplySorting();
-            _walkFrame = 0; _walkFrameT = 0f;
-            ShowFrame("walking", 0);
+            // Andada ligada à do tick anterior: a caminhada segue no mesmo passo, sem voltar ao primeiro quadro.
+            if (!chained) { _walkFrame = 0; _walkFrameT = 0f; ShowFrame("walking", 0); }
             return token;
+        }
+
+        /// <summary>Tick (da rodada) em que a unidade terminou a última andada; o seguinte liga a ela.</summary>
+        public int lastWalkTick = int.MinValue;
+        private float _holdWalkUntil;
+        /// <summary>O corpo acabou a andada em velocidade cheia e espera a seguinte (pose de caminhada segurada).</summary>
+        public bool HoldingWalkPose => _holdWalkUntil > 0f && !_bodyMoving;
+        /// <summary>A andada seguinte não veio: volta ao idle.</summary>
+        public void ReleaseWalkPose()
+        {
+            _holdWalkUntil = 0f; lastWalkTick = int.MinValue;
+            if (!IsDead && !_bodyMoving) { ShowFrame("walking", 0); StartIdleAnim(); }
         }
 
         /// <summary>Desenho no meio da andada (só visual).</summary>
@@ -1713,15 +1728,15 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Fim da andada (chegou ou parou na borda): o corpo assenta no anchor.</summary>
-        public void EndWalk(bool anchorOnly)
+        public void EndWalk(bool anchorOnly, bool holdPose = false)
         {
             plannedAnchor = anchor; plannedBonusAnchor = anchor;
             if (IsDead) { _bodyMoving = false; return; }
             if (!anchorOnly)
             {
                 SnapToAnchor();
-                ShowFrame("walking", 0);
-                StartIdleAnim();
+                if (holdPose) _holdWalkUntil = Time.time + 0.7f;   // anda de novo no tick seguinte: segura a pose da caminhada
+                else { ShowFrame("walking", 0); StartIdleAnim(); }
             }
             if (_grid != null) PaintBody(anchor, stats.Footprint, force: true);
             _bodyMoving = false;
