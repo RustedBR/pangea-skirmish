@@ -327,7 +327,7 @@ namespace PangeaSkirmish
             if (id.Contains("staff") || id.Contains("cajado") || id.Contains("wand")) model = "Staff";
             else if (id.Contains("bow") || id.Contains("arco") || id.Contains("sling")) model = "Bow";
             else if (!id.Contains("sword") && !id.Contains("axe") && !id.Contains("spear")
-                     && !id.Contains("dagger") && w.range >= 4) model = "Bow";
+                     && !id.Contains("dagger") && w.KindRange >= 4) model = "Bow";
 
             var go = World3D.Spawn(model, _armR);
             if (go == null) return;

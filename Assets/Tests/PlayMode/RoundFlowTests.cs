@@ -99,6 +99,41 @@ public class RoundFlowTests
         Assert.AreEqual(dest, u.anchor, "a andada planejada depois da ação antiga aconteceu");
     }
 
+    /// <summary>2026-12-02 (feedback #77: "eu já tinha me distanciado e mesmo assim ele me atacou"): quem começa a
+    /// andar no alcance leva o golpe com o corpo AINDA na célula de partida; o acerto empurra a andada 1 tick.</summary>
+    [UnityTest]
+    public IEnumerator WalkingInReach_StrikeLandsBeforeTheBodyLeaves_AndDelaysTheWalk()
+    {
+        var hero = _b.Add("Herói", Team.Player, new Vector2Int(4, 4), "IronSword", 0, agi: 0);
+        var beast = _b.Add("Fera", Team.Enemy, new Vector2Int(4 + hero.stats.Footprint, 4), "Claws", 1);
+        beast.stats.DEX = 100;   // acerta sempre (o teste é da ordem, não da sorte)
+        yield return null;
+        // O Battlefield simula rede sem sincronização, e aí ninguém reage: este teste roda no solo (a fera é IA).
+        // Sem Stamina o herói não abre a janela de Bloquear, que no solo esperaria o jogador.
+        RuntimeMultiplayerSession.IsMultiplayer = false;
+        hero.currentStamina = 0;
+        var start = hero.anchor;
+        var dest = start + new Vector2Int(0, 6);
+        Battlefield.Begin(hero); Battlefield.Begin(beast);
+        Battlefield.Move(hero, dest);
+
+        int hp = hero.currentHP;
+        Vector2Int? cellAtHit = null; Vector3 bodyAtHit = default;
+        IEnumerator Watch()
+        {
+            while (cellAtHit == null && hero != null) { if (hero.currentHP < hp) { cellAtHit = hero.anchor; bodyAtHit = hero.transform.position; } yield return null; }
+        }
+        _b.Round.StartCoroutine(Watch());
+        yield return _b.Step();
+
+        Assert.IsTrue(cellAtHit.HasValue, "a fera golpeou quem começou a andar no alcance dela");
+        Assert.AreEqual(start, cellAtHit.Value, "o golpe sai antes de a regra mover a unidade");
+        var startWorld = _b.Grid.AnchorToWorldCenter(start, hero.stats.Footprint);
+        Assert.Less(new Vector2(bodyAtHit.x - startWorld.x, bodyAtHit.z - startWorld.z).magnitude, 0.05f, "e antes de o corpo sair do lugar na tela");
+        // A andada sai no tick seguinte. (No fim do round o mapa pode expandir e deslocar o x; o y não muda.)
+        Assert.AreEqual(dest.y, hero.anchor.y, "a andada acontece depois (1 tick atrasada)");
+    }
+
     /// <summary>2026-12-01 (Marcus): o golpe de oportunidade não gasta a Fúria e o Bloquear que segura tudo zera o dano.</summary>
     [UnityTest]
     public IEnumerator OpportunityStrike_KeepsFury_AndFullBlockIsZero()
