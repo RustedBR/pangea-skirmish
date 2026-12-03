@@ -258,6 +258,41 @@ public class RoundFlowTests
         Assert.AreEqual(int.MinValue, hero.lastWalkTick, "não ficou marcada como andada ligada");
     }
 
+    /// <summary>2026-12-03 (Marcus: "se for dentro do alcance, o ataque aparece na hora"): uma andada que fica TODA
+    /// dentro do alcance de uma fera leva o golpe logo ao começar, com o corpo ainda parado, e o acerto atrasa a
+    /// andada 1 tick (ela termina depois).</summary>
+    [UnityTest]
+    public IEnumerator WalkingInsideReach_StrikeAppearsImmediately_BeforeTheBodyMoves()
+    {
+        var (hero, beast) = HeroNextToBeast(new Vector2Int(12, 4));
+        yield return null;
+        SoloNoBlock(hero);
+        var start = hero.anchor;
+        var dest = start + new Vector2Int(0, 4);
+        int fp = hero.stats.Footprint, reach = beast.EffectiveAttackRange;
+        foreach (var c in WalkClock.LineCells(start, dest))
+            Assume.That(GridManager.FootprintGap(c, fp, beast.anchor, beast.stats.Footprint), Is.LessThanOrEqualTo(reach), "o caminho fica todo dentro do alcance");
+        Battlefield.Begin(hero); Battlefield.Begin(beast);
+        Battlefield.Move(hero, dest);
+
+        int hp = hero.currentHP;
+        Vector2Int? cellAtHit = null; Vector3 bodyAtHit = default;
+        IEnumerator Watch()
+        {
+            while (cellAtHit == null && hero != null) { if (hero.currentHP < hp) { cellAtHit = hero.anchor; bodyAtHit = hero.transform.position; } yield return null; }
+        }
+        _b.Round.StartCoroutine(Watch());
+        var beastStart = beast.anchor;
+        yield return _b.Step();
+
+        Assert.IsTrue(cellAtHit.HasValue, "a fera golpeou quem andou dentro do alcance dela");
+        Assert.AreEqual(start, cellAtHit.Value, "o golpe aparece na hora: a unidade ainda está na célula de partida");
+        var w = _b.Grid.AnchorToWorldCenter(start, fp);
+        Assert.Less(new Vector2(bodyAtHit.x - w.x, bodyAtHit.z - w.z).magnitude, 0.05f, "…e o corpo também");
+        // (O mapa pode expandir no fim do round e deslocar tudo: compara relativo à fera, que não andou.)
+        Assert.AreEqual(dest - beastStart, hero.anchor - beast.anchor, "a andada atrasada termina no tick seguinte");
+    }
+
     /// <summary>Quem só se aproxima (começa fora do alcance) não provoca.</summary>
     [UnityTest]
     public IEnumerator Approaching_DoesNotProvoke()
