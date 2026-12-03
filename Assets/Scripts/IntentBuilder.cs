@@ -49,7 +49,7 @@ namespace PangeaSkirmish
             int walkReach = self.EffectiveMoveStep * Mathf.Max(1, self.remainingAP / moveTicks);
             int gap0 = Gap(self.plannedAnchor, fp, target);
             bool leapt = false;
-            if (gap0 > range + (small ? 0 : walkReach / 2))
+            if (gap0 > range + (small ? 0 : walkReach / 2) && LeapSavesTicks(self, gap0 - range))
             {
                 leapt = TryLeap(self, target, grid, blockers);
                 if (!leapt && !small) TrySelfSpell(self, "Flow");
@@ -59,7 +59,7 @@ namespace PangeaSkirmish
             int atkCost = TickRules.Duration(self, ActionType.Attack, false);
             Approach(self, target, grid, blockers, int.MaxValue, reserveTicks: atkCost + 1);
             // Não chegou só andando: tenta o pulo (se ainda não pulou) e anda de novo, ainda guardando o golpe.
-            if (Gap(self.plannedAnchor, fp, target) > range && !leapt && TryLeap(self, target, grid, blockers))
+            if (Gap(self.plannedAnchor, fp, target) > range && !leapt && LeapSavesTicks(self, Gap(self.plannedAnchor, fp, target) - range) && TryLeap(self, target, grid, blockers))
                 Approach(self, target, grid, blockers, int.MaxValue, reserveTicks: atkCost + 1);
 
             if (Gap(self.plannedAnchor, fp, target) <= range)
@@ -97,6 +97,25 @@ namespace PangeaSkirmish
             self.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = self.plannedSpells.Count - 1 });
             self.RecomputePlannedAnchor();
             self.RecomputeTickBudget();
+        }
+
+        /// <summary>
+        /// 2026-12-01 (Marcus, feedback #71): a fera só pula quando o Salto poupa pelo menos 2 ticks de andada
+        /// (3 feras pulavam 20+ tiles quase todo round). Compara andar <paramref name="missing"/> tiles com
+        /// pular (ticks do Salto) e andar o que sobrar.
+        /// </summary>
+        public const int MinLeapTicksSaved = 2;
+        private static bool LeapSavesTicks(Unit self, int missing)
+        {
+            var s = SpellCatalog.Get("Leap");
+            if (s == null || missing <= 0) return false;
+            int step = Mathf.Max(1, self.EffectiveMoveStep);
+            int moveTicks = Mathf.Max(1, TickRules.Duration(self, ActionType.Move, false));
+            int reach = SpellResolver.Reach(self, s);
+            int leapTicks = Mathf.Max(1, TickRules.Duration(self, ActionType.Spell, false, s));
+            int walkAll = Mathf.CeilToInt(missing / (float)step) * moveTicks;
+            int walkRest = Mathf.Max(0, Mathf.CeilToInt((missing - reach) / (float)step)) * moveTicks;
+            return walkAll - (leapTicks + walkRest) >= MinLeapTicksSaved;
         }
 
         /// <summary>Salto até o ponto livre ao alcance mais perto do alvo.</summary>

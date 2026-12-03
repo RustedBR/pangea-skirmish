@@ -67,7 +67,8 @@ namespace PangeaSkirmish
             if (go == null) { onArrive?.Invoke(); return; }
             Spawned++; LastModel = model;
             if (tint.HasValue) Tint(go.transform, tint.Value);
-            Runner.StartCoroutine(Runner.Fly(go, from, to, Mathf.Max(0.03f, duration), arc, scale, onArrive));
+            VisualAudit.FxStart(model, go.transform, from, to, Mathf.Max(0.03f, duration));
+            Runner.StartCoroutine(Runner.Fly(go, model, from, to, Mathf.Max(0.03f, duration), arc, scale, onArrive));
         }
 
         /// <summary>Impacto no lugar: o modelo cresce, gira e encolhe.</summary>
@@ -78,7 +79,8 @@ namespace PangeaSkirmish
             if (go == null) return;
             Spawned++; LastModel = model;
             if (tint.HasValue) Tint(go.transform, tint.Value);
-            Runner.StartCoroutine(Runner.Pop(go, at, Mathf.Max(0.05f, duration), scale, rise));
+            VisualAudit.FxStart(model, go.transform, at, at + Vector3.up * rise, Mathf.Max(0.05f, duration));
+            Runner.StartCoroutine(Runner.Pop(go, model, at, Mathf.Max(0.05f, duration), scale, rise));
         }
 
         /// <summary>A alma sai da cabeça, paira um instante e desce para dentro do planeta (GDD-013).</summary>
@@ -92,7 +94,7 @@ namespace PangeaSkirmish
             Runner.StartCoroutine(Runner.Soul(go, head, scale));
         }
 
-        private IEnumerator Fly(GameObject go, Vector3 from, Vector3 to, float dur, float arc, float scale, System.Action onArrive)
+        private IEnumerator Fly(GameObject go, string model, Vector3 from, Vector3 to, float dur, float arc, float scale, System.Action onArrive)
         {
             var t = go.transform;
             t.localScale = Vector3.one * scale;
@@ -108,11 +110,13 @@ namespace PangeaSkirmish
                 prev = p;
                 yield return null;
             }
+            t.position = to;   // a última posição é o destino, não o quadro anterior
+            VisualAudit.FxEnd(model, t, to);
             Destroy(go);
             onArrive?.Invoke();
         }
 
-        private IEnumerator Pop(GameObject go, Vector3 at, float dur, float scale, float rise)
+        private IEnumerator Pop(GameObject go, string model, Vector3 at, float dur, float scale, float rise)
         {
             var t = go.transform;
             float spin = Random.Range(0f, 360f);
@@ -125,6 +129,7 @@ namespace PangeaSkirmish
                 t.localScale = Vector3.one * scale * Mathf.Lerp(0.2f, 1.25f, s);
                 yield return null;
             }
+            VisualAudit.FxEnd(model, t, at + Vector3.up * rise);
             Destroy(go);
         }
 

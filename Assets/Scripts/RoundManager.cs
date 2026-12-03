@@ -796,6 +796,7 @@ namespace PangeaSkirmish
                     if (su.IsDead) continue;
                     // Visual primeiro (lê posições de antes do efeito); o Salto anima de onde saiu.
                     var castFrom = su.transform.position;
+                    var castFromCell = su.anchor;
                     Debug.Log($"[Magia] {su.unitName} resolve {sp.SpellId} em ({sp.TargetTile.x},{sp.TargetTile.y}) alvo={(sp.TargetUnit != null ? sp.TargetUnit.unitName : "—")} de ({su.anchor.x},{su.anchor.y})");
                     // O visual nunca pode impedir a regra de resolver: se falhar, registra e segue.
                     try { ActionFx.MarkSpell(_grid, su, sp); ActionFx.PlaySpell(su, sp, _grid); }
@@ -825,7 +826,14 @@ namespace PangeaSkirmish
                     var sdef = sp.Def;
                     if (sdef != null && (sdef.effect == SpellEffect.Leap || sdef.effect == SpellEffect.Teleport) && su.Model3D != null
                         && su.transform.position != castFrom && sdef.effect == SpellEffect.Leap)
-                        su.Model3D.PlayLeap(castFrom, 0.5f);
+                    {
+                        // 2026-12-01: o voo dura mais quanto mais longe (antes 0,5 s para qualquer distância: 20+ tiles
+                        // pareciam teleporte) e o chão pintado acompanha o modelo.
+                        int leapCells = Mathf.Max(Mathf.Abs(su.anchor.x - castFromCell.x), Mathf.Abs(su.anchor.y - castFromCell.y));
+                        float leapDur = Mathf.Clamp(0.5f + 0.012f * leapCells, 0.5f, 0.9f);
+                        su.Model3D.PlayLeap(castFrom, leapDur);
+                        su.BeginLeapGround(castFromCell, leapDur);
+                    }
                     anySpellFx = true;
                 }
                 if (anySpellFx) yield return new WaitForSeconds(Tuning.Get().spellFxPause);
@@ -1520,6 +1528,7 @@ namespace PangeaSkirmish
         {
             _globalTick++;
             CurrentGlobalTick = _globalTick;
+            VisualAudit.Snapshot($"tick {_globalTick}", _units, _grid);   // onde estão o modelo 3D, o chão, as flechas e as magias
             int per = Mathf.Max(1, Tuning.Get().ticksPerRound);
             if (_globalTick % per != 0) yield break;
             foreach (var u in _units)
@@ -1787,7 +1796,10 @@ namespace PangeaSkirmish
                 moving++;
                 StartCoroutine(MoveOneStep(u, dest, () => moving--));
             }
-            while (moving > 0 && Time.time - _tickStart < Tuning.Get().tickDuration) yield return null;   // não espera além do tick
+            // Snap por célula (2026-12-02): espera os passos terminarem. Antes parava no fim do tick
+            // (0,5 s) e o corpo de AGI baixa continuava deslizando enquanto a regra já estava no
+            // destino; agora a regra só anda quando o corpo anda. O tick pode passar de tickDuration.
+            while (moving > 0) yield return null;
 
             // ── Golpe de oportunidade (GDD-020 §8): andar DENTRO do alcance de um inimigo provoca. ──
             // Começar o passo já no alcance de alguém é o gatilho (aproximar-se de fora não é).
@@ -2408,6 +2420,8 @@ namespace PangeaSkirmish
 
         private IEnumerator MoveOneStep(Unit u, Vector2Int dest, System.Action onDone)
         {
+            // Snap por célula (2026-12-02): espera o passo inteiro. O anchor só avança célula a
+            // célula junto do corpo; cortar no fim do tick deixaria a regra à frente do visual.
             yield return u.MoveToDestination(dest);
             onDone();
         }

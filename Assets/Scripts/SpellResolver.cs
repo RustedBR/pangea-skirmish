@@ -283,7 +283,25 @@ namespace PangeaSkirmish
                         if (!found) { log.Add($"{head}: <color=#6f6a5e>sem espaço para pousar</color>"); return log; }
                     }
                     if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, dest, caster.stats.Footprint) > Reach(caster, s))
-                    { log.Add($"{head}: <color=#6f6a5e>longe demais</color>"); return log; }
+                    {
+                        // 2026-12-01 (log do feedback #71): a fera esquivou antes do Salto, saiu do ponto de onde ele foi
+                        // planejado e o pouso ficou fora do alcance — o Salto falhava e a Mana ia embora. Agora pula o
+                        // mais perto do destino que o alcance de onde ela está permite.
+                        int fpC = caster.stats.Footprint, reachC = Reach(caster, s);
+                        Vector2Int bestC = caster.anchor; int bestGapC = GridManager.FootprintGap(caster.anchor, fpC, dest, fpC);
+                        for (int dx = -reachC - fpC; dx <= reachC + fpC; dx++)
+                        for (int dy = -reachC - fpC; dy <= reachC + fpC; dy++)
+                        {
+                            var c = new Vector2Int(caster.anchor.x + dx, caster.anchor.y + dy);
+                            if (GridManager.FootprintGap(caster.anchor, fpC, c, fpC) > reachC) continue;
+                            int g = GridManager.FootprintGap(c, fpC, dest, fpC);
+                            if (g >= bestGapC || !FreeFor(caster, c, all, grid, field)) continue;
+                            bestGapC = g; bestC = c;
+                        }
+                        if (bestC == caster.anchor) { log.Add($"{head}: <color=#6f6a5e>longe demais</color>"); return log; }
+                        dest = bestC;
+                        log.Add($"{head}: <color=#6f6a5e>o destino ficou longe — salta até onde alcança</color>");
+                    }
                     caster.TeleportTo(dest);
                     log.Add($"{head}: salta por cima de tudo, sem ataque de oportunidade");
                     if (s.BoostLevel(SpellBoost.Impact) > 0) LeapImpact(caster, all, log, s.BoostLevel(SpellBoost.Impact));
@@ -409,7 +427,19 @@ namespace PangeaSkirmish
 
             // ---------------- Elemental com alvo: Damage / CancelMove / Push / DrainMana ----------------
             var targets = HostileTargets(caster, ps, all);
-            if (targets.Count == 0) { log.Add($"{head}: <color=#6f6a5e>sem alvo</color>"); return log; }
+            if (targets.Count == 0)
+            {
+                // 2026-12-01 (log do feedback #71): "sem alvo" não dizia por quê. Mirar longe vale (a magia sai no ponto
+                // mais perto), mas quem não está lá na hora não leva nada e a Mana já foi.
+                string why = "sem alvo";
+                if (ps.TargetUnit != null && !ps.TargetUnit.IsDead)
+                {
+                    int gapT = GridManager.FootprintGap(caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint), reachT = Reach(caster, s);
+                    if (gapT > reachT) why = $"{ps.TargetUnit.unitName} estava fora do alcance ({gapT} > {reachT}): a magia caiu num ponto vazio";
+                }
+                log.Add($"{head}: <color=#6f6a5e>{why}</color>");
+                return log;
+            }
 
             // Projétil: Muralha no caminho absorve; Tempestade de areia faz errar 50%.
             if (!curved && s.area == 0 && field != null && targets.Count == 1)
@@ -457,7 +487,11 @@ namespace PangeaSkirmish
                 }
                 float pierce = SpellCatalog.ArmorPierce(s);
                 int def = Mathf.RoundToInt(t.stats.MagicDefense * (1f - pierce));
-                int raw = Mathf.RoundToInt(amount * left / (float)full);
+                // 2026-12-01 (feedbacks: "magias elementais fracas"): a área de 3×3 contra um corpo de 81 a 144 células
+                // dava no máximo 11% (Média) e 6% (Grande) do dano. Agora o "inteiro" de uma área é o menor entre o
+                // corpo e a própria área: a área toda dentro do corpo = dano cheio; pegar só a ponta continua dando menos.
+                int whole = s.area > 0 ? Mathf.Max(1, Mathf.Min(full, (2 * radius + 1) * (2 * radius + 1))) : full;
+                int raw = Mathf.RoundToInt(amount * Mathf.Min(left, whole) / (float)whole);
                 int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def);
                 dmg = StoneSkin(t, dmg, physical: false);
                 if (t.magicShieldTicks > 0)   // Escudo mágico: a defesa mágica conta de novo (×mult)
