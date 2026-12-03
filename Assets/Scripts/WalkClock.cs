@@ -1,0 +1,130 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PangeaSkirmish
+{
+    /// <summary>Uma unidade andando num <see cref="WalkClock"/>: de onde, para onde, e as células do caminho.</summary>
+    public class Walker
+    {
+        public Unit U;
+        public Vector2Int From, Dest;
+        public List<Vector2Int> Cells;   // sem a origem, com o destino
+        public int Done;                 // quantas células do caminho o anchor já percorreu
+        public bool Stopped;             // parou antes do fim (golpe de oportunidade)
+        public bool AnchorOnly;          // Salto: o modelo voa sozinho; o relógio só anda o anchor e o chão
+        public bool Pushed;              // empurrado: não provoca
+        public bool Incr;                // a andada era o passo bônus
+        public bool MovedInside;         // deu um passo dentro do alcance de quem já o alcançava na partida
+        public List<Unit> StartReach;    // inimigos que o alcançavam quando a andada começou (gancho preenche)
+        internal int Token;
+        internal bool Ended;
+    }
+
+    /// <summary>
+    /// Anda unidades CÉLULA A CÉLULA com o anchor junto do corpo (2026-12-03, pedido do Marcus: "quero que o
+    /// anchor ande junto com a representação para o player"). A regra avança em sub-passos numerados
+    /// (1..M, M = o maior caminho); em cada um, quem anda N células está na célula ⌊passo·N/M⌋ — todos chegam
+    /// juntos (arredondado: o anchor fica a no máximo meia célula do desenho). A ordem e o resultado dependem só do número do sub-passo, nunca de quadros ou do tempo: duas
+    /// máquinas do lockstep fazem igual. O tempo só decide QUANDO o sub-passo acontece na tela: o corpo desliza
+    /// contínuo e a regra troca a célula no instante em que o desenho chega nela.
+    /// Um gancho (<c>beforeEnter</c>) roda antes de cada célula nova com o relógio parado — é onde o golpe de
+    /// oportunidade na borda do alcance acontece.
+    /// </summary>
+    public static class WalkClock
+    {
+        /// <summary>Células da reta de <paramref name="a"/> a <paramref name="b"/> (sem a origem), só com inteiros.</summary>
+        public static List<Vector2Int> LineCells(Vector2Int a, Vector2Int b)
+        {
+            int dx = b.x - a.x, dy = b.y - a.y;
+            int n = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy));
+            var cells = new List<Vector2Int>(n);
+            for (int i = 1; i <= n; i++)
+                cells.Add(new Vector2Int(a.x + RoundDiv(dx * i, n), a.y + RoundDiv(dy * i, n)));
+            return cells;
+        }
+
+        /// <summary>a/b arredondado (meio para longe do zero), sem ponto flutuante.</summary>
+        private static int RoundDiv(int a, int b) => a >= 0 ? (2 * a + b) / (2 * b) : -((-2 * a + b) / (2 * b));
+
+        /// <summary>
+        /// Onde o corpo está com <paramref name="q"/> (0..1) do caminho: passa pelos CENTROS das mesmas células que a
+        /// regra percorre (não corta em reta entre elas), então o anchor nunca fica de lado em relação ao desenho.
+        /// </summary>
+        private static Vector3 PoseOnPath(Walker w, float q)
+        {
+            int n = w.Cells.Count;
+            float f = Mathf.Clamp01(q) * n;
+            int i = Mathf.Min(n - 1, Mathf.FloorToInt(f));
+            var a = i == 0 ? w.From : w.Cells[i - 1];
+            var b = w.Cells[i];
+            return Vector3.Lerp(w.U.WorldOf(a), w.U.WorldOf(b), f - i);
+        }
+
+        public static Walker Make(Unit u, Vector2Int from, Vector2Int dest) =>
+            new Walker { U = u, From = from, Dest = dest, Cells = LineCells(from, dest) };
+
+        /// <summary>
+        /// Anda todos juntos em <paramref name="total"/> segundos. Quem chama ESPERA terminar: enquanto o relógio
+        /// anda, nenhuma outra regra pode ler os anchors (eles estão no meio do caminho).
+        /// </summary>
+        public static IEnumerator Run(List<Walker> walkers, float total, System.Func<Walker, Vector2Int, IEnumerator> beforeEnter = null)
+        {
+            var ws = new List<Walker>();
+            foreach (var w in walkers)
+                if (w != null && w.U != null && !w.U.IsDead && w.Cells != null && w.Cells.Count > 0) ws.Add(w);
+            if (ws.Count == 0) yield break;
+
+            int M = 0;
+            foreach (var w in ws) M = Mathf.Max(M, w.Cells.Count);
+            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly); }
+            total = Mathf.Max(0.05f, total);
+
+            float t = 0f;
+            int step = 0;
+            while (step < M)
+            {
+                t += Time.deltaTime;
+                float k = Mathf.Clamp01(t / total);
+                float q = k * k * (3f - 2f * k);   // suave no começo e no fim do caminho, contínuo no meio
+                foreach (var w in ws)
+                    if (!w.Ended && !w.AnchorOnly && w.U.WalkToken == w.Token)
+                        w.U.WalkPose(PoseOnPath(w, q));
+
+                // Sub-passos que o desenho já alcançou. Vários num quadro lento, sempre na mesma ordem.
+                // O sub-passo s dispara quando o desenho passa da METADE do caminho até ele: o anchor fica a no
+                // máximo meia célula do corpo, à frente ou atrás.
+                while (step < M && (q * M >= step + 0.5f || k >= 1f))
+                {
+                    step++;
+                    foreach (var w in ws)
+                    {
+                        if (w.Ended || w.Stopped || w.U == null || w.U.IsDead || w.U.WalkToken != w.Token) continue;
+                        int n = w.Cells.Count;
+                        int target = (2 * step * n + M) / (2 * M);   // célula mais perto do desenho (≤ meia célula)
+                        while (w.Done < target)
+                        {
+                            var next = w.Cells[w.Done];
+                            if (beforeEnter != null)
+                            {
+                                yield return beforeEnter(w, next);   // relógio parado (reação, golpe)
+                                if (w.U == null || w.U.IsDead || w.Stopped) break;
+                            }
+                            w.U.StepAnchor(next);
+                            w.Done++;
+                        }
+                        if (w.Stopped || w.U == null || w.U.IsDead)
+                        {
+                            // Parou na borda: o corpo (no máximo uma célula à frente) volta para o anchor.
+                            if (w.U != null) w.U.EndWalk(w.AnchorOnly);
+                            w.Ended = true;
+                        }
+                    }
+                }
+                if (step < M) yield return null;
+            }
+            foreach (var w in ws)
+                if (!w.Ended && w.U != null) { w.U.EndWalk(w.AnchorOnly); w.Ended = true; }
+        }
+    }
+}
