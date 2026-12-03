@@ -186,7 +186,7 @@ namespace PangeaSkirmish
                 var b = Get(BaseId(id));
                 if (b == null) return null;
                 var w = (WeaponDef)b.MemberwiseCloneShallow();
-                w.range = b.range + rar; w.damage = b.damage + 2 * rar;
+                w.range = b.range + rar; w.rarityRange = b.rarityRange + rar; w.damage = b.damage + 2 * rar;
                 w.displayName = b.displayName + (rar == 2 ? " Épica" : " Rara");
                 _rare[id] = w;
                 return w;
