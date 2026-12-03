@@ -50,6 +50,8 @@ namespace PangeaSkirmish
         // espúrio comparando hashes de rounds DIFERENTES entre si. Cada round agora tem seu
         // próprio "balde" de hashes, fechado e comparado só entre si, independente de atraso.
         private readonly Dictionary<int, Dictionary<ulong, ulong>> _hashesByRound = new Dictionary<int, Dictionary<ulong, ulong>>();
+        /// <summary>Rounds que já foram fechados/liberados. Um round só pode avançar UMA vez.</summary>
+        private readonly HashSet<int> _settledRounds = new HashSet<int>();
         private int _currentRound;
         private int _hashesExpected;
 
@@ -357,6 +359,19 @@ namespace PangeaSkirmish
         private void ReportHashServerRpc(ulong hash, int roundNum, ServerRpcParams rpc = default)
         {
             ulong sender = rpc.Receive.SenderClientId;
+
+            // 2026-12-02: um round só pode ser fechado UMA vez. Com um jogador eliminado, o relatório
+            // dele ainda chega, mas PlayerCount() cai para os donos vivos — então o primeiro hash já
+            // fechava o round e o hash atrasado do eliminado fechava DE NOVO. Resultado nos logs:
+            // "hash OK round N" duplicado e dois "[MP] Planejamento" no mesmo round (o segundo
+            // resetava o plano que o jogador já estava montando). A guarda corta o relatório tardio.
+            if (_settledRounds.Contains(roundNum)) return;
+
+            // Eliminado (sem nenhuma unidade viva) não participa da verificação: PlayerCount() conta
+            // só donos vivos. Sem este filtro, o hash de quem morreu podia fechar o round antes de
+            // um jogador vivo reportar e mascarar um desync real.
+            if (!AliveOwnerIds().Contains(sender)) return;
+
             if (!_hashesByRound.TryGetValue(roundNum, out var bucket))
             {
                 bucket = new Dictionary<ulong, ulong>();
@@ -368,6 +383,10 @@ namespace PangeaSkirmish
             // se houver, ficam em seus próprios baldes e não interferem)
             int connected = PlayerCount();
             if (bucket.Count < connected) return;
+
+            // Fecha o round já aqui, antes de comparar/enviar: relatórios que cheguem depois
+            // (ex.: do jogador eliminado) são ignorados pela guarda acima.
+            _settledRounds.Add(roundNum);
 
             bool allMatch = true;
             ulong reference = 0;
@@ -403,6 +422,8 @@ namespace PangeaSkirmish
                 StartCoroutine(SendStateSnapshot());
             }
             _hashesByRound.Remove(roundNum); // limpa só este round — outros pendentes seguem intactos
+            // Não deixa o conjunto de rounds fechados crescer indefinidamente numa descida longa.
+            _settledRounds.RemoveWhere(r => r < roundNum - 16);
         }
 
         [ClientRpc]

@@ -1796,7 +1796,10 @@ namespace PangeaSkirmish
                 moving++;
                 StartCoroutine(MoveOneStep(u, dest, () => moving--));
             }
-            while (moving > 0 && Time.time - _tickStart < Tuning.Get().tickDuration) yield return null;   // não espera além do tick
+            // Snap por célula (2026-12-02): espera os passos terminarem. Antes parava no fim do tick
+            // (0,5 s) e o corpo de AGI baixa continuava deslizando enquanto a regra já estava no
+            // destino; agora a regra só anda quando o corpo anda. O tick pode passar de tickDuration.
+            while (moving > 0) yield return null;
 
             // ── Golpe de oportunidade (GDD-020 §8): andar DENTRO do alcance de um inimigo provoca. ──
             // Começar o passo já no alcance de alguém é o gatilho (aproximar-se de fora não é).
@@ -2417,6 +2420,8 @@ namespace PangeaSkirmish
 
         private IEnumerator MoveOneStep(Unit u, Vector2Int dest, System.Action onDone)
         {
+            // Snap por célula (2026-12-02): espera o passo inteiro. O anchor só avança célula a
+            // célula junto do corpo; cortar no fim do tick deixaria a regra à frente do visual.
             yield return u.MoveToDestination(dest);
             onDone();
         }
