@@ -1393,6 +1393,14 @@ namespace PangeaSkirmish
             _pendingSpell = null;
             HideCursorGhost(); ClearCursorShape();
             SetMode(PlanMode.Idle);
+            // 2026-12-01 (log do feedback #71): mirar numa unidade fora do alcance vale, mas a magia só acerta quem
+            // estiver no ponto mais perto dela na hora de sair. Avisa em vez de deixar a Mana ir sem o jogador saber.
+            if (target != null && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport && s.area == 0)
+            {
+                int gapW = GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, target.anchor, target.stats.Footprint), reachW = SpellResolver.Reach(_controlled, s);
+                if (gapW > reachW)
+                    _hud.ShowPlanNote($"{s.displayName}: {target.unitName} está fora do alcance ({gapW} > {reachW}). A magia sai no ponto mais perto dele e só acerta se ele estiver lá.");
+            }
         }
 
         private void AppendSpell(SpellDef s, Unit target, Vector2Int tile)

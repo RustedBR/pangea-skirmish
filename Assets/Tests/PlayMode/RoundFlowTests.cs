@@ -117,4 +117,80 @@ public class RoundFlowTests
         }
         Assert.AreEqual(1f, beast.furyReady, "a Fúria fica para o ataque planejado");
     }
+
+    /// <summary>2026-12-01 (feedback #71): a Explosão (área pequena) contra um corpo grande dava ~1/16 do dano;
+    /// com a área toda dentro do corpo agora dá o dano cheio, e pegar só a ponta dá menos.</summary>
+    [UnityTest]
+    public IEnumerator AreaSpell_FullDamage_WhenWholeBlastLandsInsideALargeBody()
+    {
+        var mage = _b.Add("Maga", Team.Player, new Vector2Int(2, 2), "WoodenStaff", 0, intel: 10);
+        var beast = _b.Add("Fera Grande", Team.Enemy, new Vector2Int(14, 10), "Claws", 1);
+        beast.stats.Footprint = 12; beast.currentHP = 1000;
+        yield return null;
+        var s = SpellCatalog.Get("Explosion");
+        int amount = SpellResolver.AmountFor(mage, new PlannedSpell { SpellId = "Explosion" });
+        int radius = SpellResolver.AreaRadius(s);
+        // centro no meio do corpo: a área inteira cai dentro dele
+        var mid = beast.anchor + new Vector2Int(6, 6);
+        Assert.AreEqual((2 * radius + 1) * (2 * radius + 1), SpellResolver.TilesInArea(beast, mid, radius), "a área cabe toda no corpo");
+        mage.TeleportTo(new Vector2Int(8, 8));
+        mage.plannedSpells.Clear();
+        int hp0 = beast.currentHP;
+        var log = SpellResolver.Resolve(mage, new PlannedSpell { SpellId = "Explosion", TargetTile = mid - new Vector2Int(mage.stats.Footprint / 2, mage.stats.Footprint / 2) }, _b.Units, _b.Grid, new SpellField());
+        int dealt = hp0 - beast.currentHP;
+        Assert.GreaterOrEqual(dealt, Mathf.Max(1, amount - beast.stats.MagicDefense), "área toda dentro do corpo grande = dano cheio (menos a defesa mágica)");
+    }
+
+    /// <summary>2026-12-01 (log do feedback #71): o Salto planejado de um ponto, depois de a unidade ser empurrada/esquivar,
+    /// não falha mais por "longe demais": pula o mais perto do destino que o alcance permite.</summary>
+    [UnityTest]
+    public IEnumerator Leap_AfterBeingMoved_JumpsAsFarAsItCanInsteadOfFailing()
+    {
+        var beast = _b.Add("Fera", Team.Enemy, new Vector2Int(2, 2), "Claws", 1);
+        yield return null;
+        var leap = SpellCatalog.Get("Leap");
+        int reach = SpellResolver.Reach(beast, leap);
+        var far = new Vector2Int(2 + reach + beast.stats.Footprint + 8, 2);   // destino além do alcance de onde ela está
+        var start = beast.anchor;
+        var log = SpellResolver.Resolve(beast, new PlannedSpell { SpellId = "Leap", TargetTile = far }, _b.Units, _b.Grid, new SpellField());
+        Assert.AreNotEqual(start, beast.anchor, "saltou em vez de falhar: " + string.Join(" | ", log));
+        Assert.LessOrEqual(GridManager.FootprintGap(start, beast.stats.Footprint, beast.anchor, beast.stats.Footprint), reach, "dentro do alcance");
+        Assert.Less(GridManager.FootprintGap(beast.anchor, beast.stats.Footprint, far, beast.stats.Footprint),
+                    GridManager.FootprintGap(start, beast.stats.Footprint, far, beast.stats.Footprint), "chegou mais perto do destino");
+    }
+
+    /// <summary>2026-12-01 (Marcus, feedback #71): a fera só planeja Salto quando ele poupa 2+ ticks de andada.
+    /// No jogo o alcance do Salto é igual ao da andada (1 tick cada), então em terreno aberto ele nunca poupa:
+    /// a fera anda, perto ou longe.</summary>
+    [UnityTest]
+    public IEnumerator Beast_DoesNotLeap_WhenLeapSavesLessThanTwoTicks()
+    {
+        Battlefield.Clean(); _b = new Battlefield(); yield return _b.Build(90);   // distâncias de verdade (as feras do jogo partem a 40+ tiles)
+        var hero = _b.Add("Herói", Team.Player, new Vector2Int(2, 2), "IronSword", 0);
+        var beast = _b.Add("Fera", Team.Enemy, new Vector2Int(2, 2 + 60), "Claws", 1);
+        yield return null;
+        var lp = SpellCatalog.Get("Leap");
+        Assert.AreEqual(beast.EffectiveMoveStep, SpellResolver.Reach(beast, lp), "premissa: o Salto alcança o mesmo que uma andada");
+        Battlefield.Begin(beast);
+        IntentBuilder.BeastCharge(beast, hero, _b.Units, _b.Grid, false, false);
+        Assert.IsFalse(beast.plannedSpells.Exists(sp => sp.SpellId == "Leap"), "longe, em terreno aberto: Salto não poupa ticks, então anda");
+        Assert.Greater(beast.plannedMoveCount, 0, "e anda em direção ao alvo");
+    }
+
+    /// <summary>2026-12-01: a auditoria 3D (VisualAudit) acusa quando o corpo está longe de onde a regra diz e a unidade
+    /// não está animando — o tipo de erro do "a fera teleporta" (feedback #71).</summary>
+    [UnityTest]
+    public IEnumerator VisualAudit_FlagsABodyThatIsNotWhereTheRuleSays()
+    {
+        var u = _b.Add("Fera", Team.Enemy, new Vector2Int(4, 4), "Claws", 1);
+        yield return null; yield return null;
+        VisualAudit.Reset();
+        Assert.IsFalse(VisualAudit.UnitLine("tick 1", u, _b.Grid).Contains("DESALINHADO"), "no lugar: sem alarme");
+        var real = u.transform.position;
+        u.transform.position = real + new Vector3(15f, 0f, 0f);   // o corpo "ficou para trás" 15 unidades, como no bug
+        yield return null;
+        var line = VisualAudit.UnitLine("tick 2", u, _b.Grid);
+        Assert.IsTrue(line.Contains("DESALINHADO"), "longe e parado: acusa — " + line);
+        Assert.AreEqual(1, VisualAudit.DesyncCount);
+    }
 }
