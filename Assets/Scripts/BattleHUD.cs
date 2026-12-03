@@ -1583,7 +1583,12 @@ namespace PangeaSkirmish
                 _pipsRow = new VisualElement { pickingMode = PickingMode.Ignore };
                 _pipsRow.style.flexDirection = FlexDirection.Row; _pipsRow.style.alignItems = Align.Center;
                 _headerRow.Add(_ticksRowsHeader); _headerRow.Add(_pipsRow);
-                _ticksRows = new VisualElement { name = "ticks-rows" };
+                // 2026-12-04 (feedback: "a barra cresce para cima e sai da tela" / "as feras ficam para baixo, fora da tela"):
+                // as linhas rolam dentro de uma área com altura máxima, e a barra nunca passa do topo da tela.
+                _ticksRows = new ScrollView(ScrollViewMode.Vertical) { name = "ticks-rows" };
+                _ticksRows.style.maxHeight = Length.Percent(30f);
+                _ticksRows.style.flexShrink = 1;
+                _ticksRows.style.minHeight = 0;
                 _previewLine = new Label { pickingMode = PickingMode.Ignore };
                 _previewLine.style.fontSize = 11; _previewLine.style.color = new Color(0.73f, 0.69f, 0.61f);
                 _previewLine.style.marginTop = 4; _previewLine.style.whiteSpace = WhiteSpace.Normal;
@@ -1711,6 +1716,9 @@ namespace PangeaSkirmish
                 bool mine = IsMine(u);
                 bool ally = IsAlly(u);
                 bool isPlanRow = planning && u == planUnit;
+                // 2026-12-04 (feedback: "mostrar só as relevantes"): fora do planejamento, inimigo sem nenhuma ação na fila
+                // não ocupa linha. Suas unidades e aliados continuam sempre visíveis.
+                if (!planPhase && !mine && !ally && u.queue.Count == 0 && !ShowsOthers) continue;
                 bool enemy = !mine && !ally && !isPlanRow;
                 // v2: planejando, só a sua fileira (e as feras previstas, com Visão arcana). Resolvendo, todo mundo.
                 if (planPhase && !isPlanRow && !(enemy && visionPlan) && !ShowsOthers) continue;
