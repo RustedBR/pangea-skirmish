@@ -15,8 +15,6 @@ namespace PangeaSkirmish
         public bool AnchorOnly;          // Salto: o modelo voa sozinho; o relógio só anda o anchor e o chão
         public bool Pushed;              // empurrado: não provoca
         public bool Incr;                // a andada era o passo bônus
-        public bool MovedInside;         // deu um passo dentro do alcance de quem já o alcançava na partida
-        public List<Unit> StartReach;    // inimigos que o alcançavam quando a andada começou (gancho preenche)
         public bool ChainedIn;           // já vinha andando no tick anterior: não acelera do zero
         public bool ChainedOut;          // anda de novo no tick seguinte: não freia até parar
         internal bool HoldPose;          // terminou sem frear (o relógio decidiu): segura a pose da caminhada
