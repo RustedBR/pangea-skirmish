@@ -177,7 +177,7 @@ namespace PangeaSkirmish
             if (string.IsNullOrEmpty(text)) return text;
             foreach (var (w, sym, hex) in EffectTags)
                 text = System.Text.RegularExpressions.Regex.Replace(text, $@"(?<![\wÀ-ÿ<#]){w}(?![\wÀ-ÿ])", $"<color={hex}><b>{sym}{w}</b></color>");
-            return text;
+            return TextIcons.Apply(text);   // 2026-12-02: emoji → <sprite> antes de chegar ao TMP
         }
 
         private static readonly SpellElement[] WheelOrder =
@@ -218,7 +218,8 @@ namespace PangeaSkirmish
             }
             var eh = new Label("EFEITO"); eh.AddToClassList("bh-sr-sub"); left.Add(eh);
             var effScroll = new ScrollView(ScrollViewMode.Vertical); effScroll.AddToClassList("bh-sr-effect");
-            var eff = new Label(); eff.AddToClassList("bh-sr-effect-text"); effScroll.Add(eff); left.Add(effScroll);
+            // rich text desde a criação: TagEffect já devolve <sprite>/<color> prontos (sem emoji).
+            var eff = new Label { enableRichText = true }; eff.AddToClassList("bh-sr-effect-text"); effScroll.Add(eff); left.Add(effScroll);
 
             // ── centro: radial ──
             var mid = new VisualElement(); mid.AddToClassList("bh-sr-col"); mid.AddToClassList("bh-sr-mid");
@@ -279,7 +280,9 @@ namespace PangeaSkirmish
             var comboList = new VisualElement(); right.Add(comboList);
             var boostRows = new List<(SpellBoost b, VisualElement row, Label name, Label desc, VisualElement pips, Label cost, Button minus, Button plus)>();
             SpellDef rowsFor = null;
-            var res = new Label { pickingMode = PickingMode.Ignore }; res.AddToClassList("bh-sr-res"); right.Add(res);
+            // enableRichText desde a criação: o texto já chega com <sprite>/<color> (TextIcons.Apply),
+            // então o TextIcons.LateUpdate não teria emoji para detectar e ligar o rich text depois.
+            var res = new Label { pickingMode = PickingMode.Ignore, enableRichText = true }; res.AddToClassList("bh-sr-res"); right.Add(res);
 
             var body = new VisualElement(); body.AddToClassList("bh-sr-body");
             body.Add(left); body.Add(mid); body.Add(right);
@@ -368,7 +371,7 @@ namespace PangeaSkirmish
                     plus.SetEnabled(lv < max && u.CanFitSpell(SpellBoosts.Apply(baseDef, SpellBoosts.WithLevel(flags, bo, lv + 1)), out _));
                 }
                 comboHead.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
-                res.text = $"<color=#6fb6ff>✦ {u.AvailableMana}</color>   <color=#e8c25a>❂ {u.remainingBAP}</color>";
+                res.text = TextIcons.Apply($"<color=#6fb6ff>✦ {u.AvailableMana}</color>   <color=#e8c25a>❂ {u.remainingBAP}</color>");
             }
 
             foreach (var kv in elBtns)
@@ -2397,7 +2400,10 @@ namespace PangeaSkirmish
         {
             var go = new VisualElement();
             go.AddToClassList("bh-log-line");
-            var txt = new Label(entry.displayText);
+            // 2026-12-02: símbolos/emoji viram <sprite> AQUI, antes do primeiro render. O TextIcons
+            // do UIDocument só varre a cada 3 quadros; nesse intervalo o TMP tentava desenhar o emoji
+            // sem fallback e cuspia "No suitable font asset found for emoji support".
+            var txt = new Label(TextIcons.Apply(entry.displayText)) { enableRichText = true };
             txt.AddToClassList("bh-log-line-text");
             txt.style.color = LogColor(entry.team);
             go.Add(txt);
@@ -2549,9 +2555,12 @@ namespace PangeaSkirmish
             _reactionPick = interactive ? onPick : null;
             if (_actionTip != null) _actionTip.style.display = DisplayStyle.None;
             if (_reactionText != null)
-                _reactionText.text = $"⚡ {reactor.unitName} reage" + (target != null ? $" a <b>{target.unitName}</b>" : "") +
+            {
+                _reactionText.enableRichText = true;   // o texto já vem com <sprite>/<size>/<b>
+                _reactionText.text = TextIcons.Apply($"⚡ {reactor.unitName} reage" + (target != null ? $" a <b>{target.unitName}</b>" : "") +
                     $" (Stamina {reactor.currentStamina}).\n<size=11><color=#5f6072>" +
-                    (interactive ? "Clique para escolher. Se o tempo acabar, não reage." : $"Só {reactor.unitName} escolhe — veja a opção destacada.") + "</color></size>";
+                    (interactive ? "Clique para escolher. Se o tempo acabar, não reage." : $"Só {reactor.unitName} escolhe — veja a opção destacada.") + "</color></size>");
+            }
             if (_reactionTimer != null) _reactionTimer.text = timer.ToString("0.0") + "s";
             _reactionMenu?.EnableInClassList("bh-reaction--readonly", !interactive);
 

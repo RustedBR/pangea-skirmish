@@ -96,8 +96,11 @@ namespace PangeaSkirmish
 
             grid.RebuildFromMap(map);
             if (off != Vector2Int.zero && tileFx != null) tileFx.RemapCells(c => c + off);
+            // 2026-12-02: TODAS as unidades, inclusive mortas. A expansão desloca anchor/plannedPath
+            // de todo mundo; pular as mortas deixava o corpo visual delas na posição antiga, sem
+            // acompanhar a representação lógica (log #74, camada 5).
             foreach (var u in UnitRegistry.Tracked)
-                if (u != null && !u.IsDead && (u.Grid == null || u.Grid == grid)) u.SnapToAnchor();
+                if (u != null && (u.Grid == null || u.Grid == grid)) u.SnapToAnchor();
 
             Debug.Log($"[MapExpansion] {ow}x{oh} → {nw}x{nh} (esq {s.Left}, dir {s.Right}, baixo {s.Down}, cima {s.Up})");
             return true;
