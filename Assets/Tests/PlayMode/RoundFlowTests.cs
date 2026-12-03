@@ -99,21 +99,37 @@ public class RoundFlowTests
         Assert.AreEqual(dest, u.anchor, "a andada planejada depois da ação antiga aconteceu");
     }
 
-    /// <summary>2026-12-02 (feedback #77: "eu já tinha me distanciado e mesmo assim ele me atacou"): quem começa a
-    /// andar no alcance leva o golpe com o corpo AINDA na célula de partida; o acerto empurra a andada 1 tick.</summary>
-    [UnityTest]
-    public IEnumerator WalkingInReach_StrikeLandsBeforeTheBodyLeaves_AndDelaysTheWalk()
+    /// <summary>Herói parado ao lado de uma fera que acerta sempre; o teste roda no solo (a fera é IA).</summary>
+    private (Unit hero, Unit beast) HeroNextToBeast(Vector2Int heroAt)
     {
-        var hero = _b.Add("Herói", Team.Player, new Vector2Int(4, 4), "IronSword", 0, agi: 0);
-        var beast = _b.Add("Fera", Team.Enemy, new Vector2Int(4 + hero.stats.Footprint, 4), "Claws", 1);
+        var hero = _b.Add("Herói", Team.Player, heroAt, "IronSword", 0, agi: 0);
+        var beast = _b.Add("Fera", Team.Enemy, heroAt + new Vector2Int(hero.stats.Footprint, 0), "Claws", 1);
         beast.stats.DEX = 100;   // acerta sempre (o teste é da ordem, não da sorte)
-        yield return null;
-        // O Battlefield simula rede sem sincronização, e aí ninguém reage: este teste roda no solo (a fera é IA).
+        return (hero, beast);
+    }
+
+    private void SoloNoBlock(Unit hero)
+    {
+        // O Battlefield simula rede sem sincronização, e aí ninguém reage: estes testes rodam no solo.
         // Sem Stamina o herói não abre a janela de Bloquear, que no solo esperaria o jogador.
         RuntimeMultiplayerSession.IsMultiplayer = false;
         hero.currentStamina = 0;
+    }
+
+    /// <summary>2026-12-03 (Marcus: "quero que o anchor ande junto com a representação" e o golpe no instante em
+    /// que a unidade cruza a borda do alcance): o golpe sai com o anchor na ÚLTIMA célula dentro do alcance e o
+    /// corpo ali; o acerto para a andada ali e o resto sai no tick seguinte.</summary>
+    [UnityTest]
+    public IEnumerator LeavingReach_StrikeAtTheBorder_WithTheBodyThere_AndTheRestWalksNextTick()
+    {
+        var (hero, beast) = HeroNextToBeast(new Vector2Int(12, 4));
+        yield return null;
+        SoloNoBlock(hero);
         var start = hero.anchor;
-        var dest = start + new Vector2Int(0, 6);
+        var dest = new Vector2Int(0, 4);   // 12 células para longe da fera
+        var path = WalkClock.LineCells(start, dest);
+        int fp = hero.stats.Footprint, reach = beast.EffectiveAttackRange;
+        Assume.That(GridManager.FootprintGap(dest, fp, beast.anchor, beast.stats.Footprint), Is.GreaterThan(reach), "o destino fica fora do alcance");
         Battlefield.Begin(hero); Battlefield.Begin(beast);
         Battlefield.Move(hero, dest);
 
@@ -124,14 +140,74 @@ public class RoundFlowTests
             while (cellAtHit == null && hero != null) { if (hero.currentHP < hp) { cellAtHit = hero.anchor; bodyAtHit = hero.transform.position; } yield return null; }
         }
         _b.Round.StartCoroutine(Watch());
+        var beastStart = beast.anchor;
         yield return _b.Step();
 
-        Assert.IsTrue(cellAtHit.HasValue, "a fera golpeou quem começou a andar no alcance dela");
-        Assert.AreEqual(start, cellAtHit.Value, "o golpe sai antes de a regra mover a unidade");
-        var startWorld = _b.Grid.AnchorToWorldCenter(start, hero.stats.Footprint);
-        Assert.Less(new Vector2(bodyAtHit.x - startWorld.x, bodyAtHit.z - startWorld.z).magnitude, 0.05f, "e antes de o corpo sair do lugar na tela");
-        // A andada sai no tick seguinte. (No fim do round o mapa pode expandir e deslocar o x; o y não muda.)
-        Assert.AreEqual(dest.y, hero.anchor.y, "a andada acontece depois (1 tick atrasada)");
+        Assert.IsTrue(cellAtHit.HasValue, "a fera golpeou quem saiu do alcance dela");
+        var at = cellAtHit.Value;
+        int idx = at == start ? -1 : path.IndexOf(at);
+        Assert.IsTrue(at == start || idx >= 0, $"o golpe saiu numa célula do caminho ({at})");
+        var next = path[idx + 1];
+        Assert.LessOrEqual(GridManager.FootprintGap(at, fp, beastStart, beast.stats.Footprint), reach, "o golpe sai ainda dentro do alcance");
+        Assert.Greater(GridManager.FootprintGap(next, fp, beastStart, beast.stats.Footprint), reach, "…na última célula antes de sair (a borda)");
+        var w = _b.Grid.AnchorToWorldCenter(at, fp);
+        Assert.Less(new Vector2(bodyAtHit.x - w.x, bodyAtHit.z - w.z).magnitude, 0.05f, "o corpo está onde a regra está");
+        // A andada termina no tick seguinte. (O mapa pode expandir no fim do round: compara relativo à fera, que não andou.)
+        Assert.AreEqual(dest - beastStart, hero.anchor - beast.anchor, "o resto da andada aconteceu depois");
+    }
+
+    /// <summary>2026-12-03 (Marcus: "quero que o anchor ande junto com a representação para o player"): em TODO
+    /// quadro da andada e da esquiva, o corpo, o chão pintado e o anchor estão juntos (até meia célula).</summary>
+    [UnityTest]
+    public IEnumerator Walking_AndDodging_AnchorFollowsTheBodyEveryFrame()
+    {
+        var u = _b.Add("Andarilho", Team.Player, new Vector2Int(2, 2), "IronSword", 0, agi: 1);
+        yield return null;
+        int fp = u.stats.Footprint;
+        // Meia célula no pior sentido (a diagonal é o passo mais longo na tela isométrica).
+        float half = 0.5f * (_b.Grid.AnchorToWorldCenter(new Vector2Int(3, 3), fp) - _b.Grid.AnchorToWorldCenter(new Vector2Int(2, 2), fp)).magnitude;
+        float worst = 0f, worstPaint = 0f; int frames = 0, cellsSeen = 0; var last = u.anchor; string worstAt = "";
+        bool watching = true;
+        IEnumerator Watch()
+        {
+            while (watching)
+            {
+                var a = _b.Grid.AnchorToWorldCenter(u.anchor, fp);
+                float d = new Vector2(u.transform.position.x - a.x, u.transform.position.z - a.z).magnitude;
+                if (d > worst) { worst = d; worstAt = $"quadro {frames}: anchor {u.anchor} → {a}, corpo {u.transform.position}, andando {u.IsVisualAnimating}"; }
+                var paint = u.PaintWorldCenter;
+                if (paint.HasValue) worstPaint = Mathf.Max(worstPaint, new Vector2(paint.Value.x - a.x, paint.Value.z - a.z).magnitude);
+                if (u.anchor != last) { cellsSeen++; last = u.anchor; }
+                frames++;
+                yield return null;
+            }
+        }
+        _b.Round.StartCoroutine(Watch());
+        yield return u.MoveToDestination(new Vector2Int(14, 9));                  // andada
+        u.anchor = new Vector2Int(8, 9);                                         // esquiva: a regra já decidiu o destino
+        yield return u.AnimateMoveFrom(new Vector2Int(14, 9), RoundManager.DodgeAnimSpeed);
+        watching = false;
+        Assert.Greater(cellsSeen, 10, "o anchor andou célula a célula, não pulou para o destino");
+        Assert.LessOrEqual(worst, half + 0.01f, $"corpo e anchor juntos em todo quadro ({frames} quadros) — pior: {worstAt}");
+        Assert.Less(worstPaint, 0.01f, "o chão pintado é sempre o do anchor");
+        Assert.AreEqual(new Vector2Int(8, 9), u.anchor);
+    }
+
+    /// <summary>Quem só se aproxima (começa fora do alcance) não provoca.</summary>
+    [UnityTest]
+    public IEnumerator Approaching_DoesNotProvoke()
+    {
+        var (hero, beast) = HeroNextToBeast(new Vector2Int(0, 4));
+        yield return null;
+        SoloNoBlock(hero);
+        var near = hero.anchor;
+        hero.TeleportTo(new Vector2Int(0, 20));   // longe, fora do alcance
+        Assume.That(GridManager.FootprintGap(hero.anchor, hero.stats.Footprint, beast.anchor, beast.stats.Footprint), Is.GreaterThan(beast.EffectiveAttackRange));
+        int hp = hero.currentHP;
+        Battlefield.Begin(hero); Battlefield.Begin(beast);
+        Battlefield.Move(hero, near);
+        yield return _b.Step();
+        Assert.AreEqual(hp, hero.currentHP, "aproximar-se de fora do alcance não provoca");
     }
 
     /// <summary>2026-12-01 (Marcus): o golpe de oportunidade não gasta a Fúria e o Bloquear que segura tudo zera o dano.</summary>
