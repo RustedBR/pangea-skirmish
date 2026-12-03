@@ -1583,10 +1583,13 @@ namespace PangeaSkirmish
             // Item 2 (2026-11-16): se a câmera já cobre este alvo (mesmo centro+tamanho de um
             // tick anterior), pula o reframe e o WaitUntilSettled — evita "enquadra a cada tick"
             // que era um dos maiores custos de tempo do combate. Só enquadra quando muda.
+            // 2026-12-04 (feedback #81: "a câmera dinâmica é horrível, vive se perdendo e dando muito zoom"): com o
+            // grupo andando, o centro e o zoom mudavam a cada tick e a câmera corria atrás. Agora só reenquadra quando o
+            // centro sai de uma faixa perto do meio da tela OU o zoom muda de verdade (histerese).
             if (_lastFrameSize > 0f
-                && Mathf.Abs(c.x - _lastFrameCenter.x) < 0.01f
-                && Mathf.Abs(c.z - _lastFrameCenter.z) < 0.01f
-                && Mathf.Abs(size - _lastFrameSize) < 0.05f)
+                && Mathf.Abs(c.x - _lastFrameCenter.x) < 0.25f * _lastFrameSize
+                && Mathf.Abs(c.z - _lastFrameCenter.z) < 0.25f * _lastFrameSize
+                && Mathf.Abs(size - _lastFrameSize) < 0.2f * _lastFrameSize)
                 yield break;
             _lastFrameCenter = c; _lastFrameSize = size;
             _camCtrl.FocusOnArea(c, size);   // fluxo contínuo: a câmera desliza, a ação não espera ela parar
@@ -2469,10 +2472,13 @@ namespace PangeaSkirmish
         /// ainda na última célula dentro dele — o relógio da andada para durante a reação. Acertou: ela para ali e
         /// o resto da andada vai para o tick seguinte (não provoca de novo nele). Quem só se aproxima não provoca.
         /// </summary>
-        /// <summary>A andada inteira (partida e todas as células) fica dentro do alcance de <paramref name="e"/>.</summary>
+        /// <summary>A andada inteira (partida e todas as células) fica dentro da metade do alcance de <paramref name="e"/>.</summary>
         private bool PathStaysInReach(Walker w, Unit e)
         {
-            int fp = w.U.stats.Footprint, reach = e.EffectiveAttackRange;
+            // 2026-12-04 (Marcus: "deveria ser metade do alcance de ataque, está muito frequente"): o golpe na hora só
+            // vale quando a andada inteira fica na METADE mais perto do alcance de ataque. Saindo do alcance inteiro,
+            // continua valendo o golpe na borda (BorderStrike).
+            int fp = w.U.stats.Footprint, reach = Mathf.Max(1, e.EffectiveAttackRange / 2);
             if (GridManager.FootprintGap(w.From, fp, e.anchor, e.stats.Footprint) > reach) return false;
             foreach (var c in w.Cells)
                 if (GridManager.FootprintGap(c, fp, e.anchor, e.stats.Footprint) > reach) return false;
