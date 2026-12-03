@@ -282,6 +282,14 @@ namespace PangeaSkirmish
     public class WeaponDef
     {
         public WeaponDef MemberwiseCloneShallow() => (WeaponDef)MemberwiseClone();
+        /// <summary>Alcance somado pela raridade (rara +1, épica +2). Não vai para o asset.</summary>
+        [System.NonSerialized] public int rarityRange;
+        /// <summary>
+        /// Alcance do TIPO de arma, sem o bônus de raridade (2026-12-02, feedback #77: "20 de força e uma arma
+        /// azul não dá dano"). Corpo a corpo × distância se decide por aqui: o +1 de alcance do machado raro
+        /// passava do limite strDamageMaxRange (0) e o dano dele passava a escalar com DEX em vez de STR.
+        /// </summary>
+        public int KindRange => range - rarityRange;
         public string id;          // = prefixo do sprite, ex "Hatchet" → HatchetattackNE_0
         public string displayName; // ex "Machado"
         [Tooltip("GDD-020: dano POR TILE que a forma pega no alvo.")]
@@ -321,7 +329,7 @@ namespace PangeaSkirmish
                 stats.ShapeCells = AttackShape.CellCount(w);
                 stats.AttackTicks = Mathf.Max(1, w.attackTicks);
                 // Reach por tamanho (PF2e Table 9-1): Large +1, Huge +2, Gargantuan +3, Tiny -1.
-                stats.strScalesDamage = w.range <= (tuning != null ? tuning.strDamageMaxRange : 4);
+                stats.strScalesDamage = w.KindRange <= (tuning != null ? tuning.strDamageMaxRange : 4);
                 // 2026-11-30: corpo a corpo ganha alcance extra (o corpo tem 9 sub-tiles; 1–2 era encostar).
                 int melee = stats.strScalesDamage && tuning != null ? tuning.meleeReachBonus : 0;
                 stats.AttackRange = Mathf.Max(1, baseRange + w.range + melee + UnitSize.Of(stats.Footprint).reach);

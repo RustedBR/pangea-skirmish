@@ -699,6 +699,28 @@ namespace PangeaSkirmish
                         cu.provokeImmuneTick = _globalTick + 1;
                     }
                 }
+                // Andar no alcance (2026-12-02, feedback #77: "eu já tinha me distanciado e mesmo assim ele
+                // conseguiu me atacar"): o golpe saía DEPOIS da andada inteira, contra a célula de partida, e
+                // na tela o corpo já estava longe. Agora sai aqui, no começo do tick, com o corpo ainda no
+                // lugar — como o "começou a conjurar". Acertou: a andada fica para o tick seguinte (e não
+                // provoca de novo nele). Quem começa fora do alcance (se aproximando) não provoca.
+                var walkStarts = new List<Unit>();
+                foreach (var u in _units)
+                    if (!u.IsDead && u.queue.Count > 0 && u.queue[0].Type == ActionType.Move && u.queue[0].Elapsed == 0
+                        && u.queue[0].Dest != u.anchor)
+                        walkStarts.Add(u);
+                foreach (var mu in walkStarts)
+                {
+                    yield return Provoke(mu, "começou a andar no alcance", null);
+                    if (mu.counterInterrupted && !mu.IsDead && mu.queue.Count > 0 && mu.queue[0].Type == ActionType.Move)
+                    {
+                        mu.counterInterrupted = false;
+                        _hud.LogAction($"<color=#8f5a0c>↷</color> {mu.unitName}: a andada atrasou 1 tick pelo golpe de oportunidade", mu);
+                        BattleFeedback.Status(mu, "Atrasado", new Color(1f, 0.70f, 0.35f));
+                        mu.DelayOneTick(_globalTick);
+                        mu.provokeImmuneTick = _globalTick + 1;
+                    }
+                }
                 _tickHeadsAdvanced = true;    // daqui em diante a fila já não inclui este tick
                 foreach (var u in _units)
                 {
@@ -1796,19 +1818,12 @@ namespace PangeaSkirmish
                 moving++;
                 StartCoroutine(MoveOneStep(u, dest, () => moving--));
             }
-            // Snap por célula (2026-12-02): espera os passos terminarem. Antes parava no fim do tick
-            // (0,5 s) e o corpo de AGI baixa continuava deslizando enquanto a regra já estava no
-            // destino; agora a regra só anda quando o corpo anda. O tick pode passar de tickDuration.
+            // 2026-12-02: espera o passo terminar. O passo cabe no tick (Unit.StepDuration ≤ tickDuration),
+            // então o desenho chega ao destino antes de qualquer regra seguinte ler a posição.
             while (moving > 0) yield return null;
 
-            // ── Golpe de oportunidade (GDD-020 §8): andar DENTRO do alcance de um inimigo provoca. ──
-            // Começar o passo já no alcance de alguém é o gatilho (aproximar-se de fora não é).
-            // Um golpe por provocador por tick; só o inimigo de maior DEX golpeia; se acertar, a fila para.
-            foreach (var (u, _, _) in toMove)
-            {
-                if (u.IsDead || !startAnchors.TryGetValue(u, out var fromA) || fromA == u.anchor) continue;
-                yield return Provoke(u, "andou no alcance", fromA);
-            }
+            // Golpe de oportunidade por andar no alcance (GDD-020 §8): resolvido no COMEÇO do tick, com o
+            // corpo ainda parado (ver "começou a andar no alcance" em ActionRoutine), não mais aqui depois do passo.
 
             // Tile effects: unidades atravessaram tiles (fogo, orbe, vento)
             foreach (var (u, _, _) in toMove)
@@ -2242,7 +2257,7 @@ namespace PangeaSkirmish
         {
             if (u == null) return false;
             var w = WeaponCatalog.Get(u.weaponId);
-            return w == null || w.range <= 1;
+            return w == null || w.KindRange <= 1;   // 2026-12-02: a raridade não tira a arma do corpo a corpo
         }
 
         /// <summary>Reação + o golpe de oportunidade que reagir no alcance de um inimigo provoca.</summary>
@@ -2420,8 +2435,7 @@ namespace PangeaSkirmish
 
         private IEnumerator MoveOneStep(Unit u, Vector2Int dest, System.Action onDone)
         {
-            // Snap por célula (2026-12-02): espera o passo inteiro. O anchor só avança célula a
-            // célula junto do corpo; cortar no fim do tick deixaria a regra à frente do visual.
+            // 2026-12-02: espera o passo inteiro (limitado a tickDuration).
             yield return u.MoveToDestination(dest);
             onDone();
         }

@@ -247,6 +247,21 @@ public class CollisionTests
         Assert.AreEqual(9, st.PhysicalDamage, id);   // dano 4 da arma + STR 5, forma inteira no alvo 9×9
     }
 
+    /// <summary>2026-12-02 (feedback #77): arma rara/épica de corpo a corpo continua escalando com STR e contra-atacando.</summary>
+    [TestCase("IronAxe@1")]
+    [TestCase("IronAxe@2")]
+    [TestCase("IronSword@2")]
+    public void RareMeleeWeapon_StillScalesWithStr(string id)
+    {
+        var w = WeaponCatalog.Get(id);
+        var st = new AttributeStats { STR = 20, DEX = 1 };
+        WeaponDef.ApplyTo(st, w, Tuning.Get());
+        Assert.IsTrue(st.strScalesDamage, id + ": a raridade tirou a arma do corpo a corpo");
+        Assert.AreEqual(w.damage + 20, st.PhysicalDamage, id);
+        Assert.LessOrEqual(w.KindRange, 1, id + ": golpe de oportunidade precisa de arma corpo a corpo");
+        Assert.Greater(w.range, WeaponCatalog.Get(WeaponCatalog.BaseId(id)).range, id + ": a raridade ainda dá alcance");
+    }
+
     [Test]
     public void PartialHit_GetsFractionOfStrike()
     {
