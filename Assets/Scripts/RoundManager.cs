@@ -699,28 +699,6 @@ namespace PangeaSkirmish
                         cu.provokeImmuneTick = _globalTick + 1;
                     }
                 }
-                // Andar no alcance (2026-12-02, feedback #77: "eu já tinha me distanciado e mesmo assim ele
-                // conseguiu me atacar"): o golpe saía DEPOIS da andada inteira, contra a célula de partida, e
-                // na tela o corpo já estava longe. Agora sai aqui, no começo do tick, com o corpo ainda no
-                // lugar — como o "começou a conjurar". Acertou: a andada fica para o tick seguinte (e não
-                // provoca de novo nele). Quem começa fora do alcance (se aproximando) não provoca.
-                var walkStarts = new List<Unit>();
-                foreach (var u in _units)
-                    if (!u.IsDead && u.queue.Count > 0 && u.queue[0].Type == ActionType.Move && u.queue[0].Elapsed == 0
-                        && u.queue[0].Dest != u.anchor)
-                        walkStarts.Add(u);
-                foreach (var mu in walkStarts)
-                {
-                    yield return Provoke(mu, "começou a andar no alcance", null);
-                    if (mu.counterInterrupted && !mu.IsDead && mu.queue.Count > 0 && mu.queue[0].Type == ActionType.Move)
-                    {
-                        mu.counterInterrupted = false;
-                        _hud.LogAction($"<color=#8f5a0c>↷</color> {mu.unitName}: a andada atrasou 1 tick pelo golpe de oportunidade", mu);
-                        BattleFeedback.Status(mu, "Atrasado", new Color(1f, 0.70f, 0.35f));
-                        mu.DelayOneTick(_globalTick);
-                        mu.provokeImmuneTick = _globalTick + 1;
-                    }
-                }
                 _tickHeadsAdvanced = true;    // daqui em diante a fila já não inclui este tick
                 foreach (var u in _units)
                 {
@@ -854,7 +832,11 @@ namespace PangeaSkirmish
                         int leapCells = Mathf.Max(Mathf.Abs(su.anchor.x - castFromCell.x), Mathf.Abs(su.anchor.y - castFromCell.y));
                         float leapDur = Mathf.Clamp(0.5f + 0.012f * leapCells, 0.5f, 0.9f);
                         su.Model3D.PlayLeap(castFrom, leapDur);
-                        su.BeginLeapGround(castFromCell, leapDur);
+                        // 2026-12-03: o anchor e o chão pintado acompanham o voo célula a célula, e nada mais
+                        // resolve até o pouso (antes a regra já estava no destino com o modelo no ar).
+                        var landing = su.anchor;
+                        var leapWalk = WalkClock.Make(su, castFromCell, landing); leapWalk.AnchorOnly = true;
+                        yield return WalkClock.Run(new List<Walker> { leapWalk }, leapDur);
                     }
                     anySpellFx = true;
                 }
@@ -1689,6 +1671,7 @@ namespace PangeaSkirmish
             var startAnchors = new Dictionary<Unit, Vector2Int>();
             foreach (var (u, _, _) in moves)
                 startAnchors[u] = u.anchor;
+            var pushedWalkers = new List<Walker>();
 
             // Posições já ocupadas por quem NÃO se move neste slot
             var occupied = new List<(Vector2Int anchor, int fp)>();
@@ -1800,30 +1783,41 @@ namespace PangeaSkirmish
                     placed.Add((u, limited));
                 }
                 toMove.RemoveAll(m => m.dest == m.u.anchor);
-                // Empurrão visível: o menor desliza junto com a andada do maior.
+                // Empurrão visível: o menor anda junto com a andada do maior (no mesmo relógio, abaixo).
                 foreach (var kv in pushes)
                 {
-                    var pu = kv.Key; var from = pu.anchor;
-                    if (from == kv.Value || pu.IsDead) continue;
-                    pu.anchor = kv.Value; pu.plannedAnchor = kv.Value; pu.plannedBonusAnchor = kv.Value;
+                    var pu = kv.Key;
+                    if (pu.anchor == kv.Value || pu.IsDead) continue;
                     _hud.LogAction($"<> {pu.unitName} empurrado", pu);
-                    StartCoroutine(SlidePushed(pu, from, null));
+                    var pw = WalkClock.Make(pu, pu.anchor, kv.Value); pw.Pushed = true;
+                    pushedWalkers.Add(pw);
                 }
             }
 
-            // 1) Movimentos normais, simultâneos
-            int moving = 0;
-            foreach (var (u, dest, _) in toMove)
+            // 1) Andadas simultâneas, CÉLULA A CÉLULA (2026-12-03, Marcus: "quero que o anchor ande junto com a
+            //    representação para o player"). O anchor, o chão pintado e o modelo trocam de célula juntos; o
+            //    golpe de oportunidade sai na borda do alcance (BorderStrike), com o corpo onde a regra está.
+            var walkers = new List<Walker>();
+            float walkDur = 0.05f;
+            foreach (var (u, dest, incr) in toMove)
             {
-                moving++;
-                StartCoroutine(MoveOneStep(u, dest, () => moving--));
+                if (u.IsDead || dest == u.anchor) continue;
+                var w = WalkClock.Make(u, u.anchor, dest); w.Incr = incr;
+                walkers.Add(w);
+                walkDur = Mathf.Max(walkDur, u.StepDuration());
             }
-            // 2026-12-02: espera o passo terminar. O passo cabe no tick (Unit.StepDuration ≤ tickDuration),
-            // então o desenho chega ao destino antes de qualquer regra seguinte ler a posição.
-            while (moving > 0) yield return null;
+            walkers.AddRange(pushedWalkers);
+            walkers.Sort((a, b) => UnitRegistry.GetId(a.U).CompareTo(UnitRegistry.GetId(b.U)));
+            yield return WalkClock.Run(walkers, walkDur, BorderStrike);
 
-            // Golpe de oportunidade por andar no alcance (GDD-020 §8): resolvido no COMEÇO do tick, com o
-            // corpo ainda parado (ver "começou a andar no alcance" em ActionRoutine), não mais aqui depois do passo.
+            // Andou dentro do alcance sem sair dele: o golpe sai no fim, ainda no alcance (GDD-020 §8).
+            foreach (var w in walkers)
+            {
+                if (w.Pushed || w.Stopped || !w.MovedInside || w.U.IsDead) continue;
+                yield return Provoke(w.U, "andou no alcance", null, null, w.StartReach);
+            }
+            var stoppedAtBorder = new HashSet<Unit>();
+            foreach (var w in walkers) if (w.Stopped) stoppedAtBorder.Add(w.U);
 
             // Tile effects: unidades atravessaram tiles (fogo, orbe, vento)
             foreach (var (u, _, _) in toMove)
@@ -1833,7 +1827,7 @@ namespace PangeaSkirmish
             // 2) Passo Rápido: o jogador escolhe o destino do passo AGORA (fase de ação),
             //    depois do movimento. Sequencial (um de cada vez).
             foreach (var (u, _, hasBonus) in toMove)
-                if (hasBonus && !u.IsDead)
+                if (hasBonus && !u.IsDead && !stoppedAtBorder.Contains(u))   // parou na borda: o passo vem com o resto da andada
                 {
                     yield return DoBonusStep(u);
                     if (_tileFx != null)
@@ -2183,13 +2177,14 @@ namespace PangeaSkirmish
         /// Se acertar, o provocador fica marcado como interrompido (o passo/magia/reação não segue).
         /// <paramref name="fromAnchor"/>: posição antes do passo (andar), ou a atual (null).
         /// </summary>
-        private IEnumerator Provoke(Unit provoker, string why, Vector2Int? fromAnchor, Unit exclude = null)
+        private IEnumerator Provoke(Unit provoker, string why, Vector2Int? fromAnchor, Unit exclude = null, List<Unit> only = null)
         {
             if (provoker == null || provoker.IsDead || _provokedThisTick.Contains(provoker)) yield break;
             // A ação que um golpe de oportunidade já atrasou não provoca de novo no tick em que sai (2026-12-01).
             if (provoker.provokeImmuneTick == _globalTick) yield break;
             var at = fromAnchor ?? provoker.anchor;
             var cands = CounterCandidates(provoker, at, exclude);
+            if (only != null) cands.RemoveAll(c => !only.Contains(c));
             if (cands.Count == 0) yield break;
             cands.Sort((a, b) => a.stats.DEX != b.stats.DEX ? b.stats.DEX.CompareTo(a.stats.DEX) : UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
             // 2026-11-30 (Marcus): só o inimigo de maior DEX recebe a janela (empate: menor id).
@@ -2433,11 +2428,36 @@ namespace PangeaSkirmish
             return world;
         }
 
-        private IEnumerator MoveOneStep(Unit u, Vector2Int dest, System.Action onDone)
+        /// <summary>
+        /// Golpe de oportunidade na BORDA do alcance (2026-12-03, Marcus): antes de o anchor entrar em
+        /// <paramref name="next"/>, se esse passo tira a unidade do alcance de um inimigo, o golpe sai com ela
+        /// ainda na última célula dentro dele — o relógio da andada para durante a reação. Acertou: ela para ali e
+        /// o resto da andada vai para o tick seguinte (não provoca de novo nele). Quem só se aproxima não provoca.
+        /// </summary>
+        private IEnumerator BorderStrike(Walker w, Vector2Int next)
         {
-            // 2026-12-02: espera o passo inteiro (limitado a tickDuration).
-            yield return u.MoveToDestination(dest);
-            onDone();
+            if (w.Pushed) yield break;
+            var u = w.U;
+            if (u == null || u.IsDead || u.provokeImmuneTick == _globalTick || _provokedThisTick.Contains(u)) yield break;
+            var here = CounterCandidates(u, u.anchor, null);
+            if (w.Done == 0) w.StartReach = new List<Unit>(here);   // quem já o alcançava na partida
+            if (here.Count == 0) yield break;
+            int fp = u.stats.Footprint;
+            var leaving = here.FindAll(e => GridManager.FootprintGap(next, fp, e.anchor, e.stats.Footprint) > e.EffectiveAttackRange);
+            // "Andar dentro do alcance" só conta contra quem já o alcançava na partida: chegar perto de fora e
+            // continuar até encostar não provoca (senão todo ataque corpo a corpo provocaria).
+            if (w.StartReach != null && here.Exists(e => !leaving.Contains(e) && w.StartReach.Contains(e))) w.MovedInside = true;
+            if (leaving.Count == 0) yield break;
+            u.SnapToAnchor();   // o golpe acerta o corpo onde a regra está (ele estava até meia célula à frente)
+            yield return Provoke(u, "saiu do alcance", null, null, leaving);
+            if (!u.counterInterrupted || u.IsDead) yield break;
+            u.counterInterrupted = false;
+            w.Stopped = true;
+            int d = Mathf.Max(1, TickRules.Duration(u, ActionType.Move, w.Incr));
+            u.DelayAction(new QueuedAction { Type = ActionType.Move, Dest = w.Dest, IsBonus = w.Incr, Duration = d, Elapsed = d - 1 }, _globalTick);
+            u.provokeImmuneTick = _globalTick + 1;
+            _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: parou na borda do alcance — o resto da andada vai para o próximo tick", u);
+            BattleFeedback.Status(u, "Atrasado", new Color(1f, 0.70f, 0.35f));
         }
 
         // ── REAÇÕES (Ações Bônus rework) ──
@@ -2806,13 +2826,12 @@ namespace PangeaSkirmish
             if (!plan.HasValue) yield break;
             var (guardAt, to) = plan.Value;
             // O protegido é empurrado para trás enquanto o protetor entra na frente (ao mesmo tempo).
-            if (to != target.anchor && !target.IsDead)
-            {
-                var from = target.anchor;
-                target.anchor = to; target.plannedAnchor = to; target.plannedBonusAnchor = to;
-                StartCoroutine(SlidePushed(target, from, null));
-            }
-            if (guardAt != g.anchor) yield return g.MoveToDestination(guardAt);
+            // 2026-12-03: no mesmo relógio, com o anchor junto do corpo; a rodada espera os dois.
+            var ws = new List<Walker>();
+            if (to != target.anchor && !target.IsDead) { var tw = WalkClock.Make(target, target.anchor, to); tw.Pushed = true; ws.Add(tw); }
+            if (guardAt != g.anchor) ws.Add(WalkClock.Make(g, g.anchor, guardAt));
+            ws.Sort((a, b) => UnitRegistry.GetId(a.U).CompareTo(UnitRegistry.GetId(b.U)));
+            yield return WalkClock.Run(ws, g.StepDuration());
         }
 
         /// <summary>Quem seria protegido no pedido de Interpor em andamento (decisão da IA).</summary>

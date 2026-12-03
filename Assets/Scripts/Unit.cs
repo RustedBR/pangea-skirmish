@@ -1169,23 +1169,12 @@ namespace PangeaSkirmish
         {
             if (_barsRoot != null) UpdateBars();
             if (IsDead) { if (_moveMarks.Count > 0) ClearBodyPaint(); }
-            else if (_leapGroundOn && _grid != null)
-            {
-                // 2026-12-01 (feedback #71: "as feras teleportam em vez de acompanhar o chãozinho"): durante o Salto
-                // o chão pintado viaja junto com o modelo, na mesma curva, em vez de aparecer já no pouso.
-                _leapGroundT += Time.deltaTime;
-                float k = Mathf.Clamp01(_leapGroundT / Mathf.Max(0.01f, _leapGroundDur));
-                k = k * k * (3f - 2f * k);   // a mesma suavização do modelo (UnitModel3D.Ease)
-                var cell = new Vector2Int(Mathf.RoundToInt(Mathf.Lerp(_leapGroundFrom.x, anchor.x, k)), Mathf.RoundToInt(Mathf.Lerp(_leapGroundFrom.y, anchor.y, k)));
-                PaintBody(cell, stats.Footprint);
-                if (_leapGroundT >= _leapGroundDur) _leapGroundOn = false;
-            }
-            else if (!_bodyMoving && _grid != null) PaintBody(anchor, stats.Footprint);   // parado: corpo no anchor
+            // 2026-12-03: o anchor anda junto do corpo (WalkClock), inclusive no Salto — o chão pinta sempre nele.
+            else if (_grid != null) PaintBody(anchor, stats.Footprint);
             BobMarker(_activeMarker);
             BobMarker(_targetMarker);
         }
 
-        private bool _leapGroundOn; private float _leapGroundT, _leapGroundDur; private Vector2Int _leapGroundFrom;
 
         /// <summary>Centro do chão pintado (null se não há), para a auditoria 3D.</summary>
         public Vector3? PaintWorldCenter
@@ -1199,14 +1188,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Andando, saltando ou empurrado: o corpo está em trânsito e é normal ele não estar no anchor.</summary>
-        public bool IsVisualAnimating => _bodyMoving || _leapGroundOn || (_model != null && _model.IsLeaping);
-
-        /// <summary>Salto: o chão pintado sai de <paramref name="fromCell"/> e chega ao anchor em <paramref name="duration"/> s.</summary>
-        public void BeginLeapGround(Vector2Int fromCell, float duration)
-        {
-            if (IsDead || fromCell == anchor) return;
-            _leapGroundFrom = fromCell; _leapGroundT = 0f; _leapGroundDur = Mathf.Max(0.15f, duration); _leapGroundOn = true;
-        }
+        public bool IsVisualAnimating => _bodyMoving || (_model != null && _model.IsLeaping);
 
         private void OnDestroy() { UnitRegistry.Untrack(this); ClearBodyPaint(); }
         private void OnDisable() => ClearBodyPaint();
@@ -1640,7 +1622,7 @@ namespace PangeaSkirmish
         /// Duração de um passo: a fórmula por AGI, limitada ao tick. Sem o limite, uma fera de AGI 1
         /// levava 0,9 s para um tick de 0,5 s e a partida inteira ficava esperando o corpo.
         /// </summary>
-        private float StepDuration(float speedMult = 1f)
+        public float StepDuration(float speedMult = 1f)
         {
             var tuning = RuntimeTuning.Active ?? Resources.Load<GameTuning>("GameTuning");
             float moveBase = tuning != null ? tuning.moveDurationBase : 0.9f;
@@ -1685,64 +1667,76 @@ namespace PangeaSkirmish
         }
         private void ClearBodyPaint() { ActionFx.ClearMarks(_moveMarks); _moveMarkCell = new Vector2Int(int.MinValue, int.MinValue); }
 
+        // ── Andada célula a célula (2026-12-03): o WalkClock decide a célula; o Unit só desenha. ──
+        private int _walkFrame; private float _walkFrameT;
+        /// <summary>Muda a cada andada nova ou teleporte: uma andada antiga para de desenhar.</summary>
+        public int WalkToken => _moveToken;
+
+        /// <summary>Centro de mundo do corpo parado em <paramref name="cell"/>.</summary>
+        public Vector3 WorldOf(Vector2Int cell) => _grid != null ? _grid.AnchorToWorldCenter(cell, stats.Footprint) : transform.position;
+
+        /// <summary>Começa a andar para <paramref name="dest"/>; devolve o token desta andada.</summary>
+        public int BeginWalk(Vector2Int dest, bool anchorOnly)
+        {
+            int token = ++_moveToken;
+            if (anchorOnly) return token;   // Salto: o modelo voa por conta própria
+            StopIdleAnim();
+            _bodyMoving = true;
+            SetDirectionFromDelta(WorldOf(dest) - WorldOf(anchor));
+            ApplySorting();
+            _walkFrame = 0; _walkFrameT = 0f;
+            ShowFrame("walking", 0);
+            return token;
+        }
+
+        /// <summary>Desenho no meio da andada (só visual).</summary>
+        public void WalkPose(Vector3 world)
+        {
+            transform.position = world;
+            _walkFrameT += Time.deltaTime;
+            float interval = 1f / Mathf.Max(1f, Tuning.Get().walkAnimFps);
+            if (_walkFrameT >= interval)
+            {
+                _walkFrameT -= interval;
+                _walkFrame = (_walkFrame + 1) % Mathf.Max(1, FrameCount("walking"));
+                ShowFrame("walking", _walkFrame);
+            }
+        }
+
+        /// <summary>A regra entra na célula seguinte: anchor, chão pintado e ordem de desenho mudam juntos.</summary>
+        public void StepAnchor(Vector2Int cell)
+        {
+            anchor = cell;
+            if (_grid == null) return;
+            ApplySorting();
+            PaintBody(cell, stats.Footprint);
+        }
+
+        /// <summary>Fim da andada (chegou ou parou na borda): o corpo assenta no anchor.</summary>
+        public void EndWalk(bool anchorOnly)
+        {
+            plannedAnchor = anchor; plannedBonusAnchor = anchor;
+            if (IsDead) { _bodyMoving = false; return; }
+            if (!anchorOnly)
+            {
+                SnapToAnchor();
+                ShowFrame("walking", 0);
+                StartIdleAnim();
+            }
+            if (_grid != null) PaintBody(anchor, stats.Footprint, force: true);
+            _bodyMoving = false;
+        }
+
         /// <summary>
-        /// Anda até <paramref name="dest"/> deslizando (2026-12-02, feedback #77 "as animações iam pulando
-        /// de tile em tile"). A CÉLULA LÓGICA muda de uma vez, no começo do passo: é uma regra do lockstep e
-        /// não pode depender de quantos quadros cada máquina desenhou. O corpo e o chão pintado alcançam o
-        /// destino dentro do próprio tick (<see cref="StepDuration"/> ≤ tickDuration) e quem resolve a
-        /// rodada espera o passo terminar, então nada é lido enquanto o desenho ainda está a caminho.
-        /// <paramref name="visualFrom"/>: de onde o corpo sai quando a regra já moveu o anchor (esquiva, empurrão).
+        /// Anda sozinho até <paramref name="dest"/> (2026-12-03): o anchor anda célula a célula junto do corpo
+        /// (<see cref="WalkClock"/>). <paramref name="visualFrom"/>: a regra já tinha posto a unidade no destino
+        /// (esquiva, empurrão) — o anchor volta para lá e anda junto. Quem chama ESPERA terminar.
         /// </summary>
         private IEnumerator MoveSegment(Vector2Int dest, float duration, Vector2Int? visualFrom = null)
         {
-            Vector2Int fromCell = visualFrom ?? anchor;
-            int fp = stats.Footprint;
-            anchor = dest;
-            int token = ++_moveToken;
-            if (_grid == null) yield break;
-            if (dest == fromCell) { SnapToAnchor(); _bodyMoving = false; yield break; }
-
-            // Fluxo contínuo: se outra andada ainda estava no meio, parte de onde o corpo está, sem pular.
-            Vector3 carry = transform.position - _grid.AnchorToWorldCenter(fromCell, fp);
-            if (carry.sqrMagnitude > 4f) carry = Vector3.zero;   // longe demais (teleporte): começa da célula
-            SetDirectionFromDelta(_grid.AnchorToWorldCenter(dest, fp) - _grid.AnchorToWorldCenter(fromCell, fp));
-            ApplySorting();
-
-            int n = Mathf.Max(1, FrameCount("walking"));
-            float frameInterval = 1f / Mathf.Max(1f, Tuning.Get().walkAnimFps);
-            float nextFrameTime = frameInterval;
-            int frameIdx = 0;
-            _bodyMoving = true;
-            ShowFrame("walking", 0);
-
-            duration = Mathf.Max(0.01f, duration);
-            float t = 0f;
-            while (t < duration)
-            {
-                t += Time.deltaTime;
-                if (token != _moveToken) yield break;   // teleporte/outra andada assumiu (ela segue pintando)
-                // Reavaliados a cada quadro: girar a vista no meio do passo reindexa o grid.
-                Vector3 start = _grid.AnchorToWorldCenter(fromCell, fp) + carry;
-                Vector3 end   = _grid.AnchorToWorldCenter(dest, fp);
-                float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / duration));
-                transform.position = Vector3.Lerp(start, end, k);
-                // Só o desenho do chão acompanha o corpo; a regra já está no destino.
-                PaintBody(new Vector2Int(Mathf.RoundToInt(Mathf.Lerp(fromCell.x, dest.x, k)),
-                                         Mathf.RoundToInt(Mathf.Lerp(fromCell.y, dest.y, k))), fp);
-                if (t >= nextFrameTime)
-                {
-                    frameIdx = (frameIdx + 1) % n;
-                    ShowFrame("walking", frameIdx);
-                    nextFrameTime += frameInterval;
-                }
-                yield return null;
-            }
-            if (token != _moveToken) yield break;
-            transform.position = _grid.AnchorToWorldCenter(dest, fp);
-            ApplySorting();
-            PaintBody(dest, fp, force: true);
-            ShowFrame("walking", 0);
-            _bodyMoving = false;   // parado: LateUpdate pinta no anchor
+            var from = visualFrom ?? anchor;
+            if (_grid == null || from == dest) { anchor = dest; if (_grid != null) SnapToAnchor(); yield break; }
+            yield return WalkClock.Run(new List<Walker> { WalkClock.Make(this, from, dest) }, duration);
         }
 
         public IEnumerator MoveBonusToPlanned(float duration = -1f)
@@ -1758,8 +1752,8 @@ namespace PangeaSkirmish
         /// <summary>
         /// Esquiva/empurrão (2026-11-14): a posição lógica já mudou (o dano foi calculado de lá);
         /// agora o corpo anda de <paramref name="fromCell"/> até ela, <paramref name="speedMult"/>×
-        /// mais rápido que uma andada. O anchor NÃO volta para trás durante a animação (2026-12-02):
-        /// o empurrão anima sem ninguém esperar, e uma regra lida no meio dependeria do quadro.
+        /// mais rápido que uma andada. O anchor volta para <paramref name="fromCell"/> e anda junto do corpo
+        /// (2026-12-03); quem chama espera terminar.
         /// </summary>
         public IEnumerator AnimateMoveFrom(Vector2Int fromCell, float speedMult)
         {
@@ -1771,8 +1765,8 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
-        /// Anda até <paramref name="dest"/> deslizando (ver <see cref="MoveSegment"/>). Quem chama espera a
-        /// coroutine terminar antes de resolver o resto do tick: o desenho chega antes da próxima regra.
+        /// Anda até <paramref name="dest"/> com o anchor junto do corpo (ver <see cref="WalkClock"/>). Quem chama
+        /// espera a coroutine terminar antes de resolver o resto do tick.
         /// </summary>
         public IEnumerator MoveToDestination(Vector2Int dest)
         {
