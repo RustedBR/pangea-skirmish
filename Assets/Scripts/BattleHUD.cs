@@ -1614,7 +1614,9 @@ namespace PangeaSkirmish
             {
                 int Rh = Mathf.Max(1, Tuning.Get().ticksPerRound);
                 int roundN = _tlTick / Rh + 1, k = ((_tlTick % Rh) + Rh) % Rh + 1;
-                _headBase = TimelinePlanning ? $"PLANEJANDO  •  Round {roundN}" : $"RESOLVENDO  •  Round {roundN}  •  tick {k}/{Rh}";
+                // 2026-12-04 (feedback #81: "a barra resetava e ficava confuso do que já aconteceu"): o cabeçalho conta o
+                // tick GLOBAL da batalha, que não volta a 1 a cada round; o round continua entre parênteses.
+                _headBase = TimelinePlanning ? $"PLANEJANDO  •  Round {roundN}" : $"RESOLVENDO  •  tick {_tlTick + 1}  •  Round {roundN} ({k}/{Rh})";
             }
             if (planning)
             {
