@@ -193,6 +193,106 @@ public class RoundFlowTests
         Assert.AreEqual(new Vector2Int(8, 9), u.anchor);
     }
 
+    /// <summary>2026-12-03 (Marcus: "anda-para-anda-para"): numa andada de vários ticks seguidos o corpo só para
+    /// no começo e no fim; entre os ticks ele não pára nem desacelera até zero.</summary>
+    [UnityTest]
+    public IEnumerator WalkingSeveralTicks_KeepsMovingBetweenTicks()
+    {
+        var u = _b.Add("Andarilho", Team.Player, new Vector2Int(2, 2), "IronSword", 0, agi: 3);
+        _b.Add("Fera longe", Team.Enemy, new Vector2Int(28, 28), "Claws", 1);   // outro lado vivo: a rodada não acaba
+        yield return null;
+        RuntimeMultiplayerSession.IsMultiplayer = false;
+        Battlefield.Begin(u);
+        var p = u.anchor;
+        for (int i = 0; i < 4; i++) { p += new Vector2Int(5, 0); Battlefield.Move(u, p); }
+
+        var samples = new System.Collections.Generic.List<(float t, Vector3 pos)>();
+        bool run = true;
+        IEnumerator Watch() { while (run) { samples.Add((Time.time, u.transform.position)); yield return null; } }
+        _b.Round.StartCoroutine(Watch());
+        yield return _b.Step();
+        run = false;
+
+        Assert.GreaterOrEqual(samples.Count, 20, "amostras suficientes");
+        // A janela em que o corpo realmente anda (o resto do round é espera) e a velocidade média a cada 0,08 s,
+        // que filtra soluços de um quadro. Tira 10% de cada ponta (a aceleração inicial e a frenagem final).
+        int first = 0, last = samples.Count - 1;
+        while (first < last && (samples[first + 1].pos - samples[0].pos).magnitude < 0.01f) first++;
+        while (last > first && (samples[last].pos - samples[last - 1].pos).magnitude < 0.0001f) last--;
+        float t0 = samples[first].t, t1 = samples[last].t, span = t1 - t0;
+        Assert.Greater(span, 1.0f, $"a andada de 4 ticks dura ~2 s (durou {span:0.00})");
+        float lo = t0 + 0.1f * span, hi = t1 - 0.1f * span;
+        var speeds = new System.Collections.Generic.List<float>();
+        for (float t = lo; t + 0.08f <= hi; t += 0.04f)
+        {
+            Vector3 a = PosAt(samples, t), b = PosAt(samples, t + 0.08f);
+            speeds.Add((b - a).magnitude / 0.08f);
+        }
+        speeds.Sort();
+        float median = speeds[speeds.Count / 2], slowest = speeds[0];
+        Assert.Greater(median, 0.1f, "andou");
+        Assert.Greater(slowest, 0.45f * median, $"no meio da andada o corpo não pára entre os ticks (mais lento {slowest:0.0} × mediana {median:0.0})");
+    }
+
+    private static Vector3 PosAt(System.Collections.Generic.List<(float t, Vector3 pos)> s, float t)
+    {
+        for (int i = 1; i < s.Count; i++)
+            if (s[i].t >= t) { float k = Mathf.InverseLerp(s[i - 1].t, s[i].t, t); return Vector3.Lerp(s[i - 1].pos, s[i].pos, k); }
+        return s[s.Count - 1].pos;
+    }
+
+    /// <summary>2026-12-03 (Marcus: "velocidade contínua pode dar problema quando alguém usa reações"): com um inimigo
+    /// capaz de golpear, a andada NÃO se liga à seguinte — o corpo freia no fim do tick e não segura a pose de
+    /// caminhada esperando uma andada que a reação pode cortar.</summary>
+    [UnityTest]
+    public IEnumerator WalkingNearAnEnemy_DoesNotChainIntoTheNextTick()
+    {
+        var (hero, beast) = HeroNextToBeast(new Vector2Int(12, 4));
+        yield return null;
+        SoloNoBlock(hero);
+        Battlefield.Begin(hero); Battlefield.Begin(beast);
+        var p = hero.anchor;
+        for (int i = 0; i < 3; i++) { p += new Vector2Int(-3, 0); Battlefield.Move(hero, p); }
+        yield return _b.Step();
+        Assert.IsFalse(hero.HoldingWalkPose, "sem pose segura esperando uma andada que a reação cortou");
+        Assert.AreEqual(int.MinValue, hero.lastWalkTick, "não ficou marcada como andada ligada");
+    }
+
+    /// <summary>2026-12-03 (Marcus: "se for dentro do alcance, o ataque aparece na hora"): uma andada que fica TODA
+    /// dentro do alcance de uma fera leva o golpe logo ao começar, com o corpo ainda parado, e o acerto atrasa a
+    /// andada 1 tick (ela termina depois).</summary>
+    [UnityTest]
+    public IEnumerator WalkingInsideReach_StrikeAppearsImmediately_BeforeTheBodyMoves()
+    {
+        var (hero, beast) = HeroNextToBeast(new Vector2Int(12, 4));
+        yield return null;
+        SoloNoBlock(hero);
+        var start = hero.anchor;
+        var dest = start + new Vector2Int(0, 4);
+        int fp = hero.stats.Footprint, reach = beast.EffectiveAttackRange;
+        foreach (var c in WalkClock.LineCells(start, dest))
+            Assume.That(GridManager.FootprintGap(c, fp, beast.anchor, beast.stats.Footprint), Is.LessThanOrEqualTo(reach), "o caminho fica todo dentro do alcance");
+        Battlefield.Begin(hero); Battlefield.Begin(beast);
+        Battlefield.Move(hero, dest);
+
+        int hp = hero.currentHP;
+        Vector2Int? cellAtHit = null; Vector3 bodyAtHit = default;
+        IEnumerator Watch()
+        {
+            while (cellAtHit == null && hero != null) { if (hero.currentHP < hp) { cellAtHit = hero.anchor; bodyAtHit = hero.transform.position; } yield return null; }
+        }
+        _b.Round.StartCoroutine(Watch());
+        var beastStart = beast.anchor;
+        yield return _b.Step();
+
+        Assert.IsTrue(cellAtHit.HasValue, "a fera golpeou quem andou dentro do alcance dela");
+        Assert.AreEqual(start, cellAtHit.Value, "o golpe aparece na hora: a unidade ainda está na célula de partida");
+        var w = _b.Grid.AnchorToWorldCenter(start, fp);
+        Assert.Less(new Vector2(bodyAtHit.x - w.x, bodyAtHit.z - w.z).magnitude, 0.05f, "…e o corpo também");
+        // (O mapa pode expandir no fim do round e deslocar tudo: compara relativo à fera, que não andou.)
+        Assert.AreEqual(dest - beastStart, hero.anchor - beast.anchor, "a andada atrasada termina no tick seguinte");
+    }
+
     /// <summary>Quem só se aproxima (começa fora do alcance) não provoca.</summary>
     [UnityTest]
     public IEnumerator Approaching_DoesNotProvoke()
