@@ -93,6 +93,46 @@ public class UiLayoutTests
         yield return null;
     }
 
+    /// <summary>2026-12-04 (feedback: "não consigo mais enxergar as barras de tick"): a barra de ticks tem altura de
+    /// verdade, fica dentro da tela e mostra a fileira do jogador, no PC e no celular.</summary>
+    [UnityTest]
+    public IEnumerator TickBar_IsVisibleAndInsideTheScreen()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        var problems = new List<string>();
+        foreach (var res in new[] { Pc, Phone })
+        {
+            _panel.referenceResolution = res;
+            var b = new Battlefield(); yield return b.Build();
+            var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
+            b.Add("Fera", Team.Enemy, new Vector2Int(12, 8), "Claws", 1);
+            var planner = new GameObject("Planner").AddComponent<PlanningController>();
+            planner.Setup(b.Grid, b.Cam, b.Units); planner.SetHUD(b.Hud); planner.Begin(hero);
+            b.Hud.SetActionBarVisible(true, hero);
+            // A barra só se monta quando a fila chega (é o que a rodada faz a cada tick).
+            b.Hud.UpdateTimeline(0, b.Units, u => u.team == Team.Player);
+            // A reconstrução é agendada no painel: espera o layout assentar (a barra cresce de baixo para cima).
+            for (int i = 0; i < 12; i++) yield return null;
+            var root = b.Hud.GetComponent<UIDocument>().rootVisualElement;
+            string tag = res == Pc ? "PC" : "celular";
+            var bar = root.Q<VisualElement>("ticks-bar");
+            if (bar == null) { problems.Add($"[{tag}] barra de ticks não existe"); }
+            else
+            {
+                if (bar.resolvedStyle.display == DisplayStyle.None) problems.Add($"[{tag}] barra de ticks escondida");
+                if (bar.resolvedStyle.height < 20f) problems.Add($"[{tag}] barra de ticks sem altura ({bar.resolvedStyle.height:0})");
+                var wb = bar.worldBound; var pb = root.worldBound;
+                if (wb.yMin < pb.yMin - 1f || wb.yMax > pb.yMax + 1f || wb.xMin < pb.xMin - 1f || wb.xMax > pb.xMax + 1f)
+                    problems.Add($"[{tag}] barra de ticks fora da tela: {wb} em {pb}; pai {bar.parent?.name} {bar.parent?.worldBound} bottom={bar.resolvedStyle.bottom} top={bar.resolvedStyle.top} pos={bar.resolvedStyle.position}");
+            }
+            planner.End();
+            Object.Destroy(planner.gameObject);
+            Battlefield.Clean();
+            yield return null;
+        }
+        Assert.IsEmpty(problems, string.Join("\n", problems));
+    }
+
     [UnityTest]
     public IEnumerator BattleHud_FitsAndReads_IncludingLeftMenus()
     {

@@ -495,7 +495,10 @@ namespace PangeaSkirmish
             for (int n = 1; n <= 5; n++) { var ib = r.Q<Button>("btn-intent-" + n); if (ib != null) ib.style.display = DisplayStyle.None; }
             HookUiPointerDown();
             // Layout personalizável (Alt+arrastar move, puxador ◢ redimensiona): painéis fixos da HUD.
-            HudLayout.Register(_ticksBar, "battle.ticks");
+            // 2026-12-04 (Marcus: "a barra EXPANDIR para cima"): a barra de ticks NÃO é arrastável. Uma posição salva
+            // (Alt+arrastar) a prendia pelo topo, e aí ela crescia para baixo e saía da tela. Apaga a posição salva
+            // antiga e deixa a barra ancorada no canto inferior, crescendo para cima.
+            HudLayout.ResetAllSaved("battle.ticks");
             HudLayout.Register(_intentsPanel, "battle.intents");
             HudLayout.Register(_reactionMenu, "battle.choice");
             HudLayout.Register(_inspectPanel, "battle.inspect");   // ficha: segue a unidade até o jogador movê-la
@@ -1583,6 +1586,8 @@ namespace PangeaSkirmish
                 _pipsRow = new VisualElement { pickingMode = PickingMode.Ignore };
                 _pipsRow.style.flexDirection = FlexDirection.Row; _pipsRow.style.alignItems = Align.Center;
                 _headerRow.Add(_ticksRowsHeader); _headerRow.Add(_pipsRow);
+                // 2026-12-04 (Marcus: "a melhor opção seria a barra EXPANDIR para cima"): a barra cresce para cima a partir
+                // do canto inferior, sem área com rolagem. Quem fica de fora da fila fora do planejamento já não ocupa linha.
                 _ticksRows = new VisualElement { name = "ticks-rows" };
                 _previewLine = new Label { pickingMode = PickingMode.Ignore };
                 _previewLine.style.fontSize = 11; _previewLine.style.color = new Color(0.73f, 0.69f, 0.61f);
@@ -1614,7 +1619,9 @@ namespace PangeaSkirmish
             {
                 int Rh = Mathf.Max(1, Tuning.Get().ticksPerRound);
                 int roundN = _tlTick / Rh + 1, k = ((_tlTick % Rh) + Rh) % Rh + 1;
-                _headBase = TimelinePlanning ? $"PLANEJANDO  •  Round {roundN}" : $"RESOLVENDO  •  Round {roundN}  •  tick {k}/{Rh}";
+                // 2026-12-04 (feedback #81: "a barra resetava e ficava confuso do que já aconteceu"): o cabeçalho conta o
+                // tick GLOBAL da batalha, que não volta a 1 a cada round; o round continua entre parênteses.
+                _headBase = TimelinePlanning ? $"PLANEJANDO  •  Round {roundN}" : $"RESOLVENDO  •  tick {_tlTick + 1}  •  Round {roundN} ({k}/{Rh})";
             }
             if (planning)
             {
@@ -1709,6 +1716,9 @@ namespace PangeaSkirmish
                 bool mine = IsMine(u);
                 bool ally = IsAlly(u);
                 bool isPlanRow = planning && u == planUnit;
+                // 2026-12-04 (feedback: "mostrar só as relevantes"): fora do planejamento, inimigo sem nenhuma ação na fila
+                // não ocupa linha. Suas unidades e aliados continuam sempre visíveis.
+                if (!planPhase && !mine && !ally && u.queue.Count == 0 && !ShowsOthers) continue;
                 bool enemy = !mine && !ally && !isPlanRow;
                 // v2: planejando, só a sua fileira (e as feras previstas, com Visão arcana). Resolvendo, todo mundo.
                 if (planPhase && !isPlanRow && !(enemy && visionPlan) && !ShowsOthers) continue;

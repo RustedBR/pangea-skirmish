@@ -25,7 +25,7 @@ namespace PangeaSkirmish
         [Tooltip("Janela entre ticks (segundos) para incrementar a próxima ação (golpe poderoso, mirar).")]
         public float incrementWindowSeconds = 5f;   // 1,8 s não dava tempo de incrementar (2026-11-13)
         [Tooltip("Zoom mínimo (tamanho ortográfico) ao enquadrar o grupo durante os ticks. Maior = mais longe.")]
-        public float tickFrameMinSize = 8f;
+        public float tickFrameMinSize = 24f;   // 2026-12-04 (feedback #81): 8 dava um zoom apertado que escondia o resto do grupo
         [Tooltip("Quantos ticks à frente a fila de uma unidade pode ir.")]
         public int maxQueueTicks = 4;
         [Tooltip("Contra-atacar só com arma de alcance até este valor (corpo a corpo).")]
