@@ -932,6 +932,11 @@ namespace PangeaSkirmish
                         yield return ResolveAttackSlot(ready);
                     }
                 }
+                // A andada seguinte que o corpo esperava não veio (reação, golpe de oportunidade, atraso, morte):
+                // sai da pose de caminhada agora, não daqui a 0,7 s.
+                foreach (var hu in _units)
+                    if (hu.HoldingWalkPose && !(hu.queue.Count > 0 && hu.queue[0].Type == ActionType.Move && hu.queue[0].Remaining <= 1))
+                        hu.ReleaseWalkPose();
                 LogTimeline();
                 // Fluxo contínuo (2026-11-29): sem janela de Golpe Poderoso/Mirar entre ticks (só no planejamento).
                 // Tick de duração fixa: se tudo acabou antes, completa o tempo; animações longas seguem no próximo.
@@ -939,7 +944,10 @@ namespace PangeaSkirmish
 
                 if (!CheckAnyFactionAlive()) break;
 
-                if (anyAction)
+                // Só andou (sem golpe, magia nem reação): não há o que "respirar" — o corpo segue direto para o
+                // próximo tick de andada em vez de parar 0,1 s entre eles.
+                bool onlyWalked = attacksThisSlot.Count == 0 && spellsThisSlot.Count == 0 && _provokedThisTick.Count == 0;
+                if (anyAction && !onlyWalked)
                     yield return new WaitForSeconds(slotPause);
             }
 
@@ -1808,7 +1816,19 @@ namespace PangeaSkirmish
             }
             walkers.AddRange(pushedWalkers);
             walkers.Sort((a, b) => UnitRegistry.GetId(a.U).CompareTo(UnitRegistry.GetId(b.U)));
+            // Andada em sequência (2026-12-03: "anda-para-anda-para"): o corpo não acelera nem freia entre ticks seguidos.
+            foreach (var w in walkers)
+            {
+                if (w.Pushed) continue;
+                w.ChainedIn = w.U.lastWalkTick == _globalTick - 1;
+                // Só liga à andada seguinte se NADA pode cortá-la: reação, golpe de oportunidade, esquiva ou um
+                // empurrão mudam a fila dele no meio do tick, e o corpo acabaria a andada em velocidade cheia e
+                // pararia seco. Com algum inimigo capaz de golpeá-lo na partida ou no destino, freia como antes.
+                w.ChainedOut = w.U.queue.Count > 0 && w.U.queue[0].Type == ActionType.Move && w.U.queue[0].Remaining <= 1
+                               && CounterCandidates(w.U, w.From, null).Count == 0 && CounterCandidates(w.U, w.Dest, null).Count == 0;
+            }
             yield return WalkClock.Run(walkers, walkDur, BorderStrike);
+            foreach (var w in walkers) if (!w.Pushed && w.U != null) w.U.lastWalkTick = w.Unbraked ? _globalTick : int.MinValue;
 
             // Andou dentro do alcance sem sair dele: o golpe sai no fim, ainda no alcance (GDD-020 §8).
             foreach (var w in walkers)
