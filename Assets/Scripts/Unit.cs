@@ -1677,6 +1677,24 @@ namespace PangeaSkirmish
         /// <summary>Centro de mundo do corpo parado em <paramref name="cell"/>.</summary>
         public Vector3 WorldOf(Vector2Int cell) => _grid != null ? _grid.AnchorToWorldCenter(cell, stats.Footprint) : transform.position;
 
+        /// <summary>Desacelera o corpo até a célula do anchor em <paramref name="seconds"/> (só visual). Cancela se outra andada começar.</summary>
+        private IEnumerator SettleTo(Vector2Int cell, float seconds)
+        {
+            int token = _moveToken;
+            Vector3 from = transform.position, to = WorldOf(cell);
+            float t = 0f;
+            while (t < seconds)
+            {
+                if (token != _moveToken) yield break;
+                t += Time.deltaTime;
+                float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / seconds));
+                transform.position = Vector3.Lerp(from, to, k);
+                yield return null;
+            }
+            if (token != _moveToken) yield break;
+            SnapToAnchor();
+        }
+
         /// <summary>Começa a andar para <paramref name="dest"/>; devolve o token desta andada.</summary>
         public int BeginWalk(Vector2Int dest, bool anchorOnly, bool chained = false)
         {
@@ -1734,7 +1752,10 @@ namespace PangeaSkirmish
             if (IsDead) { _bodyMoving = false; return; }
             if (!anchorOnly)
             {
-                SnapToAnchor();
+                // Parou no meio (reação cortou a andada): desacelera curto até a célula, em vez de parar seco.
+                if (!holdPose && _grid != null && (transform.position - WorldOf(anchor)).sqrMagnitude > 0.0001f)
+                    StartCoroutine(SettleTo(anchor, 0.15f));
+                else SnapToAnchor();
                 if (holdPose) _holdWalkUntil = Time.time + 0.7f;   // anda de novo no tick seguinte: segura a pose da caminhada
                 else { ShowFrame("walking", 0); StartIdleAnim(); }
             }
