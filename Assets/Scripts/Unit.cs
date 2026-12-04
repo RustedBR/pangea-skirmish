@@ -456,10 +456,12 @@ namespace PangeaSkirmish
         }
         /// <summary>Tem Stamina para alguma reação (a mais barata)?</summary>
         public bool CanReact() => !IsDead && currentStamina >= Mathf.Min(ReactionCost(ReactionKind.Dodge), ReactionCost(ReactionKind.Block));
-        public bool CanReact(ReactionKind k) => !IsDead && remainingReactions > 0 && currentStamina >= ReactionCost(k);   // 1 reação por round
+        /// <summary>Custo real: o Hit Again do Teleguiado já vem no custo do tiro (sem Stamina).</summary>
+        public int ReactionCostNow(ReactionKind k) => (k == ReactionKind.HitAgain && teleguiadoOrigin.HasValue) ? 0 : ReactionCost(k);
+        public bool CanReact(ReactionKind k) => !IsDead && remainingReactions > 0 && currentStamina >= ReactionCostNow(k);   // 1 reação por round
         public void ConsumeReaction(ReactionKind k = ReactionKind.None)
         {
-            currentStamina = Mathf.Max(0, currentStamina - ReactionCost(k));
+            currentStamina = Mathf.Max(0, currentStamina - ReactionCostNow(k));
             remainingReactions = Mathf.Max(0, remainingReactions - 1);
         }
 
@@ -517,13 +519,38 @@ namespace PangeaSkirmish
         public void SpendFury() { if (furyCharges > 0) furyCharges--; else { furyReady = 0f; furyBurn = false; } }
         /// <summary>Gasta uma carga da Curva; sem Eco, apaga.</summary>
         public void SpendCurve() { if (curveCharges > 0) curveCharges--; else { curveReady = false; curveRicochet = false; } }
+        /// <summary>Teleguiado (2026-12-04): onde o último tiro armado errou. Com valor, o re-tiro (Hit Again) é de graça e sai dali com alcance DEX+INT.</summary>
+        [System.NonSerialized] public Vector2Int? teleguiadoOrigin;
         public bool curveReadyForSpell => curveReady;
         [System.NonSerialized] public float trueAimCrit;    // Olho certeiro: bônus de crítico do próximo ataque (0 = nada)
-        [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra
+        [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra (agora: tempo da barreira física)
+        /// <summary>Barreira física (2026-12-04, Escudo físico): absorve dano físico ANTES da vida. Some quando acaba o tempo ou quando quebra.</summary>
+        [System.NonSerialized] public int   physBarrier;
+        /// <summary>Barreira mágica (2026-12-04, Escudo mágico): absorve dano mágico antes da vida. Some com o tempo ou ao quebrar.</summary>
+        [System.NonSerialized] public int   magicBarrier;
+        public int AbsorbMagBarrier(int dmg)
+        {
+            if (dmg <= 0 || magicBarrier <= 0) return dmg;
+            int used = Mathf.Min(dmg, magicBarrier);
+            magicBarrier -= used;
+            return dmg - used;
+        }
+        /// <summary>Absorve dano físico com a barreira e devolve o que passou (vai para a vida).</summary>
+        public int AbsorbPhysBarrier(int dmg)
+        {
+            if (dmg <= 0 || physBarrier <= 0) return dmg;
+            int used = Mathf.Min(dmg, physBarrier);
+            physBarrier -= used;
+            return dmg - used;
+        }
         [System.NonSerialized] public float stoneSkinMult = 1f;
         [System.NonSerialized] public int   magicShieldTicks; // Escudo mágico (Física + Mágico)
         [System.NonSerialized] public float magicShieldMult = 1f;
         [System.NonSerialized] public int   flowTicks;
+        /// <summary>Esquiva perfeita (2026-12-04, antes Fluxo): esquivas automáticas restantes e o tempo delas.</summary>
+        [System.NonSerialized] public int   perfectDodges, perfectTicks;
+        /// <summary>Tiles extras na próxima esquiva automática (AGI+DEX da Esquiva perfeita). Zera depois de andar.</summary>
+        [System.NonSerialized] public int   autoDodgeExtraTiles;
         [System.NonSerialized] public int   physDamageTaken, magicDamageTaken;   // desde o último plano (IA das feras)        // Fluxo (Física + Água): +1 andada e Esquiva
         [System.NonSerialized] public int   burningTicks, burningDamage; // Queimando
         [System.NonSerialized] public int   soakedTicks;    // Encharcado: −1 tile de andada
@@ -1677,6 +1704,24 @@ namespace PangeaSkirmish
         /// <summary>Centro de mundo do corpo parado em <paramref name="cell"/>.</summary>
         public Vector3 WorldOf(Vector2Int cell) => _grid != null ? _grid.AnchorToWorldCenter(cell, stats.Footprint) : transform.position;
 
+        /// <summary>Desacelera o corpo até a célula do anchor em <paramref name="seconds"/> (só visual). Cancela se outra andada começar.</summary>
+        private IEnumerator SettleTo(Vector2Int cell, float seconds)
+        {
+            int token = _moveToken;
+            Vector3 from = transform.position, to = WorldOf(cell);
+            float t = 0f;
+            while (t < seconds)
+            {
+                if (token != _moveToken) yield break;
+                t += Time.deltaTime;
+                float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / seconds));
+                transform.position = Vector3.Lerp(from, to, k);
+                yield return null;
+            }
+            if (token != _moveToken) yield break;
+            SnapToAnchor();
+        }
+
         /// <summary>Começa a andar para <paramref name="dest"/>; devolve o token desta andada.</summary>
         public int BeginWalk(Vector2Int dest, bool anchorOnly, bool chained = false)
         {
@@ -1734,7 +1779,10 @@ namespace PangeaSkirmish
             if (IsDead) { _bodyMoving = false; return; }
             if (!anchorOnly)
             {
-                SnapToAnchor();
+                // Parou no meio (reação cortou a andada): desacelera curto até a célula, em vez de parar seco.
+                if (!holdPose && _grid != null && (transform.position - WorldOf(anchor)).sqrMagnitude > 0.0001f)
+                    StartCoroutine(SettleTo(anchor, 0.15f));
+                else SnapToAnchor();
                 if (holdPose) _holdWalkUntil = Time.time + 0.7f;   // anda de novo no tick seguinte: segura a pose da caminhada
                 else { ShowFrame("walking", 0); StartIdleAnim(); }
             }

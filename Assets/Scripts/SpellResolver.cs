@@ -182,7 +182,7 @@ namespace PangeaSkirmish
                      .Replace("{wall}", (Mathf.Max(1, s.area) * AttributeStats.DefaultFootprint).ToString())
                      .Replace("{drain}", u != null ? Mathf.Max(0, s.Amount(u.stats.INT)).ToString() : "?")
                      .Replace("{pieces}", u != null ? WallPieces(u).ToString() : "?")
-                     .Replace("{wallh}", u != null ? WallHeight(u).ToString() : "2–3")
+                     .Replace("{wallh}", u != null ? WallHeight(u).ToString() : "2–4")
                      .Replace("{skin}", Mathf.Max(1, T.ticksPerRound).ToString())
                      .Replace("{skinEx}", Mathf.RoundToInt(new AttributeStats { VIT = 5f }.PhysicalDefense * Mathf.Max(1f, s.multiplier)).ToString());
             return txt;
@@ -233,8 +233,8 @@ namespace PangeaSkirmish
 
         /// <summary>Muralha: blocos 2×2 que o conjurador planeja (1 a cada 2 INT, mínimo 1).</summary>
         public static int WallPieces(Unit u) => Mathf.Max(1, Mathf.FloorToInt(u.stats.INT / 2f));
-        /// <summary>Muralha: altura que os blocos sobem (2 a 3, cresce com INT: 3 a partir de INT 10).</summary>
-        public static int WallHeight(Unit u) => Mathf.Clamp(1 + Mathf.FloorToInt(u.stats.INT / 5f), 2, 3);
+        /// <summary>Muralha: altura que os blocos sobem (2 a 4, cresce com INT: 3 a partir de INT 10, 4 a partir de INT 15). 2026-12-04: teto 4.</summary>
+        public static int WallHeight(Unit u) => Mathf.Clamp(1 + Mathf.FloorToInt(u.stats.INT / 5f), 2, 4);
 
         /// <summary>Limite de dano que interrompe a conjuração Elemental (GDD-019 §1).</summary>
         public static int InterruptThreshold(Unit u) =>
@@ -304,6 +304,7 @@ namespace PangeaSkirmish
                     }
                     caster.TeleportTo(dest);
                     log.Add($"{head}: salta por cima de tudo, sem ataque de oportunidade");
+                    LeapLanding(caster, all, grid, field, log);   // 2026-12-04 (Marcus): ao pousar, empurra e dá dano
                     if (s.BoostLevel(SpellBoost.Impact) > 0) LeapImpact(caster, all, log, s.BoostLevel(SpellBoost.Impact));
                     return log;
                 }
@@ -437,6 +438,12 @@ namespace PangeaSkirmish
                     int gapT = GridManager.FootprintGap(caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint), reachT = Reach(caster, s);
                     if (gapT > reachT) why = $"{ps.TargetUnit.unitName} estava fora do alcance ({gapT} > {reachT}): a magia caiu num ponto vazio";
                 }
+                // 2026-12-04 (Teleguiado para magias): cair num ponto vazio é erro. Guarda o ponto para o re-lançamento de graça.
+                if (caster.curveReady && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport)
+                {
+                    caster.teleguiadoOrigin = ps.TargetTile;
+                    why += " — pode refazer (Teleguiado)";
+                }
                 log.Add($"{head}: <color=#6f6a5e>{why}</color>");
                 return log;
             }
@@ -483,6 +490,9 @@ namespace PangeaSkirmish
                 {
                     BattleFeedback.Dodge(t);
                     log.Add($"{head} -> {t.unitName}: <color=#2456a8>esquivou</color> ({tiles} tiles)");
+                    // 2026-12-04 (Teleguiado): esquiva de magia também é erro. O ponto do alvo que esquivou vira a origem.
+                    if (caster.curveReady && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport)
+                        caster.teleguiadoOrigin = t.anchor;
                     continue;
                 }
                 float pierce = SpellCatalog.ArmorPierce(s);
@@ -494,10 +504,10 @@ namespace PangeaSkirmish
                 int raw = Mathf.RoundToInt(amount * Mathf.Min(left, whole) / (float)whole);
                 int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def);
                 dmg = StoneSkin(t, dmg, physical: false);
-                if (t.magicShieldTicks > 0)   // Escudo mágico: a defesa mágica conta de novo (×mult)
+                if (t.magicShieldTicks > 0 && t.magicBarrier > 0)   // Escudo mágico (2026-12-04): barreira absorve antes da vida
                 {
                     int beforeShield = dmg;
-                    dmg = Mathf.Max(Tuning.Get().minDamageFloor, dmg - Mathf.RoundToInt(t.stats.WIS * Mathf.Max(0f, t.magicShieldMult)));   // +WIS
+                    dmg = t.AbsorbMagBarrier(dmg);
                     int held = beforeShield - dmg;
                     if (t.shieldAbsorb && held >= 2)   // Absorver: metade do que o escudo segurou vira Mana
                     {
@@ -553,9 +563,10 @@ namespace PangeaSkirmish
                     u.burningTicks--;
                 }
                 if (u.soakedTicks > 0) u.soakedTicks--;
-                if (u.stoneSkinTicks > 0 && --u.stoneSkinTicks == 0) u.thornsDamage = 0;
-                if (u.magicShieldTicks > 0 && --u.magicShieldTicks == 0) u.shieldAbsorb = false;
+                if (u.stoneSkinTicks > 0 && --u.stoneSkinTicks == 0) { u.thornsDamage = 0; u.physBarrier = 0; }
+                if (u.magicShieldTicks > 0 && --u.magicShieldTicks == 0) { u.shieldAbsorb = false; u.magicBarrier = 0; }
                 if (u.flowTicks > 0 && --u.flowTicks == 0) u.flowDodgeBonus = 0;
+                if (u.perfectTicks > 0 && --u.perfectTicks == 0) u.perfectDodges = 0;
                 if (u.foresightTicks > 0) u.foresightTicks--;
             }
             if (field == null) return log;
@@ -589,42 +600,76 @@ namespace PangeaSkirmish
             switch (s.effect)
             {
                 case SpellEffect.PrepFury:
-                    u.furyReady = s.multiplier; u.furyCharges = echo; u.furyBurn = elem > 0;
-                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques causam" : "o próximo ataque causa")} +{Mathf.RoundToInt(u.stats.STR * s.multiplier)} de dano (STR)");
+                    // 2026-12-04 (Marcus): Potência é inteiro. Sem incremento = 1; nível 1 = 2; nível 2 ou mais = 3.
+                    // A Fúria soma (STR+VIT) × Potência ao golpe.
+                    int potency = Mathf.Min(3, 1 + s.BoostLevel(SpellBoost.Power));
+                    u.furyReady = potency; u.furyCharges = echo; u.furyBurn = elem > 0;
+                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques causam" : "o próximo ataque causa")} +{Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * u.furyReady)} de dano ((STR+VIT) × Potência {u.furyReady})");
                     break;
                 case SpellEffect.PrepCurve:
                     u.curveReady = true; u.curveCharges = echo; u.curveRicochet = elem > 0;
-                    BattleFeedback.Status(u, "Curva pronta", new Color(0.55f, 0.85f, 1f));
-                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância seguem" : "o próximo ataque à distância segue")} o alvo e contornam obstáculos");
+                    // 2026-12-05 (log: o texto antigo da Curva ainda aparecia): o Teleguiado só age se o tiro errar.
+                    BattleFeedback.Status(u, "Teleguiado", new Color(0.55f, 0.85f, 1f));
+                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância são teleguiados" : "o próximo ataque à distância é teleguiado")}: se errar, pode refazer o tiro sem Stamina");
                     break;
                 case SpellEffect.PrepTrueAim:
                     u.trueAimCrit = Mathf.Max(0.0001f, s.critBonus);
                     log.Add($"{head}: o próximo ataque não erra (+{Mathf.RoundToInt(s.critBonus * 100)}% crítico)");
                     break;
                 case SpellEffect.PrepStoneSkin:
-                    u.stoneSkinTicks = roundTicks + DurationTicks(s);   // 1 round + incremento Efeito
+                    // 2026-12-04 (Marcus, Escudo físico): barreira de STR+VIT que absorve dano físico antes da vida, por 2 rounds
+                    // (ou até quebrar). O incremento Efeito soma tempo, como antes.
+                    u.stoneSkinTicks = roundTicks * 2 + DurationTicks(s);
+                    u.physBarrier = Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * s.multiplier);
                     u.stoneSkinMult = s.multiplier;
                     u.thornsDamage = elem;   // Espinhos
-                    BattleFeedback.Status(u, "Pele de pedra", new Color(0.86f, 0.80f, 0.70f));
-                    log.Add($"{head}: +{Mathf.RoundToInt(u.stats.VIT * s.multiplier)} de defesa física (VIT) por {u.stoneSkinTicks} ticks");
+                    BattleFeedback.Status(u, "Escudo físico", new Color(0.86f, 0.80f, 0.70f));
+                    log.Add($"{head}: barreira de {u.physBarrier} contra dano físico (STR+VIT), por {u.stoneSkinTicks} ticks ou até quebrar");
                     break;
                 case SpellEffect.PrepMagicShield:
-                    u.magicShieldTicks = roundTicks + DurationTicks(s);
+                    // 2026-12-04 (Marcus, Escudo mágico): barreira de VIT+WIS contra dano mágico, por 2 rounds ou até quebrar.
+                    u.magicShieldTicks = roundTicks * 2 + DurationTicks(s);
                     u.magicShieldMult = s.multiplier;
+                    u.magicBarrier = Mathf.RoundToInt((u.stats.VIT + u.stats.WIS) * s.multiplier);
                     u.shieldAbsorb = elem > 0;   // Absorver
                     BattleFeedback.Status(u, "Escudo mágico", new Color(0.66f, 0.55f, 0.91f));
-                    log.Add($"{head}: +{Mathf.RoundToInt(u.stats.WIS * s.multiplier)} de defesa mágica (WIS) por {u.magicShieldTicks} ticks");
+                    log.Add($"{head}: barreira de {u.magicBarrier} contra dano mágico (VIT+WIS), por {u.magicShieldTicks} ticks ou até quebrar");
                     break;
                 case SpellEffect.PrepFlow:
-                    u.flowTicks = roundTicks + DurationTicks(s);
+                    // 2026-12-04 (Esquiva perfeita, Marcus): 2 esquivas automáticas por 2 rounds. O incremento de Poder
+                    // soma esquivas; o de Efeito soma rounds.
+                    u.perfectDodges = 2 + s.BoostLevel(SpellBoost.Power);
+                    u.perfectTicks = roundTicks * 2 + DurationTicks(s);
                     u.flowDodgeBonus = elem;   // Correnteza
                     BattleFeedback.Status(u, "Fluxo", new Color(0.29f, 0.64f, 0.91f));
-                    log.Add($"{head}: +1 tile de andada e de Esquiva por {u.flowTicks} ticks");
+                    log.Add($"{head}: esquiva automática em {u.perfectDodges} ataque(s) por {u.perfectTicks} ticks");
                     break;
             }
         }
 
         /// <summary>Incremento Impacto no Salto (2026-12-01): inimigos colados no pouso levam metade da STR e perdem o passo seguinte.</summary>
+        /// <summary>Dano do pouso do Salto por ponto de STR+AGI (2026-12-04, buff do Salto: "empurra quando aterrissa"). Ajustar aqui.</summary>
+        public const float LeapLandingAgiPerPoint = 1f;
+
+        /// <summary>
+        /// Pouso do Salto (2026-12-04): quem está encostado no ponto de chegada leva dano físico que escala com AGI e
+        /// é empurrado 1 célula para longe do pouso. Se o empurrão bater em algo, fica onde está.
+        /// </summary>
+        private static void LeapLanding(Unit caster, List<Unit> all, GridManager grid, SpellField field, List<string> log)
+        {
+            int dmg = Mathf.Max(1, Mathf.RoundToInt((caster.stats.STR + caster.stats.AGI) * LeapLandingAgiPerPoint));
+            foreach (var e in all.ToArray())
+            {
+                if (e == null || e.IsDead || e.team == caster.team) continue;
+                if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, e.anchor, e.stats.Footprint) > 1) continue;
+                e.TakeDamage(dmg);
+                e.physDamageTaken += dmg;
+                int moved = Push(e, caster.anchor, 1, all, grid, field);
+                BattleFeedback.Status(e, moved > 0 ? "Empurrado!" : "Pouso!", new Color(0.86f, 0.62f, 0.35f));
+                log.Add($"  ↳ pouso em {e.unitName}: {dmg} de dano" + (moved > 0 ? " e empurrado" : ""));
+            }
+        }
+
         private static void LeapImpact(Unit caster, List<Unit> all, List<string> log, int level)
         {
             int dmg = Mathf.Max(1, Mathf.RoundToInt(caster.stats.STR * SpellBoosts.ImpactStrFraction * level));

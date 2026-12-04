@@ -293,6 +293,68 @@ public class RoundFlowTests
         Assert.AreEqual(dest - beastStart, hero.anchor - beast.anchor, "a andada atrasada termina no tick seguinte");
     }
 
+    /// <summary>2026-12-04 (Marcus: "feras grandes empurram as unidades pequenas e causa desconexão do planejado"):
+    /// no tick, quem anda não empurra a unidade parada. A grande para no contato, antes de cruzar a pequena.</summary>
+    [UnityTest]
+    public IEnumerator BigMover_StopsAtContact_InsteadOfPushingAStandingSmallUnit()
+    {
+        RuntimeMultiplayerSession.IsMultiplayer = false;
+        var small = _b.Add("Pequena", Team.Player, new Vector2Int(4, 4), "IronSword", 0);
+        small.stats.Footprint = 3; small.SnapToAnchor();
+        var big = _b.Add("Grande", Team.Enemy, new Vector2Int(20, 4), "Claws", 1);
+        big.stats.Footprint = 12; big.stats.AGI = 1; big.SnapToAnchor();
+        yield return null;
+        Battlefield.Begin(small); Battlefield.Begin(big);
+        Battlefield.Move(big, new Vector2Int(4, 4));   // tentaria atravessar a pequena
+        yield return _b.Step();
+        // O log mostra a parada no contato; a grande não atravessa a pequena (não chega ao destino dentro dela).
+        Assert.AreNotEqual(new Vector2Int(4, 4), big.anchor, "a grande não atravessou a pequena");
+        Assert.Greater(big.anchor.x, 4, "a grande parou do lado de fora da pequena (no contato)");
+    }
+
+    /// <summary>2026-12-04 (buff do Salto, Marcus: "empurra quando aterrissa"): ao pousar, quem está encostado leva
+    /// dano de AGI e é empurrado 1 célula para longe do pouso.</summary>
+    [UnityTest]
+    public IEnumerator LeapLanding_DamagesAndPushesAdjacentEnemy()
+    {
+        var caster = _b.Add("Saltador", Team.Player, new Vector2Int(4, 4), "IronSword", 0, agi: 6);
+        caster.stats.Footprint = 3; caster.SnapToAnchor();
+        var foe = _b.Add("Vizinho", Team.Enemy, new Vector2Int(7, 4), "Claws", 1);
+        foe.stats.Footprint = 3; foe.SnapToAnchor();
+        yield return null;
+        int hp = foe.currentHP, x0 = foe.anchor.x;
+        var log = new System.Collections.Generic.List<string>();
+        var m = typeof(SpellResolver).GetMethod("LeapLanding", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        m.Invoke(null, new object[] { caster, _b.Units, _b.Grid, null, log });
+        Assert.Less(foe.currentHP, hp, "o vizinho levou dano do pouso");
+        Assert.AreEqual(x0 + 1, foe.anchor.x, "o vizinho foi empurrado 1 célula para longe do pouso");
+    }
+
+    /// <summary>2026-12-04 (Escudo mágico): a barreira absorve dano mágico antes da vida e some ao quebrar.</summary>
+    [UnityTest]
+    public IEnumerator MagicBarrier_AbsorbsBeforeLife_AndBreaks()
+    {
+        var u = _b.Add("Alvo", Team.Player, new Vector2Int(4, 4), "IronSword", 0);
+        yield return null;
+        u.magicBarrier = 5;
+        Assert.AreEqual(3, u.AbsorbMagBarrier(8), "8 de dano com barreira 5: passam 3");
+        Assert.AreEqual(0, u.magicBarrier, "a barreira quebrou");
+        Assert.AreEqual(4, u.AbsorbMagBarrier(4), "sem barreira, tudo passa");
+    }
+
+    /// <summary>2026-12-04 (Teleguiado): depois de um erro armado, o re-tiro (Hit Again) não custa Stamina.</summary>
+    [UnityTest]
+    public IEnumerator Teleguiado_MissedShot_MakesTheReShotFree()
+    {
+        var archer = _b.Add("Arqueiro", Team.Player, new Vector2Int(4, 4), "LongBow", 0);
+        yield return null;
+        archer.currentStamina = 0;
+        Assert.IsFalse(archer.CanReact(ReactionKind.HitAgain), "sem tele e sem Stamina não reage");
+        archer.teleguiadoOrigin = new Vector2Int(10, 4);
+        Assert.AreEqual(0, archer.ReactionCostNow(ReactionKind.HitAgain), "com tele o re-tiro é de graça");
+        Assert.IsTrue(archer.CanReact(ReactionKind.HitAgain), "com tele, o re-tiro sai mesmo sem Stamina");
+    }
+
     /// <summary>Quem só se aproxima (começa fora do alcance) não provoca.</summary>
     [UnityTest]
     public IEnumerator Approaching_DoesNotProvoke()

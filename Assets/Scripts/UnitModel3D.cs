@@ -400,6 +400,9 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Ponto de onde saem flechas e magias (mão/ponta da arma, ou a boca da fera).</summary>
+        /// <summary>Escala usada nos projéteis deste corpo (flecha do Teleguiado sai com o mesmo tamanho).</summary>
+        public float ProjectileScale => _scale > 0f ? _scale : 1f;
+
         public Vector3 MuzzleWorld
         {
             get

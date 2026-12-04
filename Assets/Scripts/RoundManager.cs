@@ -823,6 +823,37 @@ namespace PangeaSkirmish
                     foreach (var line in spellLines)
                         _hud.LogAction(line, su);
                     yield return PlayPendingDodges();   // o dano da magia entrou: agora quem esquivou anda
+                    // 2026-12-04 (Teleguiado para magias): se a magia caiu num ponto vazio, o jogador refaz a mira de reação.
+                    // O re-lançamento é de graça (a Mana já foi paga) e precisa estar dentro de DEX+INT do ponto do erro.
+                    if (su.teleguiadoOrigin.HasValue && !su.IsDead && su.CanReact(ReactionKind.HitAgain))
+                    {
+                        var spOrigin = su.teleguiadoOrigin.Value;
+                        Unit spTrig = su;
+                        foreach (var o in _units) if (o != null && !o.IsDead && o != su && o.anchor == spOrigin) { spTrig = o; break; }
+                        _reactionAttacker = null; _hitAgainTarget = null;
+                        _reAimSpell = sp; _reAimOrigin = spOrigin;   // a mira mostra a área da magia já na escolha
+                        yield return React(su, new List<ReactionKind> { ReactionKind.HitAgain }, spTrig);
+                        _reAimSpell = null;
+                        if (_lastApplied == ReactionKind.HitAgain && !su.IsDead)
+                        {
+                            var spAim = _hitAgainAim ?? HitAgainFallback();
+                            int spReach = Mathf.Max(1, Mathf.RoundToInt(su.stats.DEX + su.stats.INT));
+                            if (GridManager.FootprintGap(spOrigin, 1, spAim, 1) <= spReach)
+                            {
+                                var ps2 = sp; ps2.TargetTile = spAim; ps2.TargetUnit = null;
+                                // Mira com a forma da magia (2026-12-04): a área que ela vai cobrir, não só uma célula.
+                                ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
+                                List<string> relaunch;
+                                try { relaunch = SpellResolver.Resolve(su, ps2, _units, _grid, _spellField); }
+                                catch (System.Exception ex) { Debug.LogError($"[Teleguiado] {ex}"); relaunch = new List<string>(); }
+                                foreach (var line in relaunch) _hud.LogAction("<color=#2456a8>◎ Re-lançamento</color> " + line, su);
+                                yield return PlayPendingDodges();
+                            }
+                            else _hud.LogAction($"<color=#6f6a5e>x</color> {su.unitName}: re-lançamento fora de alcance (DEX+INT)", su);
+                        }
+                        _hitAgainAim = null;
+                    }
+                    su.teleguiadoOrigin = null;   // o Teleguiado vale só para esta magia
                     var sdef = sp.Def;
                     if (sdef != null && (sdef.effect == SpellEffect.Leap || sdef.effect == SpellEffect.Teleport) && su.Model3D != null
                         && su.transform.position != castFrom && sdef.effect == SpellEffect.Leap)
@@ -876,6 +907,16 @@ namespace PangeaSkirmish
 
 
                 yield return PlayPendingDodges();   // garantia: nenhuma esquiva fica sem andar na tela
+                // Esquiva perfeita (2026-12-04): as esquivas automáticas deste tick andam agora, entre os ticks.
+                while (AttackResolver.PendingAutoDodges.Count > 0)
+                {
+                    var (dt, da) = AttackResolver.PendingAutoDodges[0];
+                    AttackResolver.PendingAutoDodges.RemoveAt(0);
+                    if (dt == null || dt.IsDead) continue;
+                    _hud.LogAction($"<color=#2456a8>↯</color> {dt.unitName}: esquiva perfeita", dt);
+                    dt.autoDodgeExtraTiles = Mathf.RoundToInt((dt.stats.AGI + dt.stats.DEX) / 4f);   // 1 tile a cada 4 pontos de AGI+DEX
+                    yield return DodgeMove(dt, null, da);
+                }
                 yield return AdvanceGlobalTick();
                 foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);
 
@@ -1788,7 +1829,9 @@ namespace PangeaSkirmish
                 for (int i = 0; i < toMove.Count; i++)
                 {
                     var (u, dest, bonus) = toMove[i];
-                    var limited = LimitOverlap(u, u.anchor, dest, placed, true, pushes);
+                    // 2026-12-04 (Marcus: "feras grandes empurram as unidades pequenas e causa desconexão do planejado"):
+                    // sem empurrão no tick, a grande para no contato e a pequena fica onde o plano a deixou.
+                    var limited = LimitOverlap(u, u.anchor, dest, placed, Tuning.Get().pushStandingInAction, pushes);
                     if (limited != dest) _hud.LogAction($"<color=#6f6a5e>▣</color> {u.unitName} encosta e para", u);
                     toMove[i] = (u, limited, bonus);
                     placed.Add((u, limited));
@@ -1824,11 +1867,9 @@ namespace PangeaSkirmish
             {
                 if (w.Pushed) continue;
                 w.ChainedIn = w.U.lastWalkTick == _globalTick - 1;
-                // Só liga à andada seguinte se NADA pode cortá-la: reação, golpe de oportunidade, esquiva ou um
-                // empurrão mudam a fila dele no meio do tick, e o corpo acabaria a andada em velocidade cheia e
-                // pararia seco. Com algum inimigo capaz de golpeá-lo na partida ou no destino, freia como antes.
-                w.ChainedOut = w.U.queue.Count > 0 && w.U.queue[0].Type == ActionType.Move && w.U.queue[0].Remaining <= 1
-                               && CounterCandidates(w.U, w.From, null).Count == 0 && CounterCandidates(w.U, w.Dest, null).Count == 0;
+                // 2026-12-04 (Marcus: "os dois"): a velocidade segue entre os ticks também perto de inimigo. Se uma reação
+                // cortar a andada, quem para desacelera curto (Unit.EndWalk), em vez de frear a cada tick.
+                w.ChainedOut = w.U.queue.Count > 0 && w.U.queue[0].Type == ActionType.Move && w.U.queue[0].Remaining <= 1;
             }
             // Golpe de oportunidade (2026-12-03, Marcus): vale em qualquer ponto entre o alcance mínimo e a borda.
             //  • andada que fica TODA dentro do alcance de alguém: o golpe aparece na hora, com o corpo ainda parado;
@@ -2136,9 +2177,18 @@ namespace PangeaSkirmish
                     {
                         var hitAim = _hitAgainAim ?? HitAgainFallback();
                         ActionFx.GroundFlash(_grid, AttackResolver.CellsFor(u, hitAim), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
+                        // 2026-12-04 (Teleguiado): a flecha do re-tiro sai do ponto onde a primeira errou, não do arqueiro.
+                        var teleFrom = u.teleguiadoOrigin;
+                        if (teleFrom.HasValue && u.Model3D != null)
+                        {
+                            float sc = u.Model3D.ProjectileScale;
+                            ActionFx.Projectile("Arrow", _grid.AnchorToWorldCenter(teleFrom.Value, 1) + Vector3.up * 0.5f * sc,
+                                                _grid.AnchorToWorldCenter(hitAim, 1) + Vector3.up * 0.5f * sc, 0.25f, null, 0.15f, sc);
+                        }
                         log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
                     }
                     _hitAgainTarget = null; _hitAgainAim = null;
+                    u.teleguiadoOrigin = null;   // o Teleguiado vale só para o re-tiro deste tiro
                 }
                 if (log != null)
                 {
@@ -2326,7 +2376,8 @@ namespace PangeaSkirmish
         /// </summary>
         private IEnumerator DodgeMove(Unit u, List<Vector2Int> cells, Unit from)
         {
-            int n = DodgeMoveTiles(u);
+            int n = DodgeMoveTiles(u) + u.autoDodgeExtraTiles;   // Esquiva perfeita: AGI+DEX somam à distância (2026-12-04)
+            u.autoDodgeExtraTiles = 0;
             int fp = u.stats.Footprint;
             var blockers = new List<Unit>();
             foreach (var o in _units) if (o != u && !o.IsDead) blockers.Add(o);
@@ -2699,18 +2750,29 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Um quadro da mira do Hit Again: pinta a forma sob o cursor; true no clique válido.</summary>
+        /// <summary>Re-lançamento de magia (Teleguiado, 2026-12-04): a mira usa a área da magia e o alcance DEX+INT do ponto do erro.</summary>
+        private static PlannedSpell WithTarget(PlannedSpell p, Vector2Int cell) { p.TargetTile = cell; p.TargetUnit = null; return p; }
+        private PlannedSpell? _reAimSpell;
+        private Vector2Int _reAimOrigin;
+
         private bool AimStep(Unit u, List<GameObject> marks, ref Vector2Int? lastCell, out Vector2Int clicked)
         {
             clicked = default;
             if (!PointerInput.Available || !_grid.ScreenToGround(_cam, PointerInput.Position, out var w)) return false;
             var cell = _grid.WorldToCell(w);
-            bool inRange = GridManager.FootprintGap(u.anchor, u.stats.Footprint, cell, 1) <= u.EffectiveAttackRange;
+            bool spellAim = _reAimSpell.HasValue;
+            bool inRange = spellAim
+                ? GridManager.FootprintGap(_reAimOrigin, 1, cell, 1) <= Mathf.Max(1, Mathf.RoundToInt(u.stats.DEX + u.stats.INT))
+                : GridManager.FootprintGap(u.anchor, u.stats.Footprint, cell, 1) <= u.EffectiveAttackRange;
             if (lastCell != cell)
             {
                 lastCell = cell;
                 ActionFx.ClearMarks(marks);
                 var col = inRange ? new Color(0.33f, 0.80f, 1f, 0.6f) : new Color(0.6f, 0.6f, 0.6f, 0.35f);
-                marks.AddRange(ActionFx.HoldMarks(_grid, AttackResolver.CellsFor(u, cell), col));
+                var shape = spellAim
+                    ? SpellResolver.PreviewCells(u, WithTarget(_reAimSpell.Value, cell))   // a área da magia (2026-12-04)
+                    : AttackResolver.CellsFor(u, cell);
+                marks.AddRange(ActionFx.HoldMarks(_grid, shape, col));
             }
             if (inRange && PointerInput.ClickThisFrame) { clicked = cell; return true; }
             return false;
