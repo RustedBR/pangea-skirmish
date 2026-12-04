@@ -831,7 +831,9 @@ namespace PangeaSkirmish
                         Unit spTrig = su;
                         foreach (var o in _units) if (o != null && !o.IsDead && o != su && o.anchor == spOrigin) { spTrig = o; break; }
                         _reactionAttacker = null; _hitAgainTarget = null;
+                        _reAimSpell = sp; _reAimOrigin = spOrigin;   // a mira mostra a área da magia já na escolha
                         yield return React(su, new List<ReactionKind> { ReactionKind.HitAgain }, spTrig);
+                        _reAimSpell = null;
                         if (_lastApplied == ReactionKind.HitAgain && !su.IsDead)
                         {
                             var spAim = _hitAgainAim ?? HitAgainFallback();
@@ -2737,18 +2739,29 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Um quadro da mira do Hit Again: pinta a forma sob o cursor; true no clique válido.</summary>
+        /// <summary>Re-lançamento de magia (Teleguiado, 2026-12-04): a mira usa a área da magia e o alcance DEX+INT do ponto do erro.</summary>
+        private static PlannedSpell WithTarget(PlannedSpell p, Vector2Int cell) { p.TargetTile = cell; p.TargetUnit = null; return p; }
+        private PlannedSpell? _reAimSpell;
+        private Vector2Int _reAimOrigin;
+
         private bool AimStep(Unit u, List<GameObject> marks, ref Vector2Int? lastCell, out Vector2Int clicked)
         {
             clicked = default;
             if (!PointerInput.Available || !_grid.ScreenToGround(_cam, PointerInput.Position, out var w)) return false;
             var cell = _grid.WorldToCell(w);
-            bool inRange = GridManager.FootprintGap(u.anchor, u.stats.Footprint, cell, 1) <= u.EffectiveAttackRange;
+            bool spellAim = _reAimSpell.HasValue;
+            bool inRange = spellAim
+                ? GridManager.FootprintGap(_reAimOrigin, 1, cell, 1) <= Mathf.Max(1, Mathf.RoundToInt(u.stats.DEX + u.stats.INT))
+                : GridManager.FootprintGap(u.anchor, u.stats.Footprint, cell, 1) <= u.EffectiveAttackRange;
             if (lastCell != cell)
             {
                 lastCell = cell;
                 ActionFx.ClearMarks(marks);
                 var col = inRange ? new Color(0.33f, 0.80f, 1f, 0.6f) : new Color(0.6f, 0.6f, 0.6f, 0.35f);
-                marks.AddRange(ActionFx.HoldMarks(_grid, AttackResolver.CellsFor(u, cell), col));
+                var shape = spellAim
+                    ? SpellResolver.PreviewCells(u, WithTarget(_reAimSpell.Value, cell))   // a área da magia (2026-12-04)
+                    : AttackResolver.CellsFor(u, cell);
+                marks.AddRange(ActionFx.HoldMarks(_grid, shape, col));
             }
             if (inRange && PointerInput.ClickThisFrame) { clicked = cell; return true; }
             return false;
