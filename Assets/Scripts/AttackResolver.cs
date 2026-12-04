@@ -15,6 +15,9 @@ namespace PangeaSkirmish
     public static class AttackResolver
     {
         /// <summary>Resultado do último golpe resolvido (lido pelo RoundManager para reações em cadeia).</summary>
+        /// <summary>Esquivas automáticas (Esquiva perfeita) que o corpo ainda precisa fazer; o RoundManager anda entre os ticks.</summary>
+        public static readonly List<(Unit target, Unit attacker)> PendingAutoDodges = new List<(Unit, Unit)>();
+
         public struct LastStrike
         {
             public bool AnyHit;          // alguma unidade tomou dano
@@ -361,6 +364,13 @@ namespace PangeaSkirmish
                 int removed = 0;
                 if (curve || forceHit) removed = 0;          // a Curva segue o alvo; o Olho certeiro acerta
                 else if (t.dodgeReactTiles > 0) removed = DodgeTilesFor(t, tiles);
+                else if (t.perfectDodges > 0 && res != HitResult.Critical && !trueAim)
+                {
+                    // 2026-12-04 (Esquiva perfeita): esquiva automática; o corpo anda entre os ticks (RoundManager).
+                    t.perfectDodges--;
+                    removed = DodgeTilesFor(t, tiles);
+                    if (removed > 0) PendingAutoDodges.Add((t, attacker));
+                }
                 else if (res != HitResult.Critical && !trueAim &&
                          BattleRng.Roll10000() < Mathf.RoundToInt(t.stats.DodgeChance * 10000f))
                     removed = DodgeTilesFor(t, tiles);

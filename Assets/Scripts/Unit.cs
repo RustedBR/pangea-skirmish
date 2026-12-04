@@ -547,6 +547,8 @@ namespace PangeaSkirmish
         [System.NonSerialized] public int   magicShieldTicks; // Escudo mágico (Física + Mágico)
         [System.NonSerialized] public float magicShieldMult = 1f;
         [System.NonSerialized] public int   flowTicks;
+        /// <summary>Esquiva perfeita (2026-12-04, antes Fluxo): esquivas automáticas restantes e o tempo delas.</summary>
+        [System.NonSerialized] public int   perfectDodges, perfectTicks;
         [System.NonSerialized] public int   physDamageTaken, magicDamageTaken;   // desde o último plano (IA das feras)        // Fluxo (Física + Água): +1 andada e Esquiva
         [System.NonSerialized] public int   burningTicks, burningDamage; // Queimando
         [System.NonSerialized] public int   soakedTicks;    // Encharcado: −1 tile de andada

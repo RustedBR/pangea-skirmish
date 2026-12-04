@@ -159,8 +159,8 @@ namespace PangeaSkirmish
 
             P("MagicShield", "Escudo mágico", Attr.WIS, 1, 1, SpellEffect.PrepMagicShield, mult: 1f, with: SpellElement.Magic,
               desc: "Barreira de VIT+WIS contra dano mágico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
-            P("Flow",      "Fluxo",         Attr.AGI, 1, 1, SpellEffect.PrepFlow, with: SpellElement.Water,
-              desc: "Por 1 round, +1 tile no limite de andada e +1 tile na Esquiva. Não muda a AGI."),
+            P("Flow",      "Esquiva perfeita", Attr.AGI, 1, 1, SpellEffect.PrepFlow, with: SpellElement.Water,
+              desc: "Esquiva automática nos próximos 2 ataques que te acertarem, com a esquiva normal de distância. Dura 2 rounds. O corpo anda entre os ticks."),
 
             // ---- Elemental puras (GDD-019 §3.1): Mana. 2026-11-29: valor = 1 + INT × 1 (potFactor 1) ----
             E("Ember",      "Brasa",          Fire, 1, 1, 1, 0, SpellEffect.Damage, 1, 1f, dur: 1, tickDmg: 1, status: "Burning",
