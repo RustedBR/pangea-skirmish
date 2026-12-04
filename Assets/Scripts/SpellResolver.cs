@@ -304,6 +304,7 @@ namespace PangeaSkirmish
                     }
                     caster.TeleportTo(dest);
                     log.Add($"{head}: salta por cima de tudo, sem ataque de oportunidade");
+                    LeapLanding(caster, all, grid, field, log);   // 2026-12-04 (Marcus): ao pousar, empurra e dá dano
                     if (s.BoostLevel(SpellBoost.Impact) > 0) LeapImpact(caster, all, log, s.BoostLevel(SpellBoost.Impact));
                     return log;
                 }
@@ -553,7 +554,7 @@ namespace PangeaSkirmish
                     u.burningTicks--;
                 }
                 if (u.soakedTicks > 0) u.soakedTicks--;
-                if (u.stoneSkinTicks > 0 && --u.stoneSkinTicks == 0) u.thornsDamage = 0;
+                if (u.stoneSkinTicks > 0 && --u.stoneSkinTicks == 0) { u.thornsDamage = 0; u.physBarrier = 0; }
                 if (u.magicShieldTicks > 0 && --u.magicShieldTicks == 0) u.shieldAbsorb = false;
                 if (u.flowTicks > 0 && --u.flowTicks == 0) u.flowDodgeBonus = 0;
                 if (u.foresightTicks > 0) u.foresightTicks--;
@@ -602,11 +603,14 @@ namespace PangeaSkirmish
                     log.Add($"{head}: o próximo ataque não erra (+{Mathf.RoundToInt(s.critBonus * 100)}% crítico)");
                     break;
                 case SpellEffect.PrepStoneSkin:
-                    u.stoneSkinTicks = roundTicks + DurationTicks(s);   // 1 round + incremento Efeito
+                    // 2026-12-04 (Marcus, Escudo físico): barreira de VIT que absorve dano físico antes da vida, por 2 rounds
+                    // (ou até quebrar). O incremento Efeito soma tempo, como antes.
+                    u.stoneSkinTicks = roundTicks * 2 + DurationTicks(s);
+                    u.physBarrier = Mathf.RoundToInt(u.stats.VIT * s.multiplier);
                     u.stoneSkinMult = s.multiplier;
                     u.thornsDamage = elem;   // Espinhos
-                    BattleFeedback.Status(u, "Pele de pedra", new Color(0.86f, 0.80f, 0.70f));
-                    log.Add($"{head}: +{Mathf.RoundToInt(u.stats.VIT * s.multiplier)} de defesa física (VIT) por {u.stoneSkinTicks} ticks");
+                    BattleFeedback.Status(u, "Escudo físico", new Color(0.86f, 0.80f, 0.70f));
+                    log.Add($"{head}: barreira de {u.physBarrier} contra dano físico (VIT), por {u.stoneSkinTicks} ticks ou até quebrar");
                     break;
                 case SpellEffect.PrepMagicShield:
                     u.magicShieldTicks = roundTicks + DurationTicks(s);
@@ -625,6 +629,28 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Incremento Impacto no Salto (2026-12-01): inimigos colados no pouso levam metade da STR e perdem o passo seguinte.</summary>
+        /// <summary>Dano do pouso do Salto por ponto de AGI (2026-12-04, buff do Salto: "empurra quando aterrissa"). Ajustar aqui.</summary>
+        public const float LeapLandingAgiPerPoint = 1f;
+
+        /// <summary>
+        /// Pouso do Salto (2026-12-04): quem está encostado no ponto de chegada leva dano físico que escala com AGI e
+        /// é empurrado 1 célula para longe do pouso. Se o empurrão bater em algo, fica onde está.
+        /// </summary>
+        private static void LeapLanding(Unit caster, List<Unit> all, GridManager grid, SpellField field, List<string> log)
+        {
+            int dmg = Mathf.Max(1, Mathf.RoundToInt(caster.stats.AGI * LeapLandingAgiPerPoint));
+            foreach (var e in all.ToArray())
+            {
+                if (e == null || e.IsDead || e.team == caster.team) continue;
+                if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, e.anchor, e.stats.Footprint) > 1) continue;
+                e.TakeDamage(dmg);
+                e.physDamageTaken += dmg;
+                int moved = Push(e, caster.anchor, 1, all, grid, field);
+                BattleFeedback.Status(e, moved > 0 ? "Empurrado!" : "Pouso!", new Color(0.86f, 0.62f, 0.35f));
+                log.Add($"  ↳ pouso em {e.unitName}: {dmg} de dano" + (moved > 0 ? " e empurrado" : ""));
+            }
+        }
+
         private static void LeapImpact(Unit caster, List<Unit> all, List<string> log, int level)
         {
             int dmg = Mathf.Max(1, Mathf.RoundToInt(caster.stats.STR * SpellBoosts.ImpactStrFraction * level));

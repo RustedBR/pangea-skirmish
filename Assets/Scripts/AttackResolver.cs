@@ -398,6 +398,14 @@ namespace PangeaSkirmish
                 // Sem dano não há acerto: o golpe de oportunidade não atrasa nada.
                 bool blockedAll = gross == 0 && before > 0 && (useBlock > 0 || t.blockFlat > 0);
                 if (blockedAll) rolled = 0;   // armadura + bloqueio seguraram tudo
+                // 2026-12-04 (Escudo físico): a barreira física absorve antes da vida.
+                if (rolled > 0 && t.physBarrier > 0)
+                {
+                    int before2 = rolled;
+                    rolled = t.AbsorbPhysBarrier(rolled);
+                    BattleFeedback.Absorbed(t, $"barreira absorveu {before2 - rolled}");
+                    if (rolled == 0) Last.AbsorbedAll = true;
+                }
                 if (rolled > 0)
                 {
                     t.TakeDamage(rolled, res == HitResult.Critical);
@@ -462,7 +470,7 @@ namespace PangeaSkirmish
             {
                 fix = Mathf.Max(0, t.stats.PhysicalDefense),
                 block = Mathf.Max(0, t.blockFlat),
-                stone = t.stoneSkinTicks > 0 ? Mathf.RoundToInt(t.stats.VIT * Mathf.Max(0f, t.stoneSkinMult)) : 0,   // Pele de pedra: +VIT de defesa
+                stone = 0,   // 2026-12-04: a Pele de pedra virou barreira (Unit.physBarrier), não defesa somada
             };
             _defPool[t] = d; return d;
         }
