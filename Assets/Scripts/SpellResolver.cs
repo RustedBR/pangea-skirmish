@@ -438,6 +438,12 @@ namespace PangeaSkirmish
                     int gapT = GridManager.FootprintGap(caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint), reachT = Reach(caster, s);
                     if (gapT > reachT) why = $"{ps.TargetUnit.unitName} estava fora do alcance ({gapT} > {reachT}): a magia caiu num ponto vazio";
                 }
+                // 2026-12-04 (Teleguiado para magias): cair num ponto vazio é erro. Guarda o ponto para o re-lançamento de graça.
+                if (caster.curveReady && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport)
+                {
+                    caster.teleguiadoOrigin = ps.TargetTile;
+                    why += " — pode refazer (Teleguiado)";
+                }
                 log.Add($"{head}: <color=#6f6a5e>{why}</color>");
                 return log;
             }
