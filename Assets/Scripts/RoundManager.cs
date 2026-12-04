@@ -907,6 +907,15 @@ namespace PangeaSkirmish
 
 
                 yield return PlayPendingDodges();   // garantia: nenhuma esquiva fica sem andar na tela
+                // Esquiva perfeita (2026-12-04): as esquivas automáticas deste tick andam agora, entre os ticks.
+                while (AttackResolver.PendingAutoDodges.Count > 0)
+                {
+                    var (dt, da) = AttackResolver.PendingAutoDodges[0];
+                    AttackResolver.PendingAutoDodges.RemoveAt(0);
+                    if (dt == null || dt.IsDead) continue;
+                    _hud.LogAction($"<color=#2456a8>↯</color> {dt.unitName}: esquiva perfeita", dt);
+                    yield return DodgeMove(dt, null, da);
+                }
                 yield return AdvanceGlobalTick();
                 foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);
 

@@ -566,6 +566,7 @@ namespace PangeaSkirmish
                 if (u.stoneSkinTicks > 0 && --u.stoneSkinTicks == 0) { u.thornsDamage = 0; u.physBarrier = 0; }
                 if (u.magicShieldTicks > 0 && --u.magicShieldTicks == 0) { u.shieldAbsorb = false; u.magicBarrier = 0; }
                 if (u.flowTicks > 0 && --u.flowTicks == 0) u.flowDodgeBonus = 0;
+                if (u.perfectTicks > 0 && --u.perfectTicks == 0) u.perfectDodges = 0;
                 if (u.foresightTicks > 0) u.foresightTicks--;
             }
             if (field == null) return log;
@@ -631,10 +632,13 @@ namespace PangeaSkirmish
                     log.Add($"{head}: barreira de {u.magicBarrier} contra dano mágico (VIT+WIS), por {u.magicShieldTicks} ticks ou até quebrar");
                     break;
                 case SpellEffect.PrepFlow:
-                    u.flowTicks = roundTicks + DurationTicks(s);
+                    // 2026-12-04 (Esquiva perfeita, Marcus): 2 esquivas automáticas por 2 rounds. O incremento de Poder
+                    // soma esquivas; o de Efeito soma rounds.
+                    u.perfectDodges = 2 + s.BoostLevel(SpellBoost.Power);
+                    u.perfectTicks = roundTicks * 2 + DurationTicks(s);
                     u.flowDodgeBonus = elem;   // Correnteza
                     BattleFeedback.Status(u, "Fluxo", new Color(0.29f, 0.64f, 0.91f));
-                    log.Add($"{head}: +1 tile de andada e de Esquiva por {u.flowTicks} ticks");
+                    log.Add($"{head}: esquiva automática em {u.perfectDodges} ataque(s) por {u.perfectTicks} ticks");
                     break;
             }
         }
