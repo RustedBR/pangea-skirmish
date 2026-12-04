@@ -600,8 +600,11 @@ namespace PangeaSkirmish
             switch (s.effect)
             {
                 case SpellEffect.PrepFury:
-                    u.furyReady = s.multiplier; u.furyCharges = echo; u.furyBurn = elem > 0;
-                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques causam" : "o próximo ataque causa")} +{Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * s.multiplier)} de dano (STR+VIT)");
+                    // 2026-12-04 (Marcus): Potência é inteiro. Sem incremento = 1; nível 1 = 2; nível 2 ou mais = 3.
+                    // A Fúria soma (STR+VIT) × Potência ao golpe.
+                    int potency = Mathf.Min(3, 1 + s.BoostLevel(SpellBoost.Power));
+                    u.furyReady = potency; u.furyCharges = echo; u.furyBurn = elem > 0;
+                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques causam" : "o próximo ataque causa")} +{Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * u.furyReady)} de dano ((STR+VIT) × Potência {u.furyReady})");
                     break;
                 case SpellEffect.PrepCurve:
                     u.curveReady = true; u.curveCharges = echo; u.curveRicochet = elem > 0;

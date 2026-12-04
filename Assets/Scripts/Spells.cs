@@ -149,7 +149,7 @@ namespace PangeaSkirmish
             // ---- Física (GDD-019 §2, GDD-020 §6): metade Mana, metade Stamina; 1 tick de preparo ----
             // 2026-11-29: Física vira elemento do radial. Sozinha = Salto; com outro elemento = as técnicas.
             P("Fury",      "Fúria",         Attr.STR, 1, 1, SpellEffect.PrepFury, mult: 1f, with: SpellElement.Fire,
-              desc: "O próximo ataque causa +STR+VIT de dano (soma ao golpe, depois da forma). Potência: ×1,3."),
+              desc: "O próximo ataque causa +(STR+VIT) × Potência de dano, somado ao golpe. Potência 1 (sem incremento), 2 (incremento 1) ou 3 (incremento 2 ou mais)."),
             P("Leap",      "Salto",         Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1f, range: -1,
               desc: "Salta até {reach} células por cima de obstáculos e ameaças. Ao pousar, quem estiver encostado leva dano de STR+AGI e é empurrado 1 célula. O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
             P("StoneSkin", "Pele de pedra", Attr.VIT, 1, 1, SpellEffect.PrepStoneSkin, mult: 1f, with: SpellElement.Earth,
