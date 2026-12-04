@@ -495,10 +495,10 @@ namespace PangeaSkirmish
                 int raw = Mathf.RoundToInt(amount * Mathf.Min(left, whole) / (float)whole);
                 int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def);
                 dmg = StoneSkin(t, dmg, physical: false);
-                if (t.magicShieldTicks > 0)   // Escudo mágico: a defesa mágica conta de novo (×mult)
+                if (t.magicShieldTicks > 0 && t.magicBarrier > 0)   // Escudo mágico (2026-12-04): barreira absorve antes da vida
                 {
                     int beforeShield = dmg;
-                    dmg = Mathf.Max(Tuning.Get().minDamageFloor, dmg - Mathf.RoundToInt(t.stats.WIS * Mathf.Max(0f, t.magicShieldMult)));   // +WIS
+                    dmg = t.AbsorbMagBarrier(dmg);
                     int held = beforeShield - dmg;
                     if (t.shieldAbsorb && held >= 2)   // Absorver: metade do que o escudo segurou vira Mana
                     {
@@ -555,7 +555,7 @@ namespace PangeaSkirmish
                 }
                 if (u.soakedTicks > 0) u.soakedTicks--;
                 if (u.stoneSkinTicks > 0 && --u.stoneSkinTicks == 0) { u.thornsDamage = 0; u.physBarrier = 0; }
-                if (u.magicShieldTicks > 0 && --u.magicShieldTicks == 0) u.shieldAbsorb = false;
+                if (u.magicShieldTicks > 0 && --u.magicShieldTicks == 0) { u.shieldAbsorb = false; u.magicBarrier = 0; }
                 if (u.flowTicks > 0 && --u.flowTicks == 0) u.flowDodgeBonus = 0;
                 if (u.foresightTicks > 0) u.foresightTicks--;
             }
@@ -603,21 +603,23 @@ namespace PangeaSkirmish
                     log.Add($"{head}: o próximo ataque não erra (+{Mathf.RoundToInt(s.critBonus * 100)}% crítico)");
                     break;
                 case SpellEffect.PrepStoneSkin:
-                    // 2026-12-04 (Marcus, Escudo físico): barreira de VIT que absorve dano físico antes da vida, por 2 rounds
+                    // 2026-12-04 (Marcus, Escudo físico): barreira de STR+VIT que absorve dano físico antes da vida, por 2 rounds
                     // (ou até quebrar). O incremento Efeito soma tempo, como antes.
                     u.stoneSkinTicks = roundTicks * 2 + DurationTicks(s);
-                    u.physBarrier = Mathf.RoundToInt(u.stats.VIT * s.multiplier);
+                    u.physBarrier = Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * s.multiplier);
                     u.stoneSkinMult = s.multiplier;
                     u.thornsDamage = elem;   // Espinhos
                     BattleFeedback.Status(u, "Escudo físico", new Color(0.86f, 0.80f, 0.70f));
-                    log.Add($"{head}: barreira de {u.physBarrier} contra dano físico (VIT), por {u.stoneSkinTicks} ticks ou até quebrar");
+                    log.Add($"{head}: barreira de {u.physBarrier} contra dano físico (STR+VIT), por {u.stoneSkinTicks} ticks ou até quebrar");
                     break;
                 case SpellEffect.PrepMagicShield:
-                    u.magicShieldTicks = roundTicks + DurationTicks(s);
+                    // 2026-12-04 (Marcus, Escudo mágico): barreira de VIT+WIS contra dano mágico, por 2 rounds ou até quebrar.
+                    u.magicShieldTicks = roundTicks * 2 + DurationTicks(s);
                     u.magicShieldMult = s.multiplier;
+                    u.magicBarrier = Mathf.RoundToInt((u.stats.VIT + u.stats.WIS) * s.multiplier);
                     u.shieldAbsorb = elem > 0;   // Absorver
                     BattleFeedback.Status(u, "Escudo mágico", new Color(0.66f, 0.55f, 0.91f));
-                    log.Add($"{head}: +{Mathf.RoundToInt(u.stats.WIS * s.multiplier)} de defesa mágica (WIS) por {u.magicShieldTicks} ticks");
+                    log.Add($"{head}: barreira de {u.magicBarrier} contra dano mágico (VIT+WIS), por {u.magicShieldTicks} ticks ou até quebrar");
                     break;
                 case SpellEffect.PrepFlow:
                     u.flowTicks = roundTicks + DurationTicks(s);
@@ -629,7 +631,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Incremento Impacto no Salto (2026-12-01): inimigos colados no pouso levam metade da STR e perdem o passo seguinte.</summary>
-        /// <summary>Dano do pouso do Salto por ponto de AGI (2026-12-04, buff do Salto: "empurra quando aterrissa"). Ajustar aqui.</summary>
+        /// <summary>Dano do pouso do Salto por ponto de AGI+DEX (2026-12-04, buff do Salto: "empurra quando aterrissa"). Ajustar aqui.</summary>
         public const float LeapLandingAgiPerPoint = 1f;
 
         /// <summary>
@@ -638,7 +640,7 @@ namespace PangeaSkirmish
         /// </summary>
         private static void LeapLanding(Unit caster, List<Unit> all, GridManager grid, SpellField field, List<string> log)
         {
-            int dmg = Mathf.Max(1, Mathf.RoundToInt(caster.stats.AGI * LeapLandingAgiPerPoint));
+            int dmg = Mathf.Max(1, Mathf.RoundToInt((caster.stats.AGI + caster.stats.DEX) * LeapLandingAgiPerPoint));
             foreach (var e in all.ToArray())
             {
                 if (e == null || e.IsDead || e.team == caster.team) continue;

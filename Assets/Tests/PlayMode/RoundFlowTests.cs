@@ -330,6 +330,18 @@ public class RoundFlowTests
         Assert.AreEqual(x0 + 1, foe.anchor.x, "o vizinho foi empurrado 1 célula para longe do pouso");
     }
 
+    /// <summary>2026-12-04 (Escudo mágico): a barreira absorve dano mágico antes da vida e some ao quebrar.</summary>
+    [UnityTest]
+    public IEnumerator MagicBarrier_AbsorbsBeforeLife_AndBreaks()
+    {
+        var u = _b.Add("Alvo", Team.Player, new Vector2Int(4, 4), "IronSword", 0);
+        yield return null;
+        u.magicBarrier = 5;
+        Assert.AreEqual(3, u.AbsorbMagBarrier(8), "8 de dano com barreira 5: passam 3");
+        Assert.AreEqual(0, u.magicBarrier, "a barreira quebrou");
+        Assert.AreEqual(4, u.AbsorbMagBarrier(4), "sem barreira, tudo passa");
+    }
+
     /// <summary>Quem só se aproxima (começa fora do alcance) não provoca.</summary>
     [UnityTest]
     public IEnumerator Approaching_DoesNotProvoke()
