@@ -914,6 +914,7 @@ namespace PangeaSkirmish
                     AttackResolver.PendingAutoDodges.RemoveAt(0);
                     if (dt == null || dt.IsDead) continue;
                     _hud.LogAction($"<color=#2456a8>↯</color> {dt.unitName}: esquiva perfeita", dt);
+                    dt.autoDodgeExtraTiles = Mathf.RoundToInt((dt.stats.AGI + dt.stats.DEX) / 4f);   // 1 tile a cada 4 pontos de AGI+DEX
                     yield return DodgeMove(dt, null, da);
                 }
                 yield return AdvanceGlobalTick();
@@ -2375,7 +2376,8 @@ namespace PangeaSkirmish
         /// </summary>
         private IEnumerator DodgeMove(Unit u, List<Vector2Int> cells, Unit from)
         {
-            int n = DodgeMoveTiles(u);
+            int n = DodgeMoveTiles(u) + u.autoDodgeExtraTiles;   // Esquiva perfeita: AGI+DEX somam à distância (2026-12-04)
+            u.autoDodgeExtraTiles = 0;
             int fp = u.stats.Footprint;
             var blockers = new List<Unit>();
             foreach (var o in _units) if (o != u && !o.IsDead) blockers.Add(o);
