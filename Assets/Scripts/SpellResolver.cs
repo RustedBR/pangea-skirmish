@@ -601,7 +601,7 @@ namespace PangeaSkirmish
             {
                 case SpellEffect.PrepFury:
                     u.furyReady = s.multiplier; u.furyCharges = echo; u.furyBurn = elem > 0;
-                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques causam" : "o próximo ataque causa")} +{Mathf.RoundToInt(u.stats.STR * s.multiplier)} de dano (STR)");
+                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques causam" : "o próximo ataque causa")} +{Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * s.multiplier)} de dano (STR+VIT)");
                     break;
                 case SpellEffect.PrepCurve:
                     u.curveReady = true; u.curveCharges = echo; u.curveRicochet = elem > 0;
