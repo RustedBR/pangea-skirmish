@@ -839,6 +839,8 @@ namespace PangeaSkirmish
                             if (GridManager.FootprintGap(spOrigin, 1, spAim, 1) <= spReach)
                             {
                                 var ps2 = sp; ps2.TargetTile = spAim; ps2.TargetUnit = null;
+                                // Mira com a forma da magia (2026-12-04): a área que ela vai cobrir, não só uma célula.
+                                ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
                                 List<string> relaunch;
                                 try { relaunch = SpellResolver.Resolve(su, ps2, _units, _grid, _spellField); }
                                 catch (System.Exception ex) { Debug.LogError($"[Teleguiado] {ex}"); relaunch = new List<string>(); }
