@@ -14,6 +14,7 @@ namespace PangeaSkirmish
 
         private readonly FeedbackReporter.Ratings _ratings = new FeedbackReporter.Ratings { difficulty = 3, elemental = 3, physical = 3, fun = 3 };
         private string _result;
+        private System.Func<string> _liveResult;
         private TextField _comment;
         private Toggle _withBuild, _withLog;
         private Label _status;
@@ -21,11 +22,20 @@ namespace PangeaSkirmish
 
         /// <summary>Abre a tela (uma por vez). <paramref name="result"/>: texto do fim de partida.</summary>
         public static void Open(string result, System.Action onClosed = null)
+            => Open(result, onClosed, null);
+
+        /// <summary>
+        /// Abre a tela (uma por vez). <paramref name="liveResult"/>, quando dado, é lido de novo no
+        /// envio: no coop a partida continua enquanto o formulário está aberto, então o texto do
+        /// momento em que a tela abriu pode já estar velho (issues #86-#88).
+        /// </summary>
+        public static void Open(string result, System.Action onClosed, System.Func<string> liveResult)
         {
             if (_open != null) return;
             var go = new GameObject("FeedbackScreen");
             _open = go.AddComponent<FeedbackScreen>();
             _open._result = result;
+            _open._liveResult = liveResult;
             _open._onClosed = onClosed;
         }
 
@@ -141,7 +151,7 @@ namespace PangeaSkirmish
         {
             _send.SetEnabled(false);
             _status.text = "Enviando…";
-            var p = FeedbackReporter.Build(_ratings, _comment.value, _result, _withBuild.value, _withLog.value);
+            var p = FeedbackReporter.Build(_ratings, _comment.value, LiveResult(), _withBuild.value, _withLog.value);
             StartCoroutine(FeedbackReporter.Send(p, (ok, msg) =>
             {
                 _status.text = msg;
@@ -152,14 +162,28 @@ namespace PangeaSkirmish
 
         private void Close() => Destroy(gameObject);
 
+        /// <summary>Texto do resultado no momento do envio (o coop segue rodando atrás do formulário).</summary>
+        private string LiveResult()
+        {
+            if (_liveResult != null)
+            {
+                try { var s = _liveResult(); if (!string.IsNullOrEmpty(s)) return s; }
+                catch (System.Exception e) { Debug.LogWarning($"[Feedback] resultado ao vivo falhou: {e.Message}"); }
+            }
+            return _result;
+        }
+
         private static Label L(string t, int size, Color c)
         {
-            var l = new Label(t); l.style.fontSize = size; l.style.color = c; return l;
+            // 2026-12-04: símbolos viram <sprite> AQUI, antes do primeiro render. O TextIcons só
+            // varre a cada 3 quadros e o TMP cuspia "No suitable font asset found" ao abrir (#86-#88).
+            var l = new Label(TextIcons.Apply(t)) { enableRichText = true };
+            l.style.fontSize = size; l.style.color = c; return l;
         }
 
         private static Button Button(string t, bool primary, System.Action onClick)
         {
-            var b = new Button(onClick) { text = t };
+            var b = new Button(onClick) { text = TextIcons.Apply(t), enableRichText = true };
             b.style.height = 48; b.style.fontSize = primary ? 20 : 18;
             b.style.backgroundColor = primary ? Gold : new Color(0, 0, 0, 0);
             b.style.color = primary ? (Color)new Color32(16, 18, 30, 255) : Text;

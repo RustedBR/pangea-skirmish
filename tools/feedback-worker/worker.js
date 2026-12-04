@@ -40,8 +40,15 @@ export default {
     const r = fb.ratings || {};
     const clean = (s, n) => String(s ?? "").replace(/@/g, "@​").slice(0, n); // sem @menções
     const comment = clean(fb.comment, 4000);
-    const build = JSON.stringify(fb.build ?? null, null, 2).slice(0, 20_000);
-    const firstLine = comment.split("\n")[0].slice(0, 60) || "sem comentário";
+    const b = fb.build ?? null;
+    const build = JSON.stringify(b, null, 2).slice(0, 20_000);
+    // Título: o comentário, ou — quando o jogador não escreve nada — quem jogou e como saiu.
+    // Antes as três issues de uma mesma partida viravam "[feedback] sem comentário" (#86-#88).
+    const firstLine = comment.split("\n")[0].trim().slice(0, 70);
+    const who = clean(b && b.presetName, 24).trim();
+    const outcome = clean(fb.result, 90).replace(/^Saiu no meio da partida\s*/i, "").replace(/^\((.*)\)$/, "$1").trim();
+    const fallback = [who || "jogador", outcome].filter(Boolean).join(" — ").slice(0, 90);
+    const title = `[feedback] ${firstLine || fallback || "sem comentário"}`;
 
     const body = [
       `**Versão:** ${clean(fb.version, 40)} · **Plataforma:** ${clean(fb.platform, 40)} · **Resultado:** ${clean(fb.result, 120)}`,
@@ -76,7 +83,7 @@ export default {
         "User-Agent": "pangea-feedback-worker",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ title: `[feedback] ${firstLine}`, body: fullBody, labels: ["feedback", "balanceamento"] }),
+      body: JSON.stringify({ title, body: fullBody, labels: ["feedback", "balanceamento"] }),
     });
     if (!gh.ok) return reply(502, { ok: false, error: `github ${gh.status}` });
     const issue = await gh.json();

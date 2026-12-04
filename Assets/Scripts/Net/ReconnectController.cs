@@ -40,6 +40,7 @@ namespace PangeaSkirmish
         private bool _active;
         private bool _rejoining;
         private int _attempts;
+        private bool _hostGone;   // lobby sumiu: o anfitrião encerrou a partida — não há o que reconectar
 
         // ---- Sessão que estamos tentando retomar --------------------------
         private string _relayCode;
@@ -64,6 +65,7 @@ namespace PangeaSkirmish
             _lobbyId   = RuntimeMultiplayerSession.PendingLobbyId;
             _active    = true;
             _attempts  = 0;
+            _hostGone  = false;
             OnReconnecting?.Invoke();
             MpDiag.Log("Reconnect", $"Conexão perdida — iniciando reconexão (relay={_relayCode})");
             StartCoroutine(RetryLoop());
@@ -88,6 +90,14 @@ namespace PangeaSkirmish
 
                 if (!_active) yield break;          // conseguiu ou cancelado
 
+                // Lobby sumiu = o anfitrião fechou a sala. Tentar re-join não tem como dar certo
+                // (issues #86-#88: 5 tentativas, "lobby not found", jogador preso na batalha morta).
+                if (_hostGone)
+                {
+                    FailTerminal("Lobby não existe mais — o anfitrião encerrou a partida.");
+                    yield break;
+                }
+
                 // Se NGO já relançou a cena mas ainda não achamos unidades, pode estar
                 // aplicando o snapshot em paralelo — espera um pouco antes de desistir.
                 if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsClient
@@ -101,9 +111,29 @@ namespace PangeaSkirmish
                 yield return new WaitForSecondsRealtime(DelayBetweenAttempts);
             }
 
-            MpDiag.Log("Reconnect", "Desistindo da reconexão (tentativas esgotadas).");
+            FailTerminal("Desistindo da reconexão (tentativas esgotadas).");
+        }
+
+        /// <summary>
+        /// Fim da linha da reconexão: avisa quem escuta, apaga a sessão pendente e volta ao menu.
+        /// Antes só disparava OnReconnectFailed (sem nenhum assinante) e o jogador ficava preso na
+        /// batalha morta — issues #86-#88.
+        /// </summary>
+        private void FailTerminal(string why)
+        {
+            MpDiag.Log("Reconnect", why);
+            _active = false;
+            RuntimeMultiplayerSession.ClearPendingSession();
+            RuntimeMultiplayerSession.Reset();
+            PangeaSkirmish.UI.MainMenuScreen.PendingNotice =
+                "A partida foi encerrada e não deu para reconectar. Você voltou ao menu.";
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+                NetworkManager.Singleton.Shutdown();
+            _ = LobbyService.LeaveAsync();
             OnReconnectFailed?.Invoke();
             ResetState();
+            if (Application.CanStreamedLevelBeLoaded("MainMenu"))
+                SceneManager.LoadScene("MainMenu");
         }
 
         private async Task TryRejoin()
@@ -125,7 +155,13 @@ namespace PangeaSkirmish
                     {
                         var (freshCode, err) = await LobbyService.JoinLobbyByIdAsync(_lobbyId);
                         if (err == null && !string.IsNullOrEmpty(freshCode)) code = freshCode;
-                        else MpDiag.Log("Reconnect", $"Re-join lobby avisou: {err}");
+                        else
+                        {
+                            MpDiag.Log("Reconnect", $"Re-join lobby avisou: {err}");
+                            // O host cancela/deleta o lobby ao sair. Quando isso acontece, insistir
+                            // só prende o jogador numa batalha que não existe mais.
+                            if (LobbyGone(err)) { _hostGone = true; return; }
+                        }
                     }
                     catch (Exception ex) { MpDiag.Log("Reconnect", $"Re-join lobby falhou: {ex.Message}"); }
                 }
@@ -139,6 +175,14 @@ namespace PangeaSkirmish
             {
                 MpDiag.Log("Reconnect", $"Tentativa falhou: {ex.Message}");
             }
+        }
+
+        /// <summary>Erro de lobby que significa "a sala não existe mais" (anfitrião saiu).</summary>
+        private static bool LobbyGone(string err)
+        {
+            if (string.IsNullOrEmpty(err)) return false;
+            string e = err.ToLowerInvariant();
+            return e.Contains("not found") || e.Contains("does not exist") || e.Contains("não encontrad");
         }
 
         /// <summary>Volta a marcar a sessão como ativa e pede o snapshot de estado ao host.</summary>
@@ -166,6 +210,7 @@ namespace PangeaSkirmish
             _active = false;
             _rejoining = false;
             _attempts = 0;
+            _hostGone = false;
         }
 
         public static ReconnectController EnsureExists()

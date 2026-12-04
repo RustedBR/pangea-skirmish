@@ -279,6 +279,10 @@ namespace PangeaSkirmish
             // Somente no CLIENTE (não estamos mais escutando como host p/ algo próprio).
             if (_networkManager.IsServer) return;
 
+            // A reconexão já desistiu e resetou a sessão (e voltou ao menu): o Shutdown que ela
+            // disparou não deve recarregar o menu de novo (isso apagava o aviso da primeira carga).
+            if (!RuntimeMultiplayerSession.IsMultiplayer && !RuntimeMultiplayerSession.HasPendingSession) return;
+
             // 1) Host caiu → não há como reconectar (sem migração de host). Volta ao menu.
             if (clientId == Unity.Netcode.NetworkManager.ServerClientId)
             {
