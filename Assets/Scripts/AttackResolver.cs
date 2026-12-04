@@ -15,6 +15,9 @@ namespace PangeaSkirmish
     public static class AttackResolver
     {
         /// <summary>Resultado do último golpe resolvido (lido pelo RoundManager para reações em cadeia).</summary>
+        /// <summary>Esquivas automáticas (Esquiva perfeita) que o corpo ainda precisa fazer; o RoundManager anda entre os ticks.</summary>
+        public static readonly List<(Unit target, Unit attacker)> PendingAutoDodges = new List<(Unit, Unit)>();
+
         public struct LastStrike
         {
             public bool AnyHit;          // alguma unidade tomou dano
@@ -147,7 +150,12 @@ namespace PangeaSkirmish
         {
             if (attacker == null || attacker.IsDead) return null;
             BeginAttack();
-            if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > attacker.EffectiveAttackRange)
+            // Teleguiado (2026-12-04): o re-tiro parte de onde o tiro errou, com alcance DEX+INT. Sem isso, o alcance normal.
+            bool tele = attacker.teleguiadoOrigin.HasValue;
+            var from = tele ? attacker.teleguiadoOrigin.Value : attacker.anchor;
+            int reach = tele ? Mathf.Max(1, Mathf.RoundToInt(attacker.stats.DEX + attacker.stats.INT)) : attacker.EffectiveAttackRange;
+            attacker.teleguiadoOrigin = null;
+            if (GridManager.FootprintGap(from, attacker.stats.Footprint, aim, 1) > reach)
                 return $"<color=#6f6a5e>x</color> {attacker.unitName}: Hit Again fora de alcance";
             string log = Strike(attacker, aim, true, null, all, 1f, null, null, null, forceHit: true);
             return log != null ? "<color=#2456a8>◎ Hit Again</color> " + log : null;
@@ -232,7 +240,8 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             var F = AttributeStats.Formulas;
             Last = new LastStrike { Hit = new List<Unit>(), Missed = new List<Unit>() };
-            // Curva (magia física): o ataque à distância segue o alvo — mira no corpo dele agora.
+            // Teleguiado (2026-12-05, Marcus: "seguir o alvo também"): o tiro armado segue o alvo se ele se mover ou esquivar
+            // (como a Curva). Se errar, guarda o ponto do erro para o re-tiro (Hit Again) de graça, com alcance DEX+INT.
             bool curve = !opportunity && attacker.curveReady;
             if (curve && primary != null && !primary.IsDead) aim = AttackShape.Center(primary.anchor, primary.stats.Footprint);
             var cells = CellsFor(attacker, aim);
@@ -347,6 +356,7 @@ namespace PangeaSkirmish
                     BattleFeedback.Miss(t);
                     lines.Add($"<color=#6f6a5e>x</color> {attacker.unitName} errou {t.unitName}");
                     Last.Missed.Add(t);
+                    if (!opportunity && attacker.curveReady && !attacker.IsDead) attacker.teleguiadoOrigin = t.anchor;   // Teleguiado
                     ClearDefense(t);
                     continue;
                 }
@@ -355,6 +365,13 @@ namespace PangeaSkirmish
                 int removed = 0;
                 if (curve || forceHit) removed = 0;          // a Curva segue o alvo; o Olho certeiro acerta
                 else if (t.dodgeReactTiles > 0) removed = DodgeTilesFor(t, tiles);
+                else if (t.perfectDodges > 0 && res != HitResult.Critical && !trueAim)
+                {
+                    // 2026-12-04 (Esquiva perfeita): esquiva automática; o corpo anda entre os ticks (RoundManager).
+                    t.perfectDodges--;
+                    removed = DodgeTilesFor(t, tiles);
+                    if (removed > 0) PendingAutoDodges.Add((t, attacker));
+                }
                 else if (res != HitResult.Critical && !trueAim &&
                          BattleRng.Roll10000() < Mathf.RoundToInt(t.stats.DodgeChance * 10000f))
                     removed = DodgeTilesFor(t, tiles);
@@ -375,7 +392,7 @@ namespace PangeaSkirmish
                 }
 
                 int raw = Mathf.RoundToInt(perTile * left) + aimDmg;
-                if (fury > 0f) raw += Mathf.RoundToInt(attacker.stats.STR * fury);   // Fúria (2026-11-29): +STR (× Potência) no golpe
+                if (fury > 0f) raw += Mathf.RoundToInt((attacker.stats.STR + attacker.stats.VIT) * fury);   // Fúria (2026-12-04): +STR+VIT (× Potência) no golpe
                 int gross = attacker.stats.RollGross(raw, t.stats);
                 if (res == HitResult.Critical) gross = Mathf.RoundToInt(gross * F.critDamageMul);
 
@@ -398,6 +415,14 @@ namespace PangeaSkirmish
                 // Sem dano não há acerto: o golpe de oportunidade não atrasa nada.
                 bool blockedAll = gross == 0 && before > 0 && (useBlock > 0 || t.blockFlat > 0);
                 if (blockedAll) rolled = 0;   // armadura + bloqueio seguraram tudo
+                // 2026-12-04 (Escudo físico): a barreira física absorve antes da vida.
+                if (rolled > 0 && t.physBarrier > 0)
+                {
+                    int before2 = rolled;
+                    rolled = t.AbsorbPhysBarrier(rolled);
+                    BattleFeedback.Absorbed(t, $"barreira absorveu {before2 - rolled}");
+                    if (rolled == 0) Last.AbsorbedAll = true;
+                }
                 if (rolled > 0)
                 {
                     t.TakeDamage(rolled, res == HitResult.Critical);
@@ -462,7 +487,7 @@ namespace PangeaSkirmish
             {
                 fix = Mathf.Max(0, t.stats.PhysicalDefense),
                 block = Mathf.Max(0, t.blockFlat),
-                stone = t.stoneSkinTicks > 0 ? Mathf.RoundToInt(t.stats.VIT * Mathf.Max(0f, t.stoneSkinMult)) : 0,   // Pele de pedra: +VIT de defesa
+                stone = 0,   // 2026-12-04: a Pele de pedra virou barreira (Unit.physBarrier), não defesa somada
             };
             _defPool[t] = d; return d;
         }

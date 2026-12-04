@@ -610,6 +610,9 @@ namespace PangeaSkirmish
         public int meleeReachBonus = 3;
         [Tooltip("GDD-029: unidades podem se sobrepor na fase de ação e se empurram para fora ao entrar no planejamento.")]
         public bool unitsOverlapInAction = true;
+        [Tooltip("Unidade grande que anda empurra uma pequena parada no meio do tick. Desligado (2026-12-04): o empurrão mudava a " +
+                 "célula de quem já tinha plano feito e causava desconexão do planejado. A grande agora para no contato.")]
+        public bool pushStandingInAction = false;
         [Tooltip("GDD-029: limite de passadas do empurrão que separa unidades sobrepostas.")]
         public int overlapPushMaxPasses = 32;
         [Tooltip("GDD-029: distância (tiles) da borda que dispara a expansão do mapa.")]

@@ -147,9 +147,9 @@ namespace PangeaSkirmish
                 case SpellEffect.Heal: return amt > 0 ? $"Cura {amt}" : "—";
                 case SpellEffect.DrainMana: return amt > 0 ? $"Drena {amt} Mana" : "Drena Mana";
                 case SpellEffect.ZoneLava: return s.tickDamage > 0 ? $"{s.tickDamage} por tick" : (amt > 0 ? $"{amt} por tick" : "—");
-                case SpellEffect.PrepFury: return $"+{Mathf.RoundToInt(u.stats.STR * s.multiplier)} no próximo golpe";
-                case SpellEffect.PrepStoneSkin: return $"+{Mathf.RoundToInt(u.stats.VIT * s.multiplier)} defesa física";
-                case SpellEffect.PrepMagicShield: return $"+{Mathf.RoundToInt(u.stats.WIS * s.multiplier)} defesa mágica";
+                case SpellEffect.PrepFury: return $"+(STR+VIT) × Potência no próximo golpe";
+                case SpellEffect.PrepStoneSkin: return $"barreira {Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * s.multiplier)} física";
+                case SpellEffect.PrepMagicShield: return $"barreira {Mathf.RoundToInt((u.stats.VIT + u.stats.WIS) * s.multiplier)} mágica";
                 default: return amt > 0 ? (s.tickDamage > 0 ? $"{amt} + {s.tickDamage}/tick" : $"{amt}") : "—";
             }
         }

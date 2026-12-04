@@ -149,18 +149,18 @@ namespace PangeaSkirmish
             // ---- Física (GDD-019 §2, GDD-020 §6): metade Mana, metade Stamina; 1 tick de preparo ----
             // 2026-11-29: Física vira elemento do radial. Sozinha = Salto; com outro elemento = as técnicas.
             P("Fury",      "Fúria",         Attr.STR, 1, 1, SpellEffect.PrepFury, mult: 1f, with: SpellElement.Fire,
-              desc: "O próximo ataque causa +STR de dano (soma ao golpe, depois da forma). Potência: ×1,3."),
+              desc: "O próximo ataque causa +(STR+VIT) × Potência de dano, somado ao golpe. Potência 1 (sem incremento), 2 (incremento 1) ou 3 (incremento 2 ou mais)."),
             P("Leap",      "Salto",         Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1f, range: -1,
-              desc: "Salta até {reach} células por cima de obstáculos e ameaças. O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
+              desc: "Salta até {reach} células por cima de obstáculos e ameaças. Ao pousar, quem estiver encostado leva dano de STR+AGI e é empurrado 1 célula. O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
             P("StoneSkin", "Pele de pedra", Attr.VIT, 1, 1, SpellEffect.PrepStoneSkin, mult: 1f, with: SpellElement.Earth,
-              desc: "Por 1 round, +VIT de defesa contra dano físico (soma à defesa fixa e ao Bloquear)."),
-            P("Curve",     "Curva",         Attr.AGI, 1, 1, SpellEffect.PrepCurve, with: SpellElement.Air,
-              desc: "O seu próximo ataque à distância (arma ou magia, inclusive de área) faz curva: segue o alvo se ele se mover ou esquivar, e contorna Muralha, Tempestade de areia e quem estiver no caminho."),
+              desc: "Barreira de STR+VIT contra dano físico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
+            P("Curve",     "Teleguiado",    Attr.AGI, 1, 1, SpellEffect.PrepCurve, with: SpellElement.Air,
+              desc: "Seu próximo ataque à distância (arma ou magia) é teleguiado: se errar, pode refazer o tiro sem custo de Stamina, saindo do ponto do erro com alcance igual a DEX+INT."),
 
             P("MagicShield", "Escudo mágico", Attr.WIS, 1, 1, SpellEffect.PrepMagicShield, mult: 1f, with: SpellElement.Magic,
-              desc: "Por 1 round, +WIS de defesa contra dano mágico. É a Pele de pedra das magias."),
-            P("Flow",      "Fluxo",         Attr.AGI, 1, 1, SpellEffect.PrepFlow, with: SpellElement.Water,
-              desc: "Por 1 round, +1 tile no limite de andada e +1 tile na Esquiva. Não muda a AGI."),
+              desc: "Barreira de VIT+WIS contra dano mágico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
+            P("Flow",      "Esquiva perfeita", Attr.AGI, 1, 1, SpellEffect.PrepFlow, with: SpellElement.Water,
+              desc: "Esquiva automática nos próximos 2 ataques que te acertarem, com a esquiva normal de distância. Dura 2 rounds. O corpo anda entre os ticks."),
 
             // ---- Elemental puras (GDD-019 §3.1): Mana. 2026-11-29: valor = 1 + INT × 1 (potFactor 1) ----
             E("Ember",      "Brasa",          Fire, 1, 1, 1, 0, SpellEffect.Damage, 1, 1f, dur: 1, tickDmg: 1, status: "Burning",
@@ -175,27 +175,27 @@ namespace PangeaSkirmish
               desc: "Por {dur}, vê a fila inimiga 2 ticks além do normal."),
 
             // ---- Elemental pares (GDD-019 §3.2): Mana ----
-            E("Explosion",  "Explosão",            new[]{ SpellElement.Fire,  SpellElement.Air }, 1, 1, 1, 1, SpellEffect.Damage, 1, 1f, push: 1,
+            E("Explosion",  "Explosão",            new[]{ SpellElement.Fire,  SpellElement.Air }, 1, 2, 1, 1, SpellEffect.Damage, 1, 1f, push: 1,
               desc: "Área {area}: ~{amount} de dano de Fogo, proporcional a quanto da área cai no corpo (a área toda dentro de uma unidade grande dá o dano cheio; só a ponta dá menos). Empurra {push} tile para fora do centro."),
-            E("Balm",       "Bálsamo",             new[]{ SpellElement.Water, SpellElement.Earth }, 1, 1, 1, 1, SpellEffect.Heal, 1, 1f,
+            E("Balm",       "Bálsamo",             new[]{ SpellElement.Water, SpellElement.Earth }, 1, 2, 1, 1, SpellEffect.Heal, 1, 1f,
               desc: "Área {area}: cura ~{amount} de vida dos aliados e tira Queimando e Encharcado. É a única área que toca aliados."),
-            E("Steam",      "Vapor",               new[]{ SpellElement.Fire,  SpellElement.Water }, 1, 1, 1, 1, SpellEffect.ZoneSteam, dur: 1,
+            E("Steam",      "Vapor",               new[]{ SpellElement.Fire,  SpellElement.Water }, 1, 2, 1, 1, SpellEffect.ZoneSteam, dur: 1,
               desc: "Área {area} de vapor por {dur}: quem estiver dentro tem −10% de acerto e não pode ser alvo de Olho certeiro."),
-            E("Magma",      "Magma",               new[]{ SpellElement.Fire,  SpellElement.Earth }, 1, 1, 1, 1, SpellEffect.ZoneLava, dur: 1, tickDmg: 1,
+            E("Magma",      "Magma",               new[]{ SpellElement.Fire,  SpellElement.Earth }, 1, 2, 1, 1, SpellEffect.ZoneLava, dur: 1, tickDmg: 1,
               desc: "Área {area} de lava por {dur}: {tick} de dano por tick em quem pisar nela. Não fere o conjurador."),
-            E("Mud",        "Lama",                new[]{ SpellElement.Water, SpellElement.Air }, 1, 1, 1, 1, SpellEffect.ZoneMud, dur: 1,
+            E("Mud",        "Lama",                new[]{ SpellElement.Water, SpellElement.Air }, 1, 2, 1, 1, SpellEffect.ZoneMud, dur: 1,
               desc: "Área {area} de lama por {dur}: dentro dela a andada cai para 1 tile."),
-            E("Sandstorm",  "Tempestade de areia", new[]{ SpellElement.Earth, SpellElement.Air }, 1, 1, 1, 2, SpellEffect.ZoneSandstorm, dur: 1,
+            E("Sandstorm",  "Tempestade de areia", new[]{ SpellElement.Earth, SpellElement.Air }, 1, 4, 3, 4, SpellEffect.ZoneSandstorm, dur: 1,   // 2026-12-04: área 4, alcance +2
               desc: "Área {area} por {dur}: ataques à distância que cruzam a área erram 10% das vezes."),
-            E("ArcaneFlame","Chama arcana",        new[]{ SpellElement.Fire,  SpellElement.Magic }, 1, 1, 1, 0, SpellEffect.Damage, 1, 1f, pierce: 0.5f,
+            E("ArcaneFlame","Chama arcana",        new[]{ SpellElement.Fire,  SpellElement.Magic }, 1, 2, 1, 0, SpellEffect.Damage, 1, 1f, pierce: 0.5f,
               desc: "~{amount} de dano de Fogo que ignora metade da defesa mágica (WIS). Não queima."),
-            E("MindTide",   "Maré mental",         new[]{ SpellElement.Water, SpellElement.Magic }, 1, 1, 1, 0, SpellEffect.DrainMana, 1, 1f,
+            E("MindTide",   "Maré mental",         new[]{ SpellElement.Water, SpellElement.Magic }, 1, 2, 1, 0, SpellEffect.DrainMana, 1, 1f,
               desc: "Drena até ~{drain} de Mana do alvo e devolve metade a você."),
             // 2026-11-29: a Muralha ergue TERRENO de verdade, permanente: blocos 2×2 planejados (1 a cada 2 INT),
             // altura 2–3 conforme o INT. Altura 3 não se sobe (degrau ≤ 2); 2 ainda dá para subir.
-            E("Rampart",    "Muralha",             new[]{ SpellElement.Earth, SpellElement.Magic }, 1, 1, 1, 0, SpellEffect.Barrier, 1, 1f,
-              desc: "Ergue {pieces} bloco(s) 2×2 de Terra com altura {wallh}, que ficam no mapa. Altura 3 bloqueia passagem (o degrau máximo é 2)."),
-            E("WindStep",   "Passo do vento",      new[]{ SpellElement.Air,   SpellElement.Magic }, 1, 1, 1, 0, SpellEffect.Teleport,
+            E("Rampart",    "Muralha",             new[]{ SpellElement.Earth, SpellElement.Magic }, 1, 3, 3, 0, SpellEffect.Barrier, 1, 1f,   // 2026-12-04: alcance +2
+              desc: "Ergue {pieces} bloco(s) 2×2 de Terra com altura {wallh}, que ficam no mapa. Altura 3 ou mais bloqueia passagem (o degrau máximo é 2)."),
+            E("WindStep",   "Passo do vento",      new[]{ SpellElement.Air,   SpellElement.Magic }, 1, 2, 1, 0, SpellEffect.Teleport,
               desc: "Teleporta você para um tile livre a até {reach} células. Não provoca oportunidade ao chegar."),
         };
 
