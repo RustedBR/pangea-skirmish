@@ -1788,7 +1788,9 @@ namespace PangeaSkirmish
                 for (int i = 0; i < toMove.Count; i++)
                 {
                     var (u, dest, bonus) = toMove[i];
-                    var limited = LimitOverlap(u, u.anchor, dest, placed, true, pushes);
+                    // 2026-12-04 (Marcus: "feras grandes empurram as unidades pequenas e causa desconexão do planejado"):
+                    // sem empurrão no tick, a grande para no contato e a pequena fica onde o plano a deixou.
+                    var limited = LimitOverlap(u, u.anchor, dest, placed, Tuning.Get().pushStandingInAction, pushes);
                     if (limited != dest) _hud.LogAction($"<color=#6f6a5e>▣</color> {u.unitName} encosta e para", u);
                     toMove[i] = (u, limited, bonus);
                     placed.Add((u, limited));

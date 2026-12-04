@@ -293,6 +293,25 @@ public class RoundFlowTests
         Assert.AreEqual(dest - beastStart, hero.anchor - beast.anchor, "a andada atrasada termina no tick seguinte");
     }
 
+    /// <summary>2026-12-04 (Marcus: "feras grandes empurram as unidades pequenas e causa desconexão do planejado"):
+    /// no tick, quem anda não empurra a unidade parada. A grande para no contato, antes de cruzar a pequena.</summary>
+    [UnityTest]
+    public IEnumerator BigMover_StopsAtContact_InsteadOfPushingAStandingSmallUnit()
+    {
+        RuntimeMultiplayerSession.IsMultiplayer = false;
+        var small = _b.Add("Pequena", Team.Player, new Vector2Int(4, 4), "IronSword", 0);
+        small.stats.Footprint = 3; small.SnapToAnchor();
+        var big = _b.Add("Grande", Team.Enemy, new Vector2Int(20, 4), "Claws", 1);
+        big.stats.Footprint = 12; big.stats.AGI = 1; big.SnapToAnchor();
+        yield return null;
+        Battlefield.Begin(small); Battlefield.Begin(big);
+        Battlefield.Move(big, new Vector2Int(4, 4));   // tentaria atravessar a pequena
+        yield return _b.Step();
+        // O log mostra a parada no contato; a grande não atravessa a pequena (não chega ao destino dentro dela).
+        Assert.AreNotEqual(new Vector2Int(4, 4), big.anchor, "a grande não atravessou a pequena");
+        Assert.Greater(big.anchor.x, 4, "a grande parou do lado de fora da pequena (no contato)");
+    }
+
     /// <summary>Quem só se aproxima (começa fora do alcance) não provoca.</summary>
     [UnityTest]
     public IEnumerator Approaching_DoesNotProvoke()
