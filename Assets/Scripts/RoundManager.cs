@@ -823,6 +823,33 @@ namespace PangeaSkirmish
                     foreach (var line in spellLines)
                         _hud.LogAction(line, su);
                     yield return PlayPendingDodges();   // o dano da magia entrou: agora quem esquivou anda
+                    // 2026-12-04 (Teleguiado para magias): se a magia caiu num ponto vazio, o jogador refaz a mira de reação.
+                    // O re-lançamento é de graça (a Mana já foi paga) e precisa estar dentro de DEX+INT do ponto do erro.
+                    if (su.teleguiadoOrigin.HasValue && !su.IsDead && su.CanReact(ReactionKind.HitAgain))
+                    {
+                        var spOrigin = su.teleguiadoOrigin.Value;
+                        Unit spTrig = su;
+                        foreach (var o in _units) if (o != null && !o.IsDead && o != su && o.anchor == spOrigin) { spTrig = o; break; }
+                        _reactionAttacker = null; _hitAgainTarget = null;
+                        yield return React(su, new List<ReactionKind> { ReactionKind.HitAgain }, spTrig);
+                        if (_lastApplied == ReactionKind.HitAgain && !su.IsDead)
+                        {
+                            var spAim = _hitAgainAim ?? HitAgainFallback();
+                            int spReach = Mathf.Max(1, Mathf.RoundToInt(su.stats.DEX + su.stats.INT));
+                            if (GridManager.FootprintGap(spOrigin, 1, spAim, 1) <= spReach)
+                            {
+                                var ps2 = sp; ps2.TargetTile = spAim; ps2.TargetUnit = null;
+                                List<string> relaunch;
+                                try { relaunch = SpellResolver.Resolve(su, ps2, _units, _grid, _spellField); }
+                                catch (System.Exception ex) { Debug.LogError($"[Teleguiado] {ex}"); relaunch = new List<string>(); }
+                                foreach (var line in relaunch) _hud.LogAction("<color=#2456a8>◎ Re-lançamento</color> " + line, su);
+                                yield return PlayPendingDodges();
+                            }
+                            else _hud.LogAction($"<color=#6f6a5e>x</color> {su.unitName}: re-lançamento fora de alcance (DEX+INT)", su);
+                        }
+                        _hitAgainAim = null;
+                    }
+                    su.teleguiadoOrigin = null;   // o Teleguiado vale só para esta magia
                     var sdef = sp.Def;
                     if (sdef != null && (sdef.effect == SpellEffect.Leap || sdef.effect == SpellEffect.Teleport) && su.Model3D != null
                         && su.transform.position != castFrom && sdef.effect == SpellEffect.Leap)
