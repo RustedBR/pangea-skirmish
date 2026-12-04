@@ -917,6 +917,9 @@ namespace PangeaSkirmish
                     dt.autoDodgeExtraTiles = Mathf.RoundToInt((dt.stats.AGI + dt.stats.DEX) / 4f);   // 1 tile a cada 4 pontos de AGI+DEX
                     yield return DodgeMove(dt, null, da);
                 }
+                // 2026-12-05: a esquiva automática muda a posição lógica dentro de DodgeMove, e o corpo só anda
+                // com PlayPendingDodges. Sem este passo, a regra ficava no novo lugar e o corpo parado (desalinhado).
+                yield return PlayPendingDodges();
                 yield return AdvanceGlobalTick();
                 foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);
 
