@@ -2136,6 +2136,14 @@ namespace PangeaSkirmish
                     {
                         var hitAim = _hitAgainAim ?? HitAgainFallback();
                         ActionFx.GroundFlash(_grid, AttackResolver.CellsFor(u, hitAim), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
+                        // 2026-12-04 (Teleguiado): a flecha do re-tiro sai do ponto onde a primeira errou, não do arqueiro.
+                        var teleFrom = u.teleguiadoOrigin;
+                        if (teleFrom.HasValue && u.Model3D != null)
+                        {
+                            float sc = u.Model3D.ProjectileScale;
+                            ActionFx.Projectile("Arrow", _grid.AnchorToWorldCenter(teleFrom.Value, 1) + Vector3.up * 0.5f * sc,
+                                                _grid.AnchorToWorldCenter(hitAim, 1) + Vector3.up * 0.5f * sc, 0.25f, null, 0.15f, sc);
+                        }
                         log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
                     }
                     _hitAgainTarget = null; _hitAgainAim = null;
