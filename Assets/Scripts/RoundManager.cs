@@ -1824,11 +1824,9 @@ namespace PangeaSkirmish
             {
                 if (w.Pushed) continue;
                 w.ChainedIn = w.U.lastWalkTick == _globalTick - 1;
-                // Só liga à andada seguinte se NADA pode cortá-la: reação, golpe de oportunidade, esquiva ou um
-                // empurrão mudam a fila dele no meio do tick, e o corpo acabaria a andada em velocidade cheia e
-                // pararia seco. Com algum inimigo capaz de golpeá-lo na partida ou no destino, freia como antes.
-                w.ChainedOut = w.U.queue.Count > 0 && w.U.queue[0].Type == ActionType.Move && w.U.queue[0].Remaining <= 1
-                               && CounterCandidates(w.U, w.From, null).Count == 0 && CounterCandidates(w.U, w.Dest, null).Count == 0;
+                // 2026-12-04 (Marcus: "os dois"): a velocidade segue entre os ticks também perto de inimigo. Se uma reação
+                // cortar a andada, quem para desacelera curto (Unit.EndWalk), em vez de frear a cada tick.
+                w.ChainedOut = w.U.queue.Count > 0 && w.U.queue[0].Type == ActionType.Move && w.U.queue[0].Remaining <= 1;
             }
             // Golpe de oportunidade (2026-12-03, Marcus): vale em qualquer ponto entre o alcance mínimo e a borda.
             //  • andada que fica TODA dentro do alcance de alguém: o golpe aparece na hora, com o corpo ainda parado;
