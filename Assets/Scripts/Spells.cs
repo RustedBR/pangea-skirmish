@@ -151,7 +151,7 @@ namespace PangeaSkirmish
             P("Fury",      "Fúria",         Attr.STR, 1, 1, SpellEffect.PrepFury, mult: 1f, with: SpellElement.Fire,
               desc: "O próximo ataque causa +STR de dano (soma ao golpe, depois da forma). Potência: ×1,3."),
             P("Leap",      "Salto",         Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1f, range: -1,
-              desc: "Salta até {reach} células por cima de obstáculos e ameaças. Ao pousar, quem estiver encostado leva dano de AGI+DEX e é empurrado 1 célula. O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
+              desc: "Salta até {reach} células por cima de obstáculos e ameaças. Ao pousar, quem estiver encostado leva dano de STR+AGI e é empurrado 1 célula. O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
             P("StoneSkin", "Pele de pedra", Attr.VIT, 1, 1, SpellEffect.PrepStoneSkin, mult: 1f, with: SpellElement.Earth,
               desc: "Barreira de STR+VIT contra dano físico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
             P("Curve",     "Curva",         Attr.AGI, 1, 1, SpellEffect.PrepCurve, with: SpellElement.Air,
