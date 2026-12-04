@@ -312,6 +312,24 @@ public class RoundFlowTests
         Assert.Greater(big.anchor.x, 4, "a grande parou do lado de fora da pequena (no contato)");
     }
 
+    /// <summary>2026-12-04 (buff do Salto, Marcus: "empurra quando aterrissa"): ao pousar, quem está encostado leva
+    /// dano de AGI e é empurrado 1 célula para longe do pouso.</summary>
+    [UnityTest]
+    public IEnumerator LeapLanding_DamagesAndPushesAdjacentEnemy()
+    {
+        var caster = _b.Add("Saltador", Team.Player, new Vector2Int(4, 4), "IronSword", 0, agi: 6);
+        caster.stats.Footprint = 3; caster.SnapToAnchor();
+        var foe = _b.Add("Vizinho", Team.Enemy, new Vector2Int(7, 4), "Claws", 1);
+        foe.stats.Footprint = 3; foe.SnapToAnchor();
+        yield return null;
+        int hp = foe.currentHP, x0 = foe.anchor.x;
+        var log = new System.Collections.Generic.List<string>();
+        var m = typeof(SpellResolver).GetMethod("LeapLanding", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        m.Invoke(null, new object[] { caster, _b.Units, _b.Grid, null, log });
+        Assert.Less(foe.currentHP, hp, "o vizinho levou dano do pouso");
+        Assert.AreEqual(x0 + 1, foe.anchor.x, "o vizinho foi empurrado 1 célula para longe do pouso");
+    }
+
     /// <summary>Quem só se aproxima (começa fora do alcance) não provoca.</summary>
     [UnityTest]
     public IEnumerator Approaching_DoesNotProvoke()

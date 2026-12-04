@@ -519,7 +519,17 @@ namespace PangeaSkirmish
         public void SpendCurve() { if (curveCharges > 0) curveCharges--; else { curveReady = false; curveRicochet = false; } }
         public bool curveReadyForSpell => curveReady;
         [System.NonSerialized] public float trueAimCrit;    // Olho certeiro: bônus de crítico do próximo ataque (0 = nada)
-        [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra
+        [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra (agora: tempo da barreira física)
+        /// <summary>Barreira física (2026-12-04, Escudo físico): absorve dano físico ANTES da vida. Some quando acaba o tempo ou quando quebra.</summary>
+        [System.NonSerialized] public int   physBarrier;
+        /// <summary>Absorve dano físico com a barreira e devolve o que passou (vai para a vida).</summary>
+        public int AbsorbPhysBarrier(int dmg)
+        {
+            if (dmg <= 0 || physBarrier <= 0) return dmg;
+            int used = Mathf.Min(dmg, physBarrier);
+            physBarrier -= used;
+            return dmg - used;
+        }
         [System.NonSerialized] public float stoneSkinMult = 1f;
         [System.NonSerialized] public int   magicShieldTicks; // Escudo mágico (Física + Mágico)
         [System.NonSerialized] public float magicShieldMult = 1f;
