@@ -185,7 +185,7 @@ namespace PangeaSkirmish
               desc: "Área {area} de lava por {dur}: {tick} de dano por tick em quem pisar nela. Não fere o conjurador."),
             E("Mud",        "Lama",                new[]{ SpellElement.Water, SpellElement.Air }, 1, 1, 1, 1, SpellEffect.ZoneMud, dur: 1,
               desc: "Área {area} de lama por {dur}: dentro dela a andada cai para 1 tile."),
-            E("Sandstorm",  "Tempestade de areia", new[]{ SpellElement.Earth, SpellElement.Air }, 1, 1, 1, 2, SpellEffect.ZoneSandstorm, dur: 1,
+            E("Sandstorm",  "Tempestade de areia", new[]{ SpellElement.Earth, SpellElement.Air }, 1, 1, 3, 4, SpellEffect.ZoneSandstorm, dur: 1,   // 2026-12-04: área 4, alcance +2
               desc: "Área {area} por {dur}: ataques à distância que cruzam a área erram 10% das vezes."),
             E("ArcaneFlame","Chama arcana",        new[]{ SpellElement.Fire,  SpellElement.Magic }, 1, 1, 1, 0, SpellEffect.Damage, 1, 1f, pierce: 0.5f,
               desc: "~{amount} de dano de Fogo que ignora metade da defesa mágica (WIS). Não queima."),
@@ -193,8 +193,8 @@ namespace PangeaSkirmish
               desc: "Drena até ~{drain} de Mana do alvo e devolve metade a você."),
             // 2026-11-29: a Muralha ergue TERRENO de verdade, permanente: blocos 2×2 planejados (1 a cada 2 INT),
             // altura 2–3 conforme o INT. Altura 3 não se sobe (degrau ≤ 2); 2 ainda dá para subir.
-            E("Rampart",    "Muralha",             new[]{ SpellElement.Earth, SpellElement.Magic }, 1, 1, 1, 0, SpellEffect.Barrier, 1, 1f,
-              desc: "Ergue {pieces} bloco(s) 2×2 de Terra com altura {wallh}, que ficam no mapa. Altura 3 bloqueia passagem (o degrau máximo é 2)."),
+            E("Rampart",    "Muralha",             new[]{ SpellElement.Earth, SpellElement.Magic }, 1, 1, 3, 0, SpellEffect.Barrier, 1, 1f,   // 2026-12-04: alcance +2
+              desc: "Ergue {pieces} bloco(s) 2×2 de Terra com altura {wallh}, que ficam no mapa. Altura 3 ou mais bloqueia passagem (o degrau máximo é 2)."),
             E("WindStep",   "Passo do vento",      new[]{ SpellElement.Air,   SpellElement.Magic }, 1, 1, 1, 0, SpellEffect.Teleport,
               desc: "Teleporta você para um tile livre a até {reach} células. Não provoca oportunidade ao chegar."),
         };

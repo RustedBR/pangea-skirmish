@@ -182,7 +182,7 @@ namespace PangeaSkirmish
                      .Replace("{wall}", (Mathf.Max(1, s.area) * AttributeStats.DefaultFootprint).ToString())
                      .Replace("{drain}", u != null ? Mathf.Max(0, s.Amount(u.stats.INT)).ToString() : "?")
                      .Replace("{pieces}", u != null ? WallPieces(u).ToString() : "?")
-                     .Replace("{wallh}", u != null ? WallHeight(u).ToString() : "2–3")
+                     .Replace("{wallh}", u != null ? WallHeight(u).ToString() : "2–4")
                      .Replace("{skin}", Mathf.Max(1, T.ticksPerRound).ToString())
                      .Replace("{skinEx}", Mathf.RoundToInt(new AttributeStats { VIT = 5f }.PhysicalDefense * Mathf.Max(1f, s.multiplier)).ToString());
             return txt;
@@ -233,8 +233,8 @@ namespace PangeaSkirmish
 
         /// <summary>Muralha: blocos 2×2 que o conjurador planeja (1 a cada 2 INT, mínimo 1).</summary>
         public static int WallPieces(Unit u) => Mathf.Max(1, Mathf.FloorToInt(u.stats.INT / 2f));
-        /// <summary>Muralha: altura que os blocos sobem (2 a 3, cresce com INT: 3 a partir de INT 10).</summary>
-        public static int WallHeight(Unit u) => Mathf.Clamp(1 + Mathf.FloorToInt(u.stats.INT / 5f), 2, 3);
+        /// <summary>Muralha: altura que os blocos sobem (2 a 4, cresce com INT: 3 a partir de INT 10, 4 a partir de INT 15). 2026-12-04: teto 4.</summary>
+        public static int WallHeight(Unit u) => Mathf.Clamp(1 + Mathf.FloorToInt(u.stats.INT / 5f), 2, 4);
 
         /// <summary>Limite de dano que interrompe a conjuração Elemental (GDD-019 §1).</summary>
         public static int InterruptThreshold(Unit u) =>
