@@ -544,7 +544,7 @@ namespace PangeaSkirmish
                 // 2026-12-05: ainda dá para desfazer a confirmação nesta janela (o host espera
                 // alguns segundos antes de fechar a coleta).
                 _hud.ShowWaitingForPlacement();
-                _hud.SetWaitingText("Plano enviado. Aguardando os outros jogadores...");
+                RefreshWaitingNames();
                 _hud.SetUndoConfirmVisible(true);
                 if (LockstepBattleSync.Instance != null)
                 {
@@ -1720,6 +1720,16 @@ namespace PangeaSkirmish
 
         /// <summary>Resolve um slot de movimento: sem colisão = simultâneo; com colisão = iniciativa decide.
         /// Após cada movimento com IsBonus, executa o passo extra se válido.</summary>
+        /// <summary>Texto de espera do plano: quem falta pelo nome do personagem (2026-12-05). Atualiza quando alguém envia.</summary>
+        public void RefreshWaitingNames()
+        {
+            if (!_waitingLockstep || _hud == null) return;
+            var missing = LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.MissingCharacterNames() : new List<string>();
+            _hud.SetWaitingText(missing.Count > 0
+                ? $"Plano enviado. Aguardando: {string.Join(", ", missing)}"
+                : "Plano enviado. Aguardando o fechamento do round...");
+        }
+
         private float _tickStart;
 
         /// <summary>Último ponto da reta from→dest em que o corpo não entra mais de 1/3 (do menor) em ninguém.</summary>

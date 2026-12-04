@@ -310,6 +310,23 @@ namespace PangeaSkirmish
             Destroy(u.gameObject);
         }
 
+        /// <summary>2026-12-05: "Aguardando: <personagens>" — quem ainda não posicionou (pelo nome do personagem).</summary>
+        private void RefreshPlacementWaiting()
+        {
+            if (!_placementDone || RoomManager.Instance == null) return;
+            ulong me = NetworkManager.Singleton != null ? NetworkManager.Singleton.LocalClientId : 0;
+            var names = new System.Collections.Generic.List<string>();
+            foreach (var slot in RoomManager.Instance.Slots)
+            {
+                if (slot.ClientId == me || slot.Placed) continue;
+                string n = slot.CharName.ToString();
+                names.Add(string.IsNullOrEmpty(n) ? slot.PlayerName.ToString() : n);
+            }
+            _hud?.SetWaitingText(names.Count > 0
+                ? $"Você posicionou. Aguardando: {string.Join(", ", names)}"
+                : "Você posicionou. Aguardando o início da batalha...");
+        }
+
         public override void OnDestroy()
         {
             // Ao fechar o Play Mode/aplicação, o NGO destrói NetworkObjects DontDestroyOnLoad
@@ -1158,7 +1175,8 @@ namespace PangeaSkirmish
                     PlaceUnitServerRpc(cell.x, cell.y);
                     _grid.ClearHighlight();
                     _placementDone = true;
-                    _hud?.SetWaitingText("Você posicionou. Aguardando os outros jogadores...");
+                    RefreshPlacementWaiting();
+                    if (RoomManager.Instance != null) { RoomManager.Instance.OnSlotsChanged -= RefreshPlacementWaiting; RoomManager.Instance.OnSlotsChanged += RefreshPlacementWaiting; }
                 }
             }
         }

@@ -163,6 +163,7 @@ namespace PangeaSkirmish
             }
             if (!_receivedPlans.ContainsKey(sender))
                 _receivedPlans[sender] = gz;
+            BroadcastSubmitted();   // 2026-12-05: todos sabem quem já enviou (o "aguardando: …" mostra quem falta)
 
             Debug.Log($"[Lockstep] plano recebido de clientId={sender} ({gz.Length} bytes) — {_receivedPlans.Count}/{PlayerCount()}");
 
@@ -196,8 +197,45 @@ namespace PangeaSkirmish
             if (!_collectingPlans) return;   // o round já saiu — o plano original vale
             ulong sender = rpc.Receive.SenderClientId;
             if (!_receivedPlans.Remove(sender)) return;
+            BroadcastSubmitted();
             if (_graceCoroutine != null) { StopCoroutine(_graceCoroutine); _graceCoroutine = null; }
             Debug.Log($"[Lockstep] plano de clientId={sender} retirado — jogador voltou ao planejamento");
+        }
+
+        // ── Quem já enviou o plano (2026-12-05: "Aguardando: <personagens>") ──
+        private readonly HashSet<ulong> _submittedOnClient = new HashSet<ulong>();
+
+        /// <summary>Host avisa todos quem já enviou o plano nesta coleta.</summary>
+        private void BroadcastSubmitted()
+        {
+            if (!IsServer) return;
+            var ids = new ulong[_receivedPlans.Count];
+            _receivedPlans.Keys.CopyTo(ids, 0);
+            SubmittedStatusClientRpc(ids);
+        }
+
+        [ClientRpc]
+        private void SubmittedStatusClientRpc(ulong[] submitted)
+        {
+            _submittedOnClient.Clear();
+            foreach (var id in submitted) _submittedOnClient.Add(id);
+            _round?.RefreshWaitingNames();
+        }
+
+        /// <summary>Nomes dos personagens dos jogadores (não dos bots/feras) que ainda não enviaram o plano. Exclui o seu.</summary>
+        public List<string> MissingCharacterNames()
+        {
+            var submitted = IsServer ? new HashSet<ulong>(_receivedPlans.Keys) : _submittedOnClient;
+            var alive = AliveOwnerIds();
+            ulong me = NetworkManager.Singleton != null ? NetworkManager.Singleton.LocalClientId : 0;
+            var names = new List<string>();
+            foreach (var u in UnitRegistry.AllUnits)
+            {
+                if (u == null || u.IsDead || u.team != Team.Player) continue;
+                if (u.ownerId == me || !alive.Contains(u.ownerId) || submitted.Contains(u.ownerId)) continue;
+                names.Add(u.unitName);
+            }
+            return names;
         }
 
         /// <summary>Chamado pelo RoundManager quando o jogador desfaz a confirmação.</summary>
@@ -334,6 +372,7 @@ namespace PangeaSkirmish
         [ClientRpc]
         private void ExecuteRoundClientRpc(byte[] gz)
         {
+            _submittedOnClient.Clear();
             try
             {
                 if (!EnsureWired()) return;
