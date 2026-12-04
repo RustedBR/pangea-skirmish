@@ -134,6 +134,7 @@ namespace PangeaSkirmish.UI
             // ── coluna 2: equipado + pergaminho ──
             var c2 = Col(); c2.style.flexGrow = 1; c2.style.flexShrink = 1; c2.style.marginRight = Pct(1.3f);
             c2.Add(H("Equipado"));
+            c2.Add(L("Clique num item para ver o efeito que ele dá.", 11, Dim));
             _slotList = Col(); c2.Add(_slotList);
             _cmp = Col(); _cmp.style.flexGrow = 1; _cmp.style.marginTop = 8; _cmp.style.backgroundColor = Parch; Border(_cmp, Brown, 3);
             _cmp.style.paddingLeft = 12; _cmp.style.paddingRight = 12; _cmp.style.paddingTop = 8; _cmp.style.paddingBottom = 8; _cmp.style.overflow = Overflow.Hidden;
@@ -245,6 +246,7 @@ namespace PangeaSkirmish.UI
                 bool sel = !_fromBag && _slotSel == s;
                 bool blocked = s == ItemSlot.LeftHand && !has && Equipment.IsTwoHanded(_edit.weaponId);
                 var b = new Button(() => { if (has) { _fromBag = false; _slotSel = slot; _msg = ""; Click(); Refresh(); } });
+                if (has) b.tooltip = "Clique para ver o que este item faz e trocar o slot selecionado.";
                 Strip(b); b.AddToClassList(UIHelper.NoFitClass);
                 b.style.flexDirection = FlexDirection.Row; b.style.alignItems = Align.Center;
                 b.style.backgroundColor = sel ? PanelSel : Panel; Border(b, sel ? Gold : Line, 2);

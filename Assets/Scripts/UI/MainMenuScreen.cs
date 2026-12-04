@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace PangeaSkirmish.UI
@@ -11,6 +12,12 @@ namespace PangeaSkirmish.UI
     public class MainMenuScreen : PangeaScreen
     {
         protected override string UxmlResource => "UI/Screens/MainMenu";
+
+        /// <summary>
+        /// Aviso de uma linha mostrado na próxima vez que o menu abrir (ex.: reconexão falhou e a
+        /// partida foi encerrada). Fica consumido depois de aparecer.
+        /// </summary>
+        public static string PendingNotice;
 
         public Action OnMultiplayer;
         public Action OnTutorial;
@@ -25,6 +32,7 @@ namespace PangeaSkirmish.UI
         {
             // Título diminui até caber: em telas mais quadradas (tablet 4:3, janela pequena) ele saía da caixa.
             UIHelper.FitText(Root.Q<Label>("title"), 18f);
+            ShowPendingNotice();
             _name = Root.Q<Label>("profile-name");
             _char = Root.Q<Label>("profile-char");
 
@@ -42,6 +50,22 @@ namespace PangeaSkirmish.UI
             var quit = Root.Q<Button>("btn-quit");
             if (quit != null) quit.clicked += () => OnQuit?.Invoke();
             RefreshProfile();
+        }
+
+        /// <summary>Mostra e consome o aviso pendente (ex.: a reconexão falhou e a partida acabou).</summary>
+        private void ShowPendingNotice()
+        {
+            if (string.IsNullOrEmpty(PendingNotice)) return;
+            var n = new Label(PendingNotice);
+            n.style.fontSize = 13;
+            n.style.color = new Color(1f, 0.70f, 0.35f);
+            n.style.whiteSpace = WhiteSpace.Normal;
+            n.style.marginBottom = 8;
+            n.style.unityTextAlign = TextAnchor.MiddleCenter;
+            var sub = Root.Q<Label>("subtitle");
+            if (sub != null && sub.parent != null) sub.parent.Insert(sub.parent.IndexOf(sub) + 1, n);
+            else Root.Add(n);
+            PendingNotice = null;
         }
 
         /// <summary>Atualiza o cartão do jogador a partir do perfil salvo.</summary>

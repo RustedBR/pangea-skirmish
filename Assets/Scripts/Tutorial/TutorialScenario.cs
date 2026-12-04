@@ -459,7 +459,7 @@ namespace PangeaSkirmish
             // Lição "Reação padrão" saiu (2026-11-29): não existe mais reação padrão.
 
             // 4.3: Interpor — a fera ataca o ALIADO ferido; você chega colado e recebe o golpe no lugar dele.
-            // Regra do jogo (RoundManager.FindInterceptors): qualquer aliado que alcance, com uma andada, um tile colado ao
+            // Regra do jogo (RoundManager.FindInterceptors): qualquer aliado que alcance, com até duas andadas, um tile colado ao
             // atingido pode interpor-se. O aliado de treino entra em cena só nesta lição (TutorialDirector.ActivateAlly).
             int icReact0 = 0, icRound0 = 0, icHeroHp0 = 0, icAllyHp0 = 0, icCount0 = 0;
             var intercept = new TutorialLesson("intercept", 4, "Interpor", "Reação Interpor",
@@ -507,7 +507,7 @@ namespace PangeaSkirmish
                 string hit = heroLost > 0
                     ? $"O golpe atingiu <b>você</b> (−{heroLost} de vida) e o aliado ficou com <b>{d.Ally.currentHP}</b>, intacto."
                     : $"O golpe errou, e o aliado continua com <b>{d.Ally.currentHP}</b> de vida.";
-                return $"Você usou <b>Interpor</b> por <b>{Unit.ReactionCost(ReactionKind.Intercept)} de Stamina</b> e se pôs na frente do aliado. {hit} Interpor vale para qualquer aliado que você alcance com uma andada.";
+                return $"Você usou <b>Interpor</b> por <b>{Unit.ReactionCost(ReactionKind.Intercept)} de Stamina</b> e se pôs na frente do aliado. {hit} Interpor vale para qualquer aliado que você alcance com até duas andadas — ou que já esteja com o corpo encostado nele.";
             };
             L.Add(intercept);
 
