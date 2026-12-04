@@ -52,7 +52,7 @@ namespace PangeaSkirmish
         private VisualElement _promptPanel, _endPanel, _endWin;
         private Label  _promptText, _bonusTimerText, _endText;
         private Button _confirmButton, _undoButton, _clearButton,
-                       _simButton, _naoButton, _endMenuButton;
+                       _simButton, _naoButton, _endMenuButton, _undoConfirmButton;
         private VisualElement _mpWaitingOverlay;
         private Label  _mpWaitingText;
 
@@ -526,6 +526,7 @@ namespace PangeaSkirmish
             _endText          = r.Q<Label>("end-text");
             _mpWaitingOverlay = r.Q<VisualElement>("mp-waiting");
             _mpWaitingText    = r.Q<Label>("mp-waiting-text");
+            _undoConfirmButton = r.Q<Button>("btn-undo-confirm");
 
             // ── Tooltips de botões ──
             AttachMainButtonTooltips();
@@ -1070,6 +1071,7 @@ namespace PangeaSkirmish
 
         // ── BIND DE AÇÕES (compatibilidade; ações manuais foram substituídas pelas intenções) ──
         public void BindConfirm(Action a) { BindButton(_confirmButton, a); }
+        public void BindUndoConfirm(Action a) { BindButton(_undoConfirmButton, a); }
         public void BindMove(Action a)    { /* removido na reformulação */ }
         public void BindAttackUnit(Action a)  { /* removido na reformulação */ }
         public void BindAttackTile(Action a)  { /* removido na reformulação */ }
@@ -2471,6 +2473,7 @@ namespace PangeaSkirmish
         private void AttachMainButtonTooltips()
         {
             AttachButtonTooltip(_confirmButton, "Confirma o plano de ações da unidade.");
+            AttachButtonTooltip(_undoConfirmButton, "Volta ao planejamento enquanto o round não começou.");
             AttachButtonTooltip(_undoButton, "Remove a última ação adicionada ao plano.");
             AttachButtonTooltip(_clearButton, "Remove TODAS as ações do plano.");
         }
@@ -2640,6 +2643,9 @@ namespace PangeaSkirmish
             public List<InvItem> Grid = new List<InvItem>();
             public int GridSize, Selected = -1;
             public System.Action<int> Select;
+            /// <summary>Clique num item EQUIPADO (2026-12-05): mostra o que ele faz no painel de detalhe.</summary>
+            public System.Action<int> SelectEquipped;
+            public int EquippedSelected = -1;
             public List<InvButton> Actions = new List<InvButton>();
             public List<InvButton> Descent = new List<InvButton>();
         }
@@ -2675,13 +2681,23 @@ namespace PangeaSkirmish
             // 2026-12-01: em janela baixa os 5 slots passavam da borda da coluna — agora rolam.
             var eqList = new ScrollView(ScrollViewMode.Vertical); eqList.AddToClassList("bh-inv-scroll");
             eq.Add(eqList);
-            foreach (var (slot, item, unequip) in v.Equipped)
+            for (int ei = 0; ei < v.Equipped.Count; ei++)
             {
+                var (slot, item, unequip) = v.Equipped[ei];
+                int eqIdx = ei;
                 var row = new VisualElement(); row.AddToClassList("bh-inv-slot");
                 if (item != null) row.style.borderLeftColor = row.style.borderRightColor = row.style.borderTopColor = row.style.borderBottomColor = item.RarityColor;
+                if (eqIdx == v.EquippedSelected) row.AddToClassList("bh-inv-slot--sel");
                 var txt = new VisualElement(); txt.style.flexGrow = 1;
                 txt.Add(L2(slot.ToUpperInvariant(), "bh-inv-muted"));
                 txt.Add(L2(item != null ? item.Name : "—", "bh-inv-name"));
+                if (item != null && v.SelectEquipped != null)
+                {
+                    // O texto (que ocupa quase toda a linha) é a área clicável; o botão Guardar continua agindo só nele.
+                    txt.tooltip = "Clique para ver o que este item faz.";
+                    int picked = eqIdx;
+                    txt.RegisterCallback<ClickEvent>(_ => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); v.SelectEquipped(picked); });
+                }
                 row.Add(txt);
                 if (unequip != null) row.Add(InvBtn(new InvButton { Label = "Guardar", Act = unequip }, "bh-inv-btn--small"));
                 eqList.Add(row);
@@ -3028,9 +3044,12 @@ namespace PangeaSkirmish
             _mpWaitingOverlay.style.display = DisplayStyle.Flex;
         }
         public void SetWaitingText(string s) { if (_mpWaitingText != null) _mpWaitingText.text = s; }
+        /// <summary>Botão de desfazer a confirmação dentro do aviso de espera (só entre rounds, em MP).</summary>
+        public void SetUndoConfirmVisible(bool v) { if (_undoConfirmButton != null) _undoConfirmButton.style.display = v ? DisplayStyle.Flex : DisplayStyle.None; }
         public void HideWaitingForPlacement()
         {
             if (_mpWaitingOverlay != null) _mpWaitingOverlay.style.display = DisplayStyle.None;
+            SetUndoConfirmVisible(false);
         }
     }
 }

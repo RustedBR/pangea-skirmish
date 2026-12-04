@@ -119,6 +119,7 @@ namespace PangeaSkirmish
             _planner.SetHUD(hud);
             _planner.OnConfirmRequested = ConfirmPlan;
             _hud.BindConfirm(ConfirmPlan);
+            _hud.BindUndoConfirm(UndoConfirm);
             // Registro idempotente: evita handler duplicado se Setup rodar 2x
             // (causaria rótulo de dano em duplicata no MP).
             Unit.OnDamageTaken -= SpawnDamageLabel;
@@ -315,6 +316,7 @@ namespace PangeaSkirmish
             _gracePeriodUsed = false;
             _pauseUsed = 0f;
             _waitingLockstep = false;
+            _hud.HideWaitingForPlacement();
 
             // Todos planejam juntos (2026-11-14): quem tem ação atravessando o round mantém a fila
             // e planeja só os ticks que sobram depois dela.
@@ -539,6 +541,11 @@ namespace PangeaSkirmish
             {
                 _waitingLockstep = true;
                 _hud.SetPhase($"Tick {_globalTick} — Aguardando jogadores...");
+                // 2026-12-05: ainda dá para desfazer a confirmação nesta janela (o host espera
+                // alguns segundos antes de fechar a coleta).
+                _hud.ShowWaitingForPlacement();
+                _hud.SetWaitingText("Plano enviado. Aguardando os outros jogadores...");
+                _hud.SetUndoConfirmVisible(true);
                 if (LockstepBattleSync.Instance != null)
                 {
                     LockstepBattleSync.Instance.OnPlanningComplete();
@@ -556,6 +563,27 @@ namespace PangeaSkirmish
             }
 
             StartCoroutine(ActionRoutine());
+        }
+
+        /// <summary>
+        /// Desfaz a confirmação do plano enquanto o round não começou (MP). O host tira o plano da
+        /// coleta e espera a re-confirmação; inclusive quando todos já tinham confirmado (há uma
+        /// janela curta de ~2,5 s antes de o host rodar o round).
+        /// </summary>
+        public void UndoConfirm()
+        {
+            if (_phase != RoundPhase.Planning || !_waitingLockstep) return;
+            if (!RuntimeMultiplayerSession.IsMultiplayer) return;
+            var sync = LockstepBattleSync.Instance;
+            if (sync != null) sync.RetractPlan();
+
+            _waitingLockstep = false;
+            _hud.HideWaitingForPlacement();
+            _hud.SetPhase($"Tick {_globalTick} — Decisão");
+            _hud.SetTimerVisible(true);
+            _hud.SetConfirmVisible(true);
+            if (_playerUnit != null && !_playerUnit.IsDead) _planner.Begin(_playerUnit);
+            _hud.LogAction("<color=#8f5a0c>↶</color> Confirmação desfeita — o plano voltou para edição.");
         }
 
         private void BeginLockstepCollection()
@@ -917,6 +945,9 @@ namespace PangeaSkirmish
                     dt.autoDodgeExtraTiles = Mathf.RoundToInt((dt.stats.AGI + dt.stats.DEX) / 4f);   // 1 tile a cada 4 pontos de AGI+DEX
                     yield return DodgeMove(dt, null, da);
                 }
+                // 2026-12-05: a esquiva automática muda a posição lógica dentro de DodgeMove, e o corpo só anda
+                // com PlayPendingDodges. Sem este passo, a regra ficava no novo lugar e o corpo parado (desalinhado).
+                yield return PlayPendingDodges();
                 yield return AdvanceGlobalTick();
                 foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);
 
@@ -1242,6 +1273,7 @@ namespace PangeaSkirmish
         // ── Inventário (2026-11-30): mochila + baú do grupo + descida por votação, num painel só ──
         private int _invTab;      // 0 = mochila, 1 = baú do grupo
         private int _invSel = -1;
+        private int _invEqSel = -1;   // item EQUIPADO selecionado (clique na coluna Equipado)
         private bool _invVisible;
 
         private void ShowLootMenu(LootView view) => ShowInventory();
@@ -1271,9 +1303,22 @@ namespace PangeaSkirmish
             return Loot.EffectText(id);
         }
 
+        /// <summary>Descrição do item que está equipado (clique na coluna Equipado).</summary>
+        private static string EquippedDetails(string id)
+        {
+            var it = ItemCatalog.Get(id);
+            if (it != null) return it.Summary();
+            var w = WeaponCatalog.Get(id);
+            if (w != null) return WeaponLine(w);
+            return Loot.EffectText(id);
+        }
+
+        private static string WeaponLine(WeaponDef x)
+            => $"Dano {x.damage} · alcance {x.range} · {x.attackTicks} tick{(x.attackTicks == 1 ? "" : "s")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
+
         private static string WeaponDetails(WeaponDef w, WeaponDef cur)
         {
-            string Line(WeaponDef x) => $"Dano {x.damage} · alcance {x.range} · {x.attackTicks} tick{(x.attackTicks == 1 ? "" : "s")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
+            string Line(WeaponDef x) => WeaponLine(x);
             string s = Line(w);
             if (cur == null) return s + "\n<size=12>Você está desarmado.</size>";
             if (cur.id == w.id) return s + "\n<size=12>Igual ao que você já usa.</size>";
@@ -1299,26 +1344,41 @@ namespace PangeaSkirmish
                 Title = "Inventário",
                 Sub = $"{mine.unitName} · <color=#f2b544>{PlayerProfile.Gold} moedas</color> · itens valem só nesta descida",
             };
-            foreach (var slot in new[] { ItemSlot.Head, ItemSlot.Torso, ItemSlot.Legs, ItemSlot.RightHand, ItemSlot.LeftHand })
+            var eqSlots = new[] { ItemSlot.Head, ItemSlot.Torso, ItemSlot.Legs, ItemSlot.RightHand, ItemSlot.LeftHand };
+            foreach (var slot in eqSlots)
             {
                 string cid = Loot.Current(mine, slot); var sl = slot;
                 string label = Equipment.SlotName(slot) + (slot == ItemSlot.RightHand && Equipment.IsTwoHanded(cid) ? " (2 mãos)" : "");
                 v.Equipped.Add((label, InvItemOfId(cid),
                     Loot.IsBagItem(cid) && Loot.BagHasRoom(mine) ? (System.Action)(() => ps.InvServerRpc(id, (int)PlacementSync.InvAction.Unequip, (int)sl, cid, 0)) : null));
             }
+            if (_invEqSel >= eqSlots.Length || (_invEqSel >= 0 && string.IsNullOrEmpty(Loot.Current(mine, eqSlots[_invEqSel])))) _invEqSel = -1;
 
             var list = _invTab == 0 ? mine.backpack : ps.Stash;
             if (_invSel >= list.Count) _invSel = -1;
-            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Mochila ({mine.backpack.Count}/{Unit.BackpackSize})", On = _invTab == 0, Act = () => { _invTab = 0; _invSel = -1; ShowInventory(); } });
-            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Baú do grupo ({ps.Stash.Count})", On = _invTab == 1, Act = () => { _invTab = 1; _invSel = -1; ShowInventory(); } });
+            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Mochila ({mine.backpack.Count}/{Unit.BackpackSize})", On = _invTab == 0, Act = () => { _invTab = 0; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
+            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Baú do grupo ({ps.Stash.Count})", On = _invTab == 1, Act = () => { _invTab = 1; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
             v.GridSub = _invTab == 0 ? "Seus itens. Toque num item para comparar, equipar, vender, dar ou largar."
                                      : "Itens que sobraram ou que alguém largou. Qualquer um pode pegar.";
             v.GridSize = _invTab == 0 ? Unit.BackpackSize : Mathf.Max(4, ps.Stash.Count);
             foreach (var itemId in list) v.Grid.Add(InvItemOfId(itemId) ?? new BattleHUD.InvItem { Name = itemId, RarityColor = Color.gray });
             v.Selected = _invSel;
-            v.Select = i => { _invSel = i; ShowInventory(); };
+            v.Select = i => { _invSel = i; _invEqSel = -1; ShowInventory(); };
+            // Clique na coluna Equipado (2026-12-05, Marcus): mostra o que o item em uso faz.
+            v.EquippedSelected = _invEqSel;
+            v.SelectEquipped = i => { _invEqSel = i; _invSel = -1; ShowInventory(); };
 
-            if (_invSel >= 0)
+            if (_invEqSel >= 0)
+            {
+                // Item já equipado: descreve o que ele faz (não há "no lugar de" — ele É o atual).
+                string eqId = Loot.Current(mine, eqSlots[_invEqSel]);
+                var rr = (Rarity)Loot.RarityIndex(eqId);
+                v.DetailTitle = Loot.NameOf(eqId);
+                v.DetailRarity = $"EQUIPADO · {RarityLabel(rr).ToUpperInvariant()} · {Loot.KindLabel(eqId)}";
+                v.DetailColor = RarityColor(rr);
+                v.DetailText = EquippedDetails(eqId);
+            }
+            else if (_invSel >= 0)
             {
                 int idx = _invSel; string itemId = list[idx];
                 var rr = (Rarity)Loot.RarityIndex(itemId);
@@ -2113,7 +2173,7 @@ namespace PangeaSkirmish
                 if (incr && willHit)
                     AudioManager.I?.PlayAtPoint(AudioManager.I.sfxCritical, AttackAimPos(u, atk));
 
-                // Interpor (2026-11-13): qualquer aliado que chegue colado ao atingido com uma andada.
+                // Interpor (2026-11-13): qualquer aliado que chegue colado ao atingido com até duas andadas.
                 Unit guardUnit = null, guarded = null;
                 foreach (var (hitU, _, _) in inShape)
                 {
@@ -2604,8 +2664,14 @@ namespace PangeaSkirmish
 
             // Tela de reação v3 (2026-11-29): a tela abre para TODOS. A IA "passa o mouse" pelas opções
             // e para na escolhida (igual em toda máquina: a escolha é determinística, o hover é só visual).
+            // 2026-12-05: se uma unidade do jogador pode reagir, ela escolhe primeiro — antes a IA
+            // (fera/aliado) podia interpor e consumir a janela sem o jogador ser perguntado.
+            // A condição precisa ser IGUAL em todas as máquinas (o host abre a janela para todos).
+            bool hasPlayerCand = list.Exists(e => !BeastAI.Controls(e.u)
+                && (RuntimeMultiplayerSession.IsMultiplayer || e.u == _playerUnit));
             foreach (var (u, o) in list)
-                if (BeastAI.Controls(u) || (!RuntimeMultiplayerSession.IsMultiplayer && u.team == Team.Enemy))
+                if (!(hasPlayerCand && BeastAI.Controls(u))
+                    && (BeastAI.Controls(u) || (!RuntimeMultiplayerSession.IsMultiplayer && u.team == Team.Enemy)))
                 {
                     var k = AutoPickReaction(u, o);
                     float beat = Mathf.Max(0.5f, T.reactionAiBeat);
@@ -2631,8 +2697,9 @@ namespace PangeaSkirmish
             }
             if (!mp)
             {
-                // Solo: a primeira unidade do jogador escolhe.
-                var (me, myOpts) = list[0];
+                // Solo: a unidade do jogador escolhe (se houver), senão a primeira da lista.
+                var entry = list.Find(e => IsLocalUnit(e.u));
+                var (me, myOpts) = entry.u != null ? entry : list[0];
                 ReactionKind pick = ReactionKind.None; bool done = false, aiming = false; int aimFrom = 0;
                 _hud.ShowReactionMenu(me, trigger, myOpts, time, k =>
                 {
@@ -2667,7 +2734,8 @@ namespace PangeaSkirmish
                 sync.HostOpenReactionWindow(seq, time, ids);
             }
             Unit mine = null; List<ReactionKind> mineOpts = null;
-            foreach (var (u, o) in list) if (IsLocalUnit(u)) { mine = u; mineOpts = o; break; }
+            // Feras nunca escolhem pela janela (decidem sozinhas quando não há humano candidato).
+            foreach (var (u, o) in list) if (IsLocalUnit(u) && !BeastAI.Controls(u)) { mine = u; mineOpts = o; break; }
             _curReactLocalChooser = mine != null;
             bool picked = false, mAiming = false; int mAimFrom = 0;
             void Submit(ReactionKind k, Vector2Int? aim)
@@ -2885,8 +2953,10 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
-        /// Interpor (2026-11-13): aliados que chegam colados ao atingido com UMA andada (alcance de
-        /// movimento). Ordem: mais vida primeiro, empate pelo menor id.
+        /// Interpor (2026-11-13; ajustado em 2026-12-05): qualquer aliado que alcance o protegido com
+        /// ATÉ DUAS ANDADAS — ou que já esteja com o corpo encostado nele. Preferência: ocupar o lugar
+        /// do protegido (ele recua); senão, ficar encostado do lado de onde vem o golpe.
+        /// Ordem de escolha: mais vida primeiro, empate pelo menor id.
         /// </summary>
         private List<Unit> FindInterceptors(Unit target, Unit attacker)
         {
@@ -2906,27 +2976,49 @@ namespace PangeaSkirmish
         /// Interpor (2026-11-30, Marcus): o protetor ocupa o lugar do protegido e o protegido recua para
         /// longe do atacante o necessário para o protetor caber entre os dois (os corpos podem se sobrepor
         /// numa linha). Devolve onde o protetor fica e para onde o protegido recua, ou null se não alcança.
+        /// 2026-12-05: aceita até duas andadas e corpo já encostado.
         /// </summary>
         private (Vector2Int guardAt, Vector2Int targetTo)? GuardPlan(Unit g, Unit target, Unit attacker)
         {
             int fp = g.stats.Footprint, tfp = target.stats.Footprint;
+            int budget = Mathf.Max(1, g.EffectiveMoveStep * 2);   // duas andadas
+
+            // 1) Já encostado no protegido: não precisa se mover (corpo encostado conta).
+            if (GridManager.FootprintGap(g.anchor, fp, target.anchor, tfp) <= 1)
+                return (g.anchor, target.anchor);
+
+            var blockers = new List<Unit>();
+            foreach (var o in _units) if (o != g && o != target && !o.IsDead) blockers.Add(o);
+            var reachable = _grid.GetReachableAnchors(g.anchor, budget, fp, blockers);
+
+            // 2) O lugar exato do protegido, se alcançar: o protegido recua atrás do protetor.
             var guardAt = new Vector2Int(target.anchor.x + (tfp - fp) / 2, target.anchor.y + (tfp - fp) / 2);
-            if (guardAt != g.anchor)
+            bool canExact = guardAt == g.anchor;
+            if (!canExact)
+                foreach (var c in reachable)
+                    if (c == guardAt) { canExact = true; break; }
+            if (canExact)
             {
-                var blockers = new List<Unit>();
-                foreach (var o in _units) if (o != g && o != target && !o.IsDead) blockers.Add(o);
-                bool ok = false;
-                foreach (var c in _grid.GetReachableAnchors(g.anchor, g.EffectiveMoveStep, fp, blockers))
-                    if (c == guardAt) { ok = true; break; }
-                if (!ok) return null;
+                var dir = attacker != null
+                    ? AttackShape.Direction(AttackShape.Center(attacker.anchor, attacker.stats.Footprint), AttackShape.Center(target.anchor, tfp))
+                    : Vector2Int.zero;
+                int r = Mathf.Max(0, (fp + tfp) / 2 - 1);
+                var to = target.anchor + dir * r;
+                while (r > 0 && !_grid.IsAnchorInBounds(to, tfp)) { r--; to = target.anchor + dir * r; }
+                return (guardAt, to);
             }
-            var dir = attacker != null
-                ? AttackShape.Direction(AttackShape.Center(attacker.anchor, attacker.stats.Footprint), AttackShape.Center(target.anchor, tfp))
-                : Vector2Int.zero;
-            int r = Mathf.Max(0, (fp + tfp) / 2 - 1);
-            var to = target.anchor + dir * r;
-            while (r > 0 && !_grid.IsAnchorInBounds(to, tfp)) { r--; to = target.anchor + dir * r; }
-            return (guardAt, to);
+
+            // 3) Qualquer célula alcançável em que o corpo fique ENCOSTADO no protegido. Escolhe a
+            //    mais próxima do atacante (fica do lado de onde vem o golpe). O protegido não recua.
+            Vector2Int best = g.anchor; int bestDist = int.MaxValue;
+            foreach (var c in reachable)
+            {
+                if (GridManager.FootprintGap(c, fp, target.anchor, tfp) > 1) continue;
+                int d = GridManager.FootprintGap(c, fp, attacker.anchor, attacker.stats.Footprint);
+                if (d < bestDist) { bestDist = d; best = c; }
+            }
+            if (bestDist != int.MaxValue) return (best, target.anchor);
+            return null;
         }
 
         private IEnumerator MoveToGuard(Unit g, Unit target, Unit attacker)
@@ -3266,9 +3358,16 @@ namespace PangeaSkirmish
         {
             Debug.Log($"[RoundManager] saída antecipada na rodada {_round} (feedback={feedback})");
             if (!feedback) { LeaveToMenu(); return; }
-            string result = $"Saiu no meio da partida (rodada {_round}" + (GameModes.IsCoop ? $", camada {Layer})" : ")");
-            FeedbackScreen.Open(result, LeaveToMenu);
+            FeedbackScreen.Open(LeaveResult(), LeaveToMenu, LeaveResult);
         }
+
+        /// <summary>
+        /// Texto do "Resultado" do feedback. Lido de novo no envio: no coop o round continua
+        /// rodando enquanto o formulário está aberto, então congelar o texto na abertura dava
+        /// "rodada 9, camada 2" em partidas já na camada 3 (#86-#88).
+        /// </summary>
+        public string LeaveResult()
+            => $"Saiu no meio da partida (rodada {_round}" + (GameModes.IsCoop ? $", camada {Layer})" : ")");
 
         /// <summary>Sai da sala direito (encerra a rede) e volta ao menu.</summary>
         public void LeaveToMenu()
@@ -3303,6 +3402,8 @@ namespace PangeaSkirmish
         {
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
             _waitingLockstep = false;
+            _planner?.End();   // se o jogador desfez a confirmação tarde demais, não planeja durante a ação
+            _hud.HideWaitingForPlacement();
             BattleRng.Seed(seed);
             StartCoroutine(ActionRoutineMp());
         }

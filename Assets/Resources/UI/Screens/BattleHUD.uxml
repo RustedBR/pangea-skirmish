@@ -104,6 +104,7 @@
     <!-- OVERLAY MULTIPLAYER: aguardando posicionamento -->
     <ui:VisualElement name="mp-waiting" class="bh-mp-waiting">
       <ui:Label name="mp-waiting-text" text="Aguardando jogadores posicionarem..." class="bh-mp-waiting-text" />
+      <ui:Button name="btn-undo-confirm" text="Desfazer confirmação" class="bh-confirm-btn bh-undo-confirm" />
     </ui:VisualElement>
 
   </ui:VisualElement>
