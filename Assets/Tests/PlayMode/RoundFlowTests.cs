@@ -342,6 +342,19 @@ public class RoundFlowTests
         Assert.AreEqual(4, u.AbsorbMagBarrier(4), "sem barreira, tudo passa");
     }
 
+    /// <summary>2026-12-04 (Teleguiado): depois de um erro armado, o re-tiro (Hit Again) não custa Stamina.</summary>
+    [UnityTest]
+    public IEnumerator Teleguiado_MissedShot_MakesTheReShotFree()
+    {
+        var archer = _b.Add("Arqueiro", Team.Player, new Vector2Int(4, 4), "LongBow", 0);
+        yield return null;
+        archer.currentStamina = 0;
+        Assert.IsFalse(archer.CanReact(ReactionKind.HitAgain), "sem tele e sem Stamina não reage");
+        archer.teleguiadoOrigin = new Vector2Int(10, 4);
+        Assert.AreEqual(0, archer.ReactionCostNow(ReactionKind.HitAgain), "com tele o re-tiro é de graça");
+        Assert.IsTrue(archer.CanReact(ReactionKind.HitAgain), "com tele, o re-tiro sai mesmo sem Stamina");
+    }
+
     /// <summary>Quem só se aproxima (começa fora do alcance) não provoca.</summary>
     [UnityTest]
     public IEnumerator Approaching_DoesNotProvoke()
