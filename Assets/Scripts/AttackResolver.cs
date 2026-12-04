@@ -391,7 +391,7 @@ namespace PangeaSkirmish
                 }
 
                 int raw = Mathf.RoundToInt(perTile * left) + aimDmg;
-                if (fury > 0f) raw += Mathf.RoundToInt(attacker.stats.STR * fury);   // Fúria (2026-11-29): +STR (× Potência) no golpe
+                if (fury > 0f) raw += Mathf.RoundToInt((attacker.stats.STR + attacker.stats.VIT) * fury);   // Fúria (2026-12-04): +STR+VIT (× Potência) no golpe
                 int gross = attacker.stats.RollGross(raw, t.stats);
                 if (res == HitResult.Critical) gross = Mathf.RoundToInt(gross * F.critDamageMul);
 
