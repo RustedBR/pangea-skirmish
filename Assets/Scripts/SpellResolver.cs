@@ -631,7 +631,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Incremento Impacto no Salto (2026-12-01): inimigos colados no pouso levam metade da STR e perdem o passo seguinte.</summary>
-        /// <summary>Dano do pouso do Salto por ponto de AGI+DEX (2026-12-04, buff do Salto: "empurra quando aterrissa"). Ajustar aqui.</summary>
+        /// <summary>Dano do pouso do Salto por ponto de STR+AGI (2026-12-04, buff do Salto: "empurra quando aterrissa"). Ajustar aqui.</summary>
         public const float LeapLandingAgiPerPoint = 1f;
 
         /// <summary>
@@ -640,7 +640,7 @@ namespace PangeaSkirmish
         /// </summary>
         private static void LeapLanding(Unit caster, List<Unit> all, GridManager grid, SpellField field, List<string> log)
         {
-            int dmg = Mathf.Max(1, Mathf.RoundToInt((caster.stats.AGI + caster.stats.DEX) * LeapLandingAgiPerPoint));
+            int dmg = Mathf.Max(1, Mathf.RoundToInt((caster.stats.STR + caster.stats.AGI) * LeapLandingAgiPerPoint));
             foreach (var e in all.ToArray())
             {
                 if (e == null || e.IsDead || e.team == caster.team) continue;
