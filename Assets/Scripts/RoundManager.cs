@@ -2139,6 +2139,7 @@ namespace PangeaSkirmish
                         log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
                     }
                     _hitAgainTarget = null; _hitAgainAim = null;
+                    u.teleguiadoOrigin = null;   // o Teleguiado vale só para o re-tiro deste tiro
                 }
                 if (log != null)
                 {

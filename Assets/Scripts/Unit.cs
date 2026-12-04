@@ -456,10 +456,12 @@ namespace PangeaSkirmish
         }
         /// <summary>Tem Stamina para alguma reação (a mais barata)?</summary>
         public bool CanReact() => !IsDead && currentStamina >= Mathf.Min(ReactionCost(ReactionKind.Dodge), ReactionCost(ReactionKind.Block));
-        public bool CanReact(ReactionKind k) => !IsDead && remainingReactions > 0 && currentStamina >= ReactionCost(k);   // 1 reação por round
+        /// <summary>Custo real: o Hit Again do Teleguiado já vem no custo do tiro (sem Stamina).</summary>
+        public int ReactionCostNow(ReactionKind k) => (k == ReactionKind.HitAgain && teleguiadoOrigin.HasValue) ? 0 : ReactionCost(k);
+        public bool CanReact(ReactionKind k) => !IsDead && remainingReactions > 0 && currentStamina >= ReactionCostNow(k);   // 1 reação por round
         public void ConsumeReaction(ReactionKind k = ReactionKind.None)
         {
-            currentStamina = Mathf.Max(0, currentStamina - ReactionCost(k));
+            currentStamina = Mathf.Max(0, currentStamina - ReactionCostNow(k));
             remainingReactions = Mathf.Max(0, remainingReactions - 1);
         }
 
@@ -517,6 +519,8 @@ namespace PangeaSkirmish
         public void SpendFury() { if (furyCharges > 0) furyCharges--; else { furyReady = 0f; furyBurn = false; } }
         /// <summary>Gasta uma carga da Curva; sem Eco, apaga.</summary>
         public void SpendCurve() { if (curveCharges > 0) curveCharges--; else { curveReady = false; curveRicochet = false; } }
+        /// <summary>Teleguiado (2026-12-04): onde o último tiro armado errou. Com valor, o re-tiro (Hit Again) é de graça e sai dali com alcance DEX+INT.</summary>
+        [System.NonSerialized] public Vector2Int? teleguiadoOrigin;
         public bool curveReadyForSpell => curveReady;
         [System.NonSerialized] public float trueAimCrit;    // Olho certeiro: bônus de crítico do próximo ataque (0 = nada)
         [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra (agora: tempo da barreira física)

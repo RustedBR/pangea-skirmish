@@ -147,7 +147,12 @@ namespace PangeaSkirmish
         {
             if (attacker == null || attacker.IsDead) return null;
             BeginAttack();
-            if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > attacker.EffectiveAttackRange)
+            // Teleguiado (2026-12-04): o re-tiro parte de onde o tiro errou, com alcance DEX+INT. Sem isso, o alcance normal.
+            bool tele = attacker.teleguiadoOrigin.HasValue;
+            var from = tele ? attacker.teleguiadoOrigin.Value : attacker.anchor;
+            int reach = tele ? Mathf.Max(1, Mathf.RoundToInt(attacker.stats.DEX + attacker.stats.INT)) : attacker.EffectiveAttackRange;
+            attacker.teleguiadoOrigin = null;
+            if (GridManager.FootprintGap(from, attacker.stats.Footprint, aim, 1) > reach)
                 return $"<color=#6f6a5e>x</color> {attacker.unitName}: Hit Again fora de alcance";
             string log = Strike(attacker, aim, true, null, all, 1f, null, null, null, forceHit: true);
             return log != null ? "<color=#2456a8>◎ Hit Again</color> " + log : null;
@@ -232,9 +237,9 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             var F = AttributeStats.Formulas;
             Last = new LastStrike { Hit = new List<Unit>(), Missed = new List<Unit>() };
-            // Curva (magia física): o ataque à distância segue o alvo — mira no corpo dele agora.
-            bool curve = !opportunity && attacker.curveReady;
-            if (curve && primary != null && !primary.IsDead) aim = AttackShape.Center(primary.anchor, primary.stats.Footprint);
+            // Teleguiado (2026-12-04, substitui a Curva): o tiro armado não segue mais o alvo. Se errar, guarda o ponto do erro
+            // para o re-tiro (Hit Again) de graça, com alcance DEX+INT a partir dali.
+            bool curve = false;
             var cells = CellsFor(attacker, aim);
 
             // Quem está dentro da forma (só inimigos, GDD-020 §2) e quantos tiles cada um tem nela.
@@ -347,6 +352,7 @@ namespace PangeaSkirmish
                     BattleFeedback.Miss(t);
                     lines.Add($"<color=#6f6a5e>x</color> {attacker.unitName} errou {t.unitName}");
                     Last.Missed.Add(t);
+                    if (!opportunity && attacker.curveReady && !attacker.IsDead) attacker.teleguiadoOrigin = t.anchor;   // Teleguiado
                     ClearDefense(t);
                     continue;
                 }

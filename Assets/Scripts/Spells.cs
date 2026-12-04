@@ -154,8 +154,8 @@ namespace PangeaSkirmish
               desc: "Salta até {reach} células por cima de obstáculos e ameaças. Ao pousar, quem estiver encostado leva dano de STR+AGI e é empurrado 1 célula. O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
             P("StoneSkin", "Pele de pedra", Attr.VIT, 1, 1, SpellEffect.PrepStoneSkin, mult: 1f, with: SpellElement.Earth,
               desc: "Barreira de STR+VIT contra dano físico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
-            P("Curve",     "Curva",         Attr.AGI, 1, 1, SpellEffect.PrepCurve, with: SpellElement.Air,
-              desc: "O seu próximo ataque à distância (arma ou magia, inclusive de área) faz curva: segue o alvo se ele se mover ou esquivar, e contorna Muralha, Tempestade de areia e quem estiver no caminho."),
+            P("Curve",     "Teleguiado",    Attr.AGI, 1, 1, SpellEffect.PrepCurve, with: SpellElement.Air,
+              desc: "Seu próximo ataque à distância (arma ou magia) é teleguiado: se errar, pode refazer o tiro sem custo de Stamina, saindo do ponto do erro com alcance igual a DEX+INT."),
 
             P("MagicShield", "Escudo mágico", Attr.WIS, 1, 1, SpellEffect.PrepMagicShield, mult: 1f, with: SpellElement.Magic,
               desc: "Barreira de VIT+WIS contra dano mágico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
