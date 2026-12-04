@@ -522,6 +522,15 @@ namespace PangeaSkirmish
         [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra (agora: tempo da barreira física)
         /// <summary>Barreira física (2026-12-04, Escudo físico): absorve dano físico ANTES da vida. Some quando acaba o tempo ou quando quebra.</summary>
         [System.NonSerialized] public int   physBarrier;
+        /// <summary>Barreira mágica (2026-12-04, Escudo mágico): absorve dano mágico antes da vida. Some com o tempo ou ao quebrar.</summary>
+        [System.NonSerialized] public int   magicBarrier;
+        public int AbsorbMagBarrier(int dmg)
+        {
+            if (dmg <= 0 || magicBarrier <= 0) return dmg;
+            int used = Mathf.Min(dmg, magicBarrier);
+            magicBarrier -= used;
+            return dmg - used;
+        }
         /// <summary>Absorve dano físico com a barreira e devolve o que passou (vai para a vida).</summary>
         public int AbsorbPhysBarrier(int dmg)
         {
