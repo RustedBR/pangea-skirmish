@@ -490,6 +490,9 @@ namespace PangeaSkirmish
                 {
                     BattleFeedback.Dodge(t);
                     log.Add($"{head} -> {t.unitName}: <color=#2456a8>esquivou</color> ({tiles} tiles)");
+                    // 2026-12-04 (Teleguiado): esquiva de magia também é erro. O ponto do alvo que esquivou vira a origem.
+                    if (caster.curveReady && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport)
+                        caster.teleguiadoOrigin = t.anchor;
                     continue;
                 }
                 float pierce = SpellCatalog.ArmorPierce(s);
