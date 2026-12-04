@@ -608,8 +608,9 @@ namespace PangeaSkirmish
                     break;
                 case SpellEffect.PrepCurve:
                     u.curveReady = true; u.curveCharges = echo; u.curveRicochet = elem > 0;
-                    BattleFeedback.Status(u, "Curva pronta", new Color(0.55f, 0.85f, 1f));
-                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância seguem" : "o próximo ataque à distância segue")} o alvo e contornam obstáculos");
+                    // 2026-12-05 (log: o texto antigo da Curva ainda aparecia): o Teleguiado só age se o tiro errar.
+                    BattleFeedback.Status(u, "Teleguiado", new Color(0.55f, 0.85f, 1f));
+                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância são teleguiados" : "o próximo ataque à distância é teleguiado")}: se errar, pode refazer o tiro sem Stamina");
                     break;
                 case SpellEffect.PrepTrueAim:
                     u.trueAimCrit = Mathf.Max(0.0001f, s.critBonus);

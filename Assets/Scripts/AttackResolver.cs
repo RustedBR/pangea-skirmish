@@ -240,9 +240,10 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             var F = AttributeStats.Formulas;
             Last = new LastStrike { Hit = new List<Unit>(), Missed = new List<Unit>() };
-            // Teleguiado (2026-12-04, substitui a Curva): o tiro armado não segue mais o alvo. Se errar, guarda o ponto do erro
-            // para o re-tiro (Hit Again) de graça, com alcance DEX+INT a partir dali.
-            bool curve = false;
+            // Teleguiado (2026-12-05, Marcus: "seguir o alvo também"): o tiro armado segue o alvo se ele se mover ou esquivar
+            // (como a Curva). Se errar, guarda o ponto do erro para o re-tiro (Hit Again) de graça, com alcance DEX+INT.
+            bool curve = !opportunity && attacker.curveReady;
+            if (curve && primary != null && !primary.IsDead) aim = AttackShape.Center(primary.anchor, primary.stats.Footprint);
             var cells = CellsFor(attacker, aim);
 
             // Quem está dentro da forma (só inimigos, GDD-020 §2) e quantos tiles cada um tem nela.
