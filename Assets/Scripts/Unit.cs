@@ -549,6 +549,8 @@ namespace PangeaSkirmish
         [System.NonSerialized] public int   flowTicks;
         /// <summary>Esquiva perfeita (2026-12-04, antes Fluxo): esquivas automáticas restantes e o tempo delas.</summary>
         [System.NonSerialized] public int   perfectDodges, perfectTicks;
+        /// <summary>Tiles extras na próxima esquiva automática (AGI+DEX da Esquiva perfeita). Zera depois de andar.</summary>
+        [System.NonSerialized] public int   autoDodgeExtraTiles;
         [System.NonSerialized] public int   physDamageTaken, magicDamageTaken;   // desde o último plano (IA das feras)        // Fluxo (Física + Água): +1 andada e Esquiva
         [System.NonSerialized] public int   burningTicks, burningDamage; // Queimando
         [System.NonSerialized] public int   soakedTicks;    // Encharcado: −1 tile de andada
