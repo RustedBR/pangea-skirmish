@@ -42,6 +42,10 @@ namespace PangeaSkirmish
         // entre rodadas. Isso causava "rounds pulados" (broadcast com 0 planos de 0 jogadores
         // bem antes do timeout real daquela rodada) e contribuiu para DESYNCs.
         private Coroutine _timeoutCoroutine;
+        // Janela curta depois que TODOS confirmaram: o jogador ainda pode desfazer a confirmação
+        // (pedido de 2026-12-05) antes de o host fechar a coleta e rodar o round.
+        private Coroutine _graceCoroutine;
+        private const float ConfirmGraceSeconds = 2.5f;
 
         // ---- Hash por round ----
         // Indexado por ROUND (não só por clientId): antes, um hash atrasado de um round
@@ -166,9 +170,41 @@ namespace PangeaSkirmish
             {
                 // Fechamento antecipado: cancela o timeout pendente desta coleta ANTES de
                 // broadcastar — senão ele fica vivo e pode fechar a rodada seguinte cedo demais.
-                if (_timeoutCoroutine != null) { StopCoroutine(_timeoutCoroutine); _timeoutCoroutine = null; }
-                StartCoroutine(BroadcastRound());
+                // Mantém o timeout vivo durante a janela de desfazer (abaixo) como rede de segurança.
+                if (_graceCoroutine != null) { StopCoroutine(_graceCoroutine); _graceCoroutine = null; }
+                _graceCoroutine = StartCoroutine(CloseCollectionAfterGrace());
             }
+        }
+
+        /// <summary>
+        /// Todos confirmaram, mas o round espera alguns segundos: dá tempo de um jogador desfazer
+        /// a confirmação (RetractPlanServerRpc) sem o round já ter começado.
+        /// </summary>
+        private IEnumerator CloseCollectionAfterGrace()
+        {
+            yield return new WaitForSecondsRealtime(ConfirmGraceSeconds);
+            _graceCoroutine = null;
+            if (!_collectingPlans || !AllSlotsHaveSubmitted()) yield break;   // alguém desconfirmou
+            if (_timeoutCoroutine != null) { StopCoroutine(_timeoutCoroutine); _timeoutCoroutine = null; }
+            yield return BroadcastRound();
+        }
+
+        /// <summary>Cliente desfez a confirmação: tira o plano da coleta e reabre a janela.</summary>
+        [ServerRpc(RequireOwnership = false)]
+        private void RetractPlanServerRpc(ServerRpcParams rpc = default)
+        {
+            if (!_collectingPlans) return;   // o round já saiu — o plano original vale
+            ulong sender = rpc.Receive.SenderClientId;
+            if (!_receivedPlans.Remove(sender)) return;
+            if (_graceCoroutine != null) { StopCoroutine(_graceCoroutine); _graceCoroutine = null; }
+            Debug.Log($"[Lockstep] plano de clientId={sender} retirado — jogador voltou ao planejamento");
+        }
+
+        /// <summary>Chamado pelo RoundManager quando o jogador desfaz a confirmação.</summary>
+        public void RetractPlan()
+        {
+            if (!RuntimeMultiplayerSession.IsMultiplayer) return;
+            RetractPlanServerRpc();
         }
 
         /// <summary>
