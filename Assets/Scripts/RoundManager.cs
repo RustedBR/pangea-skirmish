@@ -870,7 +870,8 @@ namespace PangeaSkirmish
                             {
                                 var ps2 = sp; ps2.TargetTile = spAim; ps2.TargetUnit = null;
                                 // Mira com a forma da magia (2026-12-04): a área que ela vai cobrir, não só uma célula.
-                                ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
+                                ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air), 0.8f, 0.6f);
+                                BattleFeedback.Status(su, "Teleguiado!", ElementInfo.Color(SpellElement.Air));
                                 List<string> relaunch;
                                 try { relaunch = SpellResolver.Resolve(su, ps2, _units, _grid, _spellField); }
                                 catch (System.Exception ex) { Debug.LogError($"[Teleguiado] {ex}"); relaunch = new List<string>(); }
@@ -942,6 +943,7 @@ namespace PangeaSkirmish
                     AttackResolver.PendingAutoDodges.RemoveAt(0);
                     if (dt == null || dt.IsDead) continue;
                     _hud.LogAction($"<color=#2456a8>↯</color> {dt.unitName}: esquiva perfeita", dt);
+                    BattleFeedback.Status(dt, "Esquiva perfeita", ElementInfo.Color(SpellElement.Water));
                     dt.autoDodgeExtraTiles = Mathf.RoundToInt((dt.stats.AGI + dt.stats.DEX) / 4f);   // 1 tile a cada 4 pontos de AGI+DEX
                     yield return DodgeMove(dt, null, da);
                 }
@@ -1726,7 +1728,7 @@ namespace PangeaSkirmish
             if (!_waitingLockstep || _hud == null) return;
             var missing = LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.MissingCharacterNames() : new List<string>();
             _hud.SetWaitingText(missing.Count > 0
-                ? $"Plano enviado. Aguardando: {string.Join(", ", missing)}"
+                ? $"Plano enviado.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", missing)}</b></color>"
                 : "Plano enviado. Aguardando o fechamento do round...");
         }
 
@@ -2846,7 +2848,8 @@ namespace PangeaSkirmish
             {
                 lastCell = cell;
                 ActionFx.ClearMarks(marks);
-                var col = inRange ? new Color(0.33f, 0.80f, 1f, 0.6f) : new Color(0.6f, 0.6f, 0.6f, 0.35f);
+                var hitCol = spellAim && _reAimSpell.Value.Def != null ? ElementInfo.Color(_reAimSpell.Value.Def.PrimaryElement) : new Color(0.33f, 0.80f, 1f);
+                var col = inRange ? new Color(hitCol.r, hitCol.g, hitCol.b, 0.6f) : new Color(0.6f, 0.6f, 0.6f, 0.35f);
                 var shape = spellAim
                     ? SpellResolver.PreviewCells(u, WithTarget(_reAimSpell.Value, cell))   // a área da magia (2026-12-04)
                     : AttackResolver.CellsFor(u, cell);
