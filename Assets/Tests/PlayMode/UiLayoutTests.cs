@@ -133,6 +133,133 @@ public class UiLayoutTests
         Assert.IsEmpty(problems, string.Join("\n", problems));
     }
 
+    /// <summary>
+    /// Placa de vida no container (2026-12-05): compacta sem o mouse (sem números, status só com ícone e ticks);
+    /// aberta com a unidade selecionada (mais larga, números de vida/barreiras, Mana e nomes dos status).
+    /// </summary>
+    [UnityTest]
+    public IEnumerator UnitPlate_CompactAndOpen_ShowBarriersAndStatus()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        _panel.referenceResolution = Pc;
+        var b = new Battlefield(); yield return b.Build();
+        var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(10, 10), "IronSword", 0);
+        b.Add("Fera", Team.Enemy, new Vector2Int(14, 12), "Claws", 1);
+        hero.currentHP = Mathf.Max(1, hero.stats.MaxHP - 2);
+        hero.physBarrier = 4; hero.magicBarrier = 3;
+        hero.burningTicks = 3; hero.perfectDodges = 2; hero.perfectTicks = 8; hero.curveReady = true;
+        hero.queue.Add(new QueuedAction { Type = ActionType.Attack, Duration = 2, Elapsed = 0 });
+        // a câmera do campo de teste não enquadra ninguém: aponta para o Escudeiro
+        b.Cam.transform.position = hero.HeadWorld + new Vector3(0f, 4f, -9f);
+        b.Cam.transform.LookAt(hero.HeadWorld);
+        for (int i = 0; i < 6; i++) yield return null;
+
+        var root = b.Hud.GetComponent<UIDocument>().rootVisualElement;
+        VisualElement Plate()
+        {
+            foreach (var p in root.Query<VisualElement>(className: "up-plate").ToList())
+                if (p.Q<Label>(className: "up-name")?.text == "Escudeiro") return p;
+            return null;
+        }
+        var plate = Plate();
+        Assert.IsNotNull(plate, "placa do Escudeiro");
+        Assert.AreEqual(2, plate.Query<VisualElement>(className: "up-seg").Where(s => s.resolvedStyle.display == DisplayStyle.Flex).ToList().Count, "barreira física e mágica na barra");
+        var chips = plate.Query<VisualElement>(className: "up-chip").Where(c => c.resolvedStyle.display == DisplayStyle.Flex).ToList();
+        Assert.AreEqual(3, chips.Count, "Queimando, Esquiva perfeita e Teleguiado");
+        Assert.AreEqual(DisplayStyle.None, plate.Q(className: "up-hptext").resolvedStyle.display, "compacta: sem números na vida");
+        Assert.AreEqual(DisplayStyle.None, chips[0].Q<Label>(className: "up-chipname").resolvedStyle.display, "compacta: status sem nome");
+        Assert.AreEqual("3", chips[0].Q<Label>(className: "up-chipval").text, "compacta: só os ticks que faltam");
+        Assert.AreEqual("1/2", plate.Q<Label>(className: "up-acttext").text, "compacta: ação com o tick");
+        float compactW = plate.worldBound.width;
+        ScreenCapture.CaptureScreenshot("Temp/plate_compact.png");
+        yield return null; yield return null;
+
+        hero.SetSelected(true);
+        for (int i = 0; i < 6; i++) yield return null;
+        Assert.IsTrue(plate.ClassListContains("up-plate--open"), "selecionada: placa aberta");
+        Assert.Greater(plate.worldBound.width, compactW + 20f, "aberta é mais larga");
+        Assert.AreEqual(DisplayStyle.Flex, plate.Q(className: "up-hptext").resolvedStyle.display, "aberta: números na vida");
+        Assert.AreEqual("Atacar · tick 1/2", plate.Q<Label>(className: "up-acttext").text, "aberta: nome da ação e tick");
+        Assert.AreEqual("Esquiva perfeita", chips[1].Q<Label>(className: "up-chipname").text);
+        Assert.AreEqual("×2 · 8t", chips[1].Q<Label>(className: "up-chipval").text);
+        var wb = plate.worldBound; var pb = root.worldBound;
+        Assert.IsTrue(wb.xMin >= pb.xMin && wb.xMax <= pb.xMax && wb.yMin >= pb.yMin && wb.yMax <= pb.yMax, $"placa dentro da tela: {wb} em {pb}");
+        ScreenCapture.CaptureScreenshot("Temp/plate_open.png");
+        yield return null; yield return null;
+        hero.queue.Clear();
+    }
+
+    /// <summary>
+    /// Reação na barra de ticks (2026-12-05): o bloco surge por cima da fileira, desce e empurra o resto 1 tick;
+    /// o contorno de onde as ações estavam aparece e some.
+    /// </summary>
+    [UnityTest]
+    public IEnumerator TickBar_Reaction_RisesThenPushesTheQueue()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        _panel.referenceResolution = Pc;
+        var b = new Battlefield(); yield return b.Build();
+        var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
+        b.Add("Fera", Team.Enemy, new Vector2Int(12, 8), "Claws", 1);
+        hero.queue.Add(new QueuedAction { Type = ActionType.Attack, Duration = 2 });
+        hero.queue.Add(new QueuedAction { Type = ActionType.Wait, Duration = 1 });
+        b.Hud.TimelinePlanning = false;
+        b.Hud.UpdateTimeline(0, b.Units, u => u == hero);
+        for (int i = 0; i < 6; i++) yield return null;
+        var root = b.Hud.GetComponent<UIDocument>().rootVisualElement;
+        var bar = root.Q<VisualElement>("ticks-bar");
+        Assert.IsNull(bar.Q<VisualElement>("react-card"), "sem reação, sem animação");
+
+        hero.ReactionPushQueue();
+        Assert.IsTrue(hero.queue[0].IsReaction, "a reação entrou na frente da fila");
+        int pushedAt = hero.queue[0].PushedAtTick;
+        Assert.GreaterOrEqual(pushedAt, 0, "a reação marca o tick do empurrão");
+        int R = Mathf.Max(1, Tuning.Get().ticksPerRound);
+        int tl = pushedAt - (pushedAt % R) + 1;   // resolvendo o 2º tick do round em que a reação aconteceu
+        if (tl < pushedAt) tl = pushedAt;
+        b.Hud.UpdateTimeline(tl, b.Units, u => u == hero);
+        for (int i = 0; i < 4; i++) yield return null;
+        var card = bar.Q<VisualElement>("react-card");
+        Assert.IsNotNull(card, "o bloco da reação aparece");
+        yield return new WaitForSecondsRealtime(0.45f);
+        var track = card.parent;
+        Assert.Less(card.worldBound.yMax, track.worldBound.yMin + 2f, $"surge por cima da fileira: {card.worldBound} sobre {track.worldBound}");
+        ScreenCapture.CaptureScreenshot("Temp/react_hover.png");
+
+        // Refazer a barra no meio não recomeça a animação.
+        b.Hud.UpdateTimeline(tl, b.Units, u => u == hero);
+        yield return new WaitForSecondsRealtime(0.4f);
+        ScreenCapture.CaptureScreenshot("Temp/react_slide.png");
+        yield return new WaitForSecondsRealtime(0.15f);
+        yield return new WaitForSecondsRealtime(0.6f);
+        card = bar.Q<VisualElement>("react-card");
+        Assert.AreEqual(DisplayStyle.None, card.resolvedStyle.display, "pousou: a cópia some e fica o bloco da fileira");
+        Assert.AreEqual(0f, bar.Q<VisualElement>("react-spacer").resolvedStyle.flexGrow, 0.01f, "o espaço do fim fechou");
+        ScreenCapture.CaptureScreenshot("Temp/react_done.png");
+        yield return null;
+    }
+
+    /// <summary>
+    /// gh-pages (2026-12-05): o "−" dos botões da sala não aparecia — a fonte do WebGL não tem o glifo e a sala,
+    /// criada depois da cena, ficava sem o TextIcons (que troca o símbolo pelo ícone).
+    /// </summary>
+    [UnityTest]
+    public IEnumerator RoomScreen_MinusButtons_UseTheIcon()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        var room = PangeaScreen.Spawn<RoomHUD>("RoomHUD");
+        for (int i = 0; i < 8; i++) yield return null;
+        var root = room.GetComponent<UIDocument>().rootVisualElement;
+        foreach (var n in new[] { "btn-max-minus", "btn-plan-minus" })
+        {
+            var b = root.Q<Button>(n);
+            Assert.IsNotNull(b, n);
+            StringAssert.Contains("<sprite", b.text, $"{n}: o \"−\" vira o ícone (a fonte do WebGL não tem o glifo)");
+        }
+        Object.Destroy(room.gameObject);
+        yield return null;
+    }
+
     [UnityTest]
     public IEnumerator BattleHud_FitsAndReads_IncludingLeftMenus()
     {

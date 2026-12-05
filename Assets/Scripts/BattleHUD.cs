@@ -1598,9 +1598,12 @@ namespace PangeaSkirmish
                 _ticksBar.Add(_ticksRows);
                 _ticksBar.Add(_previewLine);
                 _ticksBar.schedule.Execute(FadeRowFlashes).Every(120);
+                _ticksBar.schedule.Execute(StepPushAnims).Every(16);
             }
             SetPlanEditorVisible(false);
             _ticksRows.Clear();
+            _pushSteps.Clear();
+            float playPhase = PlayheadPhase; PlayheadPhase = 0f;
             _segTouched.Clear();
             _rowRefs.Clear();
             _seqChips.Clear();
@@ -1773,8 +1776,21 @@ namespace PangeaSkirmish
                     }
                 }
                 // Onde as ações estavam antes da reação (contorno dourado claro): mostra que foram empurradas.
-                int pushShift = !pushedNow ? 0 : (headQ.IsReaction ? 1 : headQ.LostTicks);
+                // Bloco inserido na frente: a reação (1 tick) ou o atraso do golpe de oportunidade (DelayOneTick).
+                bool inserted = pushedNow && (headQ.IsReaction || (headQ.IsLost && headQ.LostTicks == 0 && headQ.Duration == 1 && headQ.PushedAtTick >= 0));
+                int pushShift = !pushedNow ? 0 : (inserted ? 1 : headQ.LostTicks);
                 var ghosts = new List<(int col, int d, string icon)>();
+                // Animação da reação (2026-12-05, desenho aprovado no canvas): o bloco surge por cima da fileira, espera,
+                // desce e empurra o resto; o contorno de onde as ações estavam some devagar. O tempo é guardado por
+                // empurrão, então a barra refeita no meio da animação continua de onde estava.
+                float pushT0 = -1f;
+                VisualElement[] insertTail = null;   // espaço do fim e cópia da reação: entram depois dos blocos
+                if (pushedNow && headQ.PushedAtTick >= _tlTick - 1)
+                {
+                    string ak = uid + "@" + headQ.PushedAtTick;
+                    if (!_pushAnimStart.TryGetValue(ak, out pushT0)) { pushT0 = Time.unscaledTime; _pushAnimStart[ak] = pushT0; }
+                    if (Time.unscaledTime - pushT0 > PushAnimTotal(inserted)) pushT0 = -1f;
+                }
 
                 // Coloca um bloco, marcando quando passa da linha do round (↷ = vai para o próximo round).
                 VisualElement Put(VisualElement seg, int d, string key, bool enter)
@@ -1913,11 +1929,13 @@ namespace PangeaSkirmish
                                      full && (q.Type == ActionType.Attack || q.Type == ActionType.Spell));
                         if (!planPhase && qi == 0) Outline(seg, new Color(0.95f, 0.71f, 0.27f), 2);   // ação acontecendo agora
                         else if (enemy && visionAll && qi > 0) Outline(seg, new Color(0.60f, 0.52f, 1f), 1);   // revelada pela Visão
-                        if (pushedNow && !q.IsReaction && q.PushedAtTick == headQ.PushedAtTick && !(qi == 0 && q.LostTicks > 0))
+                        bool isInserted = qi == 0 && inserted;
+                        if (pushT0 >= 0f && !isInserted && q.PushedAtTick == headQ.PushedAtTick && !(qi == 0 && q.LostTicks > 0))
                             ghosts.Add((used - pushShift, d, IconFor(q.Type, qSpell)));
                         if (threat && !mine) ((Label)seg.ElementAt(0)).style.color = new Color(1f, 0.82f, 0.80f);
                         if (enemy && !visionAll) seg.tooltip = "Ação que este inimigo está fazendo agora. O resto da fila dele fica escondido (Visão arcana revela).";
                         Put(seg, d, $"{uid}:q{qi}:{q.Type}", false);
+                        if (isInserted && pushT0 >= 0f) insertTail = AnimateInsert(seg, q, used - d, cols, pushT0);   // depois do Put: a largura é da animação
                         if (firstSeg && mine && u == _windowUnit && q.Type == ActionType.Attack)
                         {
                             seg.pickingMode = PickingMode.Position;
@@ -1985,6 +2003,7 @@ namespace PangeaSkirmish
                     }
                 }
 
+                if (insertTail != null) foreach (var el in insertTail) track.Add(el);
                 foreach (var g in ghosts)
                 {
                     if (g.col < start || g.col >= cols) continue;
@@ -1995,10 +2014,11 @@ namespace PangeaSkirmish
                     gh.style.borderTopLeftRadius = gh.style.borderTopRightRadius = gh.style.borderBottomLeftRadius = gh.style.borderBottomRightRadius = 4;
                     gh.style.alignItems = Align.Center; gh.style.justifyContent = Justify.Center;
                     var gi = IconImage(g.icon, 16); gi.style.opacity = 0.3f; gh.Add(gi);
-                    track.Insert(0, gh);
+                    track.Add(gh);   // por cima dos blocos: some em seguida, então pode cobrir
+                    FadeGhost(gh, pushT0, inserted);
                 }
                 if (cols > R) track.Add(RoundDivider(R, cols));
-                if (!planPhase) track.Add(Playhead(nowCol, cols));
+                if (!planPhase) track.Add(Playhead(nowCol, cols, playPhase));
                 if (mine)
                     foreach (var th in threats)
                     {
@@ -2044,19 +2064,99 @@ namespace PangeaSkirmish
         /// Cabeça de leitura (v2): desliza sem parar pela coluna do tick que está rodando, do começo ao fim dele,
         /// no tempo do tick. A barra é refeita a cada tick, então a próxima continua de onde esta parou.
         /// </summary>
-        private static VisualElement Playhead(int col, int cols)
+        private static VisualElement Playhead(int col, int cols, float phase = 0f)
         {
             var ph = new VisualElement { pickingMode = PickingMode.Ignore, name = "playhead" };
             ph.style.position = Position.Absolute; ph.style.top = -2; ph.style.bottom = -2; ph.style.width = 2; ph.style.marginLeft = -1;
             ph.style.backgroundColor = new Color(1f, 0.84f, 0.55f);
-            float from = Mathf.Clamp(col, 0, cols) * 100f / cols, to = Mathf.Clamp(col + 1, 0, cols) * 100f / cols;
+            phase = Mathf.Clamp01(phase);   // barra refeita no meio do tick (reação): a cabeça continua de onde estava
+            float from = Mathf.Clamp(col + phase, 0, cols) * 100f / cols, to = Mathf.Clamp(col + 1, 0, cols) * 100f / cols;
             ph.style.left = Length.Percent(from);
-            float secs = Mathf.Max(0.05f, Tuning.Get().tickDuration);
+            float secs = Mathf.Max(0.05f, Tuning.Get().tickDuration * (1f - phase));
             ph.style.transitionProperty = LeftProp;
             ph.style.transitionDuration = new List<TimeValue> { new TimeValue(secs, TimeUnit.Second) };
             ph.style.transitionTimingFunction = LinearEase;
             ph.schedule.Execute(() => ph.style.left = Length.Percent(to)).StartingIn(16);
             return ph;
+        }
+
+        // ── Reação empurrando a fila (2026-12-05) ──
+        private readonly Dictionary<string, float> _pushAnimStart = new Dictionary<string, float>();
+        private readonly List<System.Action> _pushSteps = new List<System.Action>();
+        /// <summary>Quanto do tick já passou quando a barra é refeita no meio dele (0 = começo). Só a cabeça de leitura usa.</summary>
+        public float PlayheadPhase { get; set; }
+
+        private static float PushAnimTotal(bool inserted)
+        {
+            var T = Tuning.Get();
+            float hover = inserted ? Mathf.Max(0f, T.tickBarReactHoverSeconds) : 0f;
+            return hover + Mathf.Max(T.tickBarReactSlideSeconds, T.tickBarReactGhostSeconds) + 0.1f;
+        }
+
+        private static float EaseOut(float x) { x = Mathf.Clamp01(x); float j = 1f - x; return 1f - j * j * j; }
+
+        /// <summary>
+        /// Bloco inserido na frente da fila: uma cópia surge por cima da fileira na coluna dele, espera e desce.
+        /// Enquanto desce, o bloco de verdade cresce de 0 a 1 tick (empurra os outros) e um espaço no fim encolhe
+        /// de 1 a 0, para a soma dos blocos não mudar e a régua ficar alinhada.
+        /// </summary>
+        private VisualElement[] AnimateInsert(VisualElement seg, QueuedAction q, int col, int cols, float t0)
+        {
+            var T = Tuning.Get();
+            float hover = Mathf.Max(0f, T.tickBarReactHoverSeconds), slide = Mathf.Max(0.05f, T.tickBarReactSlideSeconds);
+            if (hover <= 0.01f && T.tickBarReactSlideSeconds <= 0.01f) return null;   // animação desligada na sala
+            var card = MakeSegment(1, q.IsReaction ? TlReact : TlLost, "", true);
+            if (q.IsReaction) Iconize(card, 1, "", "dodge");
+            else { Iconize(card, 1, "", "x"); Stripes(card, new Color(1f, 0.35f, 0.35f, 0.40f)); }
+            card.name = "react-card";
+            card.style.position = Position.Absolute; card.style.flexGrow = 0;
+            card.style.left = Length.Percent(col * 100f / cols); card.style.width = Length.Percent(100f / cols);
+            card.style.height = Length.Percent(100f);
+            Outline(card, new Color(0.95f, 0.71f, 0.27f), 2);
+            var spacer = new VisualElement { pickingMode = PickingMode.Ignore, name = "react-spacer" };
+            spacer.style.flexBasis = 0; spacer.style.flexShrink = 1;
+            const float lift = 38f;   // altura da fileira + vão: o bloco fica logo acima dela
+            System.Action step = () =>
+            {
+                float e = Time.unscaledTime - t0;
+                float rise = EaseOut(e / 0.36f), s = EaseOut((e - hover) / slide);
+                bool landed = e >= hover + slide;
+                card.style.display = landed ? DisplayStyle.None : DisplayStyle.Flex;
+                card.style.opacity = rise;
+                card.style.scale = new Scale(new Vector3(0.85f + 0.15f * rise, 0.85f + 0.15f * rise, 1f));
+                card.style.top = -lift * (1f - s) + 10f * (1f - rise);
+                seg.style.flexGrow = s;
+                seg.style.opacity = landed ? 1f : 0f;
+                spacer.style.flexGrow = 1f - s;
+            };
+            step();
+            _pushSteps.Add(step);
+            return new[] { spacer, card };
+        }
+
+        /// <summary>Contorno de onde a ação estava: aparece quando a fila anda e some devagar.</summary>
+        private void FadeGhost(VisualElement gh, float t0, bool inserted)
+        {
+            var T = Tuning.Get();
+            float delay = inserted ? Mathf.Max(0f, T.tickBarReactHoverSeconds) : 0f, secs = Mathf.Max(0.05f, T.tickBarReactGhostSeconds);
+            System.Action step = () =>
+            {
+                float g = (Time.unscaledTime - t0 - delay) / secs;
+                gh.style.opacity = g < 0f ? 0f : g < 0.7f ? 0.95f - 0.35f * (g / 0.7f) : Mathf.Max(0f, 0.6f * (1f - (g - 0.7f) / 0.3f));
+            };
+            step();
+            _pushSteps.Add(step);
+        }
+
+        private void StepPushAnims()
+        {
+            for (int i = 0; i < _pushSteps.Count; i++) _pushSteps[i]();
+            if (_pushAnimStart.Count > 32)
+            {   // esquece empurrões antigos
+                var old = new List<string>();
+                foreach (var kv in _pushAnimStart) if (Time.unscaledTime - kv.Value > 10f) old.Add(kv.Key);
+                foreach (var k in old) _pushAnimStart.Remove(k);
+            }
         }
 
         /// <summary>Linha vertical que separa este round do próximo na barra de ticks.</summary>

@@ -198,6 +198,30 @@ namespace PangeaSkirmish
         }
 
         // -------------------------------------------------------------------------
+        // Máximo de jogadores (host muda dentro da sala). 2026-12-05: antes só a config do jogo mudava e o
+        // lobby ficava no valor da criação (4), então a sala nunca passava de 4 mesmo com 8 escolhidos.
+        // -------------------------------------------------------------------------
+        public static async Task<bool> UpdateLobbyMaxPlayersAsync(int maxPlayers)
+        {
+            if (string.IsNullOrEmpty(_currentLobbyId) || !_isHost) return false;
+            try
+            {
+                _currentLobby = await Unity.Services.Lobbies.LobbyService.Instance
+                    .UpdateLobbyAsync(_currentLobbyId, new UpdateLobbyOptions { MaxPlayers = maxPlayers });
+                Debug.Log($"[LobbyService] Máximo de jogadores do lobby: {_currentLobby.MaxPlayers}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[LobbyService] Erro ao mudar o máximo de jogadores: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>Máximo de jogadores que o lobby aceita agora (0 = sem lobby, ex.: loopback).</summary>
+        public static int CurrentLobbyMaxPlayers => _currentLobby != null ? _currentLobby.MaxPlayers : 0;
+
+        // -------------------------------------------------------------------------
         // DTO enxuto p/ a UI (browser)
         // -------------------------------------------------------------------------
         public class LobbyInfo
