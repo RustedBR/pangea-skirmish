@@ -133,6 +133,62 @@ public class UiLayoutTests
         Assert.IsEmpty(problems, string.Join("\n", problems));
     }
 
+    /// <summary>
+    /// Placa de vida no container (2026-12-05): compacta sem o mouse (sem números, status só com ícone e ticks);
+    /// aberta com a unidade selecionada (mais larga, números de vida/barreiras, Mana e nomes dos status).
+    /// </summary>
+    [UnityTest]
+    public IEnumerator UnitPlate_CompactAndOpen_ShowBarriersAndStatus()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        _panel.referenceResolution = Pc;
+        var b = new Battlefield(); yield return b.Build();
+        var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(10, 10), "IronSword", 0);
+        b.Add("Fera", Team.Enemy, new Vector2Int(14, 12), "Claws", 1);
+        hero.currentHP = Mathf.Max(1, hero.stats.MaxHP - 2);
+        hero.physBarrier = 4; hero.magicBarrier = 3;
+        hero.burningTicks = 3; hero.perfectDodges = 2; hero.perfectTicks = 8; hero.curveReady = true;
+        hero.queue.Add(new QueuedAction { Type = ActionType.Attack, Duration = 2, Elapsed = 0 });
+        // a câmera do campo de teste não enquadra ninguém: aponta para o Escudeiro
+        b.Cam.transform.position = hero.HeadWorld + new Vector3(0f, 4f, -9f);
+        b.Cam.transform.LookAt(hero.HeadWorld);
+        for (int i = 0; i < 6; i++) yield return null;
+
+        var root = b.Hud.GetComponent<UIDocument>().rootVisualElement;
+        VisualElement Plate()
+        {
+            foreach (var p in root.Query<VisualElement>(className: "up-plate").ToList())
+                if (p.Q<Label>(className: "up-name")?.text == "Escudeiro") return p;
+            return null;
+        }
+        var plate = Plate();
+        Assert.IsNotNull(plate, "placa do Escudeiro");
+        Assert.AreEqual(2, plate.Query<VisualElement>(className: "up-seg").Where(s => s.resolvedStyle.display == DisplayStyle.Flex).ToList().Count, "barreira física e mágica na barra");
+        var chips = plate.Query<VisualElement>(className: "up-chip").Where(c => c.resolvedStyle.display == DisplayStyle.Flex).ToList();
+        Assert.AreEqual(3, chips.Count, "Queimando, Esquiva perfeita e Teleguiado");
+        Assert.AreEqual(DisplayStyle.None, plate.Q(className: "up-hptext").resolvedStyle.display, "compacta: sem números na vida");
+        Assert.AreEqual(DisplayStyle.None, chips[0].Q<Label>(className: "up-chipname").resolvedStyle.display, "compacta: status sem nome");
+        Assert.AreEqual("3", chips[0].Q<Label>(className: "up-chipval").text, "compacta: só os ticks que faltam");
+        Assert.AreEqual("1/2", plate.Q<Label>(className: "up-acttext").text, "compacta: ação com o tick");
+        float compactW = plate.worldBound.width;
+        ScreenCapture.CaptureScreenshot("Temp/plate_compact.png");
+        yield return null; yield return null;
+
+        hero.SetSelected(true);
+        for (int i = 0; i < 6; i++) yield return null;
+        Assert.IsTrue(plate.ClassListContains("up-plate--open"), "selecionada: placa aberta");
+        Assert.Greater(plate.worldBound.width, compactW + 20f, "aberta é mais larga");
+        Assert.AreEqual(DisplayStyle.Flex, plate.Q(className: "up-hptext").resolvedStyle.display, "aberta: números na vida");
+        Assert.AreEqual("Atacar · tick 1/2", plate.Q<Label>(className: "up-acttext").text, "aberta: nome da ação e tick");
+        Assert.AreEqual("Esquiva perfeita", chips[1].Q<Label>(className: "up-chipname").text);
+        Assert.AreEqual("×2 · 8t", chips[1].Q<Label>(className: "up-chipval").text);
+        var wb = plate.worldBound; var pb = root.worldBound;
+        Assert.IsTrue(wb.xMin >= pb.xMin && wb.xMax <= pb.xMax && wb.yMin >= pb.yMin && wb.yMax <= pb.yMax, $"placa dentro da tela: {wb} em {pb}");
+        ScreenCapture.CaptureScreenshot("Temp/plate_open.png");
+        yield return null; yield return null;
+        hero.queue.Clear();
+    }
+
     [UnityTest]
     public IEnumerator BattleHud_FitsAndReads_IncludingLeftMenus()
     {
