@@ -48,11 +48,11 @@ namespace PangeaSkirmish
     /// <summary>Relay via WebSocket — padrão para WebGL.</summary>
     public class RelayWssStrategy : ITransportStrategy
     {
-        // Antes fixo em 3 (host+3=4) independente da config da sala — se a sala fosse
-        // configurada pra 2 jogadores, o Relay ainda alocava capacidade pra 4. Agora deriva
-        // do maxPlayers atual da sala (default 4 se ainda não configurado).
-        private static int MaxConnections =>
-            Mathf.Max(1, (RuntimeMultiplayerSession.CurrentConfig?.maxPlayers ?? 8) - 1);
+        // A alocação do Relay não muda depois de criada, e o host pode subir o máximo de jogadores
+        // DENTRO da sala (2026-12-05: com 8 escolhidos a sala ainda parava em 4). Então reserva sempre
+        // o teto da sala (8 = host + 7); quem limita quantos entram é o lobby (MaxPlayers).
+        public const int RoomCap = 8;
+        private static int MaxConnections => RoomCap - 1;
 
         public async Task ConfigureHostAsync(UnityTransport transport)
         {
