@@ -323,7 +323,7 @@ namespace PangeaSkirmish
                 names.Add(string.IsNullOrEmpty(n) ? slot.PlayerName.ToString() : n);
             }
             _hud?.SetWaitingText(names.Count > 0
-                ? $"Você posicionou. Aguardando: {string.Join(", ", names)}"
+                ? $"Você posicionou.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", names)}</b></color>"
                 : "Você posicionou. Aguardando o início da batalha...");
         }
 
