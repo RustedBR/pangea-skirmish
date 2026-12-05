@@ -394,7 +394,7 @@ namespace PangeaSkirmish
             int tick = RoundManager.CurrentGlobalTick;
             foreach (var w in queue) w.PushedAtTick = tick;
             if (queue.Count > 0 && queue[0].Elapsed > 0) { queue[0].LostTicks += queue[0].Elapsed; queue[0].Elapsed = 0; return; }
-            queue.Insert(0, new QueuedAction { Type = ActionType.Wait, Duration = 1, IsReaction = true });
+            queue.Insert(0, new QueuedAction { Type = ActionType.Wait, Duration = 1, IsReaction = true, PushedAtTick = tick });   // a barra anima o empurrão
         }
 
         /// <summary>Insere uma espera no início da fila (custo de reação).</summary>

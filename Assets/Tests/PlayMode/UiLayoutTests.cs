@@ -189,6 +189,56 @@ public class UiLayoutTests
         hero.queue.Clear();
     }
 
+    /// <summary>
+    /// Reação na barra de ticks (2026-12-05): o bloco surge por cima da fileira, desce e empurra o resto 1 tick;
+    /// o contorno de onde as ações estavam aparece e some.
+    /// </summary>
+    [UnityTest]
+    public IEnumerator TickBar_Reaction_RisesThenPushesTheQueue()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        _panel.referenceResolution = Pc;
+        var b = new Battlefield(); yield return b.Build();
+        var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
+        b.Add("Fera", Team.Enemy, new Vector2Int(12, 8), "Claws", 1);
+        hero.queue.Add(new QueuedAction { Type = ActionType.Attack, Duration = 2 });
+        hero.queue.Add(new QueuedAction { Type = ActionType.Wait, Duration = 1 });
+        b.Hud.TimelinePlanning = false;
+        b.Hud.UpdateTimeline(0, b.Units, u => u == hero);
+        for (int i = 0; i < 6; i++) yield return null;
+        var root = b.Hud.GetComponent<UIDocument>().rootVisualElement;
+        var bar = root.Q<VisualElement>("ticks-bar");
+        Assert.IsNull(bar.Q<VisualElement>("react-card"), "sem reação, sem animação");
+
+        hero.ReactionPushQueue();
+        Assert.IsTrue(hero.queue[0].IsReaction, "a reação entrou na frente da fila");
+        int pushedAt = hero.queue[0].PushedAtTick;
+        Assert.GreaterOrEqual(pushedAt, 0, "a reação marca o tick do empurrão");
+        int R = Mathf.Max(1, Tuning.Get().ticksPerRound);
+        int tl = pushedAt - (pushedAt % R) + 1;   // resolvendo o 2º tick do round em que a reação aconteceu
+        if (tl < pushedAt) tl = pushedAt;
+        b.Hud.UpdateTimeline(tl, b.Units, u => u == hero);
+        for (int i = 0; i < 4; i++) yield return null;
+        var card = bar.Q<VisualElement>("react-card");
+        Assert.IsNotNull(card, "o bloco da reação aparece");
+        yield return new WaitForSecondsRealtime(0.45f);
+        var track = card.parent;
+        Assert.Less(card.worldBound.yMax, track.worldBound.yMin + 2f, $"surge por cima da fileira: {card.worldBound} sobre {track.worldBound}");
+        ScreenCapture.CaptureScreenshot("Temp/react_hover.png");
+
+        // Refazer a barra no meio não recomeça a animação.
+        b.Hud.UpdateTimeline(tl, b.Units, u => u == hero);
+        yield return new WaitForSecondsRealtime(0.4f);
+        ScreenCapture.CaptureScreenshot("Temp/react_slide.png");
+        yield return new WaitForSecondsRealtime(0.15f);
+        yield return new WaitForSecondsRealtime(0.6f);
+        card = bar.Q<VisualElement>("react-card");
+        Assert.AreEqual(DisplayStyle.None, card.resolvedStyle.display, "pousou: a cópia some e fica o bloco da fileira");
+        Assert.AreEqual(0f, bar.Q<VisualElement>("react-spacer").resolvedStyle.flexGrow, 0.01f, "o espaço do fim fechou");
+        ScreenCapture.CaptureScreenshot("Temp/react_done.png");
+        yield return null;
+    }
+
     [UnityTest]
     public IEnumerator BattleHud_FitsAndReads_IncludingLeftMenus()
     {
