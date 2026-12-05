@@ -3104,6 +3104,13 @@ namespace PangeaSkirmish
             // Reagir custa 1 tick da fila (2026-11-13): a reação acontece na hora, no tick do gatilho;
             // a ação em andamento recomeça do zero, ou a fila anda 1 tick se nada estava em andamento.
             reactor.ReactionPushQueue();
+            // Reação antes do avanço do tick: o bloco dela some no fim deste tick, então a barra é refeita agora para
+            // a animação aparecer (só HUD). Depois do avanço, a barra do fim do tick já mostra a reação.
+            if (!_tickHeadsAdvanced && _phase != RoundPhase.Planning)
+            {
+                _hud.PlayheadPhase = Mathf.Clamp01((Time.time - _tickStart) / Mathf.Max(0.05f, Tuning.Get().tickDuration));
+                LogTimeline();
+            }
             if (Tuning.Get().tickBarFlagRoundCrossing)
             {
                 // Mostra o atraso (2026-11-15): se a fila agora passa do fim do round, o resto vai para o próximo.
