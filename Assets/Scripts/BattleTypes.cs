@@ -301,7 +301,7 @@ namespace PangeaSkirmish
         public int shapeWidth = 1;
         [Tooltip("Comprimento da forma (na direção do golpe).")]
         public int shapeLength = 1;
-        [Tooltip("Ticks do ataque (2026-11-15): arma de 1 mão = 1, de 2 mãos = 2 (mínimo); Arco Longo 3. A DEX não muda.")]
+        [Tooltip("Ações do ataque (2026-11-15): arma de 1 mão = 1, de 2 mãos = 2 (mínimo); Arco Longo 3. A DEX não muda.")]
         public int    attackTicks = 2;
         [Tooltip("Dureza: quanto dano FIXO o Bloquear absorve com esta arma/escudo (PF2e: Shield Block).")]
         public int    blockHardness = 2;
@@ -528,6 +528,8 @@ namespace PangeaSkirmish
         public Vector2Int    TargetTile;
         /// <summary>2026-11-30: golpe girado 90° (vertical ↔ horizontal), escolhido com R no planejamento.</summary>
         public bool          Vertical;
+        /// <summary>Só em runtime (2026-12-05): ataque a unidade fora do alcance virou golpe livre no alcance máximo; sem bônus de mira livre.</summary>
+        public bool          Clamped;
     }
 
     /// <summary>Posturas (GDD-020 §8.1). Valores fixos: vão no PlanWire como int.</summary>

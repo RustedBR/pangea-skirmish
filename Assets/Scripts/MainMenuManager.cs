@@ -55,10 +55,12 @@ namespace PangeaSkirmish
             // partida normal sobe o tutorial (GameBootstrap) e perde o relógio e a derrota (TutorialSession).
             TutorialLauncher.Deactivate();
             SandboxLauncher.Deactivate();
+            QuickTutorial.Deactivate();
 
             _menuScreen = UI.PangeaScreen.Spawn<UI.MainMenuScreen>("MainMenuScreen");
             _menuScreen.OnMultiplayer = OnPlay;
-            _menuScreen.OnTutorial    = () => TutorialLauncher.Start();
+            _menuScreen.OnTutorial    = () => QuickTutorial.Start();
+            _menuScreen.OnTutorialFull = () => TutorialLauncher.Start();
             _menuScreen.OnSandbox     = OnSandbox;
             _menuScreen.OnProfile     = () => ShowProfile("");
             _menuScreen.OnOptions     = ShowOptions;
@@ -75,6 +77,8 @@ namespace PangeaSkirmish
             _roomHUD.OnBackToMenu += ShowMenu;
 
             ShowMenu();
+            // Sem nome nem personagem e ainda sem tutorial: abre o tutorial rápido sozinho (uma vez por aparelho).
+            if (QuickTutorial.ShouldAutoStart && !RuntimeMultiplayerSession.HasPendingSession) QuickTutorial.Start();
         }
 
         /// <summary>"Jogar": exige a identidade pronta antes de qualquer modo (Coop ou PvP).</summary>

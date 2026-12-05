@@ -16,3 +16,9 @@
 .main-menu__profile-char--missing { color: var(--pg-gold, rgb(255, 204, 85)); }
 .main-menu__btn { margin-top: 4px; margin-bottom: 4px; }
 .main-menu__btn--play { font-size: 17px; padding-top: 10px; padding-bottom: 10px; }
+
+/* "Voltar à partida" (2026-12-05): à direita do menu, em % da tela; escondido quando não há partida para retomar. */
+.main-menu__resume-box { position: absolute; right: 4%; top: 42%; width: 17%; min-width: 150px; align-items: stretch; display: none; }
+.main-menu__resume-box--on { display: flex; }
+.main-menu__resume { font-size: 16px; padding-top: 12px; padding-bottom: 12px; }
+.main-menu__resume-status { color: var(--pg-text-dim, rgb(185, 176, 156)); font-size: 12px; white-space: normal; -unity-text-align: middle-center; margin-top: 6px; }

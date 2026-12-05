@@ -68,6 +68,38 @@ namespace PangeaSkirmish
         /// </summary>
         public static Vector2Int? AimLock;
 
+        /// <summary>
+        /// Alvo fora do alcance (2026-12-05): o golpe sai no campo, na linha até o alvo, no alcance máximo.
+        /// Passo inteiro e determinístico (lockstep). Dentro do alcance devolve o próprio centro.
+        /// </summary>
+        public static Vector2Int ClampAim(Unit attacker, Vector2Int center) => ClampAim(attacker, attacker.anchor, center);
+
+        public static Vector2Int ClampAim(Unit attacker, Vector2Int from, Vector2Int center)
+        {
+            int fp = attacker.stats.Footprint, reach = attacker.EffectiveAttackRange;
+            if (GridManager.FootprintGap(from, fp, center, 1) <= reach) return center;
+            var cc = AttackShape.Center(from, fp);
+            var d = center - cc;
+            int steps = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
+            for (int i = steps; i >= 0; i--)
+            {
+                var q = new Vector2Int(cc.x + d.x * i / steps, cc.y + d.y * i / steps);
+                if (GridManager.FootprintGap(from, fp, q, 1) <= reach) return q;
+            }
+            return cc;
+        }
+
+        /// <summary>Converte ataque a unidade fora do alcance em golpe livre no alcance máximo (sem bônus de mira livre).</summary>
+        public static PlannedAttack ClampIfOutOfRange(Unit attacker, PlannedAttack atk)
+        {
+            if (atk.Mode != AttackMode.Unit || atk.TargetUnit == null || atk.TargetUnit.IsDead) return atk;
+            var t = atk.TargetUnit;
+            if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, t.anchor, t.stats.Footprint) <= attacker.EffectiveAttackRange) return atk;
+            atk.Mode = AttackMode.Tile; atk.Clamped = true;
+            atk.TargetTile = ClampAim(attacker, AttackShape.Center(t.anchor, t.stats.Footprint));
+            return atk;
+        }
+
         public static string ResolveAttack(Unit attacker, PlannedAttack attack, IEnumerable<Unit> all,
                                            Unit interceptor = null, Unit protectedUnit = null)
         {
@@ -99,7 +131,7 @@ namespace PangeaSkirmish
             st.ShapeTiles = AttackShape.CenteredTiles(off);
             st.ShapeCells = AttackShape.CellCount(off);
             string extra = null;
-            try { extra = Strike(attacker, aim, attack.Mode == AttackMode.Tile, null, all, T.offhandDamageMult, null, null); }
+            try { extra = Strike(attacker, aim, attack.Mode == AttackMode.Tile && !attack.Clamped, null, all, T.offhandDamageMult, null, null); }
             finally { attacker.weaponId = saveW; st.WeaponDamage = saveDmg; st.ShapeTiles = saveTiles; st.ShapeCells = saveCells; }
             var second = Last;
             main.Hit.AddRange(second.Hit); main.AnyHit |= second.AnyHit;
@@ -123,7 +155,7 @@ namespace PangeaSkirmish
                     var aim = attack.TargetTile;
                     if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > attacker.EffectiveAttackRange)
                         return $"<color=#6f6a5e>x</color> {attacker.unitName}: mira fora de alcance";
-                    return Strike(attacker, aim, true, null, all, 1f, interceptor, protectedUnit);
+                    return Strike(attacker, aim, !attack.Clamped, null, all, 1f, interceptor, protectedUnit);
                 }
                 case AttackMode.Unit:
                 {
@@ -157,7 +189,7 @@ namespace PangeaSkirmish
             attacker.teleguiadoOrigin = null;
             if (GridManager.FootprintGap(from, attacker.stats.Footprint, aim, 1) > reach)
                 return $"<color=#6f6a5e>x</color> {attacker.unitName}: Hit Again fora de alcance";
-            string log = Strike(attacker, aim, true, null, all, 1f, null, null, null, forceHit: true);
+            string log = Strike(attacker, aim, true, null, all, 1f, null, null, null, forceHit: true, teleRetry: tele);
             return log != null ? "<color=#2456a8>◎ Hit Again</color> " + log : null;
         }
 
@@ -235,14 +267,14 @@ namespace PangeaSkirmish
 
         private static string Strike(Unit attacker, Vector2Int aim, bool freeAim, Unit primary, IEnumerable<Unit> all,
                                      float dmgMult, Unit interceptor, Unit protectedUnit,
-                                     Unit onlyTarget = null, bool forceHit = false, bool opportunity = false)
+                                     Unit onlyTarget = null, bool forceHit = false, bool opportunity = false, bool teleRetry = false)
         {
             var T = Tuning.Get();
             var F = AttributeStats.Formulas;
             Last = new LastStrike { Hit = new List<Unit>(), Missed = new List<Unit>() };
             // Teleguiado (2026-12-05, Marcus: "seguir o alvo também"): o tiro armado segue o alvo se ele se mover ou esquivar
             // (como a Curva). Se errar, guarda o ponto do erro para o re-tiro (Hit Again) de graça, com alcance DEX+INT.
-            bool curve = !opportunity && attacker.curveReady;
+            bool curve = !opportunity && !teleRetry && attacker.curveReady;   // o re-tiro do Teleguiado não gasta Eco nem reaplica Curva/Ricochete
             if (curve && primary != null && !primary.IsDead) aim = AttackShape.Center(primary.anchor, primary.stats.Footprint);
             var cells = CellsFor(attacker, aim);
 
@@ -283,6 +315,14 @@ namespace PangeaSkirmish
             float fury  = opportunity ? 0f : attacker.furyReady;
             bool furyBurn = fury > 0f && attacker.furyBurn;
             if (!opportunity) attacker.SpendFury();
+
+            // Golpe em tile (mira livre) também quebra Muralha nas células atingidas.
+            if (freeAim && !opportunity && SpellField.Current != null)
+            {
+                var wl = new List<string>();
+                int wh = SpellResolver.DamageWallsInCells(SpellField.Current, cells, Mathf.RoundToInt(attacker.stats.DamagePerTile * 3 * dmgMult), attacker, wl);
+                if (wh > 0 && order.Count == 0) { if (!opportunity) ConsumeStrBuffOnHit(attacker); return string.Join("\n", wl); }
+            }
 
             if (order.Count == 0)
             {
@@ -356,7 +396,7 @@ namespace PangeaSkirmish
                     BattleFeedback.Miss(t);
                     lines.Add($"<color=#6f6a5e>x</color> {attacker.unitName} errou {t.unitName}");
                     Last.Missed.Add(t);
-                    if (!opportunity && attacker.curveReady && !attacker.IsDead) attacker.teleguiadoOrigin = t.anchor;   // Teleguiado
+                    if (curve && !attacker.IsDead) attacker.teleguiadoOrigin = t.anchor;   // Teleguiado ("curve" vale para este golpe; a flag já foi gasta acima)
                     ClearDefense(t);
                     continue;
                 }
@@ -369,7 +409,7 @@ namespace PangeaSkirmish
                 {
                     // 2026-12-04 (Esquiva perfeita): esquiva automática; o corpo anda entre os ticks (RoundManager).
                     t.perfectDodges--;
-                    removed = DodgeTilesFor(t, tiles);
+                    removed = Mathf.Max(1, DodgeTilesFor(t, tiles));   // a carga gasta sempre esquiva (golpe de 1 tile não falha no sorteio)
                     if (removed > 0) PendingAutoDodges.Add((t, attacker));
                 }
                 else if (res != HitResult.Critical && !trueAim &&

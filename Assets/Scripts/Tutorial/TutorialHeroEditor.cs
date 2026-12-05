@@ -43,7 +43,7 @@ namespace PangeaSkirmish
                     // Base fixa de 30 pontos (5 em cada): não herda o que um Salvar anterior deixou no herói da luta,
                     // então Repetir/escolher 8.4 ou 8.5 depois de salvar sempre tem 5 pontos para gastar.
                     STR = BasePoints, VIT = BasePoints, DEX = BasePoints, AGI = BasePoints, INT = BasePoints, WIS = BasePoints,
-                    Footprint = 1, AttackRange = u != null ? u.stats.AttackRange : 1,
+                    Footprint = AttributeStats.DefaultFootprint, AttackRange = u != null ? u.stats.AttackRange : 1,
                 },
             };
         }

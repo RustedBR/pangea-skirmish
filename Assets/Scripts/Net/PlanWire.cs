@@ -63,6 +63,7 @@ namespace PangeaSkirmish
         public int    concentrations;
         public int    reservedMana;
         public int    posture;            // GDD-020 §8.1 (Posture)
+        public bool   aiPlanned;          // plano feito pela IA do host (dono caído): todas as máquinas zeram o dano registrado
         public int    defaultReaction;    // reação usada se o menu esgotar (ReactionKind)
 
         /// <summary>Caminho planejado (posições X serializado em paralelo a pathY).</summary>

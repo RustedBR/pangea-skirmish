@@ -416,10 +416,30 @@ namespace PangeaSkirmish
 
         private void OnSlotsChanged(NetworkListEvent<PlayerSlot> evt) => RebuildPlayerList();
 
+        private IVisualElementScheduledItem _matchTick;
+
+        private void RefreshMatchInfo()
+        {
+            var rm = RoomManager.Instance;
+            if (rm == null || _phaseLabel == null || rm.CurrentPhase == RoomPhase.Lobby) return;
+            var layer = UnityEngine.Object.FindObjectOfType<RoundManager>();
+            int round = LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.CurrentRound : 0;
+            string t = LobbyMatchState.BadgeText(true, layer != null ? layer.Layer : 0, round);
+            var open = new System.Collections.Generic.List<OpenSlotInfo>();
+            foreach (var d in rm.Dropped) open.Add(new OpenSlotInfo { Name = d.PlayerName.ToString(), ExpireAtUnix = d.ExpireAtUnix });
+            string vagas = LobbyMatchState.OpenSlotsText(open, RoomManager.NowUnix);
+            if (!string.IsNullOrEmpty(vagas)) t += "\nVagas abertas: " + vagas;
+            if (_phaseLabel.text != t) _phaseLabel.text = t;
+        }
+
         private void OnPhaseChanged(RoomPhase phase)
         {
             _phaseLabel.text = phase == RoomPhase.Lobby ? "Aguardando jogadores" : "Partida em andamento";
             SetVisible(true);
+            // 2026-12-05: em partida a sala mostra camada/round e as vagas abertas de quem caiu, com o tempo que falta.
+            _matchTick?.Pause(); _matchTick = null;
+            if (phase != RoomPhase.Lobby)
+                _matchTick = _phaseLabel.schedule.Execute(RefreshMatchInfo).Every(1000);
 
             bool isHost = RuntimeMultiplayerSession.IsHost;
             bool isLobby = phase == RoomPhase.Lobby;
@@ -1144,6 +1164,21 @@ namespace PangeaSkirmish
                 var slotsLbl = new Label($"{info.Players}/{info.MaxPlayers}");
                 slotsLbl.AddToClassList("room__room-slots");
                 row.Add(slotsLbl);
+
+                // 2026-12-05: sala em partida mostra o selo (camada/round) e as vagas de quem caiu, com o tempo que falta.
+                if (info.InMatch)
+                {
+                    var badge = new Label(LobbyMatchState.BadgeText(true, info.Layer, info.Round));
+                    badge.AddToClassList("room__room-badge");
+                    row.Add(badge);
+                    string open = LobbyMatchState.OpenSlotsText(info.OpenSlots, RoomManager.NowUnix);
+                    if (!string.IsNullOrEmpty(open))
+                    {
+                        var openLbl = new Label("Vagas: " + open);
+                        openLbl.AddToClassList("room__room-open");
+                        row.Add(openLbl);
+                    }
+                }
 
                 // Clique na linha = entrar na sala (sem digitar código).
                 string lobbyId = info.LobbyId;

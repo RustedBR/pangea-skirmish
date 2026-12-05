@@ -41,6 +41,8 @@ namespace PangeaSkirmish
         // ---- Estado de sessão ------------------------------------------------
         public static bool IsMultiplayer { get; set; } = false;
         public static bool IsHost { get; set; } = false;
+        /// <summary>2026-12-05: entrou com a partida rodando e sem personagem: só assiste (sem plano, sem slot de jogador).</summary>
+        public static bool IsSpectator { get; set; } = false;
 
         public static ulong LocalClientId { get; set; } = 0;
 
@@ -76,6 +78,10 @@ namespace PangeaSkirmish
         private const string RkRelay = "pangea_reconnect_relay";
         private const string RkLobby = "pangea_reconnect_lobby";
         private const string RkHost  = "pangea_reconnect_host";
+        private const string RkSeen  = "pangea_reconnect_seen";   // último instante (unix) em que a sessão estava viva
+
+        /// <summary>Último momento (unix) em que este cliente ainda estava na sala. Base do botão "Voltar à partida".</summary>
+        public static long PendingLastSeenUnix { get; private set; } = 0;
 
         public static bool HasPendingSession =>
             !string.IsNullOrEmpty(PendingRelayCode);
@@ -89,9 +95,23 @@ namespace PangeaSkirmish
             UnityEngine.PlayerPrefs.SetString(RkRelay, PendingRelayCode);
             UnityEngine.PlayerPrefs.SetString(RkLobby, PendingLobbyId);
             UnityEngine.PlayerPrefs.SetInt(RkHost, PendingWasHost ? 1 : 0);
+            TouchPendingSession(save: false);
             UnityEngine.PlayerPrefs.Save();
             UnityEngine.Debug.Log($"[MP] Reconexao: sessao salva (relay=\"{PendingRelayCode}\" host={PendingWasHost}).");
         }
+
+        /// <summary>Marca "ainda estou na sala agora" (chamado de tempos em tempos enquanto conectado).</summary>
+        public static void TouchPendingSession(bool save = true)
+        {
+            if (!HasPendingSession) return;
+            PendingLastSeenUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            UnityEngine.PlayerPrefs.SetString(RkSeen, PendingLastSeenUnix.ToString());
+            if (save) UnityEngine.PlayerPrefs.Save();
+        }
+
+        /// <summary>O botão "Voltar à partida" deve aparecer? (função pura em RejoinPolicy.)</summary>
+        public static bool CanOfferResume() =>
+            RejoinPolicy.CanOfferResume(HasPendingSession, PendingWasHost, PendingLastSeenUnix, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
         /// <summary>Recarrega do PlayerPrefs (ao boot do MainMenu / antes de tentar reconectar).</summary>
         public static void LoadPendingSessionFromDisk()
@@ -99,6 +119,8 @@ namespace PangeaSkirmish
             PendingRelayCode = UnityEngine.PlayerPrefs.GetString(RkRelay, "");
             PendingLobbyId   = UnityEngine.PlayerPrefs.GetString(RkLobby, "");
             PendingWasHost   = UnityEngine.PlayerPrefs.GetInt(RkHost, 0) == 1;
+            long.TryParse(UnityEngine.PlayerPrefs.GetString(RkSeen, "0"), out var seen);
+            PendingLastSeenUnix = seen;
             if (!string.IsNullOrEmpty(PendingRelayCode))
                 UnityEngine.Debug.Log($"[MP] Reconexao: sessao carregada do disco (relay=\"{PendingRelayCode}\" host={PendingWasHost}).");
         }
@@ -112,6 +134,8 @@ namespace PangeaSkirmish
             UnityEngine.PlayerPrefs.DeleteKey(RkRelay);
             UnityEngine.PlayerPrefs.DeleteKey(RkLobby);
             UnityEngine.PlayerPrefs.DeleteKey(RkHost);
+            UnityEngine.PlayerPrefs.DeleteKey(RkSeen);
+            PendingLastSeenUnix = 0;
             UnityEngine.PlayerPrefs.Save();
         }
 
@@ -123,6 +147,7 @@ namespace PangeaSkirmish
                 UnityEngine.Debug.Log($"[MP] RuntimeMultiplayerSession.Reset() chamado!\n{Environment.StackTrace}");
             IsMultiplayer = false;
             IsHost = false;
+            IsSpectator = false;
             LocalClientId = 0;
             PreviousClientId = 0;
             JoinCode = string.Empty;
