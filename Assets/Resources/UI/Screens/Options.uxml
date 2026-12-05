@@ -15,7 +15,7 @@
             <ui:Slider name="opt-uiscale" class="pg-slider options__slider" low-value="0.5" high-value="1.5" page-size="0.05" />
 
             <ui:Label text="Tamanho das barras de vida" name="lbl-plate" class="pg-label options__label" />
-            <ui:Slider name="opt-plate" class="pg-slider options__slider" low-value="0.7" high-value="1.6" />
+            <ui:Slider name="opt-plate" class="pg-slider options__slider" low-value="0.5" high-value="1.4" />
 
             <ui:Label text="Resolução" name="lbl-resolution" class="pg-label options__label" />
             <ui:DropdownField name="opt-resolution" class="pg-dropdown options__dropdown" />

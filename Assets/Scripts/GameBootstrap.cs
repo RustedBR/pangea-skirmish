@@ -130,6 +130,8 @@ namespace PangeaSkirmish
             // sem passar pelo PlacementSync (que é o fluxo multiplayer). Aditivo.
             if (TutorialLauncher.Active) { TutorialLauncher.Attach(this); return; }
             // Sandbox (2026-11-30): só o seu personagem, local, sem PlacementSync.
+            // Tutorial rápido (2026-12-05): 3 rodadas no mapa do Sandbox, herói fixo.
+            if (QuickTutorial.Active) { QuickTutorial.Attach(this); return; }
             if (SandboxLauncher.Active) { SandboxLauncher.Attach(this); return; }
 
             hud.ShowWaitingForPlacement();

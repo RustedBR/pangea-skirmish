@@ -278,11 +278,11 @@
    Largura em % da tela (com mínimo para caber o texto); fonte e detalhes finos em px. */
 .up-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 .up-plate {
-  position: absolute; width: 8%; min-width: 132px; translate: -50% -100%; transform-origin: 50% 100%;
+  position: absolute; width: 11%; min-width: 190px; translate: -50% -100%; transform-origin: 50% 100%;
   padding: 4px 5px 5px 5px; border-radius: 6px;
   background-color: rgba(20, 26, 24, 0.94); border-width: 1px; border-color: rgb(74, 86, 80);
 }
-.up-plate--open { width: 14%; min-width: 230px; padding: 7px 8px 8px 8px; border-color: rgb(242, 181, 68); }
+.up-plate--open { width: 17%; min-width: 280px; padding: 7px 8px 8px 8px; border-color: rgb(242, 181, 68); }
 .up-tip { position: absolute; left: 50%; bottom: -6px; width: 10px; height: 10px; margin-left: -5px; rotate: 45deg;
   background-color: rgb(20, 26, 24); border-right-width: 1px; border-bottom-width: 1px; border-color: rgb(74, 86, 80); }
 .up-plate--open .up-tip { border-color: rgb(242, 181, 68); }
@@ -471,6 +471,8 @@
 
 /* Tela de reação v3 (2026-11-29): todos veem; o hover de quem escolhe aparece para todos. */
 .bh-reaction .bh-reaction-btn.bh-reaction-btn--hover { background-color: rgb(58, 70, 50); border-color: rgb(242, 181, 68); border-left-width: 4px; }
+.bh-reaction--alert { border-color: rgb(150, 60, 56); }
+.bh-reaction--alert-on { border-color: rgb(255, 70, 60); background-color: rgba(120, 24, 22, 0.92); }
 .bh-reaction--readonly .bh-reaction-btn { opacity: 0.85; }
 .bh-reaction--readonly .bh-reaction-btn.bh-reaction-btn--hover { opacity: 1; }
 

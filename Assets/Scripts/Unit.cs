@@ -281,7 +281,7 @@ namespace PangeaSkirmish
             why = null;
             if (s == null) { why = "magia desconhecida"; return false; }
             // Basta 1 tick livre: a magia começa neste round e o resto atravessa para o próximo (2026-11-15).
-            if (remainingAP <= 0) { why = "sem tick livre neste round"; return false; }
+            if (remainingAP <= 0) { why = "sem ação livre neste round"; return false; }
             if (s.StaminaPart > 0 && ProjectedStaminaEnd < s.StaminaPart) { why = $"Stamina insuficiente ({ProjectedStaminaEnd}/{s.StaminaPart})"; return false; }
             if (s.ManaPart > 0 && AvailableMana < s.ManaPart) { why = $"Mana insuficiente ({AvailableMana}/{s.ManaPart})"; return false; }
             return true;
@@ -435,6 +435,9 @@ namespace PangeaSkirmish
         }
         /// <summary>O bloqueio do alvo absorveu o golpe inteiro: perde o resto da fila no fim do tick.</summary>
         public bool staggered;
+        /// <summary>Iniciativa do round (2026-12-05): rolagem, posição na ordem (0 = age primeiro) e se ainda espera a vez. −1 = fora do round.</summary>
+        public int initiativeRoll = -1, initiativeRank = -1;
+        public bool initiativeWaiting, initiativeRevealed; public float initiativeRevealTime;   // revealed = a rolagem parou e mostra a posição
         /// <summary>Postura escolhida no plano; aplicada ao comprometer a fila (vai no PlanWire).</summary>
         public Posture plannedPosture = Posture.Neutral;
         /// <summary>Reação usada se o tempo do menu acabar (marcada no plano; None = não reagir).</summary>
@@ -575,7 +578,7 @@ namespace PangeaSkirmish
             if (trueAimCrit > 0f) p.Add("Olho certeiro (próximo golpe não erra)");
             if (curveReady) p.Add("Curva (próximo ataque à distância segue o alvo)");
             if (stoneSkinTicks > 0) p.Add($"Pele de pedra {stoneSkinTicks}t (defesa física ×{stoneSkinMult:0.#})");
-            if (burningTicks > 0) p.Add($"Queimando {burningTicks}t (−{burningDamage}/tick)");
+            if (burningTicks > 0) p.Add($"Queimando {burningTicks}t (−{burningDamage}/ação)");
             if (soakedTicks > 0) p.Add($"Encharcado {soakedTicks}t (−1 andada)");
             if (foresightTicks > 0) p.Add($"Visão arcana {foresightTicks}t");
             if (dodgeReactTiles > 0) p.Add("Esquivando");
@@ -1365,8 +1368,7 @@ namespace PangeaSkirmish
         {
             _selectedNow = selected;
             var T = Tuning.Get();
-            if (_sr != null)
-                _sr.color = selected ? Color.Lerp(_baseTint, T.selectedTintColor, T.selectedTintStrength) : _baseTint;
+            RefreshTint();
             ShowMarker(ref _activeMarker, "ActiveMarker", selected, T.activeMarkerColor);
         }
 
@@ -1374,8 +1376,8 @@ namespace PangeaSkirmish
         // alvo confirmado (se houver) ou para o estado normal.
         public void SetTargeted(bool on)
         {
-            var T = Tuning.Get();
-            ApplyHighlightTint(on ? (Color?)T.targetHoverColor : (_attackMarked ? (Color?)T.attackMarkColor : null));
+            _targetedNow = on;
+            RefreshTint();
         }
 
         // Marca persistente: "esta unidade será atacada" (footprint + sprite em vermelho).
@@ -1383,15 +1385,38 @@ namespace PangeaSkirmish
         public void SetAttackMarked(bool on)
         {
             _attackMarked = on;
-            ApplyHighlightTint(on ? (Color?)Tuning.Get().attackMarkColor : null);
+            RefreshTint();
             ShowMarker(ref _targetMarker, "TargetMarker", on, Tuning.Get().targetMarkerColor);
         }
 
-        private void ApplyHighlightTint(Color? c)
+        private int _flashCount;     // flashes sobrepostos: só o último restaura a cor
+        private bool _targetedNow;   // mira do mouse em cima
+        private bool _flashing;      // flash de dano em andamento
+
+        /// <summary>
+        /// 2026-12-05 (Marcus: "personagens trocando de cores nos turnos"): a cor do corpo é DERIVADA dos estados, numa
+        /// ordem fixa (flash &gt; mira &gt; marca de ataque &gt; seleção &gt; cor-base). Antes cada evento escrevia a cor direto
+        /// e um apagava o outro (Begin selecionava e logo depois limpava a marca, devolvendo a cor-base).
+        /// A marca/mira no corpo 3D é uma mistura leve; o chão (footprint) mostra a cor cheia.
+        /// </summary>
+        private void RefreshTint()
         {
-            if (_footprint != null) _footprint.color = c ?? _footprintBaseColor;
-            if (_sr != null) _sr.color = c ?? _baseTint;
-            _bodyTint = c; if (_grid != null) PaintBody(anchor, stats.Footprint, force: true);
+            var T = Tuning.Get();
+            Color? ground = _targetedNow ? (Color?)T.targetHoverColor : (_attackMarked ? (Color?)T.attackMarkColor : null);
+            if (_footprint != null) _footprint.color = ground ?? _footprintBaseColor;
+            if (_sr != null)
+            {
+                Color body;
+                if (_flashing) body = T.hitFlashColor;
+                else if (_targetedNow) body = Color.Lerp(_baseTint, T.targetHoverColor, 0.35f);
+                else if (_attackMarked) body = Color.Lerp(_baseTint, T.attackMarkColor, 0.35f);
+                else if (_selectedNow) body = Color.Lerp(_baseTint, T.selectedTintColor, T.selectedTintStrength);
+                else body = _baseTint;
+                if (_sr.color != body) _sr.color = body;
+            }
+            bool groundChanged = !System.Nullable.Equals(_bodyTint, ground);
+            _bodyTint = ground;
+            if (groundChanged && _grid != null) PaintBody(anchor, stats.Footprint, force: true);
         }
 
         // ------------------------------------------------------------------ DIRECAO
@@ -1606,9 +1631,8 @@ namespace PangeaSkirmish
             statusEffects.Clear();
             ResetPlan();
             ResetReactionsForRound();
-            _attackMarked = false;
-            if (_sr != null) _sr.color = _baseTint;
-            if (_footprint != null) _footprint.color = _footprintBaseColor;
+            _attackMarked = false; _targetedNow = false; _flashing = false;
+            RefreshTint();
             if (_barsRoot != null) _barsRoot.gameObject.SetActive(true);
             TeleportTo(spawnAnchor);
             StartIdleAnim();
@@ -1619,9 +1643,9 @@ namespace PangeaSkirmish
             if (_sr == null) yield break;
             var T = Tuning.Get();
             if (!IsDead) ShowFrame("damage", 0);
-            _sr.color = T.hitFlashColor;
+            _flashCount++; _flashing = true; RefreshTint();
             yield return new WaitForSeconds(T.hitFlashDuration);
-            if (!IsDead) _sr.color = _baseTint;
+            if (--_flashCount <= 0) { _flashCount = 0; _flashing = false; if (!IsDead) RefreshTint(); }
         }
 
         private IEnumerator FadeOut()

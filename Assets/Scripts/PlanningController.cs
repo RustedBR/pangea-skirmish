@@ -265,7 +265,7 @@ namespace PangeaSkirmish
                 if (!_controlled.PlanStartsInRound(trial))
                 {
                     _hud.LogAction($"<color=#6f6a5e>x</color> {_controlled.unitName}: o Golpe poderoso empurraria a próxima ação para fora do round", _controlled);
-                    _hud.ShowPlanNote("O Golpe poderoso (+1 tick) empurraria a ação seguinte para o próximo round: desfaça uma ação ou use Mirar");
+                    _hud.ShowPlanNote("O Golpe poderoso (+1 ação) empurraria a ação seguinte para o próximo round: desfaça uma ação ou use Mirar");
                     return;
                 }
                 _controlled.actionSequence[idx] = new ScheduledAction
@@ -446,7 +446,7 @@ namespace PangeaSkirmish
         private List<BattleHUD.ActionBarItem> BuildActionBar()
         {
             var T = Tuning.Get();
-            string Ticks(ActionType t) { int d = TickRules.Duration(_controlled, t, false); return $"{d} tick{(d == 1 ? "" : "s")}"; }
+            string Ticks(ActionType t) { int d = TickRules.Duration(_controlled, t, false); return $"{d} {(d == 1 ? "ação" : "ações")}"; }
             var w = WeaponCatalog.Get(_controlled.weaponId);
             var items = new List<BattleHUD.ActionBarItem>
             {
@@ -480,7 +480,7 @@ namespace PangeaSkirmish
                     Badge = () => { int n = CountPlanned(ActionType.Breathe); return n > 0 ? "×" + n : $"{_controlled.ProjectedStaminaEnd}/{_controlled.stats.MaxStamina}"; },
                     OnClick = fill => AddRepeat(OnBreatheClick, ActionType.Breathe, fill) },
                 new BattleHUD.ActionBarItem { Id = "item", Glyph = "⬢", Icon = "act_concentrate", Key = "7", Name = "Poção",
-                    Tip = () => $"Bebe uma poção da mochila: recupera na hora em que o tick termina. {Ticks(ActionType.UseItem)}.",
+                    Tip = () => $"Bebe uma poção da mochila: recupera na hora em que a ação termina. {Ticks(ActionType.UseItem)}.",
                     Enabled = () => _controlled.CanFit(ActionType.UseItem) && FreePotions().Count > 0,
                     Badge = () => { int n = FreePotions().Count; return n > 0 ? "×" + n : ""; },
                     OnClick = _ => OnUseItemClick() },
@@ -930,14 +930,14 @@ namespace PangeaSkirmish
             // mostramos o range de ataque no grid para o jogador saber o alcance.
             SetMode(PlanMode.AttackUnitPicking);
             ShowSelfAttackRange();
-            // 2026-12-01: com a Curva pronta (ou planejada antes), a mira aceita também uma célula livre.
+            // 2026-12-05: a mira aceita SEMPRE uma célula livre ao alcance (mira livre, sem alvo): inimigo ou chão.
             _attackable.Clear();
-            if (CurveFreeAim())
             {
                 var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
                 foreach (var c in ReachCells(from, fp, _controlled.EffectiveAttackRange))
                     if (!GridManager.FootprintsOverlap(from, fp, c, 1)) _attackable.Add(c);
-                _hud.ShowPlanNote("Curva: clique num inimigo ou numa célula livre (mira livre).");
+                _hud.ShowPlanNote(CurveFreeAim() ? "Curva: clique num inimigo ou numa célula livre (mira livre)."
+                                                 : "Clique num inimigo, ou numa célula ao alcance para golpear o chão (mira livre).");
             }
         }
 
@@ -973,6 +973,8 @@ namespace PangeaSkirmish
             // Marca a UNIDADE como alvo (footprint + sprite vermelhos), em vez de um losango no tile.
             // Um marcador invisível sobre a unidade ancora o número da ordem (mantém o 1:1 com a sequência).
             target.SetAttackMarked(true);
+            if (GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, target.plannedAnchor, target.stats.Footprint) > _controlled.EffectiveAttackRange)
+                _hud.ShowPlanNote($"{target.unitName} está fora do alcance: o golpe sai no campo, no alcance máximo, na direção dele (sem bônus de mira livre).");
             var marker = new GameObject("UnitAttackMarker");
             marker.transform.position = target.HeadWorld;
             _pathGhosts.Add(marker);
@@ -1259,7 +1261,7 @@ namespace PangeaSkirmish
                     ShowSpellBoostMenu(baseDef, flags);
                 }));
             }
-            opts.Add(($"<b>Conjurar</b>  <size=12><color=#6b4a1e>{cur.CostText} · {TickRules.Duration(_controlled, ActionType.Spell, false, cur)} tick{(TickRules.Duration(_controlled, ActionType.Spell, false, cur) == 1 ? "" : "s")}</color></size>", () =>
+            opts.Add(($"<b>Conjurar</b>  <size=12><color=#6b4a1e>{cur.CostText} · {TickRules.Duration(_controlled, ActionType.Spell, false, cur)} ação{(TickRules.Duration(_controlled, ActionType.Spell, false, cur) == 1 ? "" : "s")}</color></size>", () =>
             {
                 _hud.HideReactionMenu();
                 ContinueSpellPick(cur);
@@ -1312,27 +1314,58 @@ namespace PangeaSkirmish
             SetMode(PlanMode.SpellTilePicking);
         }
 
-        // Muralha (2026-11-29): blocos 2×2 escolhidos um a um; fecha ao chegar no máximo (1 a cada 2 INT) ou com Esc.
+        // Muralha (2026-12-05): parede em LINHA de blocos 3×3. 1º clique = começo, 2º clique = fim (a linha segue o eixo mais
+        // longo, no máximo WallPieces blocos); com o mouse parado no fim a prévia mostra a parede. Esc com só o começo = 1 bloco.
         private readonly List<Vector2Int> _wallPieces = new List<Vector2Int>();
         private readonly List<GameObject> _wallMarks = new List<GameObject>();
+        private Vector2Int? _wallStart, _wallHoverEnd;
+
+        /// <summary>Blocos da linha de <paramref name="a"/> até <paramref name="b"/>, só os ao alcance e dentro do mapa.</summary>
+        private List<Vector2Int> WallLine(Vector2Int a, Vector2Int b)
+        {
+            var list = new List<Vector2Int>();
+            int dx = b.x - a.x, dy = b.y - a.y, w = SpellResolver.WallSize;
+            bool alongX = Mathf.Abs(dx) >= Mathf.Abs(dy);
+            int n = (alongX ? Mathf.Abs(dx) : Mathf.Abs(dy)) / w + 1;
+            n = Mathf.Min(n, SpellResolver.WallPieces(_controlled, SpellResolver.WallPower(_pendingSpell)));
+            var step = alongX ? new Vector2Int(dx < 0 ? -w : w, 0) : new Vector2Int(0, dy < 0 ? -w : w);
+            int fp = _controlled.stats.Footprint, reach = SpellResolver.Reach(_controlled, _pendingSpell);
+            for (int i = 0; i < n; i++)
+            {
+                var p = a + step * i;
+                if (!_grid.IsAnchorInBounds(p, w)) continue;
+                if (GridManager.FootprintGap(_controlled.plannedAnchor, fp, p, w) > reach) continue;
+                list.Add(p);
+            }
+            return list;
+        }
+
+        private void ShowWallMarks(List<Vector2Int> pieces)
+        {
+            ActionFx.ClearMarks(_wallMarks);
+            if (pieces.Count == 0) return;
+            _wallMarks.AddRange(ActionFx.HoldMarks(_grid, SpellResolver.CellsOfPieces(pieces), new Color(0.72f, 0.58f, 0.36f, 0.75f)));
+        }
 
         private void AddWallPiece(Vector2Int cell)
         {
             var s = _pendingSpell; if (s == null) return;
             int fp = _controlled.stats.Footprint, reach = SpellResolver.Reach(_controlled, s);
-            if (GridManager.FootprintGap(_controlled.plannedAnchor, fp, cell, 2) > reach)
+            if (GridManager.FootprintGap(_controlled.plannedAnchor, fp, cell, SpellResolver.WallSize) > reach)
             { _hud.ShowPlanNote($"{s.displayName}: fora de alcance ({reach} células)."); return; }
-            // 2026-11-30: blocos podem ser empilhados — clicar de novo no mesmo lugar sobe mais um andar
-            // (muralha mais curta e mais alta).
-            int stack = 1;
-            foreach (var p in _wallPieces) if (p == cell) stack++;
-            _wallPieces.Add(cell);
-            var tint = Color.Lerp(new Color(0.72f, 0.58f, 0.36f, 0.75f), new Color(0.45f, 0.30f, 0.15f, 0.9f), Mathf.Clamp01((stack - 1) / 3f));
-            _wallMarks.AddRange(ActionFx.HoldMarks(_grid, SpellResolver.CellsOfPieces(new List<Vector2Int> { cell }), tint));
-            int max = SpellResolver.WallPieces(_controlled);
-            string alt = stack > 1 ? $" (empilhado: {stack} andares, altura {stack * SpellResolver.WallHeight(_controlled)})" : "";
-            _hud.ShowPlanNote($"{s.displayName}: bloco {_wallPieces.Count}/{max}{alt}" + (_wallPieces.Count < max ? " — clique o próximo (no mesmo lugar empilha) ou Esc para terminar." : "."));
-            if (_wallPieces.Count >= max) FinishWall();
+            int max = SpellResolver.WallPieces(_controlled, SpellResolver.WallPower(s));
+            if (!_wallStart.HasValue)
+            {
+                _wallStart = cell; _wallPieces.Clear(); _wallPieces.Add(cell);
+                ShowWallMarks(_wallPieces);
+                _hud.ShowPlanNote($"{s.displayName}: clique onde a parede termina (até {max} blocos 3×3, reta). Esc = só 1 bloco.");
+                return;
+            }
+            var line = WallLine(_wallStart.Value, cell);
+            if (line.Count == 0) line.Add(_wallStart.Value);
+            _wallPieces.Clear(); _wallPieces.AddRange(line);
+            _hud.ShowPlanNote($"{s.displayName}: parede de {line.Count} bloco(s).");
+            FinishWall();
         }
 
         private bool _finishingWall;
@@ -1355,12 +1388,9 @@ namespace PangeaSkirmish
             ActionFx.ClearMarks(_wallMarks);
             if (s != null && _wallPieces.Count > 0)
             {
-                AppendSpell(s, null, _wallPieces[0]);
-                var ps = _controlled.plannedSpells[_controlled.plannedSpells.Count - 1];
-                ps.Pieces = new List<Vector2Int>(_wallPieces);
-                _controlled.plannedSpells[_controlled.plannedSpells.Count - 1] = ps;
+                AppendSpell(s, null, _wallPieces[0], new List<Vector2Int>(_wallPieces));   // Pieces antes do RebuildPlanVisuals
             }
-            _wallPieces.Clear();
+            _wallPieces.Clear(); _wallStart = null; _wallHoverEnd = null;
             _pendingSpell = null;
             HideCursorGhost(); ClearCursorShape();
             SetMode(PlanMode.Idle);
@@ -1391,6 +1421,8 @@ namespace PangeaSkirmish
                 Debug.Log($"[Plano] {s.id}: de {_controlled.plannedAnchor} (anchor {_controlled.anchor}) para {anchor}, distância {gapS}, alcance {reachS}, naMira={_attackable.Contains(anchor)}, alvo={(aimedUnit != null ? aimedUnit.unitName : "—")}");
                 if (gapS > reachS)
                 { _hud.ShowPlanNote($"{s.displayName}: fora de alcance ({reachS} células a partir de onde você vai estar)."); return; }
+                if (s.effect == SpellEffect.Leap && _grid.GetHeight(anchor.x, anchor.y) - _grid.GetHeight(_controlled.plannedAnchor.x, _controlled.plannedAnchor.y) > SpellResolver.LeapRise)
+                { _hud.ShowPlanNote($"{s.displayName}: alto demais para saltar (até +{SpellResolver.LeapRise} de altura). O Passo do vento sobe qualquer altura."); return; }
             }
             AppendSpell(s, target, anchor);
             _pendingSpell = null;
@@ -1406,9 +1438,9 @@ namespace PangeaSkirmish
             }
         }
 
-        private void AppendSpell(SpellDef s, Unit target, Vector2Int tile)
+        private void AppendSpell(SpellDef s, Unit target, Vector2Int tile, List<Vector2Int> pieces = null)
         {
-            _controlled.plannedSpells.Add(new PlannedSpell { SpellId = s.id, Boosts = s.boosts, TargetUnit = target, TargetTile = tile });
+            _controlled.plannedSpells.Add(new PlannedSpell { SpellId = s.id, Boosts = s.boosts, TargetUnit = target, TargetTile = tile, Pieces = pieces });
             _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = _controlled.plannedSpells.Count - 1 });
             _controlled.RecomputePlannedAnchor();   // Salto/Passo do vento: o resto do plano parte do destino
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
@@ -1419,7 +1451,7 @@ namespace PangeaSkirmish
 
         private void FreeAppendMove(Vector2Int c)
         {
-            if (!_controlled.CanFit(ActionType.Move)) { _hud.ShowPlanNote("Sem tick livre para andar"); return; }
+            if (!_controlled.CanFit(ActionType.Move)) { _hud.ShowPlanNote("Sem ação livre para andar"); return; }
             var from = _controlled.plannedAnchor;
             if (c == from) return;
             if (!CanReachFrom(from, c))
@@ -1446,7 +1478,7 @@ namespace PangeaSkirmish
                 added++;
                 if (!fill) break;
             }
-            if (added == 0) { _hud.ShowPlanNote("Sem tick livre para atacar"); return; }
+            if (added == 0) { _hud.ShowPlanNote("Sem ação livre para atacar"); return; }
             int gap = GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, target.anchor, target.stats.Footprint);
             if (gap > _controlled.stats.AttackRange)
                 _hud.ShowPlanNote("Atenção: daquela posição o alvo está fora de alcance — ande antes");
@@ -1810,12 +1842,17 @@ namespace PangeaSkirmish
                 // Muralha (2026-11-30): o bloco 2×2 nasce na célula sob o mouse. A mira normal centraliza pelo corpo
                 // de quem conjura, e com um corpo grande o bloco saía tiles acima/à esquerda do cursor.
                 var cell = HitCell();
-                bool ok = cell.HasValue && _grid.IsAnchorInBounds(cell.Value, 2) &&
-                          GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, cell.Value, 2)
+                bool ok = cell.HasValue && _grid.IsAnchorInBounds(cell.Value, SpellResolver.WallSize) &&
+                          GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, cell.Value, SpellResolver.WallSize)
                               <= SpellResolver.Reach(_controlled, _pendingSpell);
                 if (ok)
                 {
-                    ShowSpellCursorCells(cell.Value, null);
+                    if (_wallStart.HasValue)
+                    {
+                        // Prévia da parede até o cursor (refeita só quando a célula muda).
+                        if (_wallHoverEnd != cell.Value) { _wallHoverEnd = cell.Value; ShowWallMarks(WallLine(_wallStart.Value, cell.Value)); }
+                    }
+                    else ShowSpellCursorCells(cell.Value, null);
                     if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI()) AddWallPiece(cell.Value);
                 }
                 else
@@ -2072,7 +2109,7 @@ namespace PangeaSkirmish
                     if (dst.HasValue) { at = dst.Value; continue; }
                     var def = sp.Def;
                     // Magia com alvo travado ou de área: as células que a resolução vai usar (2026-11-14).
-                    if (def != null && def.range >= 0 && (sp.TargetUnit != null || def.area > 0))
+                    if (def != null && def.range >= 0 && (sp.TargetUnit != null || def.area > 0 || def.effect == SpellEffect.Barrier))
                     {
                         var sc = ElementInfo.Color(def.PrimaryElement); sc.a = 0.55f;
                         Vector2Int? tAnchor = sp.TargetUnit != null ? sp.TargetUnit.plannedAnchor : (Vector2Int?)null;
@@ -2085,7 +2122,7 @@ namespace PangeaSkirmish
                 var atk = _controlled.plannedAttacks[a.Index];
                 Vector2Int aim;
                 if (atk.Mode == AttackMode.Tile) aim = atk.TargetTile;
-                else if (atk.TargetUnit != null && !atk.TargetUnit.IsDead) aim = AttackShape.Center(atk.TargetUnit.plannedAnchor, atk.TargetUnit.stats.Footprint);
+                else if (atk.TargetUnit != null && !atk.TargetUnit.IsDead) aim = AttackResolver.ClampAim(_controlled, at, AttackShape.Center(atk.TargetUnit.plannedAnchor, atk.TargetUnit.stats.Footprint));   // fora do alcance: o golpe cai no alcance máximo
                 else continue;
                 foreach (var c in AttackShape.Cells(w, AttackShape.Center(at, fp), aim, atk.Vertical))
                     if (_grid.IsAnchorInBounds(c, 1)) _planShapeGhosts.Add(CreateCellGhost(c, col));

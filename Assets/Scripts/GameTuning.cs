@@ -22,11 +22,11 @@ namespace PangeaSkirmish
         public float decisionTime = 60f;
         [Tooltip("O relógio de decisão PARA enquanto há intenção armada ou prévia na tela, por no máximo este tempo total por ponto de decisão. Em rede, o host espera esse teto a mais.")]
         public float planningPauseBudget = 12f;
-        [Tooltip("Janela entre ticks (segundos) para incrementar a próxima ação (golpe poderoso, mirar).")]
+        [Tooltip("Janela entre ações (segundos) para incrementar a próxima ação (golpe poderoso, mirar).")]
         public float incrementWindowSeconds = 5f;   // 1,8 s não dava tempo de incrementar (2026-11-13)
-        [Tooltip("Zoom mínimo (tamanho ortográfico) ao enquadrar o grupo durante os ticks. Maior = mais longe.")]
+        [Tooltip("Zoom mínimo (tamanho ortográfico) ao enquadrar o grupo durante as ações. Maior = mais longe.")]
         public float tickFrameMinSize = 24f;   // 2026-12-04 (feedback #81): 8 dava um zoom apertado que escondia o resto do grupo
-        [Tooltip("Quantos ticks à frente a fila de uma unidade pode ir.")]
+        [Tooltip("Quantas ações à frente a fila de uma unidade pode ir.")]
         public int maxQueueTicks = 4;
         [Tooltip("Contra-atacar só com arma de alcance até este valor (corpo a corpo).")]
         public int counterMaxRange = 4;
@@ -46,15 +46,15 @@ namespace PangeaSkirmish
         [Tooltip("Stamina máxima = staminaBase + (STR + VIT + DEX) × staminaPerBodyPoint.")]
         public float staminaBase = 1f;
         public float staminaPerBodyPoint = 1f;
-        [Tooltip("Recupera 1 de Stamina a cada N ticks.")]
+        [Tooltip("Recupera 1 de Stamina a cada N ações.")]
         public int staminaRegenTicks = 3;
         [Tooltip("2026-11-30: Mana e Stamina voltam sozinhas no fim do round? Desligado: só Concentrar/Respirar.")]
         public bool passiveRegen = false;
         [Tooltip("AGI acima deste valor acelera a regeneração de Stamina (o excedente que a andada já não aproveita).")]
         public int agiRegenFrom = 6;
-        [Tooltip("A cada N pontos de AGI acima de agiRegenFrom, a Stamina volta 1 tick mais cedo.")]
+        [Tooltip("A cada N pontos de AGI acima de agiRegenFrom, a Stamina volta 1 ação mais cedo.")]
         public int agiRegenStep = 3;
-        [Tooltip("Golpe poderoso multiplica o dano base por este valor (e custa +1 tick e Stamina).")]
+        [Tooltip("Golpe poderoso multiplica o dano base por este valor (e custa +1 ação e Stamina).")]
         public float powerStrikeMult = 1f;
         public int staminaPowerStrike = 2;
         public int staminaAim = 1;
@@ -72,7 +72,7 @@ namespace PangeaSkirmish
         [Tooltip("Esquiva natural (contra arma) e Esquivar contra magia de alvo único tiram AGI × isto dos tiles do golpe, até dodgeFracCap. Contra golpe de 1 tile vira chance de errar. Contra forma/área, o Esquivar só anda (dodgeAgiPerMoveTile).")]
         public float dodgeFracPerAGI = 0.05f;   // era 0.06
         public float dodgeFracCap = 0.5f;        // era 0.6
-        [Tooltip("Garras das feras: dano por tile, ticks, forma arco 3×1.")]
+        [Tooltip("Garras das feras: dano por tile, ações, forma arco 3×1.")]
         public int beastClawDamage = 4;   // 2026-11-29: garra = arma como outra qualquer (dano 4, igual às armas)
         public int beastClawTicks = 2;
         [Tooltip("Feras: fração do orçamento dos jogadores na camada 1 e multiplicador de força por tamanho (pequena, média, grande).")]
@@ -102,9 +102,9 @@ namespace PangeaSkirmish
         public int posturePenalty = 1;
 
         [Header("═══ MANA (GDD-019 §4) ═══")]
-        [Tooltip("Recupera 1 de Mana a cada N ticks.")]
+        [Tooltip("Recupera 1 de Mana a cada N ações.")]
         public int manaRegenTicks = 2;
-        [Tooltip("A cada N pontos de WIS, a Mana volta 1 tick mais cedo.")]
+        [Tooltip("A cada N pontos de WIS, a Mana volta 1 ação mais cedo.")]
         public int wisRegenStep = 4;
         [Tooltip("Mana imediata que Concentrar dá (além da regeneração normal).")]
         public int concentrateMana = 3;
@@ -128,9 +128,9 @@ namespace PangeaSkirmish
         public float spellPotPerINT = 1f;
         [Tooltip("Multiplicador do valor base das magias (dano, cura, HP da Muralha).")]
         public float spellBaseMult = 1f;
-        [Tooltip("Multiplicador geral do valor das magias (dano, cura, muralha, dano por tick). Rebalance 2026-11-14: 0,75.")]
+        [Tooltip("Multiplicador geral do valor das magias (dano, cura, muralha, dano por ação). Rebalance 2026-11-14: 0,75.")]
         public float spellValueMult = 1f;
-        [Tooltip("Multiplicador do dano por tick (Queimando, Magma).")]
+        [Tooltip("Multiplicador do dano por ação (Queimando, Magma).")]
         public float spellTickDamageMult = 1f;
         [Tooltip("Alcance em células = alcance da magia × este valor + INT × spellRangePerINT. Uma unidade ocupa 3 células: sem isto o alcance 3 do Magma era corpo a corpo.")]
         public float spellRangeMult = 6f;   // 2026-11-29: alcance = 6 + INT × 1
@@ -138,25 +138,25 @@ namespace PangeaSkirmish
         public float spellRangePerINT = 1f;
         [Tooltip("Raio da área em células = área da magia × este valor. 2 = uma Explosão pega o alvo e quem está colado nele.")]
         public float spellAreaMult = 1f;
-        [Tooltip("Pausa (s) depois que as magias de um tick resolvem, para o projétil e o impacto serem vistos.")]
+        [Tooltip("Pausa (s) depois que as magias de uma ação resolvem, para o projétil e o impacto serem vistos.")]
         public float spellFxPause = 0.28f;
-        [Tooltip("Ticks base: andar (1 waypoint).")]
+        [Tooltip("Ações base: andar (1 waypoint).")]
         public int ticksMove = 1;
-        [Tooltip("Ticks do ataque desarmado. Armas: 1 mão = 1, 2 mãos = 2 (Arco Longo 3); feras usam beastClawTicks.")]
+        [Tooltip("Ações do ataque desarmado. Armas: 1 mão = 1, 2 mãos = 2 (Arco Longo 3); feras usam beastClawTicks.")]
         public int ticksUnarmed = 2;
-        [Tooltip("Ticks somados à base da arma num golpe poderoso.")]
+        [Tooltip("Ações somadas à base da arma num golpe poderoso.")]
         public int ticksPowerStrikeExtra = 1;
-        [Tooltip("Ticks base: Concentrar e Respirar (a DEX tira 1 a cada dexPointsPerTick pontos, mínimo 1).")]
+        [Tooltip("Ações base: Concentrar e Respirar (a DEX tira 1 a cada dexPointsPerTick pontos, mínimo 1).")]
         public int ticksConcentrate = 2;
-        [Tooltip("Ticks de Esperar (timeout sem ação). Não escala com AGI.")]
+        [Tooltip("Ações de Esperar (timeout sem ação). Não escala com AGI.")]
         public int ticksWait = 1;
-        [Tooltip("DEX encurta magias, Concentrar e Respirar em degraus: −1 tick a cada N pontos (mínimo 1 tick). Ataques NÃO: 1 mão = 1 tick, 2 mãos = 2 (Arco Longo 3).")]
+        [Tooltip("DEX encurta magias, Concentrar e Respirar em degraus: −1 ação a cada N pontos (mínimo 1 ação). Ataques NÃO: 1 mão = 1 ação, 2 mãos = 2 (Arco Longo 3).")]
         public int dexPointsPerTick = 10;
-        [Tooltip("A cada N ticks globais: status, efeitos de tile e reações renovam (equivale ao antigo round).")]
+        [Tooltip("A cada N ações globais: status, efeitos de tile e reações renovam (equivale ao antigo round).")]
         public int ticksPerRound = 4;
-        [Tooltip("Ticks adicionados à fila de quem reage.")]
+        [Tooltip("Ações adicionadas à fila de quem reage.")]
         public int reactionTickCost = 1;
-        [Tooltip("Segundos de resolução visual por tick (orçamento de animação).")]
+        [Tooltip("Segundos de resolução visual por ação (orçamento de animação).")]
         public float tickResolveTime = 0.4f;
         [Tooltip("Segundos extras de tolerância quando o tempo acaba com PA sobrando. 0 = corte seco no fim do timer.")]
         public float planningGraceSeconds = 2f;
@@ -170,7 +170,7 @@ namespace PangeaSkirmish
         public int minDamageFloor = 1;
         [Tooltip("Reações v2: escala de tempo (câmera lenta) enquanto alguém escolhe a reação.")]
         public float reactionSlowMo = 0.15f;
-        [Tooltip("Fluxo contínuo: duração fixa de um tick (s). Animações mais longas seguem tocando no tick seguinte.")]
+        [Tooltip("Fluxo contínuo: duração fixa de uma ação (s). Animações mais longas seguem tocando na ação seguinte.")]
         public float tickDuration = 0.5f;
         [Tooltip("Reações v2: segundos (tempo real) de câmera lenta antes da reação da IA, para ser vista.")]
         public float reactionAiBeat = 3.0f;
@@ -610,7 +610,7 @@ namespace PangeaSkirmish
         public int meleeReachBonus = 3;
         [Tooltip("GDD-029: unidades podem se sobrepor na fase de ação e se empurram para fora ao entrar no planejamento.")]
         public bool unitsOverlapInAction = true;
-        [Tooltip("Unidade grande que anda empurra uma pequena parada no meio do tick. Desligado (2026-12-04): o empurrão mudava a " +
+        [Tooltip("Unidade grande que anda empurra uma pequena parada no meio da ação. Desligado (2026-12-04): o empurrão mudava a " +
                  "célula de quem já tinha plano feito e causava desconexão do planejado. A grande agora para no contato.")]
         public bool pushStandingInAction = false;
         [Tooltip("GDD-029: limite de passadas do empurrão que separa unidades sobrepostas.")]
@@ -734,26 +734,26 @@ namespace PangeaSkirmish
 
         // ═════════════════════════ BARRA DE TICKS & VISIBILIDADE (2026-11-15) ═════════════════════════
         [Header("═══ BARRA DE TICKS & VISIBILIDADE ═══")]
-        [Tooltip("Durante o tick, todos veem a ação ATUAL de cada inimigo (o resto da fila fica como '?'). Desligado: inimigos só aparecem com Visão arcana.")]
+        [Tooltip("Durante a ação, todos veem a ação ATUAL de cada inimigo (o resto da fila fica como '?'). Desligado: inimigos só aparecem com Visão arcana.")]
         public bool tickBarEnemyCurrentAction = true;
-        [Tooltip("Mostra a fila inteira dos aliados (outras unidades do seu lado) na barra de ticks.")]
+        [Tooltip("Mostra a fila inteira dos aliados (outras unidades do seu lado) na barra de ações.")]
         public bool tickBarShowAllies = true;
-        [Tooltip("Visão arcana revela a fila inteira de TODAS as unidades durante o tick.")]
+        [Tooltip("Visão arcana revela a fila inteira de TODAS as unidades durante a ação.")]
         public bool visionRevealsAllQueues = true;
         [Tooltip("Visão arcana no planejamento mostra o que as unidades estão preparando; as feras mostram o plano previsto pela própria IA.")]
         public bool visionShowsPlanning = true;
-        [Tooltip("Quantos ticks do PRÓXIMO round aparecem depois da linha do round (0 = só o round atual).")]
+        [Tooltip("Quantas ações do PRÓXIMO round aparecem depois da linha do round (0 = só o round atual).")]
         public int tickBarNextRoundTicks = 2;
         [Tooltip("Marca com ↷ as ações que passam da linha do round, que vieram do round anterior ou que uma reação atrasou.")]
         public bool tickBarFlagRoundCrossing = true;
         [Tooltip("Segundos da animação do bloco entrando na barra e empurrando os outros (0 = sem animação).")]
         public float tickBarPushAnimSeconds = 0.3f;
-        [Tooltip("Reação na barra de ticks: quanto tempo o bloco da reação fica por cima da fileira antes de descer (0 = sem animação).")]
-        public float tickBarReactHoverSeconds = 0.7f;
-        [Tooltip("Reação na barra de ticks: segundos do bloco descendo e empurrando o resto da fila.")]
-        public float tickBarReactSlideSeconds = 0.6f;
-        [Tooltip("Reação na barra de ticks: segundos do contorno de onde as ações estavam até sumir.")]
-        public float tickBarReactGhostSeconds = 1.8f;
+        [Tooltip("Reação na barra de ações: quanto tempo o bloco da reação fica por cima da fileira antes de descer (0 = sem animação).")]
+        public float tickBarReactHoverSeconds = 0.12f;
+        [Tooltip("Reação na barra de ações: segundos do bloco descendo e empurrando o resto da fila.")]
+        public float tickBarReactSlideSeconds = 0.25f;
+        [Tooltip("Reação na barra de ações: segundos do contorno de onde as ações estavam até sumir.")]
+        public float tickBarReactGhostSeconds = 0.45f;
 
         // ═════════════════════════ REAÇÕES (Ações Bônus rework) ═════════════════════════
         [Header("═══ REAÇÕES (Ações Bônus) ═══")]
