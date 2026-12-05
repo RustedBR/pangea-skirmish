@@ -239,6 +239,27 @@ public class UiLayoutTests
         yield return null;
     }
 
+    /// <summary>
+    /// gh-pages (2026-12-05): o "−" dos botões da sala não aparecia — a fonte do WebGL não tem o glifo e a sala,
+    /// criada depois da cena, ficava sem o TextIcons (que troca o símbolo pelo ícone).
+    /// </summary>
+    [UnityTest]
+    public IEnumerator RoomScreen_MinusButtons_UseTheIcon()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        var room = PangeaScreen.Spawn<RoomHUD>("RoomHUD");
+        for (int i = 0; i < 8; i++) yield return null;
+        var root = room.GetComponent<UIDocument>().rootVisualElement;
+        foreach (var n in new[] { "btn-max-minus", "btn-plan-minus" })
+        {
+            var b = root.Q<Button>(n);
+            Assert.IsNotNull(b, n);
+            StringAssert.Contains("<sprite", b.text, $"{n}: o \"−\" vira o ícone (a fonte do WebGL não tem o glifo)");
+        }
+        Object.Destroy(room.gameObject);
+        yield return null;
+    }
+
     [UnityTest]
     public IEnumerator BattleHud_FitsAndReads_IncludingLeftMenus()
     {

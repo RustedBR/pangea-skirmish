@@ -81,6 +81,10 @@ namespace PangeaSkirmish.UI
         public static T Spawn<T>(string goName) where T : PangeaScreen
         {
             var go = new GameObject(goName, typeof(UIDocument));
+            // Símbolos que a fonte não tem no WebGL (−, ↷, ✓...) viram ícone. TextIcons.Attach só pega as telas
+            // que já existem quando a cena carrega; a sala (e outras telas criadas depois) ficavam sem: no gh-pages
+            // o botão "−" da sala aparecia vazio (2026-12-05).
+            go.AddComponent<TextIcons>();
             return go.AddComponent<T>();
         }
     }
