@@ -296,7 +296,6 @@ namespace PangeaSkirmish
         // objectName == "" ou null → remove o objeto da célula.
         public void SetCell(int x, int y, string terrainName, int cellHeight, string objectName, bool isVoid = false)
         {
-            Debug.Log($"[Grid] SetCell ENTER ({x},{y}) width={width} height={height} terrain={terrainName} h={cellHeight} isVoid={isVoid}");
             if (x < 0 || y < 0 || x >= width || y >= height) return;
             int oldHeight = _heights[x, y];
 
@@ -316,10 +315,6 @@ namespace PangeaSkirmish
             _heights[x, y] = cellHeight;
             _terrainNames[x, y] = string.IsNullOrEmpty(terrainName) ? DEFAULT_TERRAIN : terrainName;
             _objectNames[x, y] = objectName ?? "";
-            if (cellHeight != oldHeight)
-                Debug.Log($"[Grid] SetCell ({x},{y}) terrain={_terrainNames[x,y]} oldH={oldHeight} newH={cellHeight} worldY_apos={CellToWorld(new Vector2Int(x, y)).y:F2} (heightStep={_heightStep})");
-            else
-                Debug.Log($"[Grid] SetCell ({x},{y}) SEM MUDANÇA oldH={oldHeight} newH={cellHeight}");
 
             // Parte A: manter a camada de colisão sincronizada
             if (_collision != null)

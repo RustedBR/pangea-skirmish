@@ -20,8 +20,8 @@ namespace PangeaSkirmish
         private class Plate
         {
             public VisualElement root, hpFill, hpTrail, phys, mag, prev, hpText, physIcon, magIcon,
-                mpRow, mpFill, stRow, stFill, status, posture, act, actFill, actIcon;
-            public Label name, hp, physVal, magVal, mp, st, actText;
+                mpRow, mpFill, stRow, stFill, status, posture, act, actFill, actIcon, ini, iniIcon;
+            public Label name, hp, physVal, magVal, mp, st, actText, iniText;
             public readonly List<Chip> chips = new List<Chip>();
             public float trail = -1f, hold, act01;
             public bool open;
@@ -106,6 +106,9 @@ namespace PangeaSkirmish
             p.actFill = El("up-actfill", p.act);
             p.actIcon = El("up-icon up-icon--small", p.act);
             p.actText = Lbl("up-acttext", p.act);
+            p.ini = El("up-act up-ini", head);   // iniciativa do round: ícone de AGI + número
+            p.iniIcon = El("up-icon up-icon--small", p.ini); SetIcon(p.iniIcon, "agi");
+            p.iniText = Lbl("up-acttext", p.ini);
 
             var hpBg = El("up-hpbg", p.root);
             p.hpTrail = El("up-hptrail", hpBg);
@@ -182,6 +185,7 @@ namespace PangeaSkirmish
                 if (pi != null) SetIcon(p.posture, pi);
 
                 UpdateAction(u, p);
+                UpdateInitiative(u, p);
                 UpdateHp(u, p, blink, aiming != null && hovered == u && aiming != u && aiming.team != u.team ? aiming : null);
 
                 // Mana: aberta, ou sozinha piscando quando acaba. Stamina: sempre (fina no compacto).
@@ -204,6 +208,25 @@ namespace PangeaSkirmish
             foreach (var kv in _plates) if (!seen.Contains(kv.Key)) gone.Add(kv.Key);
             foreach (var u in gone) { _plates[u].root.RemoveFromHierarchy(); _plates.Remove(u); }
             VisibleCount = visible;
+        }
+
+        /// <summary>Número da iniciativa do round ao lado do nome; o 1º brilha, quem espera a vez fica apagado.</summary>
+        private static void UpdateInitiative(Unit u, Plate p)
+        {
+            bool has = u.initiativeRoll >= 0;
+            p.ini.style.display = has ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!has) return;
+            string txt = u.initiativeRevealed ? $"{u.initiativeRank + 1}º · {u.initiativeRoll}" : UnityEngine.Random.Range(1, 31).ToString();   // girando até a revelação (só visual)   // posição na ordem + rolagem
+            if (p.iniText.text != txt) p.iniText.text = txt;
+            var col = u.initiativeRank == 0 ? Gold : OtherCol;
+            p.ini.style.borderTopColor = p.ini.style.borderBottomColor = p.ini.style.borderLeftColor = p.ini.style.borderRightColor = col;
+            p.ini.style.backgroundColor = new Color(0.08f, 0.10f, 0.09f, 0.9f);
+            p.ini.style.opacity = u.initiativeWaiting && u.initiativeRevealed ? 0.65f : 1f;
+            // Pulso na revelação: o número cresce e volta ao normal em ~0,9 s.
+            float k = u.initiativeRevealed ? (Time.time - u.initiativeRevealTime) / 0.9f : 1f;
+            float sc = k >= 0f && k < 1f ? 1f + 0.9f * Mathf.Sin(Mathf.PI * k) : 1f;
+            p.ini.style.transformOrigin = new TransformOrigin(Length.Percent(0), Length.Percent(50));
+            p.ini.style.scale = new Scale(new Vector2(sc, sc));
         }
 
         /// <summary>Selo da ação do tick: ícone e "1/2" no compacto; nome da ação e "tick 1/2" aberta. A faixa enche até a ação sair.</summary>
@@ -230,7 +253,7 @@ namespace PangeaSkirmish
                 default:                     icon = "act_wait"; name = "Esperar"; col = OtherCol; break;
             }
             int n = Mathf.Max(1, a.Duration), k = Mathf.Clamp(a.Elapsed + 1, 1, n);
-            string txt = p.open ? $"{name} · tick {k}/{n}" : $"{k}/{n}";
+            string txt = p.open ? $"{name} · ação {k}/{n}" : $"{k}/{n}";
             if (p.actText.text != txt) p.actText.text = txt;
             SetIcon(p.actIcon, icon);
             p.act.style.borderTopColor = p.act.style.borderBottomColor = p.act.style.borderLeftColor = p.act.style.borderRightColor = col;

@@ -22,6 +22,7 @@ namespace PangeaSkirmish.UI
         public Action OnMultiplayer;
         public Action OnTutorial;
         public Action OnSandbox;
+        public Action OnTutorialFull;
         public Action OnProfile;
         public Action OnOptions;
         public Action OnQuit;
@@ -42,6 +43,8 @@ namespace PangeaSkirmish.UI
             if (sb != null) sb.clicked += () => OnSandbox?.Invoke();
             var tut = Root.Q<Button>("btn-tutorial");
             if (tut != null) tut.clicked += () => OnTutorial?.Invoke();
+            var tutFull = Root.Q<Button>("btn-tutorial-full");
+            if (tutFull != null) tutFull.clicked += () => OnTutorialFull?.Invoke();
             var pf = Root.Q<Button>("btn-profile");
             if (pf != null) pf.clicked += () => OnProfile?.Invoke();
             var opt = Root.Q<Button>("btn-options");
@@ -50,6 +53,45 @@ namespace PangeaSkirmish.UI
             var quit = Root.Q<Button>("btn-quit");
             if (quit != null) quit.clicked += () => OnQuit?.Invoke();
             RefreshProfile();
+            BindResume();
+        }
+
+        // ---- "Voltar à partida" (2026-12-05) --------------------------------
+        private Button _resume;
+        private Label _resumeStatus;
+        private VisualElement _resumeBox;
+
+        private void BindResume()
+        {
+            _resumeBox = Root.Q<VisualElement>("resume-box");
+            _resume = Root.Q<Button>("btn-resume");
+            _resumeStatus = Root.Q<Label>("resume-status");
+            if (_resumeBox == null || _resume == null) return;
+            RuntimeMultiplayerSession.LoadPendingSessionFromDisk();
+            _resume.clicked += OnResumeClicked;
+            _resumeBox.schedule.Execute(RefreshResume).Every(500);
+            RefreshResume();
+        }
+
+        private void RefreshResume()
+        {
+            var rc = ReconnectController.Instance;
+            bool busy = rc != null && rc.IsActive;
+            bool offer = busy || RuntimeMultiplayerSession.CanOfferResume();
+            _resumeBox.EnableInClassList("main-menu__resume-box--on", offer);
+            if (!offer) return;
+            _resume.text = busy ? "Cancelar" : "Voltar à partida";
+            long left = RejoinPolicy.GraceSeconds - (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - RuntimeMultiplayerSession.PendingLastSeenUnix);
+            _resumeStatus.text = busy ? (string.IsNullOrEmpty(rc.StatusText) ? "Reconectando…" : rc.StatusText)
+                : $"A vaga fica guardada por {Math.Max(0, left) / 60}:{Math.Max(0, left) % 60:00}.";
+        }
+
+        private void OnResumeClicked()
+        {
+            var rc = ReconnectController.EnsureExists();
+            if (rc.IsActive) rc.CancelResume();
+            else rc.StartManualResume();
+            RefreshResume();
         }
 
         /// <summary>Mostra e consome o aviso pendente (ex.: a reconexão falhou e a partida acabou).</summary>

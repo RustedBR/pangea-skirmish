@@ -146,11 +146,11 @@ namespace PangeaSkirmish
             {
                 case SpellEffect.Heal: return amt > 0 ? $"Cura {amt}" : "—";
                 case SpellEffect.DrainMana: return amt > 0 ? $"Drena {amt} Mana" : "Drena Mana";
-                case SpellEffect.ZoneLava: return s.tickDamage > 0 ? $"{s.tickDamage} por tick" : (amt > 0 ? $"{amt} por tick" : "—");
+                case SpellEffect.ZoneLava: return s.tickDamage > 0 ? $"{s.tickDamage} por ação" : (amt > 0 ? $"{amt} por ação" : "—");
                 case SpellEffect.PrepFury: return $"+(STR+VIT) × Potência no próximo golpe";
                 case SpellEffect.PrepStoneSkin: return $"barreira {Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * s.multiplier)} física";
                 case SpellEffect.PrepMagicShield: return $"barreira {Mathf.RoundToInt((u.stats.VIT + u.stats.WIS) * s.multiplier)} mágica";
-                default: return amt > 0 ? (s.tickDamage > 0 ? $"{amt} + {s.tickDamage}/tick" : $"{amt}") : "—";
+                default: return amt > 0 ? (s.tickDamage > 0 ? $"{amt} + {s.tickDamage}/ação" : $"{amt}") : "—";
             }
         }
 
@@ -728,6 +728,8 @@ namespace PangeaSkirmish
         private void LateUpdate()
         {
             UpdateAutoFade();
+            // 2026-12-05: a reação escolhida pelo teclado (1..n) vale também na batalha, não só no planejamento.
+            if (_reactionPick != null) HandleChoiceKeys();
             if (_inspectPanel == null || _inspectedUnit == null || _inspectPanel.resolvedStyle.display != DisplayStyle.Flex) return;
             if (HudLayout.IsCustom(_inspectPanel)) return;   // o jogador posicionou a ficha: ela não segue mais a unidade
             var cam = Camera.main; var panel = _inspectPanel.panel; var parent = _inspectPanel.parent;
@@ -1005,7 +1007,7 @@ namespace PangeaSkirmish
                 states.Add(Chip(pi, PostureRules.Name(u.posture), $"Postura {PostureRules.Name(u.posture)}: {PostureRules.Effect(u.posture)}.", "bh-ichip bh-ichip--state"));
             }
             void St(string icon, string name, string tip) => states.Add(Chip(icon, name, tip, "bh-ichip bh-ichip--state"));
-            if (u.burningTicks > 0) St("burn", $"{u.burningTicks}t", $"Queimando: −{u.burningDamage} por tick.");
+            if (u.burningTicks > 0) St("burn", $"{u.burningTicks}t", $"Queimando: −{u.burningDamage} por ação.");
             if (u.soakedTicks > 0) St("soaked", $"{u.soakedTicks}t", "Encharcado: −1 tile de andada. Apaga Queimando.");
             if (u.stoneSkinTicks > 0) St("stone", $"{u.stoneSkinTicks}t", $"Pele de pedra: defesa física fixa ×{u.stoneSkinMult:0.#}.");
             if (u.furyReady > 0f) St("fury", "Fúria", $"Próximo golpe ×{u.furyReady:0.#}.");
@@ -1433,9 +1435,69 @@ namespace PangeaSkirmish
             if (!string.IsNullOrEmpty(_headCosts)) t += "\n" + _headCosts;
             bool note = !string.IsNullOrEmpty(_planNote) && Time.unscaledTime < _planNoteUntil;
             if (note) t += "\n" + _planNote;
+            if (!string.IsNullOrEmpty(_planProgress)) t += "\n" + _planProgress;
             if (_ticksRowsHeader.text != t) _ticksRowsHeader.text = t;
             var wantColor = note ? new Color(0.95f, 0.71f, 0.27f) : new Color(0.73f, 0.69f, 0.61f);
             if (_ticksRowsHeader.style.color.value != wantColor) _ticksRowsHeader.style.color = wantColor;
+        }
+
+        // ── Votação de quem caiu (2026-12-05): esperar voltar ou IA assume ──
+        private VisualElement _dropVote;
+        private Label _dropVoteTime;
+        private IVisualElementScheduledItem _dropVoteTick;
+
+        public void ShowDropVote(string playerName, int seconds, Action<bool> onPick)
+        {
+            HideDropVote(null);
+            if (Root == null) return;
+            var box = new VisualElement { pickingMode = PickingMode.Position };
+            var st = box.style;
+            st.position = Position.Absolute; st.left = Length.Percent(35); st.width = Length.Percent(30); st.top = Length.Percent(12);
+            st.paddingLeft = st.paddingRight = st.paddingTop = st.paddingBottom = Length.Percent(1);
+            st.backgroundColor = new Color(0.08f, 0.1f, 0.09f, 0.95f);
+            st.borderTopWidth = st.borderBottomWidth = st.borderLeftWidth = st.borderRightWidth = 1;
+            var bc = new Color(0.95f, 0.71f, 0.27f);
+            st.borderTopColor = st.borderBottomColor = st.borderLeftColor = st.borderRightColor = bc;
+            var title = new Label($"{playerName} caiu da partida");
+            title.style.color = bc; title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            _dropVoteTime = new Label(); _dropVoteTime.style.color = Color.white;
+            var wait = new Button { text = "Esperar voltar" };
+            var ai = new Button { text = "IA assume" };
+            wait.AddToClassList("pg-button"); ai.AddToClassList("pg-button");
+            Action<bool> pick = v =>
+            {
+                onPick?.Invoke(v);
+                wait.SetEnabled(false); ai.SetEnabled(false);
+                _dropVoteTime.text = v ? "Você votou: IA assume. Aguardando os outros…" : "Você votou: esperar. Aguardando os outros…";
+            };
+            wait.clicked += () => pick(false);
+            ai.clicked += () => pick(true);
+            box.Add(title); box.Add(_dropVoteTime); box.Add(wait); box.Add(ai);
+            Root.Add(box);
+            _dropVote = box;
+            float end = Time.unscaledTime + seconds;
+            _dropVoteTime.text = $"Votação: {seconds}s";
+            _dropVoteTick = box.schedule.Execute(() =>
+            {
+                if (!wait.enabledSelf) return;
+                _dropVoteTime.text = $"Votação: {Mathf.Max(0, Mathf.CeilToInt(end - Time.unscaledTime))}s";
+            }).Every(500);
+        }
+
+        public void HideDropVote(string note)
+        {
+            _dropVoteTick?.Pause(); _dropVoteTick = null;
+            if (_dropVote != null) { _dropVote.RemoveFromHierarchy(); _dropVote = null; }
+            if (!string.IsNullOrEmpty(note)) ShowPlanNote(note);
+        }
+
+        private string _planProgress;
+        /// <summary>PvP (2026-12-05): "Faltam: A, B" no cabeçalho da barra enquanto planejam. Vazio = esconde.</summary>
+        public void SetPlanProgress(string text)
+        {
+            if (_planProgress == text) return;
+            _planProgress = text;
+            RefreshHeader();
         }
 
         /// <summary>Aviso curto no cabeçalho da barra (ex.: sem tick livre para o incremento).</summary>
@@ -1626,14 +1688,14 @@ namespace PangeaSkirmish
                 int roundN = _tlTick / Rh + 1, k = ((_tlTick % Rh) + Rh) % Rh + 1;
                 // 2026-12-04 (feedback #81: "a barra resetava e ficava confuso do que já aconteceu"): o cabeçalho conta o
                 // tick GLOBAL da batalha, que não volta a 1 a cada round; o round continua entre parênteses.
-                _headBase = TimelinePlanning ? $"PLANEJANDO  •  Round {roundN}" : $"RESOLVENDO  •  tick {_tlTick + 1}  •  Round {roundN} ({k}/{Rh})";
+                _headBase = TimelinePlanning ? $"PLANEJANDO  •  ação {_tlTick + 1}" : $"RESOLVENDO  •  ação {_tlTick + 1}";   // 2026-12-05: sem round na barra, só o tick global
             }
             if (planning)
             {
                 int carriedNow = planUnit.carriedTicks;
                 int free = Mathf.Max(0, maxTicks - carriedNow - planTotal);
                 int over = Mathf.Max(0, carriedNow + planTotal - maxTicks);
-                _headBase += $"  •  {Mathf.Min(carriedNow + planTotal, maxTicks)}/{maxTicks} ticks" +
+                _headBase += $"  •  {Mathf.Min(carriedNow + planTotal, maxTicks)}/{maxTicks} ações" +
                              (over > 0 ? $"   ↷ {over} no próximo round" : "");
                 _headCosts = null;   // v2: custos ficam no tooltip de cada ação
             }
@@ -1668,7 +1730,7 @@ namespace PangeaSkirmish
             for (int k = 0; k < cols; k++)
             {
                 bool next = k >= R, past = k < nowCol, now = k == nowCol;
-                var rl = new Label(next ? (k == R ? "próx 1" : (k - R + 1).ToString()) : (k + 1).ToString()) { pickingMode = PickingMode.Ignore };
+                var rl = new Label((_tlTick - inRound + k + 1).ToString()) { pickingMode = PickingMode.Ignore };   // tick global (sem "próx")
                 rl.style.flexGrow = 1; rl.style.flexBasis = 0; rl.style.fontSize = 14; rl.style.height = 20;
                 rl.style.unityTextAlign = TextAnchor.MiddleCenter; rl.style.marginRight = 0;
                 rl.style.color = now ? new Color(0.11f, 0.08f, 0.03f) : next ? new Color(0.73f, 0.69f, 0.61f) : past ? new Color(0.45f, 0.48f, 0.46f) : new Color(0.93f, 0.90f, 0.84f);
@@ -1678,7 +1740,6 @@ namespace PangeaSkirmish
                 rl.style.borderBottomColor = next ? new Color(0.29f, 0.34f, 0.31f) : new Color(0.23f, 0.27f, 0.25f);
                 rtrack.Add(rl);
             }
-            if (cols > R) rtrack.Add(RoundDivider(R, cols));
             ruler.Add(rtrack);
             _ticksRows.Add(ruler);
 
@@ -1798,7 +1859,7 @@ namespace PangeaSkirmish
                     int s0 = used, e0 = used + d;
                     if (flagCross && e0 > R && s0 < cols)
                     {
-                        string why = s0 >= R ? "Fica inteira para o próximo round." : $"Começa neste round e termina no próximo (tick {e0 - R} dele).";
+                        string why = s0 >= R ? "Fica inteira para o próximo round." : $"Começa neste round e termina no próximo (ação {e0 - R} dele).";
                         seg.tooltip = string.IsNullOrEmpty(seg.tooltip) ? why : seg.tooltip + "\n" + why;
                         CarryStripe(seg, d > 0 ? (float)(R - s0) / d : 0f);
                     }
@@ -1820,7 +1881,7 @@ namespace PangeaSkirmish
                         int cd = Mathf.Min(planUnit.carriedTicks, cols - used);
                         bool lostHead = planUnit.queue.Count > 0 && planUnit.queue[0].IsLost;
                         var carried = MakeSegment(cd, lostHead ? TlLost : TlReact, "", true);
-                        Iconize(carried, cd, lostHead ? "Tempo perdido pela interrupção no round anterior." : "Custo da reação do round anterior: 1 tick.", lostHead ? "x" : "dodge");
+                        Iconize(carried, cd, lostHead ? "Tempo perdido pela interrupção no round anterior." : "Custo da reação do round anterior: 1 ação.", lostHead ? "x" : "dodge");
                         if (lostHead) Stripes(carried, new Color(1f, 0.35f, 0.35f, 0.35f));
                         Put(carried, cd, uid + ":carried", false);
                         planUsed += cd;
@@ -1852,7 +1913,7 @@ namespace PangeaSkirmish
                         int dd = Mathf.Min(d, cols - used);
                         var seg = MakeSegment(dd, SegColor(_planSeq[i], bonus, planSpell), "", true);
                         bool carriedIn = _planSched != null && i < _planSched.Count && _planSched[i].Carried;
-                        Iconize(seg, dd, (carriedIn ? "↷ Veio do round anterior. Toque para trocar, mover ou remover.\n" : "") + $"{idx + 1}. {planText} ({d} tick{(d == 1 ? "" : "s")})",
+                        Iconize(seg, dd, (carriedIn ? "↷ Veio do round anterior. Toque para trocar, mover ou remover.\n" : "") + $"{idx + 1}. {planText} ({d} {(d == 1 ? "ação" : "ações")})",
                                 IconFor(_planSeq[i], planSpell), bonus, _planSeq[i] == ActionType.Attack || _planSeq[i] == ActionType.Spell);
                         if (carriedIn)
                         {
@@ -1890,7 +1951,7 @@ namespace PangeaSkirmish
                     if (used < cols)
                     {
                         var rest = MakeSegment(cols - used, TlEmpty, "", false);
-                        rest.tooltip = planFree > 0 ? $"{planFree} tick{(planFree == 1 ? "" : "s")} livre{(planFree == 1 ? "" : "s")} neste round." : "";
+                        rest.tooltip = planFree > 0 ? $"{planFree} {(planFree == 1 ? "ação" : "ações")} livre{(planFree == 1 ? "" : "s")} neste round." : "";
                         ((Label)rest.ElementAt(0)).style.color = new Color(0.55f, 0.62f, 0.80f);
                         track.Add(rest);
                         AnimateGrow(rest, uid + ":rest", cols - used, false);
@@ -1923,9 +1984,9 @@ namespace PangeaSkirmish
                                     : threat && !mine ? new Color(0.72f, 0.20f, 0.18f) : colored ? SegColor(q.Type, q.IsBonus, qSpell) : TlWait;
                         var seg = MakeSegment(d, baseCol, label, mine || threat);
                         bool full = d >= q.Remaining;   // o fim do bloco está na barra (dá para marcar onde resolve)
-                        if (q.IsReaction) Iconize(seg, d, "Reação: custou 1 tick e empurrou o resto da fila.", "dodge");
+                        if (q.IsReaction) Iconize(seg, d, "Reação: custou 1 ação e empurrou o resto da fila.", "dodge");
                         else if (q.IsLost) { Iconize(seg, d, "Tempo perdido: o resto da ação interrompida.", "x"); Stripes(seg, new Color(1f, 0.35f, 0.35f, 0.40f)); }
-                        else Iconize(seg, d, label + $" ({q.Remaining} tick{(q.Remaining == 1 ? "" : "s")})", IconFor(q.Type, qSpell), q.IsBonus,
+                        else Iconize(seg, d, label + $" ({q.Remaining} {(q.Remaining == 1 ? "ação" : "ações")})", IconFor(q.Type, qSpell), q.IsBonus,
                                      full && (q.Type == ActionType.Attack || q.Type == ActionType.Spell));
                         if (!planPhase && qi == 0) Outline(seg, new Color(0.95f, 0.71f, 0.27f), 2);   // ação acontecendo agora
                         else if (enemy && visionAll && qi > 0) Outline(seg, new Color(0.60f, 0.52f, 1f), 1);   // revelada pela Visão
@@ -2017,7 +2078,6 @@ namespace PangeaSkirmish
                     track.Add(gh);   // por cima dos blocos: some em seguida, então pode cobrir
                     FadeGhost(gh, pushT0, inserted);
                 }
-                if (cols > R) track.Add(RoundDivider(R, cols));
                 if (!planPhase) track.Add(Playhead(nowCol, cols, playPhase));
                 if (mine)
                     foreach (var th in threats)
@@ -2502,7 +2562,7 @@ namespace PangeaSkirmish
         {
             var hGo = new VisualElement();
             hGo.AddToClassList("bh-round-hdr");
-            var t = new Label($"Tick {round}");
+            var t = new Label($"Ação {round}");
             t.AddToClassList("bh-round-hdr-text");
             hGo.Add(t);
             if (_logContent != null) _logContent.Add(hGo);
@@ -2676,6 +2736,7 @@ namespace PangeaSkirmish
             }
             if (_reactionTimer != null) _reactionTimer.text = timer.ToString("0.0") + "s";
             _reactionMenu?.EnableInClassList("bh-reaction--readonly", !interactive);
+            SetReactionAlert(interactive);   // 2026-12-05 (Marcus): pisca vermelho quando sou eu quem escolhe
 
             if (_reactionButtons != null)
             {
@@ -2953,6 +3014,7 @@ namespace PangeaSkirmish
 
         public void ShowChoiceTitled(string title, string text, params (string label, System.Action onPick)[] options)
         {
+            SetReactionAlert(false);
             _reactionPick = null;
             var ttl = _reactionMenu?.Q<Label>("reaction-title"); if (ttl != null) ttl.text = title;
             if (_reactionText != null) _reactionText.text = text;
@@ -3007,8 +3069,28 @@ namespace PangeaSkirmish
         }
         private bool _choicePlaceHooked;
         private System.Action _placeChoice;
+        private IVisualElementScheduledItem _reactionAlertItem;
+        private bool _reactionAlertOn;
+
+        /// <summary>Pisca a janela de reação em vermelho enquanto o jogador local é o dono da escolha.</summary>
+        private void SetReactionAlert(bool on)
+        {
+            _reactionAlertItem?.Pause(); _reactionAlertItem = null;
+            _reactionAlertOn = false;
+            if (_reactionMenu == null) return;
+            _reactionMenu.EnableInClassList("bh-reaction--alert", on);
+            _reactionMenu.EnableInClassList("bh-reaction--alert-on", false);
+            if (!on) return;
+            _reactionAlertItem = _reactionMenu.schedule.Execute(() =>
+            {
+                _reactionAlertOn = !_reactionAlertOn;
+                _reactionMenu.EnableInClassList("bh-reaction--alert-on", _reactionAlertOn);
+            }).Every(350);
+        }
+
         public void HideReactionMenu()
         {
+            SetReactionAlert(false);
             _reactionPick = null;
             if (_reactionButtons != null)
             {
@@ -3028,7 +3110,7 @@ namespace PangeaSkirmish
             {
                 case ReactionKind.Dodge:         return L($"anda até {RoundManager.DodgeMoveTiles(u)} tile{(RoundManager.DodgeMoveTiles(u) == 1 ? "" : "s")} para fora do golpe");
                 case ReactionKind.Block:         return L($"segura {RoundManager.BlockAmount(u)} de dano; se absorver tudo, desequilibra o atacante");
-                case ReactionKind.CounterAttack: return L("golpe da arma; se acertar, atrasa a ação dele 1 tick");
+                case ReactionKind.CounterAttack: return L("golpe da arma; se acertar, atrasa a ação dele 1 ação");
                 case ReactionKind.Intercept:     return L("fica entre o atacante e o aliado e leva o golpe; o aliado não defende nem esquiva");
                 case ReactionKind.HitAgain:      return L($"refaz o golpe onde você mirar: não erra, +{(T.freeAimDamageMult - 1f) * 100:0}% de dano (mira livre)");
                 default:                         return baseText;

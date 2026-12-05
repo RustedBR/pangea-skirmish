@@ -23,6 +23,9 @@ namespace PangeaSkirmish
             SpellResolver.Resolve(d.PlayerUnit, ps, Units(d), d.Grid, SpellField.Current);
         }
 
+        /// <summary>Lado do corpo médio em células (os tutoriais usam unidades médias): colado = +Body, 1 tile de vão = +Body+3.</summary>
+        private const int Body = AttributeStats.DefaultFootprint;
+
         private static int Cheb(Vector2Int a, Vector2Int b) => Mathf.Max(Mathf.Abs(a.x - b.x), Mathf.Abs(a.y - b.y));
 
         /// <summary>Esvazia o plano do herói (lições que começam do zero).</summary>
@@ -81,8 +84,8 @@ namespace PangeaSkirmish
             inspect.feedbackFn = () => d.Fera != null ? $"Fera de Treino: <b>{d.Fera.currentHP}/{d.Fera.stats.MaxHP}</b> de vida. A ficha também mostra Mana e Stamina." : null;
             L.Add(inspect);
 
-            var bar = new TutorialLesson("bar", 0, "A barra de ticks", "Barra de ticks (UI)",
-                "Esta é a <b>barra de ticks</b>, o relógio da luta, embaixo da tela. Cada coluna é um tick; a linha vertical fecha o <b>round</b> de 4 ticks. Todos decidem juntos e as ações resolvem tick a tick.",
+            var bar = new TutorialLesson("bar", 0, "A barra de ações", "Barra de ações (UI)",
+                "Esta é a <b>barra de ações</b>, o relógio da luta, embaixo da tela. Cada coluna é uma ação; a linha vertical fecha o <b>round</b> de 4 ações. Todos decidem juntos e as ações resolvem ação a ação.",
                 "", "ticks-bar");
             bar.kind = TutorialLessonKind.Info;
             bar.assertion = () =>
@@ -96,7 +99,7 @@ namespace PangeaSkirmish
 
             // ── Capítulo 1: Planejar ────────────────────────────────────────────
             var tick = new TutorialLesson("tick", 1, "Cada ação ocupa ticks", "Agendamento de ação",
-                "Cada ação ocupa ticks na barra. Use <b>Esperar</b> (tecla 7 ou toque) e veja o bloco ocupar 1 tick.", "", "abtn-wait");
+                "Cada ação ocupa ações na barra. Use <b>Esperar</b> (tecla 7 ou toque) e veja o bloco ocupar 1 ação.", "", "abtn-wait");
             tick.setup = () => ClearPlan(d);
             tick.gate = () => d.PlayerUnit != null && d.PlayerUnit.actionSequence.Exists(a => a.Type == ActionType.Wait);
             tick.feedbackFn = () => d.PlayerUnit != null
@@ -157,7 +160,7 @@ namespace PangeaSkirmish
                 if (!confirmArmed && h != null)
                 {
                     // Só Confirmar fica liberado: sem andada na fila (entrada pelo menu), cria uma assim que o planejador estiver ativo.
-                    if (h.plannedMoveCount == 0) d.Planner?.TutorialAddMove(h.anchor + new Vector2Int(-2, 0));
+                    if (h.plannedMoveCount == 0) d.Planner?.TutorialAddMove(h.anchor + new Vector2Int(-3, 0));
                     confirmArmed = h.plannedMoveCount > 0;
                 }
                 return d.RoundsResolved > rounds0;
@@ -300,8 +303,8 @@ namespace PangeaSkirmish
             {
                 if (d.Grid == null || d.PlayerUnit == null) return;
                 var col = d.Grid.Collision;
-                colWall = d.PlayerUnit.anchor + new Vector2Int(2, 0);
-                if (!d.Grid.Collision.InBounds(colWall.x, colWall.y)) colWall = d.PlayerUnit.anchor + new Vector2Int(-2, 0);
+                colWall = d.PlayerUnit.anchor + new Vector2Int(Body + 3, 0);
+                if (!d.Grid.Collision.InBounds(colWall.x, colWall.y)) colWall = d.PlayerUnit.anchor + new Vector2Int(-(Body + 3), 0);
                 col.AddStructure(colWall.x, colWall.y, 0, solid: true);
                 // AddStructure marca walkable=false (não cria occupant): a checa correta é IsWalkable/CanOccupy.
                 wallBlocked = !col.IsWalkable(colWall.x, colWall.y)
@@ -348,7 +351,7 @@ namespace PangeaSkirmish
             breathe.stepsDone = () => d.RoundsResolved > breatheRounds0 ? 2 : d.PlayerUnit != null && d.PlayerUnit.actionSequence.Exists(a => a.Type == ActionType.Breathe) ? 1 : 0;
             breathe.gate = () => d.RoundsResolved > breatheRounds0 && d.PlayerUnit != null && d.PlayerUnit.currentStamina > stam0;
             breathe.assertion = () => d.PlayerUnit != null && d.PlayerUnit.currentStamina > stam0 ? null : "Stamina não subiu com Respirar";
-            breathe.feedbackFn = () => d.PlayerUnit != null ? $"Sua Stamina foi de <b>{stam0}</b> para <b>{d.PlayerUnit.currentStamina}</b>. Respirar troca 1 tick parado por fôlego." : null;
+            breathe.feedbackFn = () => d.PlayerUnit != null ? $"Sua Stamina foi de <b>{stam0}</b> para <b>{d.PlayerUnit.currentStamina}</b>. Respirar troca 1 ação parado por fôlego." : null;
             L.Add(breathe);
 
             int aimRounds0 = 0;
@@ -361,7 +364,7 @@ namespace PangeaSkirmish
             // A lição só fecha se você usar Contra-atacar (a única defesa ativa dessa situação).
             int reactFeraHp0 = 0;
             var react = new TutorialLesson("react", 4, "Contra-ataque", "Reação Contra-atacar (golpe de oportunidade)",
-                "A fera vai <b>se aproximar</b> de você. Quando abrir a janela <b>REAGIR</b>, escolha <b>Contra-atacar</b> (clique, toque ou tecla 1): você bate primeiro e, se acertar, atrasa a ação dela 1 tick. Custa Stamina e só vale <b>1 por round</b>. Depois <b>Confirme</b> (Enter) para o round andar.", "", "reaction-menu");
+                "A fera vai <b>se aproximar</b> de você. Quando abrir a janela <b>REAGIR</b>, escolha <b>Contra-atacar</b> (clique, toque ou tecla 1): você bate primeiro e, se acertar, atrasa a ação dela 1 ação. Custa Stamina e só vale <b>1 por round</b>. Depois <b>Confirme</b> (Enter) para o round andar.", "", "reaction-menu");
             react.setup = () =>
             {
                 ClearPlan(d); KeepFeraAlive(d);
@@ -374,7 +377,7 @@ namespace PangeaSkirmish
                     d.PlayerUnit.remainingReactions = 1;
                     if (d.Fera != null) { d.Fera.currentStamina = 10; d.Fera.remainingReactions = 1; reactFeraHp0 = d.Fera.currentHP; }
                     reactHp0 = d.PlayerUnit.currentHP; reactStam0 = d.PlayerUnit.currentStamina;
-                    if (d.Fera != null) d.Fera.TeleportTo(d.PlayerUnit.anchor + new Vector2Int(2, 0));
+                    if (d.Fera != null) d.Fera.TeleportTo(d.PlayerUnit.anchor + new Vector2Int(Body + 3, 0));
                 }
             };
             System.Func<bool> countered = () => d.Round != null && d.Round.ReactionsApplied > react0 && d.Round.LastReaction == ReactionKind.CounterAttack;
@@ -401,7 +404,7 @@ namespace PangeaSkirmish
                 if (d.Round == null || d.Fera == null) return null;
                 int dealt = reactFeraHp0 - d.Fera.currentHP;
                 string result = dealt > 0
-                    ? $"O golpe acertou e tirou <b>{dealt} de vida</b> da fera e atrasou a ação dela 1 tick."
+                    ? $"O golpe acertou e tirou <b>{dealt} de vida</b> da fera e atrasou a ação dela 1 ação."
                     : "O golpe errou: Contra-atacar não garante o acerto.";
                 return $"Você usou <b>Contra-atacar</b> por <b>{Unit.ReactionCost(ReactionKind.CounterAttack)} de Stamina</b>. {result} Só 1 reação por round: ela já foi usada.";
             };
@@ -422,7 +425,7 @@ namespace PangeaSkirmish
                     d.PlayerUnit.remainingReactions = 1;
                     defHp0 = d.PlayerUnit.currentHP; defStam0 = d.PlayerUnit.currentStamina;
                     // Colada: ela só ataca (andar para dentro do alcance abriria uma janela de Contra-atacar).
-                    if (d.Fera != null) { d.Fera.TeleportTo(d.PlayerUnit.anchor + new Vector2Int(1, 0)); d.Fera.currentStamina = 10; d.Fera.remainingReactions = 1; }
+                    if (d.Fera != null) { d.Fera.TeleportTo(d.PlayerUnit.anchor + new Vector2Int(Body, 0)); d.Fera.currentStamina = 10; d.Fera.remainingReactions = 1; }
                 }
             };
             reaction.steps = new[] { "Confirmar o round", "Bloquear ou Esquivar na janela REAGIR" };
@@ -468,8 +471,8 @@ namespace PangeaSkirmish
             {
                 var h = d.PlayerUnit; var f = d.Fera; if (h == null || f == null) return;
                 // Aliado colado no herói; a fera colada no aliado (mais perto dela que o herói, então é o alvo).
-                d.ActivateAlly(h.anchor + new Vector2Int(1, 0), 0.35f);
-                f.TeleportTo(h.anchor + new Vector2Int(2, 0));
+                d.ActivateAlly(h.anchor + new Vector2Int(-Body, 0), 0.35f);
+                f.TeleportTo(h.anchor + new Vector2Int(Body + 3, 0));
                 ClearPlan(d); KeepFeraAlive(d);
                 icReact0 = d.Round != null ? d.Round.ReactionsApplied : 0;
                 icCount0 = d.Round != null ? d.Round.InterceptsApplied : 0;
@@ -540,8 +543,8 @@ namespace PangeaSkirmish
 
             // ── Capítulo 6: Magia — avançado (cada efeito resolvido + verificado) ──
             var status = new TutorialLesson("status", 6, "Status: Queimando", "Status Queimando",
-                "Brasa aplica Queimando: dano por tick na fera. Veja a magia resolver e a fera queimar.",
-                "Queimando aplicado (dano por tick).");
+                "Brasa aplica Queimando: dano por ação na fera. Veja a magia resolver e a fera queimar.",
+                "Queimando aplicado (dano por ação).");
             status.kind = TutorialLessonKind.Demo;
             status.demo = () => { KeepFeraAlive(d); if (d.Fera != null) { d.Fera.burningTicks = 0; Cast(d, "Ember", d.Fera, d.Fera.anchor); } };
             status.gate = () => d.Fera != null && d.Fera.burningTicks > 0;
@@ -558,7 +561,7 @@ namespace PangeaSkirmish
             L.Add(soaked);
 
             var zone = new TutorialLesson("zone", 6, "Zona: Magma (lava)", "Zona de lava",
-                "Magma cria uma zona de lava: dano por tick em quem pisar. Veja a zona aparecer no grid.",
+                "Magma cria uma zona de lava: dano por ação em quem pisar. Veja a zona aparecer no grid.",
                 "Zona de lava criada no SpellField.");
             zone.kind = TutorialLessonKind.Demo;
             zone.demo = () => { KeepFeraAlive(d); if (d.Fera != null) Cast(d, "Magma", d.Fera, d.Fera.anchor); };
@@ -570,7 +573,7 @@ namespace PangeaSkirmish
                 "Muralha cria uma barreira que bloqueia movimento e projéteis, com HP. Veja a muralha aparecer.",
                 "Barreira criada no SpellField.");
             barrier.kind = TutorialLessonKind.Demo;
-            barrier.demo = () => { if (d.PlayerUnit != null) Cast(d, "Rampart", null, d.PlayerUnit.anchor + new Vector2Int(2, 0)); };
+            barrier.demo = () => { if (d.PlayerUnit != null) Cast(d, "Rampart", null, d.PlayerUnit.anchor + new Vector2Int(Body + 3, 0)); };
             barrier.gate = () => SpellField.Current != null && SpellField.Current.Zones.Exists(z => z.Kind == SpellEffect.Barrier);
             barrier.assertion = () => barrier.gate() ? null : "barreira não criada";
             L.Add(barrier);
@@ -597,7 +600,7 @@ namespace PangeaSkirmish
 
             float incBase = 0, incBoosted = 0;
             var increment = new TutorialLesson("increment", 6, "Incremento: Potência", "Incremento de magia",
-                "Incrementos melhoram a magia por mais Mana (nas Físicas, por Stamina). Potência aumenta o dano ×1.5 (e +1 tick). Veja o valor subir.",
+                "Incrementos melhoram a magia por mais Mana (nas Físicas, por Stamina). Potência aumenta o dano ×1.5 (e +1 ação). Veja o valor subir.",
                 "Incremento Potência aumenta o valor.");
             increment.kind = TutorialLessonKind.Info;
             increment.setup = () =>
@@ -624,10 +627,10 @@ namespace PangeaSkirmish
             var wind = new TutorialLesson("windstep", 6, "Teleporte: Passo do vento", "Teleporte",
                 "Passo do vento <b>teleporta quem conjura</b> para um tile livre até 5 células, sem provocar Contra-atacar. Veja você aparecer em outro lugar.", "Teleporte moveu a unidade.");
             wind.kind = TutorialLessonKind.Demo;
-            wind.demo = () => { if (d.PlayerUnit != null) { windStart = d.PlayerUnit.anchor; Cast(d, "WindStep", null, d.PlayerUnit.anchor + new Vector2Int(0, -4)); } };
+            wind.demo = () => { if (d.PlayerUnit != null) { windStart = d.PlayerUnit.anchor; Cast(d, "WindStep", null, d.PlayerUnit.anchor + new Vector2Int(0, -12)); } };
             wind.gate = () => d.PlayerUnit != null && d.PlayerUnit.anchor != windStart;
             wind.assertion = () => wind.gate() ? null : "teleporte não moveu";
-            wind.feedbackFn = () => d.PlayerUnit != null ? $"Você foi de <b>{windStart.x},{windStart.y}</b> para <b>{d.PlayerUnit.anchor.x},{d.PlayerUnit.anchor.y}</b> em 1 tick, ignorando o caminho entre os dois pontos." : null;
+            wind.feedbackFn = () => d.PlayerUnit != null ? $"Você foi de <b>{windStart.x},{windStart.y}</b> para <b>{d.PlayerUnit.anchor.x},{d.PlayerUnit.anchor.y}</b> em 1 ação, ignorando o caminho entre os dois pontos." : null;
             L.Add(wind);
 
             // ── Capítulo 7: Magia Física (preparos resolvidos + verificados) ─────
@@ -663,7 +666,7 @@ namespace PangeaSkirmish
                 "Salto move por cima de obstáculos e ameaças, sem provocar ataque de oportunidade. Veja a unidade saltar.",
                 "Salto moveu a unidade.");
             leap.kind = TutorialLessonKind.Demo;
-            leap.demo = () => { if (d.PlayerUnit != null) { leapStart = d.PlayerUnit.anchor; Cast(d, "Leap", null, d.PlayerUnit.anchor + new Vector2Int(0, 3)); } };
+            leap.demo = () => { if (d.PlayerUnit != null) { leapStart = d.PlayerUnit.anchor; Cast(d, "Leap", null, d.PlayerUnit.anchor + new Vector2Int(0, 9)); } };
             leap.gate = () => d.PlayerUnit != null && d.PlayerUnit.anchor != leapStart;
             leap.assertion = () => d.PlayerUnit != null && d.PlayerUnit.anchor != leapStart ? null : "Salto não moveu";
             L.Add(leap);
@@ -972,7 +975,7 @@ namespace PangeaSkirmish
                 h.RestoreForNextLayer(0.30f, 0.50f, 0.25f);          // a descida cura só uma parte
                 h.currentHP = Mathf.Max(h.currentHP, h.stats.MaxHP / 2);
                 if (d.Round.Layer < 2) d.Round.BeginNextLayer(2);
-                f.TeleportTo(h.anchor + new Vector2Int(1, 0));   // colada: ela só revida, e o golpe sai no tick 0
+                f.TeleportTo(h.anchor + new Vector2Int(Body, 0));   // colada: ela só revida, e o golpe sai no tick 0
                 layer2Hp0 = f.currentHP;
                 ClearPlan(d);
             };

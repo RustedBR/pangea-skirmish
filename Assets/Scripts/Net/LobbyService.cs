@@ -130,6 +130,14 @@ namespace PangeaSkirmish
                         MaxPlayers = l.MaxPlayers,
                         RelayCode = l.Data != null && l.Data.TryGetValue(RelayCodeKey, out var d) ? d.Value : null
                     });
+                    var added = result[result.Count - 1];
+                    if (l.Data != null)
+                    {
+                        if (l.Data.TryGetValue(LobbyMatchState.StateKey, out var st)) added.InMatch = st.Value == LobbyMatchState.StateBattle;
+                        if (l.Data.TryGetValue(LobbyMatchState.LayerKey, out var ly)) int.TryParse(ly.Value, out added.Layer);
+                        if (l.Data.TryGetValue(LobbyMatchState.RoundKey, out var rd)) int.TryParse(rd.Value, out added.Round);
+                        if (l.Data.TryGetValue(LobbyMatchState.OpenKey, out var op)) added.OpenSlots = LobbyMatchState.ParseOpen(op.Value);
+                    }
                 }
                 return result;
             }
@@ -218,6 +226,52 @@ namespace PangeaSkirmish
             }
         }
 
+        // -------------------------------------------------------------------------
+        // Estado da partida no lobby (host). Junta várias mudanças numa só chamada: no máximo 1 envio a cada 5 s
+        // (limite do UGS para UpdateLobby é apertado e divide a cota com o heartbeat); manda sempre o ÚLTIMO estado.
+        // -------------------------------------------------------------------------
+        private const double MatchStateMinInterval = 5.0;
+        private static double _matchLastSent = -1;
+        private static bool _matchPending;
+        private static Func<Dictionary<string, string>> _matchSnapshot;
+
+        /// <summary>Host: pede para publicar o estado atual (a função é lida só na hora de enviar).</summary>
+        public static void RequestMatchStatePublish(Func<Dictionary<string, string>> snapshot)
+        {
+            if (string.IsNullOrEmpty(_currentLobbyId) || !_isHost) return;
+            _matchSnapshot = snapshot;
+            _matchPending = true;
+            EnsureRunner();
+            _runner.KickMatchState();
+        }
+
+        private static void EnsureRunner()
+        {
+            if (_runner != null) return;
+            var go = new GameObject("LobbyHeartbeat");
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            _runner = go.AddComponent<HeartbeatRunner>();
+        }
+
+        private static async Task SendMatchStateAsync()
+        {
+            if (!_matchPending || _matchSnapshot == null || string.IsNullOrEmpty(_currentLobbyId) || !_isHost) return;
+            _matchPending = false;
+            _matchLastSent = Time.realtimeSinceStartupAsDouble;
+            try
+            {
+                var data = new Dictionary<string, DataObject>();
+                foreach (var kv in _matchSnapshot())
+                    data[kv.Key] = new DataObject(DataObject.VisibilityOptions.Public, kv.Value);
+                _currentLobby = await Unity.Services.Lobbies.LobbyService.Instance
+                    .UpdateLobbyAsync(_currentLobbyId, new UpdateLobbyOptions { Data = data });
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[LobbyService] Erro ao publicar o estado da partida: {ex.Message}");
+            }
+        }
+
         /// <summary>Máximo de jogadores que o lobby aceita agora (0 = sem lobby, ex.: loopback).</summary>
         public static int CurrentLobbyMaxPlayers => _currentLobby != null ? _currentLobby.MaxPlayers : 0;
 
@@ -231,6 +285,11 @@ namespace PangeaSkirmish
             public int    Players;
             public int    MaxPlayers;
             public string RelayCode; // nulo se o host ainda não colocou (raro)
+            // 2026-12-05: estado da partida publicado pelo host (selo "Em partida" e vagas de quem caiu).
+            public bool   InMatch;
+            public int    Layer;
+            public int    Round;
+            public List<OpenSlotInfo> OpenSlots = new List<OpenSlotInfo>();
         }
 
         // -------------------------------------------------------------------------
@@ -294,6 +353,25 @@ namespace PangeaSkirmish
         private class HeartbeatRunner : MonoBehaviour
         {
             private Coroutine _co;
+            private Coroutine _matchCo;
+
+            public void KickMatchState()
+            {
+                if (_matchCo == null) _matchCo = StartCoroutine(MatchStateLoop());
+            }
+
+            private System.Collections.IEnumerator MatchStateLoop()
+            {
+                while (_matchPending)
+                {
+                    double now = Time.realtimeSinceStartupAsDouble;
+                    if (LobbyMatchState.CanSendNow(_matchLastSent, now, MatchStateMinInterval)) _ = SendMatchStateAsync();
+                    else yield return new WaitForSecondsRealtime(0.5f);
+                    yield return null;
+                }
+                _matchCo = null;
+            }
+
             public void Begin()
             {
                 if (_co != null) StopCoroutine(_co);

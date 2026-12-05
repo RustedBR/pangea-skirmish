@@ -122,6 +122,7 @@ namespace PangeaSkirmish
                 if (u.ownerId == oldOwner)
                 {
                     u.ownerId = newOwner;
+                    LockstepBattleSync.Instance?.HostDropperReturned(oldOwner);   // IA para no próximo round
                     MpDiag.Log("Replay", $"Unidade {kv.Key} remapeada: owner {oldOwner} -> {newOwner}");
                 }
             }
@@ -229,6 +230,13 @@ namespace PangeaSkirmish
         // ---- Host: playerKey → clientId que é dono das unidades dele -------------
         private readonly Dictionary<string, ulong> _ownerByKey = new Dictionary<string, ulong>();
 
+        /// <summary>Host: chave (PlayerId) do jogador que usa este clientId, ou null.</summary>
+        public string KeyOf(ulong clientId)
+        {
+            foreach (var kv in _ownerByKey) if (kv.Value == clientId) return kv.Key;
+            return null;
+        }
+
         [ServerRpc(RequireOwnership = false)]
         private void RequestSyncServerRpc(string playerKey, ServerRpcParams rpc = default)
         {
@@ -246,20 +254,31 @@ namespace PangeaSkirmish
             var nm = NetworkManager.Singleton;
             if (!string.IsNullOrEmpty(playerKey))
             {
+                // 2026-12-05: numa queda silenciosa o host só nota o id antigo cair depois de ~60s; o jogador volta em
+                // segundos com id novo. A chave (PlayerId do Auth) identifica o mesmo jogador, então cede na hora e
+                // solta o id antigo (libera a vaga do Relay) em vez de esperar o timeout.
                 if (_ownerByKey.TryGetValue(playerKey, out var oldId) && oldId != clientId
-                    && (nm == null || !nm.ConnectedClients.ContainsKey(oldId)))
+                    && oldId != NetworkManager.ServerClientId)
                 {
                     int team = -1;
                     foreach (var u in _allUnits) if (u != null && u.ownerId == oldId) { team = u.teamId; break; }
                     RemapOwner(oldId, clientId);
                     RoomManager.Instance?.TakeOverSlot(oldId, clientId, team);
                     MpDiag.Log("Replay", $"Jogador {playerKey} voltou: unidades de {oldId} passam para {clientId}.");
+                    if (nm != null && nm.ConnectedClients.ContainsKey(oldId)) nm.DisconnectClient(oldId);
                 }
                 _ownerByKey[playerKey] = clientId;
             }
 
             bool inBattle = RoomManager.Instance != null && RoomManager.Instance.CurrentPhase == RoomPhase.Battle
                             && LockstepBattleSync.Instance != null;
+            // 2026-12-05: entrou com a partida rodando e não é dono de nenhuma unidade (nem voltou de uma queda): assiste.
+            if (inBattle && clientId != NetworkManager.ServerClientId)
+            {
+                bool owns = false;
+                foreach (var u in _allUnits) if (u != null && u.ownerId == clientId) { owns = true; break; }
+                if (!owns) RoomManager.Instance.MarkSpectator(clientId);
+            }
             var target = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } } };
             int sent = 0;
             foreach (var u in _allUnits)

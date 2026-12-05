@@ -321,10 +321,10 @@ namespace PangeaSkirmish
             {
                 case 0: return $"<b>STR — Força</b>\nDano por tile das armas corpo a corpo: +{F.dmgPerSTR:0.#} por ponto, somado ao dano da arma.\nStamina máxima: +{T.staminaPerBodyPoint:0.##} por ponto.\nA <b>Fúria</b> multiplica o dano por tile da arma; a STR não aumenta o multiplicador.";
                 case 1: return $"<b>VIT — Vitalidade</b>\nVida: +{F.hpPerVIT:0.#} por ponto.\nDefesa: −1 de dano físico a cada {1f / Mathf.Max(0.01f, F.armorPerVIT):0.#} pontos, uma vez por golpe.\nBloquear: +{T.blockFlatPerVIT:0.##} por ponto (+ dureza da arma/escudo). Stamina máxima: +{T.staminaPerBodyPoint:0.##} por ponto.\nPeso sem penalidade: 2 + VIT/2.";
-                case 2: return $"<b>DEX — Destreza</b>\nMagias, Concentrar e Respirar mais rápidos: −1 tick a cada {T.dexPointsPerTick} pontos (o ataque não muda: 1 mão = 1 tick, 2 mãos = 2, Arco Longo 3).\nAcerto +{F.hitPerDEX * 100:0.#}% e crítico +{F.critPerDEX * 100:0.#}% por ponto.\nDano por tile das armas à distância (arcos, cajados): +{F.dmgPerDEXRanged:0.#} por ponto, somado ao dano da arma.\nMirar: +{T.aimDexMultiplier:0.#} de dano por ponto. Iniciativa: +{F.iniPerDEX:0.#} por ponto.\nStamina máxima: +{T.staminaPerBodyPoint:0.##} por ponto.";
-                case 3: return $"<b>AGI — Agilidade</b>\nTiles por andada (até {T.maxTilesPerMove}).\nEsquiva contra arma +{F.dodgePerAGI * 100:0.#}% por ponto; ela tira {T.dodgeFracPerAGI * 100:0}% dos tiles do golpe por ponto (até {T.dodgeFracCap * 100:0}%; golpe de 1 tile: chance de errar).\nEsquivar (reação) anda 1 + 1 tile a cada {T.dodgeAgiPerMoveTile:0} pontos para fora do golpe.\nCom mais AGI que todo inimigo que ataca ou conjura no mesmo tick, sua andada sai antes.\nAcima de {T.agiRegenFrom}, a Stamina volta 1 tick mais cedo a cada {T.agiRegenStep} pontos.";
+                case 2: return $"<b>DEX — Destreza</b>\nMagias, Concentrar e Respirar mais rápidos: −1 ação a cada {T.dexPointsPerTick} pontos (o ataque não muda: 1 mão = 1 ação, 2 mãos = 2, Arco Longo 3).\nAcerto +{F.hitPerDEX * 100:0.#}% e crítico +{F.critPerDEX * 100:0.#}% por ponto.\nDano por tile das armas à distância (arcos, cajados): +{F.dmgPerDEXRanged:0.#} por ponto, somado ao dano da arma.\nMirar: +{T.aimDexMultiplier:0.#} de dano por ponto. Iniciativa: +{F.iniPerDEX:0.#} por ponto.\nStamina máxima: +{T.staminaPerBodyPoint:0.##} por ponto.";
+                case 3: return $"<b>AGI — Agilidade</b>\nTiles por andada (até {T.maxTilesPerMove}).\nEsquiva contra arma +{F.dodgePerAGI * 100:0.#}% por ponto; ela tira {T.dodgeFracPerAGI * 100:0}% dos tiles do golpe por ponto (até {T.dodgeFracCap * 100:0}%; golpe de 1 tile: chance de errar).\nEsquivar (reação) anda 1 + 1 tile a cada {T.dodgeAgiPerMoveTile:0} pontos para fora do golpe.\nCom mais AGI que todo inimigo que ataca ou conjura no mesma ação, sua andada sai antes.\nAcima de {T.agiRegenFrom}, a Stamina volta 1 ação mais cedo a cada {T.agiRegenStep} pontos.";
                 case 4: return $"<b>INT — Inteligência</b>\nDano/cura das magias Elementais: +{T.spellPotPerINT * T.spellValueMult:0.##} por ponto × fator da magia (Brasa ×1) × conduíte da arma.\nAlcance das magias Elementais: +{T.spellRangePerINT:0.#} célula por ponto.";
-                default: return $"<b>WIS — Sabedoria</b>\nMana máxima: +{F.manaPerWIS:0.#} por ponto.\nMana volta 1 a cada {T.manaRegenTicks} ticks; −1 tick a cada {T.wisRegenStep} pontos (mínimo 1 tick).\nDefesa contra magia: −{F.magicResistPerWIS} de dano mágico por ponto.";
+                default: return $"<b>WIS — Sabedoria</b>\nMana máxima: +{F.manaPerWIS:0.#} por ponto.\nMana volta 1 a cada {T.manaRegenTicks} ações; −1 ação a cada {T.wisRegenStep} pontos (mínimo 1 ação).\nDefesa contra magia: −{F.magicResistPerWIS} de dano mágico por ponto.";
             }
         }
 
@@ -351,7 +351,7 @@ namespace PangeaSkirmish
             return $"<b>{w.displayName}</b> — {style}\n" +
                    $"Forma: <b>{AttackShape.Describe(w)}</b> — pega {st.ShapeTiles} tiles de um alvo quando centralizada nele\n" +
                    $"Golpe cheio: {st.WeaponDamage} da arma {scale} = <b>{st.PhysicalDamage}</b>, repartido pelos {st.ShapeCells} tiles da forma (cada unidade tocada recebe a sua parte)\n" +
-                   $"Cadência: {ticks} tick{(ticks == 1 ? "" : "s")} ({(Equipment.IsTwoHanded(w) ? "duas mãos" : "uma mão")}) → {st.PhysicalDamage / (float)ticks:0.#} de dano por tick\n" +
+                   $"Cadência: {ticks} {(ticks == 1 ? "ação" : "ações")} ({(Equipment.IsTwoHanded(w) ? "duas mãos" : "uma mão")}) → {st.PhysicalDamage / (float)ticks:0.#} de dano por ação\n" +
                    $"Alcance: {st.AttackRange} célula{(st.AttackRange == 1 ? "" : "s")} (uma unidade normal ocupa {AttributeStats.DefaultFootprint}×{AttributeStats.DefaultFootprint}).  Bloqueio: +{w.blockHardness}.{magic}";
         }
 
@@ -363,7 +363,7 @@ namespace PangeaSkirmish
             if (_weaponInfoLbl != null && w != null)
             {
                 int tk = TickRules.AttackTicks(w, st.AttackTicks);
-                _weaponInfoLbl.text = $"{AttackShape.Describe(w)} · {st.DamagePerTile:0.#} por tile ({st.PhysicalDamage} centralizado) a cada {tk} tick{(tk == 1 ? "" : "s")} · alcance {st.AttackRange} · {(st.dexScalesDamage ? "DEX" : "STR")}" +
+                _weaponInfoLbl.text = $"{AttackShape.Describe(w)} · {st.DamagePerTile:0.#} por tile ({st.PhysicalDamage} centralizado) a cada {tk} {(tk == 1 ? "ação" : "ações")} · alcance {st.AttackRange} · {(st.dexScalesDamage ? "DEX" : "STR")}" +
                                       (w.spellPowerMult != 1f ? $" · magia ×{w.spellPowerMult:0.##}" : "");
             }
             if (_derivedLbl == null) return;

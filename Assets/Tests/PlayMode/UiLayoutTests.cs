@@ -179,7 +179,7 @@ public class UiLayoutTests
         Assert.IsTrue(plate.ClassListContains("up-plate--open"), "selecionada: placa aberta");
         Assert.Greater(plate.worldBound.width, compactW + 20f, "aberta é mais larga");
         Assert.AreEqual(DisplayStyle.Flex, plate.Q(className: "up-hptext").resolvedStyle.display, "aberta: números na vida");
-        Assert.AreEqual("Atacar · tick 1/2", plate.Q<Label>(className: "up-acttext").text, "aberta: nome da ação e tick");
+        Assert.AreEqual("Atacar · ação 1/2", plate.Q<Label>(className: "up-acttext").text, "aberta: nome da ação e tick");
         Assert.AreEqual("Esquiva perfeita", chips[1].Q<Label>(className: "up-chipname").text);
         Assert.AreEqual("×2 · 8t", chips[1].Q<Label>(className: "up-chipval").text);
         var wb = plate.worldBound; var pb = root.worldBound;
@@ -257,6 +257,29 @@ public class UiLayoutTests
             StringAssert.Contains("<sprite", b.text, $"{n}: o \"−\" vira o ícone (a fonte do WebGL não tem o glifo)");
         }
         Object.Destroy(room.gameObject);
+        yield return null;
+    }
+
+    /// <summary>2026-12-05: "Voltar à partida" só aparece com sessão guardada de cliente e dentro de 5 minutos.</summary>
+    [UnityTest]
+    public IEnumerator MainMenu_ResumeButton_ShowsOnlyWithRecentClientSession()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        RuntimeMultiplayerSession.ClearPendingSession();
+        var menu = PangeaScreen.Spawn<MainMenuScreen>("MainMenu");
+        for (int i = 0; i < 6; i++) yield return null;
+        var root = menu.GetComponent<UIDocument>().rootVisualElement;
+        var box = root.Q<VisualElement>("resume-box");
+        Assert.IsNotNull(box, "o botão existe no menu");
+        Assert.IsFalse(box.ClassListContains("main-menu__resume-box--on"), "sem sessão guardada ele fica escondido");
+        RuntimeMultiplayerSession.SavePendingSession("ABC123", "lobby-id", wasHost: false);
+        yield return new WaitForSeconds(0.8f);
+        Assert.IsTrue(box.ClassListContains("main-menu__resume-box--on"), "com sessão recente de cliente ele aparece");
+        RuntimeMultiplayerSession.SavePendingSession("ABC123", "lobby-id", wasHost: true);
+        yield return new WaitForSeconds(0.8f);
+        Assert.IsFalse(box.ClassListContains("main-menu__resume-box--on"), "host não retoma");
+        RuntimeMultiplayerSession.ClearPendingSession();
+        Object.Destroy(menu.gameObject);
         yield return null;
     }
 

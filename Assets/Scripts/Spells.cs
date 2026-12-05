@@ -55,7 +55,7 @@ namespace PangeaSkirmish
         public Attr scalesWith = Attr.INT;
         [Tooltip("Custo total. Elemental: tudo em Mana; Física: metade em Stamina, o resto em Mana.")]
         public int cost = 2;
-        [Tooltip("Ticks base; a DEX tira 1 tick a cada dexPointsPerTick pontos (mínimo 1).")]
+        [Tooltip("Ações base; a DEX tira 1 ação a cada dexPointsPerTick pontos (mínimo 1).")]
         public int ticksBase = 2;
         [Tooltip("Alcance em tiles a partir do conjurador. 0 = só em si. −1 = sem alvo (ex.: Visão arcana).")]
         public int range = 4;
@@ -67,11 +67,11 @@ namespace PangeaSkirmish
         [Tooltip("Dano/cura = (baseAmount × spellBaseMult + INT × spellPotPerINT × potFactor) × conduíte × spellValueMult. Drenagem = baseAmount + INT × potFactor.")]
         public float baseAmount = 0f;
         public float potFactor = 0f;
-        [Tooltip("Ticks que a zona/status/buff dura.")]
+        [Tooltip("Ações que a zona/status/buff dura.")]
         /// <summary>Duração em ROUNDS (2026-11-14; antes era em ticks). O efeito dura até o fim do round
         /// em que vence; dano contínuo segue por tick. Em ticks: SpellResolver.DurationTicks.</summary>
         public int durationRounds = 0;
-        [Tooltip("Dano por tick da zona ou do status aplicado (Queimando, lava).")]
+        [Tooltip("Dano por ação da zona ou do status aplicado (Queimando, lava).")]
         public int tickDamage = 0;
         [Tooltip("Tiles empurrados (Push).")]
         public int pushTiles = 0;
@@ -151,7 +151,7 @@ namespace PangeaSkirmish
             P("Fury",      "Fúria",         Attr.STR, 1, 1, SpellEffect.PrepFury, mult: 1f, with: SpellElement.Fire,
               desc: "O próximo ataque causa +(STR+VIT) × Potência de dano, somado ao golpe. Potência 1 (sem incremento), 2 (incremento 1) ou 3 (incremento 2 ou mais)."),
             P("Leap",      "Salto",         Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1f, range: -1,
-              desc: "Salta até {reach} células por cima de obstáculos e ameaças. Ao pousar, quem estiver encostado leva dano de STR+AGI e é empurrado 1 célula. O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
+              desc: "Salta até {reach} células por cima de obstáculos e ameaças. Ao pousar, quem estiver encostado é empurrado 1 célula (sem dano; o dano de pouso vem do incremento Impacto). O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
             P("StoneSkin", "Pele de pedra", Attr.VIT, 1, 1, SpellEffect.PrepStoneSkin, mult: 1f, with: SpellElement.Earth,
               desc: "Barreira de STR+VIT contra dano físico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
             P("Curve",     "Teleguiado",    Attr.AGI, 1, 1, SpellEffect.PrepCurve, with: SpellElement.Air,
@@ -160,11 +160,11 @@ namespace PangeaSkirmish
             P("MagicShield", "Escudo mágico", Attr.WIS, 1, 1, SpellEffect.PrepMagicShield, mult: 1f, with: SpellElement.Magic,
               desc: "Barreira de VIT+WIS contra dano mágico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
             P("Flow",      "Esquiva perfeita", Attr.AGI, 1, 1, SpellEffect.PrepFlow, with: SpellElement.Water,
-              desc: "Esquiva automática nos próximos 2 ataques que te acertarem, com a esquiva normal de distância. Dura 2 rounds. O corpo anda entre os ticks."),
+              desc: "Esquiva automática nos próximos 2 ataques de arma que te acertarem (magias não), sempre esquivando ao menos 1 tile. Dura 2 rounds. O corpo anda entre as ações."),
 
             // ---- Elemental puras (GDD-019 §3.1): Mana. 2026-11-29: valor = 1 + INT × 1 (potFactor 1) ----
             E("Ember",      "Brasa",          Fire, 1, 1, 1, 0, SpellEffect.Damage, 1, 1f, dur: 1, tickDmg: 1, status: "Burning",
-              desc: "~{amount} de dano de Fogo e Queimando: {tick} de dano por tick por {dur}."),
+              desc: "~{amount} de dano de Fogo e Queimando: {tick} de dano por ação por {dur}."),
             E("WaterJet",   "Jato d'água",    Water, 1, 1, 1, 0, SpellEffect.Damage, 1, 1f, dur: 1, status: "Soaked",
               desc: "~{amount} de dano de Água e Encharcado: −1 tile de andada por {dur}. Apaga Queimando."),
             E("StoneShard", "Lasca de pedra", Earth, 1, 1, 1, 0, SpellEffect.CancelMove, 1, 1f,
@@ -172,7 +172,7 @@ namespace PangeaSkirmish
             E("Gust",       "Rajada",         Air, 1, 1, 1, 0, SpellEffect.Push, 1, 1f, push: 1,
               desc: "~{amount} de dano de Ar e empurra {push} tile para longe (+1 com INT 8 ou mais)."),
             E("ArcaneSight","Visão arcana",   Magic, 1, 1, -1, 0, SpellEffect.Foresight, dur: 1,
-              desc: "Por {dur}, vê a fila inimiga 2 ticks além do normal."),
+              desc: "Por {dur}, vê a fila inimiga 2 ações além do normal."),
 
             // ---- Elemental pares (GDD-019 §3.2): Mana ----
             E("Explosion",  "Explosão",            new[]{ SpellElement.Fire,  SpellElement.Air }, 1, 2, 1, 1, SpellEffect.Damage, 1, 1f, push: 1,
@@ -182,7 +182,7 @@ namespace PangeaSkirmish
             E("Steam",      "Vapor",               new[]{ SpellElement.Fire,  SpellElement.Water }, 1, 2, 1, 1, SpellEffect.ZoneSteam, dur: 1,
               desc: "Área {area} de vapor por {dur}: quem estiver dentro tem −10% de acerto e não pode ser alvo de Olho certeiro."),
             E("Magma",      "Magma",               new[]{ SpellElement.Fire,  SpellElement.Earth }, 1, 2, 1, 1, SpellEffect.ZoneLava, dur: 1, tickDmg: 1,
-              desc: "Área {area} de lava por {dur}: {tick} de dano por tick em quem pisar nela. Não fere o conjurador."),
+              desc: "Área {area} de lava por {dur}: {tick} de dano por ação em quem pisar nela. Não fere o conjurador."),
             E("Mud",        "Lama",                new[]{ SpellElement.Water, SpellElement.Air }, 1, 2, 1, 1, SpellEffect.ZoneMud, dur: 1,
               desc: "Área {area} de lama por {dur}: dentro dela a andada cai para 1 tile."),
             E("Sandstorm",  "Tempestade de areia", new[]{ SpellElement.Earth, SpellElement.Air }, 1, 4, 3, 4, SpellEffect.ZoneSandstorm, dur: 1,   // 2026-12-04: área 4, alcance +2
@@ -194,7 +194,7 @@ namespace PangeaSkirmish
             // 2026-11-29: a Muralha ergue TERRENO de verdade, permanente: blocos 2×2 planejados (1 a cada 2 INT),
             // altura 2–3 conforme o INT. Altura 3 não se sobe (degrau ≤ 2); 2 ainda dá para subir.
             E("Rampart",    "Muralha",             new[]{ SpellElement.Earth, SpellElement.Magic }, 1, 3, 3, 0, SpellEffect.Barrier, 1, 1f,   // 2026-12-04: alcance +2
-              desc: "Ergue {pieces} bloco(s) 2×2 de Terra com altura {wallh}, que ficam no mapa. Altura 3 ou mais bloqueia passagem (o degrau máximo é 2)."),
+              desc: "Ergue uma linha de até {pieces} blocos 3×3 de Terra com altura {wallh}: clique no começo e no fim da parede. Ninguém passa por cima nem tiros e magias atravessam; cada bloco tem {wallhp} HP e desmorona com tiros, magias de área e golpes em tile. Quem estiver em cima é empurrado e leva {wallcrush} de dano de pedra. Potência: +2 blocos, +1 de altura e +50% de vida e esmagamento por nível."),
             E("WindStep",   "Passo do vento",      new[]{ SpellElement.Air,   SpellElement.Magic }, 1, 2, 1, 0, SpellEffect.Teleport,
               desc: "Teleporta você para um tile livre a até {reach} células. Não provoca oportunidade ao chegar."),
         };
@@ -365,14 +365,14 @@ namespace PangeaSkirmish
         /// <summary>Descrição curta, por nível (cabe numa linha).</summary>
         public static string Desc(SpellDef s, SpellBoost b) => b switch
         {
-            SpellBoost.Power  => s != null && s.IsPhysical ? "+30% no efeito por nível, +1 tick" : "+50% dano/cura por nível, +1 tick",
+            SpellBoost.Power  => s != null && s.IsPhysical ? "+30% no efeito por nível, +1 ação" : "+50% dano/cura por nível, +1 ação",
             SpellBoost.Effect => "+1 round por nível",
             SpellBoost.Range  => s != null && s.effect == SpellEffect.Leap ? "+1 andada por nível" : $"+{RangeCells} células por nível",
             SpellBoost.Area   => "+1 de raio por nível",
-            SpellBoost.Quick  => "−1 tick de conjuração",
+            SpellBoost.Quick  => "−1 ação de conjuração",
             SpellBoost.Share  => "aliados a 1 célula por nível recebem",
             SpellBoost.Echo   => "+1 ataque coberto por nível",
-            SpellBoost.Impact => "½ STR no pouso por nível, trava passo",
+            SpellBoost.Impact => "dano de pouso (STR+AGI) e trava o passo",
             SpellBoost.Pierce => $"ignora +{Mathf.RoundToInt(PiercePart * 100)}% da defesa por nível",
             SpellBoost.Element => ElementOf(s)?.desc ?? "",
             _ => ""

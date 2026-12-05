@@ -52,7 +52,9 @@ namespace PangeaSkirmish
         // DENTRO da sala (2026-12-05: com 8 escolhidos a sala ainda parava em 4). Então reserva sempre
         // o teto da sala (8 = host + 7); quem limita quantos entram é o lobby (MaxPlayers).
         public const int RoomCap = 8;
-        private static int MaxConnections => RoomCap - 1;
+        // 2026-12-05: folga para espectadores e para conexões antigas de quem caiu (o Relay só solta a vaga depois de um tempo,
+        // e sem folga o retorno falhava com "limit reached"). O limite de jogadores continua sendo política do host/lobby.
+        private static int MaxConnections => RoomCap * 2 - 1;
 
         public async Task ConfigureHostAsync(UnityTransport transport)
         {
@@ -156,6 +158,18 @@ namespace PangeaSkirmish
     // -------------------------------------------------------------------------
     public class NetBootstrap : MonoBehaviour
     {
+        // 2026-12-05: enquanto o cliente está na sala, a sessão guardada é "vista viva" a cada 20 s; assim o botão
+        // "Voltar à partida" sabe há quanto tempo a conexão caiu (a vaga dura 5 minutos).
+        private float _nextSeenTouch;
+        private void Update()
+        {
+            if (Time.unscaledTime < _nextSeenTouch) return;
+            _nextSeenTouch = Time.unscaledTime + 20f;
+            var nm = Unity.Netcode.NetworkManager.Singleton;
+            if (nm != null && nm.IsConnectedClient && !nm.IsServer && RuntimeMultiplayerSession.HasPendingSession)
+                RuntimeMultiplayerSession.TouchPendingSession();
+        }
+
         // Singleton
         private static NetBootstrap _instance;
         public static NetBootstrap Instance => _instance;
@@ -283,6 +297,10 @@ namespace PangeaSkirmish
             // disparou não deve recarregar o menu de novo (isso apagava o aviso da primeira carga).
             if (!RuntimeMultiplayerSession.IsMultiplayer && !RuntimeMultiplayerSession.HasPendingSession) return;
 
+            // Reconectando: cada tentativa que falha (ex.: Relay sem vaga livre) dispara este callback com o id do
+            // host. Não é o host caindo — o ReconnectController decide sozinho quando desistir.
+            if (ReconnectController.IsReconnecting) return;
+
             // 1) Host caiu → não há como reconectar (sem migração de host). Volta ao menu.
             if (clientId == Unity.Netcode.NetworkManager.ServerClientId)
             {
@@ -302,6 +320,7 @@ namespace PangeaSkirmish
                 Debug.LogWarning("[NetBootstrap] Conexão perdida — tentando reconectar à partida.");
                 // Guarda o clientId que o cliente TINHA (NGO dá um novo na reconexão).
                 RuntimeMultiplayerSession.PreviousClientId = _networkManager.LocalClientId;
+                RuntimeMultiplayerSession.TouchPendingSession();   // a contagem de 5 min do "Voltar à partida" começa agora
                 RuntimeMultiplayerSession.IsMultiplayer = false; // evita tratamentos de 'host caiu' duplicado
                 ReconnectController.EnsureExists().NotifyConnectionLost();
                 return;

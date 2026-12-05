@@ -44,7 +44,7 @@ namespace PangeaSkirmish
                 new UnitStatBlock
                 {
                     STR = 1, VIT = 1, DEX = 1, AGI = 1, INT = 1, WIS = 1,
-                    Footprint = 1, AttackRange = 1,
+                    Footprint = AttributeStats.DefaultFootprint, AttackRange = 1,
                 },
                 isPlayerChar: false, weaponId: "", ownerId: 0, definitionId: "");
         }

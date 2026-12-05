@@ -96,13 +96,13 @@ namespace PangeaSkirmish
             // Jogador: atributos equilibrados para mostrar bem cada mecânica.
             var player = CreateUnit("Herói do Tutorial", Team.Player, new Vector2Int(16, 15),
                 tuning.playerTeamColor, grid,
-                new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = 1, AttackRange = 1 },
+                new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = AttributeStats.DefaultFootprint, AttackRange = 1 },
                 isPlayerChar: true, weaponId: "Hatchet", ownerId: 0);
 
             // Fera controlada: fraca, para o jogador praticar sem morrer.
-            var fera = CreateUnit("Fera de Treino", Team.Enemy, new Vector2Int(20, 15),
+            var fera = CreateUnit("Fera de Treino", Team.Enemy, new Vector2Int(31, 15),
                 tuning.enemyTeamColor, grid,
-                new UnitStatBlock { STR = 3, VIT = 8, DEX = 3, AGI = 3, INT = 1, WIS = 1, Footprint = 1, AttackRange = 1 },
+                new UnitStatBlock { STR = 3, VIT = 8, DEX = 3, AGI = 3, INT = 1, WIS = 1, Footprint = AttributeStats.DefaultFootprint, AttackRange = 1 },
                 isPlayerChar: false, weaponId: "", ownerId: BeastAI.OwnerId);
             fera.definitionId = "monster";   // modelo 3D da fera
 
@@ -114,7 +114,7 @@ namespace PangeaSkirmish
             // Aliado de treino (Cap. 4, Interpor): nasce escondido e FORA da lista de unidades; a lição o coloca em cena.
             var ally = CreateUnit("Aliado de Treino", Team.Player, new Vector2Int(2, 2),
                 Color.Lerp(tuning.playerTeamColor, Color.white, 0.35f), grid,
-                new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = 1, AttackRange = 1 },
+                new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = AttributeStats.DefaultFootprint, AttackRange = 1 },
                 isPlayerChar: false, weaponId: "Hatchet", ownerId: 0);
             ally.tutorialSafe = true; ally.tutorialAlly = true;
             ally.gameObject.SetActive(false);

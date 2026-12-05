@@ -31,6 +31,9 @@ namespace PangeaSkirmish
 
         public static void Deactivate() { Active = false; }
 
+        /// <summary>O tutorial rápido terminou: a sala atual passa a ser o Sandbox (round de 30 s, sem derrota).</summary>
+        public static void BeginFromQuickTutorial() { Active = true; }
+
         /// <summary>"Sair da sala": volta ao menu principal.</summary>
         public static void ReturnToMenu()
         {
