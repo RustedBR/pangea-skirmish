@@ -66,7 +66,7 @@
                             <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-dex" />
                             <ui:VisualElement class="cc-attr-text">
                                 <ui:Label text="DEX &lt;size=13&gt;&lt;color=#a9b0cf&gt;Destreza&lt;/color&gt;&lt;/size&gt;" class="cc-attr-label" />
-                                <ui:Label text="Ticks de magia, acerto, crítico" class="cc-attr-short" />
+                                <ui:Label text="Ações de magia, acerto, crítico" class="cc-attr-short" />
                             </ui:VisualElement>
                             <ui:Button name="attr-minus-2" text="" class="cc-step cc-step--minus no-autofit" />
                             <ui:Label name="attr-val-2" text="0" class="cc-step-value" />

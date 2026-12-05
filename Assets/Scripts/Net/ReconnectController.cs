@@ -32,12 +32,17 @@ namespace PangeaSkirmish
         public event Action OnReconnectFailed;   // desistiu
 
         // ---- Configuração ---------------------------------------------------
-        private const int MaxAttempts = 5;
-        private const float DelayBetweenAttempts = 3f;
-        private const float ElementRejoinTimeout = 12f;
+        // 2026-12-05: o Relay segura a vaga de cada tentativa/conexão antiga até expirar ("allocation maximum
+        // connected players limit reached"); mais tentativas e pausa maior dão tempo de as vagas liberarem.
+        private const int MaxAttempts = 8;
+        private const float DelayBetweenAttempts = 6f;
+        private const float ElementRejoinTimeout = 4f;
+        private const float ConnectWaitTimeout = 20f;
         private static readonly string[] Scenes = { "MainMenu", "Lobby", "Room", "Battle" };
 
         private bool _active;
+        /// <summary>true enquanto tenta voltar à partida: falhas de conexão nesse período não significam 'host caiu'.</summary>
+        public static bool IsReconnecting => Instance != null && Instance._active;
         private bool _rejoining;
         private int _attempts;
         private bool _hostGone;   // lobby sumiu: o anfitrião encerrou a partida — não há o que reconectar
@@ -71,6 +76,43 @@ namespace PangeaSkirmish
             StartCoroutine(RetryLoop());
         }
 
+        /// <summary>
+        /// "Voltar à partida" (menu principal): retoma a sessão guardada, mesmo depois de recarregar a página.
+        /// Usa o mesmo laço da reconexão automática (lobby → Relay → espera a conexão → pede a reentrada ao host).
+        /// </summary>
+        public bool StartManualResume()
+        {
+            if (_active) return false;
+            if (!RuntimeMultiplayerSession.CanOfferResume()) return false;
+            _relayCode = RuntimeMultiplayerSession.PendingRelayCode;
+            _lobbyId   = RuntimeMultiplayerSession.PendingLobbyId;
+            _active    = true;
+            _attempts  = 0;
+            _hostGone  = false;
+            OnReconnecting?.Invoke();
+            MpDiag.Log("Reconnect", $"Voltar à partida (manual) — relay={_relayCode}");
+            StartCoroutine(RetryLoop());
+            return true;
+        }
+
+        /// <summary>Cancela a retomada manual em andamento (o jogador desistiu no menu). Mantém a sessão guardada.</summary>
+        public void CancelResume()
+        {
+            if (!_active) return;
+            _active = false;
+            _rejoining = false;
+            StatusText = "";
+            StopAllCoroutines();
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+                NetworkManager.Singleton.Shutdown();
+            MpDiag.Log("Reconnect", "Retomada cancelada pelo jogador.");
+        }
+
+        public bool IsActive => _active;
+
+        /// <summary>Texto curto do que a reconexão está fazendo (menu "Voltar à partida"). Vazio quando parada.</summary>
+        public string StatusText { get; private set; } = "";
+
         private void FailQuietly()
         {
             MpDiag.Log("Reconnect", "Sem sessão pendente para reconectar.");
@@ -84,6 +126,7 @@ namespace PangeaSkirmish
             {
                 _attempts++;
                 MpDiag.Log("Reconnect", $"Tentativa {_attempts}/{MaxAttempts}...");
+                StatusText = $"Reconectando… tentativa {_attempts}/{MaxAttempts}";
                 _rejoining = true;
                 yield return TryRejoin();
                 _rejoining = false;
@@ -98,17 +141,31 @@ namespace PangeaSkirmish
                     yield break;
                 }
 
-                // Se NGO já relançou a cena mas ainda não achamos unidades, pode estar
-                // aplicando o snapshot em paralelo — espera um pouco antes de desistir.
-                if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsClient
-                    && NetworkManager.Singleton.IsConnectedClient)
+                // 2026-12-05: JoinRelayAsync só dispara StartClient(); o WSS do Relay conecta depois. Esperamos a conexão
+                // (até ConnectWaitTimeout) em vez de testar na hora e abrir outro join por cima — cada join extra
+                // prendia uma vaga do Relay ("allocation maximum connected players limit reached").
+                float waited = 0f;
+                while (_active && waited < ConnectWaitTimeout && NetworkManager.Singleton != null
+                       && !NetworkManager.Singleton.IsConnectedClient)
+                {
+                    waited += Time.unscaledDeltaTime;
+                    yield return null;
+                }
+                if (!_active) yield break;
+                if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsConnectedClient)
                 {
                     MpDiag.Log("Reconnect", "NGO reconectado; aguardando elementos da cena...");
                     yield return new WaitForSecondsRealtime(ElementRejoinTimeout);
-                    if (RuntimeMultiplayerSession.IsMultiplayer) { FinishReconnect(); yield break; }
+                    if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsConnectedClient) { FinishReconnect(); yield break; }
                 }
 
-                yield return new WaitForSecondsRealtime(DelayBetweenAttempts);
+                // A vaga do Relay do cliente que caiu pode demorar a liberar: avisa e conta até a próxima tentativa.
+                MpDiag.Log("Reconnect", $"Tentativa {_attempts} não conectou; nova em {DelayBetweenAttempts:0}s (vaga do Relay pode estar ocupada).");
+                for (float w = DelayBetweenAttempts; w > 0f && _active; w -= 1f)
+                {
+                    StatusText = $"Vaga ocupada, tentando de novo em {Mathf.CeilToInt(w)}s (tentativa {_attempts}/{MaxAttempts})";
+                    yield return new WaitForSecondsRealtime(1f);
+                }
             }
 
             FailTerminal("Desistindo da reconexão (tentativas esgotadas).");
@@ -141,8 +198,14 @@ namespace PangeaSkirmish
             var bootstrap = NetBootstrap.EnsureExists();
             try
             {
-                if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
-                    NetworkManager.Singleton.Shutdown();
+                var nm0 = NetworkManager.Singleton;
+                if (nm0 != null && nm0.IsConnectedClient) return;   // já voltou: não derruba a conexão boa
+                if (nm0 != null && nm0.IsListening)
+                {
+                    nm0.Shutdown();
+                    float sd = 0f;
+                    while (nm0 != null && nm0.ShutdownInProgress && sd < 5f) { await Task.Yield(); sd += Time.unscaledDeltaTime; }
+                }
 
                 string playerName = RuntimeMultiplayerSession.PlayerName;
                 await bootstrap.InitUgsAsync(playerName);
@@ -207,7 +270,7 @@ namespace PangeaSkirmish
 
         public void ResetState()
         {
-            _active = false;
+            _active = false; StatusText = "";
             _rejoining = false;
             _attempts = 0;
             _hostGone = false;

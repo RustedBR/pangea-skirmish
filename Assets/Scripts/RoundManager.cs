@@ -28,6 +28,7 @@ namespace PangeaSkirmish
         public float bonusStepTime       = 5f;    // tempo de escolher o passo extra (incr. de movimento)
 
         private GridManager _grid;
+        public GridManager Grid => _grid;
         private PlanningController _planner;
         private BattleHUD _hud;
         private Canvas _canvas;
@@ -102,6 +103,7 @@ namespace PangeaSkirmish
             _grid = grid;
             _spellField.Clear();
             SpellField.Current = _spellField;
+            SpellResolver.WallBlocks.Clear();   // mapa novo: sem muralhas de partida anterior
             BattleFeedback.Cam = cam;
             // Reinício rápido a qualquer momento pelo painel de LOG (F8), só para o anfitrião.
             GameLog.RestartAction = CanRestart ? (System.Action)RequestRestart : null;
@@ -190,7 +192,7 @@ namespace PangeaSkirmish
             // Reações renovam por "round de ticks" (ver AdvanceGlobalTick), não por ponto de decisão.
             if (_round == 1) foreach (var u in _units) if (!u.IsDead) u.ResetReactionsForRound();
             AudioManager.I?.Play(AudioManager.I.sfxRound);
-            _hud.SetPhase($"Tick {_globalTick} — Decisão");
+            _hud.SetPhase($"Ação {_globalTick} — Decisão");
             _hud.SetTimerVisible(false);
             _hud.SetConfirmVisible(false);
             LogTimeline();
@@ -317,6 +319,7 @@ namespace PangeaSkirmish
             _pauseUsed = 0f;
             _waitingLockstep = false;
             _hud.HideWaitingForPlacement();
+            RefreshWaitingNames();
 
             // Todos planejam juntos (2026-11-14): quem tem ação atravessando o round mantém a fila
             // e planeja só os ticks que sobram depois dela.
@@ -349,7 +352,7 @@ namespace PangeaSkirmish
                 float cfgTime = RuntimeMultiplayerSession.CurrentConfig.planningTime;
                 planningTime = cfgTime > 0f ? cfgTime : decisionTime;
 
-                _hud.SetPhase($"Tick {_globalTick} — Decisão");
+                _hud.SetPhase($"Ação {_globalTick} — Decisão");
 
                 // Habilita controle apenas da unidade do jogador local.
                 // Usa o id direto do NGO (RuntimeMultiplayerSession pode ter sido capturado
@@ -385,7 +388,9 @@ namespace PangeaSkirmish
                     // Jogador local morto: auto-submit plano vazio
                     _hud.SetTimerVisible(false);
                     _hud.SetConfirmVisible(false);
-                    _hud.LogAction("<color=#a82c2c>Sua unidade foi eliminada — round automático.</color>");
+                    _hud.LogAction(RuntimeMultiplayerSession.IsSpectator
+                        ? "<color=#6f6a5e>Você está assistindo a partida.</color>"
+                        : "<color=#a82c2c>Sua unidade foi eliminada — round automático.</color>");
                     _timer = planningTime; // ainda aguarda timer para sincronizar
                 }
 
@@ -403,7 +408,7 @@ namespace PangeaSkirmish
                 return;
             }
 
-            _hud.SetPhase($"Tick {_globalTick} — Decisão");
+            _hud.SetPhase($"Ação {_globalTick} — Decisão");
             planningTime = SandboxLauncher.Active ? SandboxLauncher.RoundSeconds : decisionTime;   // Sandbox: 30 s por round
 
             // Jogador morto ou ocupado: pula direto para a simulação de ticks
@@ -540,7 +545,7 @@ namespace PangeaSkirmish
             if (RuntimeMultiplayerSession.IsMultiplayer)
             {
                 _waitingLockstep = true;
-                _hud.SetPhase($"Tick {_globalTick} — Aguardando jogadores...");
+                _hud.SetPhase($"Ação {_globalTick} — Aguardando jogadores...");
                 // 2026-12-05: ainda dá para desfazer a confirmação nesta janela (o host espera
                 // alguns segundos antes de fechar a coleta).
                 _hud.ShowWaitingForPlacement();
@@ -579,7 +584,7 @@ namespace PangeaSkirmish
 
             _waitingLockstep = false;
             _hud.HideWaitingForPlacement();
-            _hud.SetPhase($"Tick {_globalTick} — Decisão");
+            _hud.SetPhase($"Ação {_globalTick} — Decisão");
             _hud.SetTimerVisible(true);
             _hud.SetConfirmVisible(true);
             if (_playerUnit != null && !_playerUnit.IsDead) _planner.Begin(_playerUnit);
@@ -676,10 +681,17 @@ namespace PangeaSkirmish
             var burstMoves = new Dictionary<Unit, int>();
             _waitingAttacks.Clear();
 
-            for (int t = 0; t < segment; t++)
+            // Iniciativa em cascata (2026-12-05): todos rolam antes do round; o 1º age sozinho; o 2º começa quando o 1º termina;
+            // cada seguinte entra quando o anterior cumpriu 2 ações do round.
+            yield return RollRoundInitiative();
+
+            for (int t = 0; ; t++)
             {
+                if (t >= segment && CascadeAllDone(segment)) break;
+                if (t > segment * (_units.Count + 4)) { Debug.LogWarning("[Iniciativa] cascata passou do limite de ticks"); break; }
+                UpdateCascadeRelease(segment);
                 _tickStart = Time.time;
-                _hud.SetPhase($"Tick {_globalTick}");
+                _hud.SetPhase($"Ação {_globalTick}");
 
                 // Avança a ação da frente de cada fila; coleta as que TERMINAM neste tick.
                 var movesThisSlot   = new List<(Unit u, Vector2Int dest, bool incr)>();
@@ -691,7 +703,7 @@ namespace PangeaSkirmish
                 // dela já contam. Sem recurso na hora (ex.: drenado), a magia falha e sai da fila.
                 foreach (var u in _units)
                 {
-                    if (u.IsDead || u.queue.Count == 0) continue;
+                    if (u.IsDead || u.queue.Count == 0 || !CascadeActive(u, segment)) continue;
                     var q = u.queue[0];
                     if (q.Type != ActionType.Spell || q.Elapsed > 0 || q.Paid) continue;
                     var d = q.Spell.Def;
@@ -709,7 +721,7 @@ namespace PangeaSkirmish
                 // não conjuração — não provoca oportunidade.
                 var castStarts = new List<Unit>();
                 foreach (var u in _units)
-                    if (!u.IsDead && u.queue.Count > 0 && u.queue[0].Type == ActionType.Spell && u.queue[0].Elapsed == 0
+                    if (!u.IsDead && u.queue.Count > 0 && CascadeActive(u, segment) && u.queue[0].Type == ActionType.Spell && u.queue[0].Elapsed == 0
                         && (u.queue[0].Spell.Def == null || !u.queue[0].Spell.Def.IsPhysical))
                         castStarts.Add(u);
                 foreach (var cu in castStarts)
@@ -721,16 +733,18 @@ namespace PangeaSkirmish
                         cu.counterInterrupted = false;
                         var q0 = cu.queue[0];
                         string nm = q0.Spell.Def != null ? q0.Spell.Def.displayName : q0.Spell.SpellId;
-                        _hud.LogAction($"<color=#8f5a0c>↷</color> {cu.unitName}: <b>{nm}</b> atrasada 1 tick pelo golpe de oportunidade", cu);
+                        _hud.LogAction($"<color=#8f5a0c>↷</color> {cu.unitName}: <b>{nm}</b> atrasada 1 ação pelo golpe de oportunidade", cu);
                         BattleFeedback.Status(cu, "Atrasado", new Color(1f, 0.70f, 0.35f));
                         cu.DelayOneTick(_globalTick);
                         cu.provokeImmuneTick = _globalTick + 1;
                     }
                 }
                 _tickHeadsAdvanced = true;    // daqui em diante a fila já não inclui este tick
+                var tickers = new List<Unit>();
                 foreach (var u in _units)
                 {
-                    if (u.IsDead || u.queue.Count == 0) continue;
+                    if (u.IsDead || u.queue.Count == 0 || !CascadeActive(u, segment)) continue;
+                    tickers.Add(u);
                     var head = u.queue[0];
                     head.Elapsed++;
                     if (head.Elapsed < head.Duration) continue;
@@ -771,6 +785,7 @@ namespace PangeaSkirmish
                     }
                 }
 
+                foreach (var tu in tickers) _ownTicks[tu] = (_ownTicks.TryGetValue(tu, out var ot) ? ot : 0) + 1;
                 // Cabeçalho do tick no histórico: cada ação fica sob o tick em que realmente acontece.
                 bool anyAction = movesThisSlot.Count > 0 || attacksThisSlot.Count > 0 || spellsThisSlot.Count > 0;
                 if (anyAction) _hud.LogRound(_globalTick);
@@ -929,7 +944,7 @@ namespace PangeaSkirmish
                 foreach (var u in new List<Unit>(burstMoves.Keys))
                 {
                     bool willMoveNext = u.queue.Count > 0 && u.queue[0].Type == ActionType.Move;
-                    if (willMoveNext && t < segment - 1) continue;
+                    if (willMoveNext && (t < segment - 1 || _cascadeRound)) continue;
                     int tiles = burstMoves[u];                    burstMoves.Remove(u);
                 }
 
@@ -951,7 +966,7 @@ namespace PangeaSkirmish
                 // com PlayPendingDodges. Sem este passo, a regra ficava no novo lugar e o corpo parado (desalinhado).
                 yield return PlayPendingDodges();
                 yield return AdvanceGlobalTick();
-                foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);
+                if (t < segment) foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);   // zonas/DoT contam só ticksPerRound por round, como antes
 
                 // Interrupção (GDD-019 §9.3; 2026-11-30): corta SÓ a ação atingida. O que faltava dela vira tempo
                 // perdido e o resto da fila segue no lugar. A Mana da magia já foi gasta.
@@ -978,7 +993,7 @@ namespace PangeaSkirmish
                         // a fila anda 1 tick para trás e tudo acontece depois.
                         if (!u.IsDead && u.queue.Count > 0)
                         {
-                            _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou a fila 1 tick", u);
+                            _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou a fila 1 ação", u);
                             BattleFeedback.Status(u, "Atrasado", new Color(1f, 0.70f, 0.35f));
                             u.DelayOneTick(_globalTick);
                             interrupted = true;
@@ -1023,6 +1038,15 @@ namespace PangeaSkirmish
                 bool onlyWalked = attacksThisSlot.Count == 0 && spellsThisSlot.Count == 0 && _provokedThisTick.Count == 0;
                 if (anyAction && !onlyWalked)
                     yield return new WaitForSeconds(slotPause);
+            }
+
+            // Cascata acabou: efeitos de fim de round uma vez só e o relógio volta a alinhar com ticksPerRound.
+            _cascadeRound = false;
+            foreach (var cu2 in _units) { cu2.initiativeRoll = -1; cu2.initiativeRank = -1; cu2.initiativeWaiting = false; cu2.initiativeRevealed = false; }
+            {
+                int perR = Mathf.Max(1, T.ticksPerRound);
+                _globalTick = ((_globalTick + perR - 1) / perR) * perR; CurrentGlobalTick = _globalTick;
+                yield return RoundEndEffects();
             }
 
             // Fim do round: ataque à espera que nunca alcançou o alvo é perdido (a Stamina extra volta).
@@ -1316,7 +1340,7 @@ namespace PangeaSkirmish
         }
 
         private static string WeaponLine(WeaponDef x)
-            => $"Dano {x.damage} · alcance {x.range} · {x.attackTicks} tick{(x.attackTicks == 1 ? "" : "s")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
+            => $"Dano {x.damage} · alcance {x.range} · {x.attackTicks} {(x.attackTicks == 1 ? "ação" : "ações")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
 
         private static string WeaponDetails(WeaponDef w, WeaponDef cur)
         {
@@ -1606,7 +1630,7 @@ namespace PangeaSkirmish
                 string tgt = q.Attack.TargetUnit != null ? $" em {q.Attack.TargetUnit.unitName}" : "";
                 var opts = new List<(string, System.Action)>();
                 bool canP = mine.CanIncrementNext(0), canA = mine.CanIncrementNext(1);
-                string Cost(int st, bool tick) => $"<size=12><color=#6b4a1e>{st} Stamina{(tick ? " · +1 tick" : "")}</color></size>";
+                string Cost(int st, bool tick) => $"<size=12><color=#6b4a1e>{st} Stamina{(tick ? " · +1 ação" : "")}</color></size>";
                 if (canP) opts.Add(($"<b>Golpe poderoso</b>   ~{now} → <b>~{Dmg(true, q.IsAimed)}</b> de dano\n{Cost(Unit.IncrementCost(0), true)}", () => Submit(0)));
                 if (canA) opts.Add(($"<b>Mirar</b>   ~{now} → <b>~{Dmg(q.IsBonus, true)}</b> de dano (+{aimBonus} da DEX)\n{Cost(Unit.IncrementCost(1), false)}", () => Submit(1)));
                 if (canP && canA && mine.currentStamina >= Unit.IncrementCost(0) + Unit.IncrementCost(1))
@@ -1638,14 +1662,126 @@ namespace PangeaSkirmish
             LogTimeline();
         }
 
+        // ---------------- Iniciativa em cascata (2026-12-05) ----------------
+        /// <summary>Só para testes: fixa a rolagem de iniciativa de cada unidade (maior age primeiro).</summary>
+        public static System.Func<Unit, int> InitiativeOverride;
+        private bool _cascadeRound;
+        private List<Unit> _initOrder = new List<Unit>();
+        private readonly Dictionary<Unit, int> _ownTicks = new Dictionary<Unit, int>();
+        private readonly HashSet<Unit> _released = new HashSet<Unit>();
+
+        private IEnumerator RollRoundInitiative()
+        {
+            _cascadeRound = true; _ownTicks.Clear(); _released.Clear(); _initOrder.Clear();
+            var live = _units.FindAll(u => u != null && !u.IsDead);
+            live.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));   // mesma ordem de rolagem em toda máquina
+            var totals = new Dictionary<Unit, int>();
+            foreach (var u in live) { int r = RollInitiative(u, quiet: true).total; totals[u] = InitiativeOverride != null ? InitiativeOverride(u) : r; }
+            live.Sort((a, b) =>
+            {
+                int c = totals[b].CompareTo(totals[a]);
+                return c != 0 ? c : UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b));
+            });
+            _initOrder = live;
+            for (int i = 0; i < live.Count; i++)
+            {
+                live[i].initiativeRoll = totals[live[i]]; live[i].initiativeRank = i; live[i].initiativeWaiting = i > 0;
+            }
+            var sb = new System.Text.StringBuilder("Iniciativa:");
+            for (int i = 0; i < live.Count; i++) sb.Append($" {i + 1}º {live[i].unitName} ({totals[live[i]]})");
+            _hud.LogAction($"<color=#2456a8>◎</color> {sb}", null);
+            if (live.Count > 1) yield return InitiativeReveal(live, totals);
+            else foreach (var u in live) u.initiativeRevealed = true;
+        }
+
+        /// <summary>
+        /// Rolagem de iniciativa na tela (2026-12-05): zoom out mostrando todos com os números girando (3 a 6 s);
+        /// depois um zoom em cada unidade, na ordem, 0,7 s, onde o número para e mostra a posição.
+        /// </summary>
+        private IEnumerator InitiativeReveal(List<Unit> order, Dictionary<Unit, int> totals)
+        {
+            foreach (var u in order) u.initiativeRevealed = false;
+            bool cam = _camCtrl != null && _camCtrl.Mode != CameraMode.Manual;
+            if (cam)
+            {
+                var all = new List<Vector3>();
+                foreach (var u in order) all.Add(u.transform.position);
+                var c = Vector3.zero; foreach (var v in all) c += v; c /= all.Count;
+                _camCtrl.FocusOnArea(c, Mathf.Max(CalcZoomForPositions(all.ToArray(), 4f), Tuning.Get().tickFrameMinSize));
+                _lastFrameSize = -1f;   // o primeiro tick reenquadra de verdade
+            }
+            AudioManager.I?.Play(AudioManager.I.sfxDice);
+            _hud.SetPhase("Rolando iniciativa…");
+            yield return new WaitForSeconds(Mathf.Clamp(1.5f + 0.35f * order.Count, 1.5f, 5f));
+            for (int i = 0; i < order.Count; i++)
+            {
+                var u = order[i];
+                if (cam)
+                {
+                    var pos = u.transform.position;
+                    _camCtrl.FocusOnArea(pos, Mathf.Max(CalcZoomForPositions(new[] { pos }, 3.5f), Tuning.Get().tickFrameMinSize));
+                }
+                u.initiativeRevealed = true; u.initiativeRevealTime = Time.time;
+                _hud.SetPhase($"Iniciativa: {u.unitName} — {i + 1}º ({totals[u]})");
+                var col = i == 0 ? new Color(1f, 0.82f, 0.30f) : i == 1 ? new Color(0.80f, 0.84f, 0.90f) : i == 2 ? new Color(0.80f, 0.55f, 0.32f) : new Color(0.62f, 0.62f, 0.62f);
+                BattleFeedback.Status(u, $"{i + 1}º · {totals[u]}" + (i == 0 ? "  AGE PRIMEIRO" : ""), col);
+                AudioManager.I?.Play(AudioManager.I.sfxDice);
+                yield return new WaitForSeconds(1.3f);
+            }
+        }
+
+        private static bool IsFinished(Unit u, int segment, Dictionary<Unit, int> own) =>
+            u == null || u.IsDead || u.queue.Count == 0 || (own.TryGetValue(u, out var n) && n >= segment);
+
+        /// <summary>Libera o próximo da ordem: o 2º quando o 1º termina; os demais quando o anterior cumpriu 2 ações.</summary>
+        private void UpdateCascadeRelease(int segment)
+        {
+            for (int i = 0; i < _initOrder.Count; i++)
+            {
+                var u = _initOrder[i];
+                if (_released.Contains(u)) continue;
+                bool ok;
+                if (i == 0) ok = true;
+                else
+                {
+                    var pred = _initOrder[i - 1];
+                    if (!_released.Contains(pred)) break;
+                    ok = i == 1 ? IsFinished(pred, segment, _ownTicks)
+                               : (_ownTicks.TryGetValue(pred, out var n) && n >= 2) || IsFinished(pred, segment, _ownTicks);
+                }
+                if (!ok) break;
+                _released.Add(u); u.initiativeWaiting = false;
+            }
+        }
+
+        /// <summary>Esta unidade avança a fila neste tick? (liberada e ainda dentro do seu round)</summary>
+        private bool CascadeActive(Unit u, int segment)
+        {
+            if (!_cascadeRound || !_initOrder.Contains(u)) return true;
+            return _released.Contains(u) && !(_ownTicks.TryGetValue(u, out var n) && n >= segment);
+        }
+
+        private bool CascadeAllDone(int segment)
+        {
+            foreach (var u in _units) if (!IsFinished(u, segment, _ownTicks)) return false;
+            return true;
+        }
+
         /// <summary>Avança o relógio global. A cada ticksPerRound: status, efeitos de tile e reações.</summary>
         private IEnumerator AdvanceGlobalTick()
         {
             _globalTick++;
             CurrentGlobalTick = _globalTick;
             VisualAudit.Snapshot($"tick {_globalTick}", _units, _grid);   // onde estão o modelo 3D, o chão, as flechas e as magias
+            if (_cascadeRound) yield break;   // na cascata o fim de round roda uma vez, depois do último tick
             int per = Mathf.Max(1, Tuning.Get().ticksPerRound);
             if (_globalTick % per != 0) yield break;
+            yield return RoundEndEffects();
+        }
+
+        /// <summary>Fim de round: Stamina/Mana, status, reações e efeitos de tile.</summary>
+        private IEnumerator RoundEndEffects()
+        {
             foreach (var u in _units)
                 if (!u.IsDead)
                 {
@@ -1725,7 +1861,19 @@ namespace PangeaSkirmish
         /// <summary>Texto de espera do plano: quem falta pelo nome do personagem (2026-12-05). Atualiza quando alguém envia.</summary>
         public void RefreshWaitingNames()
         {
-            if (!_waitingLockstep || _hud == null) return;
+            if (_hud == null) return;
+            if (!_waitingLockstep)
+            {
+                // Planejando: mostra quem ainda não confirmou (só PvP/coop com mais de um jogador).
+                if (_phase == RoundPhase.Planning && RuntimeMultiplayerSession.IsMultiplayer && LockstepBattleSync.Instance != null)
+                {
+                    var falta = LockstepBattleSync.Instance.MissingCharacterNames(true);
+                    _hud.SetPlanProgress(falta.Count > 0 ? "Faltam confirmar: " + string.Join(", ", falta) : "");
+                }
+                else _hud.SetPlanProgress("");
+                return;
+            }
+            _hud.SetPlanProgress("");
             var missing = LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.MissingCharacterNames() : new List<string>();
             _hud.SetWaitingText(missing.Count > 0
                 ? $"Plano enviado.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", missing)}</b></color>"
@@ -1790,7 +1938,7 @@ namespace PangeaSkirmish
         private IEnumerator ResolveMovementSlot(List<(Unit u, Vector2Int dest, bool incr)> moves)
         {
             _phase = RoundPhase.ActionMovement;
-            _hud.SetPhase($"Tick {_globalTick} — Movimento");
+            _hud.SetPhase($"Ação {_globalTick} — Movimento");
 
             var startAnchors = new Dictionary<Unit, Vector2Int>();
             foreach (var (u, _, _) in moves)
@@ -1960,7 +2108,7 @@ namespace PangeaSkirmish
                 int dly = Mathf.Max(1, TickRules.Duration(su, ActionType.Move, w.Incr));
                 su.DelayAction(new QueuedAction { Type = ActionType.Move, Dest = w.Dest, IsBonus = w.Incr, Duration = dly, Elapsed = dly - 1 }, _globalTick);
                 su.provokeImmuneTick = _globalTick + 1;
-                _hud.LogAction($"<color=#8f5a0c>↷</color> {su.unitName}: a andada atrasou 1 tick pelo golpe de oportunidade", su);
+                _hud.LogAction($"<color=#8f5a0c>↷</color> {su.unitName}: a andada atrasou 1 ação pelo golpe de oportunidade", su);
                 BattleFeedback.Status(su, "Atrasado", new Color(1f, 0.70f, 0.35f));
                 w.Stopped = true; stoppedAtBorder.Add(su);
             }
@@ -2027,7 +2175,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Decompõe a rolagem de iniciativa em d20 + AGI + DEX.</summary>
-        private (int d20, int agiPart, int dexPart, int total) RollInitiative(Unit u)
+        private (int d20, int agiPart, int dexPart, int total) RollInitiative(Unit u, bool quiet = false)
         {
             int d20 = BattleRng.Next(1, 21);
             int agiPart = Mathf.RoundToInt(u.stats.AGI * AttributeStats.Formulas.iniPerAGI);
@@ -2035,7 +2183,7 @@ namespace PangeaSkirmish
             int total = d20 + agiPart + dexPart;
             // Desempate determinístico por unitId em MP; em SP unitId = 0 então é neutro
             // (unitId é tiebreaker apenas quando totais são iguais, resolvido na ordenação)
-            AudioManager.I?.Play(AudioManager.I.sfxDice);
+            if (!quiet) AudioManager.I?.Play(AudioManager.I.sfxDice);
             return (d20, agiPart, dexPart, total);
         }
 
@@ -2056,7 +2204,19 @@ namespace PangeaSkirmish
         private IEnumerator ResolveAttackSlot(List<(Unit u, PlannedAttack atk, bool incr, bool aimed)> attacks)
         {
             _phase = RoundPhase.ActionAttack;
-            _hud.SetPhase($"Tick {_globalTick} — Ataque");
+            _hud.SetPhase($"Ação {_globalTick} — Ataque");
+
+            // Alvo fora do alcance (2026-12-05): o golpe sai no campo, no alcance máximo na direção dele (sem bônus de mira livre).
+            for (int ci = 0; ci < attacks.Count; ci++)
+            {
+                var ca = attacks[ci];
+                var conv = AttackResolver.ClampIfOutOfRange(ca.u, ca.atk);
+                if (conv.Clamped)
+                {
+                    attacks[ci] = (ca.u, conv, ca.incr, ca.aimed);
+                    _hud.LogAction($"<color=#2456a8>➤</color> {ca.u.unitName}: {ca.atk.TargetUnit.unitName} fora de alcance — golpe sai no campo, no alcance máximo", ca.u);
+                }
+            }
 
             var rolls  = new Dictionary<Unit, int>();
             var decomp = new Dictionary<Unit, (int d20, int agi, int dex, int total)>();
@@ -2148,7 +2308,7 @@ namespace PangeaSkirmish
                     aimCell = aimUnit != null ? AttackShape.Center(aimUnit.anchor, aimUnit.stats.Footprint)
                                               : AttackShape.Center(u.anchor, u.stats.Footprint);
                 }
-                var inShape = AttackResolver.Preview(u, u.anchor, aimCell, atk.Mode == AttackMode.Tile, _units);
+                var inShape = AttackResolver.Preview(u, u.anchor, aimCell, atk.Mode == AttackMode.Tile && !atk.Clamped, _units);
                 var shapeCells = AttackResolver.CellsFor(u, aimCell);
 
                 // Tiro à distância perto de um inimigo corpo a corpo provoca o golpe de oportunidade.
@@ -2167,7 +2327,7 @@ namespace PangeaSkirmish
                         u.DelayAction(new QueuedAction { Type = ActionType.Attack, Attack = atk, IsBonus = incr, IsAimed = aimed,
                                                          Duration = d, Elapsed = d - 1, Paid = true }, _globalTick);
                         u.provokeImmuneTick = _globalTick + 1;
-                        _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou o tiro 1 tick", u);
+                        _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou o tiro 1 ação", u);
                         BattleFeedback.Status(u, "Tiro atrasado", new Color(1f, 0.70f, 0.35f));
                         continue;
                     }
@@ -2361,21 +2521,28 @@ namespace PangeaSkirmish
             var striker = _pendingCounter; _pendingCounter = null;
             if (striker != null && !striker.IsDead && !provoker.IsDead)
             {
-                // 2026-11-30: o provocador pode Bloquear (esquivar não); o golpe sai com a forma da arma, dano cheio.
-                if (provoker.CanReact(ReactionKind.Block))
+                // 2026-12-05 (Marcus): o provocador também pode Esquivar do contra-ataque (além de Bloquear). A esquiva
+                // anda o corpo para fora da forma do golpe antes do impacto, como num ataque comum.
+                var defs = DefenseOptions(provoker, striker);
+                List<Vector2Int> oppCells0 = null;
+                if (defs.Count > 0)
                 {
+                    oppCells0 = AttackResolver.CellsFor(striker, AttackShape.Center(provoker.anchor, provoker.stats.Footprint));
                     _reactionAttacker = striker;
-                    yield return AskReaction(new List<(Unit, List<ReactionKind>)> { (provoker, new List<ReactionKind> { ReactionKind.Block }) }, striker);
+                    yield return AskReaction(new List<(Unit, List<ReactionKind>)> { (provoker, defs) }, striker);
+                    var appliedDef = _lastApplied; var reactorDef = _lastReactor;
+                    yield return AfterReaction(reactorDef, appliedDef, striker, oppCells0);
                 }
                 // 2026-11-30: o golpe tem animação como um ataque normal — a forma acende, o dano sai no impacto.
                 var Ta = Tuning.Get();
                 var oppAim = AttackShape.Center(provoker.anchor, provoker.stats.Footprint);
-                var oppMarks = ActionFx.HoldMarks(_grid, AttackResolver.CellsFor(striker, oppAim), new Color(0.95f, 0.25f, 0.20f, 0.55f));
+                var oppMarks = ActionFx.HoldMarks(_grid, oppCells0 ?? AttackResolver.CellsFor(striker, oppAim), new Color(0.95f, 0.25f, 0.20f, 0.55f));
                 float swingStart = Time.time;
                 bool swinging = true;
                 StartCoroutine(RunThen(striker.PlayAttackAnim(provoker.transform.position), () => swinging = false));
                 float oppImpact = Mathf.Max(0f, Ta.attackAnimDuration * Ta.attackImpactAt);
                 while (Time.time - swingStart < oppImpact) yield return null;
+                if (oppCells0 != null) yield return PlayDodgesBeforeImpact(oppCells0);
                 yield return SlowBeat(Ta.attackImpactSlowMo);
                 string log = AttackResolver.ResolveOpportunityStrike(striker, provoker, _units);
                 _lastCounterHit = AttackResolver.Last.AnyHit;
@@ -2543,7 +2710,7 @@ namespace PangeaSkirmish
         public static int DodgeMoveTiles(Unit u) =>
             // 2026-11-29: em sub-tiles (×3 — a fórmula era da escala de tile cheio e andava só 1 sub-tile).
             Mathf.Max(1, 1 + Mathf.FloorToInt(u.stats.AGI / Mathf.Max(1f, Tuning.Get().dodgeAgiPerMoveTile))
-                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0) + (u.flowTicks > 0 ? 1 + u.flowDodgeBonus : 0)) * 3;
+                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0) + (u.perfectTicks > 0 ? u.flowDodgeBonus : 0)) * 3;   // Correnteza (Esquiva perfeita ativa)
 
         private ReactionKind _lastApplied;
         private bool _reactionApplied;
@@ -2565,7 +2732,7 @@ namespace PangeaSkirmish
             // Mira livre: no alcance e com algum inimigo dentro da forma.
             if (GridManager.FootprintGap(u.anchor, u.stats.Footprint, atk.TargetTile, 1) > u.EffectiveAttackRange)
                 return false;
-            return AttackResolver.Preview(u, u.anchor, atk.TargetTile, true, _units).Count > 0;
+            return AttackResolver.Preview(u, u.anchor, atk.TargetTile, !atk.Clamped, _units).Count > 0;
         }
 
 
@@ -2626,7 +2793,7 @@ namespace PangeaSkirmish
             int d = Mathf.Max(1, TickRules.Duration(u, ActionType.Move, w.Incr));
             u.DelayAction(new QueuedAction { Type = ActionType.Move, Dest = w.Dest, IsBonus = w.Incr, Duration = d, Elapsed = d - 1 }, _globalTick);
             u.provokeImmuneTick = _globalTick + 1;
-            _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: parou na borda do alcance — o resto da andada vai para o próximo tick", u);
+            _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: parou na borda do alcance — o resto da andada vai para o próxima ação", u);
             BattleFeedback.Status(u, "Atrasado", new Color(1f, 0.70f, 0.35f));
         }
 
@@ -3118,9 +3285,9 @@ namespace PangeaSkirmish
                 int inRound = ((_globalTick % R) + R) % R;
                 int leftInRound = R - inRound - (_tickHeadsAdvanced ? 1 : 0);
                 bool crosses = reactor.QueueTicksRemaining > leftInRound;
-                _hud.LogAction($"<color=#8f5a0c>↷</color> {reactor.unitName}: reagir atrasou a fila 1 tick" +
+                _hud.LogAction($"<color=#8f5a0c>↷</color> {reactor.unitName}: reagir atrasou a fila 1 ação" +
                                (crosses ? " — parte dela vai para o próximo round" : ""), reactor);
-                _hud.SetRowEvent(reactor, crosses ? "↷ atrasou: vai p/ o próximo round" : "↷ atrasou 1 tick");
+                _hud.SetRowEvent(reactor, crosses ? "↷ atrasou: vai p/ o próximo round" : "↷ atrasou 1 ação");
             }
 
             var T = Tuning.Get();
@@ -3152,16 +3319,6 @@ namespace PangeaSkirmish
                     BattleFeedback.Status(reactor, "Interpôs!", new Color(1f, 0.86f, 0.40f));
                     break;
             }
-        }
-
-        /// <summary>Chamado via RPC em MP pelo cliente remoto (aplica a escolha do dono).</summary>
-        public void ApplyReactionRemote(uint reactorId, int kind)
-        {
-            var reactor = UnitRegistry.Get(reactorId);
-            if (reactor == null) return;
-            _pendingReactionChoice = (ReactionKind)kind;
-            _reactionResolved = true;
-            ApplyReaction(reactor, (ReactionKind)kind, _reactionAttacker);
         }
 
         /// <summary>

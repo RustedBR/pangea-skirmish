@@ -16,11 +16,12 @@ public class RoundFlowTests
         UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
         _b = new Battlefield(); yield return _b.Build();
     }
-    [TearDown] public void TearDown() { Battlefield.Clean(); RuntimeMultiplayerSession.IsMultiplayer = false; }
+    [TearDown] public void TearDown() { RoundManager.InitiativeOverride = null; Battlefield.Clean(); RuntimeMultiplayerSession.IsMultiplayer = false; }
 
-    /// <summary>O alvo termina uma andada no mesmo tick em que o golpe (ou magia) termina.</summary>
-    private IEnumerator SameTick(Unit actor, ActionType type, Unit target, string spell, Vector2Int away)
+    /// <summary>Iniciativa em cascata (2026-12-05): quem rola mais age o round inteiro antes. O teste fixa quem é o primeiro.</summary>
+    private IEnumerator SameTick(Unit actor, ActionType type, Unit target, string spell, Vector2Int away, bool actorFirst = true)
     {
+        RoundManager.InitiativeOverride = u => (u == actor) == actorFirst ? 100 : 0;
         int d = type == ActionType.Spell ? TickRules.Duration(actor, ActionType.Spell, false, SpellCatalog.Get(spell)) : TickRules.Duration(actor, type, false);
         int mv = TickRules.Duration(target, ActionType.Move, false);
         int waits = Battlefield.Align(target, d, mv);
@@ -56,9 +57,9 @@ public class RoundFlowTests
         var atk2 = _b.Add("Espada 2", Team.Player, new Vector2Int(20, 6), "IronSword", 0, agi: 3);
         foe.currentHP = 0; foe.gameObject.SetActive(false);
         int hp2 = fast.currentHP;
-        yield return SameTick(atk2, ActionType.Attack, fast, null, fast.anchor + new Vector2Int(0, fast.EffectiveMoveStep));
+        yield return SameTick(atk2, ActionType.Attack, fast, null, fast.anchor + new Vector2Int(0, fast.EffectiveMoveStep), actorFirst: false);
         Assume.That(GridManager.FootprintGap(atk2.anchor, atk2.stats.Footprint, fast.anchor, fast.stats.Footprint) > atk2.EffectiveAttackRange);
-        Assert.AreEqual(hp2, fast.currentHP, "mais ágil que o atacante: sai antes do golpe");
+        Assert.AreEqual(hp2, fast.currentHP, "o mais ágil rolou mais: sai antes do golpe");
     }
 
     [UnityTest]
@@ -325,9 +326,14 @@ public class RoundFlowTests
         int hp = foe.currentHP, x0 = foe.anchor.x;
         var log = new System.Collections.Generic.List<string>();
         var m = typeof(SpellResolver).GetMethod("LeapLanding", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-        m.Invoke(null, new object[] { caster, _b.Units, _b.Grid, null, log });
-        Assert.Less(foe.currentHP, hp, "o vizinho levou dano do pouso");
+        // 2026-12-05: sem o incremento Impacto o Salto só empurra (sem dano).
+        m.Invoke(null, new object[] { caster, _b.Units, _b.Grid, null, log, 0 });
+        Assert.AreEqual(hp, foe.currentHP, "sem Impacto o pouso não dá dano");
         Assert.AreEqual(x0 + 1, foe.anchor.x, "o vizinho foi empurrado 1 célula para longe do pouso");
+        // Com Impacto (nível 1) o pouso dá o dano.
+        foe.anchor = new Vector2Int(x0, 4); foe.SnapToAnchor();
+        m.Invoke(null, new object[] { caster, _b.Units, _b.Grid, null, log, 1 });
+        Assert.Less(foe.currentHP, hp, "com Impacto o vizinho leva dano do pouso");
     }
 
     /// <summary>2026-12-04 (Escudo mágico): a barreira absorve dano mágico antes da vida e some ao quebrar.</summary>

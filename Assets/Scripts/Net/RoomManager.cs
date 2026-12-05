@@ -106,6 +106,29 @@ namespace PangeaSkirmish
     }
 
     // -------------------------------------------------------------------------
+    // Vaga aberta de quem caiu durante a partida (2026-12-05). A chave do jogador NÃO vai para a rede.
+    // -------------------------------------------------------------------------
+    public struct DroppedSlot : INetworkSerializable, IEquatable<DroppedSlot>
+    {
+        public ulong OldClientId;
+        public FixedString64Bytes PlayerName;
+        public FixedString64Bytes CharName;
+        /// <summary>Segundos unix (relógio do host) em que a vaga expira.</summary>
+        public long ExpireAtUnix;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref OldClientId);
+            serializer.SerializeValue(ref PlayerName);
+            serializer.SerializeValue(ref CharName);
+            serializer.SerializeValue(ref ExpireAtUnix);
+        }
+
+        public bool Equals(DroppedSlot o) => OldClientId == o.OldClientId && PlayerName.Equals(o.PlayerName)
+            && CharName.Equals(o.CharName) && ExpireAtUnix == o.ExpireAtUnix;
+    }
+
+    // -------------------------------------------------------------------------
     // RoomManager — NetworkBehaviour
     // -------------------------------------------------------------------------
     public class RoomManager : NetworkBehaviour
@@ -116,6 +139,9 @@ namespace PangeaSkirmish
         // ---- Dados de rede --------------------------------------------------
         // NetworkList DEVE ser inicializado no campo ou no Awake (nunca OnNetworkSpawn)
         private NetworkList<PlayerSlot> _slots;
+        private NetworkList<DroppedSlot> _dropped;   // vagas abertas de quem caiu (para a UI e o selo da sala)
+        private readonly HashSet<ulong> _spectators = new HashSet<ulong>();   // host: quem só assiste
+        private readonly Dictionary<string, long> _expireByKey = new Dictionary<string, long>();   // só no host
         private NetworkVariable<RoomPhase> _phase;
         private NetworkVariable<RoomConfigNet> _config;
 
@@ -129,6 +155,11 @@ namespace PangeaSkirmish
         private void Awake()
         {
             _slots = new NetworkList<PlayerSlot>(
+                default,
+                NetworkVariableReadPermission.Everyone,
+                NetworkVariableWritePermission.Server);
+
+            _dropped = new NetworkList<DroppedSlot>(
                 default,
                 NetworkVariableReadPermission.Everyone,
                 NetworkVariableWritePermission.Server);
@@ -162,6 +193,9 @@ namespace PangeaSkirmish
                 NetworkManager.Singleton.OnClientConnectedCallback += ServerOnClientConnected;
                 NetworkManager.Singleton.OnClientDisconnectCallback += ServerOnClientDisconnected;
 
+                _phase.OnValueChanged += (_, __) => PublishLobbyState();
+                _dropped.OnListChanged += _ => PublishLobbyState();
+
                 // Adicionar slot do host
                 AddSlot(NetworkManager.Singleton.LocalClientId, RuntimeMultiplayerSession.PlayerName);
             }
@@ -182,6 +216,9 @@ namespace PangeaSkirmish
 
         // ---- Accessors públicos (leitura) ------------------------------------
         public NetworkList<PlayerSlot> Slots => _slots;
+        public NetworkList<DroppedSlot> Dropped => _dropped;
+        /// <summary>Segundos unix do relógio do host (autoritativo para expirar as vagas).</summary>
+        public static long NowUnix => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         public RoomPhase CurrentPhase => _phase.Value;
         public RoomConfigNet CurrentConfig => _config.Value;
 
@@ -193,12 +230,40 @@ namespace PangeaSkirmish
             Debug.Log($"[MP] Player conectou: clientId={clientId} | jogadores na sala={_slots.Count}");
         }
 
+        public bool IsSpectator(ulong clientId) => _spectators.Contains(clientId);
+
+        /// <summary>
+        /// Host: <paramref name="clientId"/> entrou com a partida rodando e sem personagem (nem era quem caiu): só assiste.
+        /// Perde o slot de jogador (não conta para planos, times nem "posicionados") e recebe o aviso para ficar sem plano.
+        /// </summary>
+        public void MarkSpectator(ulong clientId)
+        {
+            if (!IsServer || clientId == NetworkManager.ServerClientId || !_spectators.Add(clientId)) return;
+            RemoveSlot(clientId);
+            MpDiag.Log("RoomManager", $"Cliente {clientId} entrou como espectador.");
+            LockstepBattleSync.Instance?.NotifySlotsChanged();
+            SpectatorClientRpc(new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } } });
+        }
+
+        [ClientRpc]
+        private void SpectatorClientRpc(ClientRpcParams target = default)
+        {
+            RuntimeMultiplayerSession.IsSpectator = true;
+            OnChatMessage?.Invoke("Sistema", "Você entrou como espectador: a partida já está em andamento.");
+        }
+
+        // Ids antigos já reassumidos (TakeOverSlot): a desconexão que o host provoca neles não abre vaga/votação.
+        private readonly HashSet<ulong> _takenOver = new HashSet<ulong>();
+
         private void ServerOnClientDisconnected(ulong clientId)
         {
+            if (_takenOver.Remove(clientId)) { MpDiag.Log("RoomManager", $"Id antigo {clientId} solto após reassumir."); return; }
+            if (_spectators.Remove(clientId)) { MpDiag.Log("RoomManager", $"Espectador {clientId} saiu."); RemoveSlot(clientId); return; }
             // Obter nome antes de remover o slot
             string playerName = $"Jogador({clientId})";
+            string charName = "";
             for (int i = 0; i < _slots.Count; i++)
-                if (_slots[i].ClientId == clientId) { playerName = _slots[i].PlayerName.ToString(); break; }
+                if (_slots[i].ClientId == clientId) { playerName = _slots[i].PlayerName.ToString(); charName = _slots[i].CharName.ToString(); break; }
 
             RemoveSlot(clientId);
 
@@ -210,34 +275,81 @@ namespace PangeaSkirmish
             // as unidades dele são preservadas e o estado é re-entregue.
             if (_phase.Value == RoomPhase.Battle && LockstepBattleSync.Instance != null)
             {
-                MpDiag.Log("RoomManager", $"Cliente {clientId} saiu — aguardando {ReconnectGraceSeconds}s p/ reconexão antes de eliminar unidades.");
+                MpDiag.Log("RoomManager", $"Cliente {clientId} saiu — aguardando {RejoinPolicy.GraceSeconds}s p/ reconexão antes de eliminar unidades.");
+                OpenDroppedSlot(clientId, playerName, charName);
+                LockstepBattleSync.Instance.HostBeginDropVote(clientId, playerName);   // etapa 5: esperar ou IA assume
                 var co = StartCoroutine(EliminateAfterGrace(clientId));
                 if (_pendingElimination.ContainsKey(clientId)) StopCoroutine(_pendingElimination[clientId]);
                 _pendingElimination[clientId] = co;
             }
         }
 
-        /// <summary>Janela de graça antes de eliminar unidades de um cliente desconectado.</summary>
-        private const float ReconnectGraceSeconds = 90f;
         // Armazena a corrotina pendente de eliminação por clientId (cancela se voltar).
         private readonly Dictionary<ulong, Coroutine> _pendingElimination = new Dictionary<ulong, Coroutine>();
+
+        /// <summary>Host: registra a vaga aberta (visível a todos) com prazo de RejoinPolicy.GraceSeconds no relógio do host.</summary>
+        private void OpenDroppedSlot(ulong oldId, string playerName, string charName)
+        {
+            long exp = NowUnix + RejoinPolicy.GraceSeconds;
+            var key = PlacementSync.Instance != null ? PlacementSync.Instance.KeyOf(oldId) : null;
+            if (!string.IsNullOrEmpty(key)) _expireByKey[key] = exp;
+            CloseDroppedSlot(oldId);
+            _dropped.Add(new DroppedSlot { OldClientId = oldId, PlayerName = playerName, CharName = charName, ExpireAtUnix = exp });
+        }
+
+        private void CloseDroppedSlot(ulong oldId)
+        {
+            for (int i = _dropped.Count - 1; i >= 0; i--)
+                if (_dropped[i].OldClientId == oldId) _dropped.RemoveAt(i);
+        }
+
+        /// <summary>
+        /// Host: publica no Lobby o estado da sala (em partida, camada, round, vagas de quem caiu) para a lista de salas.
+        /// Chamado em mudança de fase, de vagas e a cada round; o LobbyService junta tudo (máx. 1 envio / 5 s).
+        /// </summary>
+        public void PublishLobbyState()
+        {
+            if (!IsServer) return;
+            LobbyService.RequestMatchStatePublish(() =>
+            {
+                bool battle = _phase.Value == RoomPhase.Battle;
+                var open = new List<OpenSlotInfo>();
+                foreach (var d in _dropped) open.Add(new OpenSlotInfo { Name = d.PlayerName.ToString(), ExpireAtUnix = d.ExpireAtUnix });
+                var rm = UnityEngine.Object.FindObjectOfType<RoundManager>();
+                return new Dictionary<string, string>
+                {
+                    [LobbyMatchState.StateKey] = battle ? LobbyMatchState.StateBattle : LobbyMatchState.StateLobby,
+                    [LobbyMatchState.LayerKey] = (battle && rm != null ? rm.Layer : 0).ToString(),
+                    [LobbyMatchState.RoundKey] = (battle && LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.CurrentRound : 0).ToString(),
+                    [LobbyMatchState.OpenKey]  = LobbyMatchState.SerializeOpen(open),
+                };
+            });
+        }
+
+        /// <summary>Host: o jogador que caiu com esta chave ainda tem vaga (dentro do prazo)?</summary>
+        public bool HasOpenSlotFor(string playerKey) => RejoinPolicy.Decide(playerKey, true, _expireByKey, NowUnix) == RejoinDecision.Reassume;
 
         private IEnumerator EliminateAfterGrace(ulong clientId)
         {
             // Podar mapa já-finalizado.
             if (_pendingElimination.ContainsKey(clientId)) _pendingElimination.Remove(clientId);
 
-            float t = ReconnectGraceSeconds;
-            while (t > 0f)
+            // 2026-12-05: prazo em relógio UTC do host (a aba pausada do host não estica a espera) e de 5 minutos.
+            long deadline = NowUnix + RejoinPolicy.GraceSeconds;
+            while (NowUnix < deadline)
             {
-                yield return null;
-                t -= Time.deltaTime;
+                yield return new WaitForSecondsRealtime(0.5f);
                 // Cliente voltou? cancela a eliminação.
                 if (NetworkManager.Singleton != null && NetworkManager.Singleton.ConnectedClients.ContainsKey(clientId))
-                { MpDiag.Log("RoomManager", $"Cliente {clientId} reconectou — eliminação cancelada."); yield break; }
+                { MpDiag.Log("RoomManager", $"Cliente {clientId} reconectou — eliminação cancelada."); CloseDroppedSlot(clientId); yield break; }
             }
+            CloseDroppedSlot(clientId);
             if (LockstepBattleSync.Instance != null)
+            {
+                // Votaram IA assume: as unidades seguem jogando pela IA, sem eliminar.
+                if (LockstepBattleSync.Instance.IsAiOwner(clientId)) yield break;
                 LockstepBattleSync.Instance.EliminateDisconnectedPlayer(clientId);
+            }
         }
 
         /// <summary>Cliente reconectou à partida: pede ao host para reentregar o estado completo
@@ -268,8 +380,10 @@ namespace PangeaSkirmish
         public void TakeOverSlot(ulong oldId, ulong newId, int team)
         {
             if (!IsServer) return;
+            _takenOver.Add(oldId);
             if (_pendingElimination.TryGetValue(oldId, out var co) && co != null) StopCoroutine(co);
             _pendingElimination.Remove(oldId);
+            CloseDroppedSlot(oldId);
             RemoveSlot(oldId);
             for (int i = 0; i < _slots.Count; i++)
             {

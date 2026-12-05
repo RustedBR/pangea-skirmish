@@ -13,13 +13,14 @@ namespace PangeaSkirmish
         private const string KEY_WIDTH   = "settings.resWidth";
         private const string KEY_HEIGHT  = "settings.resHeight";
         private const string KEY_FULL    = "settings.fullscreen";
-        private const string KEY_PLATE   = "settings.plateScale";
+        private const string KEY_PLATE   = "settings.plateScale2";   // 2026-12-05: chave nova = descarta o 100% antigo e usa o padrão menor
 
         /// <summary>Tamanho das placas de vida sobre as unidades (1 = médio). Opções: 0,7 a 1,6.</summary>
+        public const float PlateScaleMin = 0.5f, PlateScaleMax = 1.4f, DefaultPlateScale = 0.8f;
         public static float PlateScale
         {
-            get { return Mathf.Clamp(PlayerPrefs.GetFloat(KEY_PLATE, 1f), 0.7f, 1.6f); }
-            set { PlayerPrefs.SetFloat(KEY_PLATE, Mathf.Clamp(value, 0.7f, 1.6f)); PlayerPrefs.Save(); }
+            get { return Mathf.Clamp(PlayerPrefs.GetFloat(KEY_PLATE, DefaultPlateScale), PlateScaleMin, PlateScaleMax); }
+            set { PlayerPrefs.SetFloat(KEY_PLATE, Mathf.Clamp(value, PlateScaleMin, PlateScaleMax)); PlayerPrefs.Save(); }
         }
 
         // ── Tamanho da interface (2026-11-15): 50% a 150%, salvo separado no celular e no PC ──

@@ -84,6 +84,7 @@ namespace PangeaSkirmish
                 {
                     if (u == null || (u.Grid != null && u.Grid != grid)) continue;
                     u.anchor += off;
+                    u.spawnAnchor += off;   // 2026-12-05: sem isso a descida voltava ao ponto antigo e reexpandia o mapa
                     u.plannedAnchor += off;
                     u.plannedBonusAnchor += off;
                     for (int i = 0; i < u.plannedPath.Count; i++) u.plannedPath[i] += off;

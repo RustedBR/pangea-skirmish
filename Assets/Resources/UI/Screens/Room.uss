@@ -141,6 +141,8 @@
 }
 .room__room-row:hover { background-color: var(--pg-accent, rgb(242, 181, 68)); }
 .room__room-name { color: var(--pg-text, rgb(237, 230, 214)); flex-grow: 1; font-size: 15px; }
+.room__room-badge { color: rgb(240, 181, 69); margin-left: 8px; -unity-font-style: bold; }
+.room__room-open { color: rgb(255, 150, 130); margin-left: 8px; }
 .room__room-slots { color: var(--pg-text-dim, rgb(185, 176, 156)); margin-left: 8px; }
 .room__refresh-btn { margin-top: 4px; align-self: stretch; }
 

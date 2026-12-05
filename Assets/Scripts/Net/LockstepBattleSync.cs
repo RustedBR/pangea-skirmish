@@ -57,6 +57,7 @@ namespace PangeaSkirmish
         /// <summary>Rounds que já foram fechados/liberados. Um round só pode avançar UMA vez.</summary>
         private readonly HashSet<int> _settledRounds = new HashSet<int>();
         private int _currentRound;
+        public int CurrentRound => _currentRound;
         private int _hashesExpected;
 
         // ---- Resync (snapshot) ----
@@ -156,6 +157,7 @@ namespace PangeaSkirmish
         private void SubmitPlanServerRpc(byte[] gz, ServerRpcParams rpc = default)
         {
             ulong sender = rpc.Receive.SenderClientId;
+            if (RoomManager.Instance != null && RoomManager.Instance.IsSpectator(sender)) return;   // espectador não joga
             if (!_collectingPlans)
             {
                 Debug.LogWarning($"[Lockstep] plano de clientId={sender} chegou FORA da janela de coleta — ignorado");
@@ -175,6 +177,13 @@ namespace PangeaSkirmish
                 if (_graceCoroutine != null) { StopCoroutine(_graceCoroutine); _graceCoroutine = null; }
                 _graceCoroutine = StartCoroutine(CloseCollectionAfterGrace());
             }
+        }
+
+        /// <summary>Host: a lista de jogadores mudou (ex.: um espectador perdeu o slot). Se os que sobraram já enviaram, fecha a coleta.</summary>
+        public void NotifySlotsChanged()
+        {
+            if (!IsServer || !_collectingPlans || _receivedPlans.Count == 0 || _graceCoroutine != null) return;
+            if (AllSlotsHaveSubmitted()) _graceCoroutine = StartCoroutine(CloseCollectionAfterGrace());
         }
 
         /// <summary>
@@ -223,7 +232,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Nomes dos personagens dos jogadores (não dos bots/feras) que ainda não enviaram o plano. Exclui o seu.</summary>
-        public List<string> MissingCharacterNames()
+        public List<string> MissingCharacterNames(bool includeSelf = false)
         {
             var submitted = IsServer ? new HashSet<ulong>(_receivedPlans.Keys) : _submittedOnClient;
             var alive = AliveOwnerIds();
@@ -232,7 +241,7 @@ namespace PangeaSkirmish
             foreach (var u in UnitRegistry.AllUnits)
             {
                 if (u == null || u.IsDead || u.team != Team.Player) continue;
-                if (u.ownerId == me || !alive.Contains(u.ownerId) || submitted.Contains(u.ownerId)) continue;
+                if ((!includeSelf && u.ownerId == me) || !alive.Contains(u.ownerId) || submitted.Contains(u.ownerId)) continue;
                 names.Add(u.unitName);
             }
             return names;
@@ -302,6 +311,7 @@ namespace PangeaSkirmish
         {
             if (!IsServer) return;
             _receivedPlans.Clear();
+            BroadcastSubmitted();   // zera o "quem já enviou" nos clientes a cada coleta
             _collectingPlans = true;
             _expectedCount   = expectedPlayers;
             _collectionTimer = 0f;
@@ -336,6 +346,7 @@ namespace PangeaSkirmish
         {
             _collectingPlans = false;
             _currentRound++;
+            RoomManager.Instance?.PublishLobbyState();   // selo "Em partida" com o round atual
 
             // Seed novo para o round
             int seed = UnityEngine.Random.Range(int.MinValue, int.MaxValue);
@@ -361,6 +372,7 @@ namespace PangeaSkirmish
                     Debug.LogWarning($"[Lockstep] Falha ao desserializar plano do client {kv.Key}: {e.Message}");
                 }
             }
+            AppendAiPlans(envelope);
             Debug.Log($"[Lockstep] broadcast round {_currentRound}: {envelope.plans.Count} planos de {_receivedPlans.Count} jogadores (seed={seed})");
 
             string envJson = JsonUtility.ToJson(envelope);
@@ -391,6 +403,7 @@ namespace PangeaSkirmish
                     var unit = UnitRegistry.Get(pw.unitId);
                     if (unit == null) { Debug.LogWarning($"[Lockstep] plano p/ unitId={pw.unitId} sem unidade local"); continue; }
                     UnitPlanWire.ApplyToUnit(pw, unit);
+                    if (pw.aiPlanned) { unit.physDamageTaken = 0; unit.magicDamageTaken = 0; }
                     applied++;
                 }
                 Debug.Log($"[Lockstep] executando round: {applied}/{envelope.plans.Count} planos aplicados (seed={envelope.roundSeed})");
@@ -565,6 +578,8 @@ namespace PangeaSkirmish
         private IEnumerator SendStateSnapshot()
         {
             var snapshot = new StateSnapshot();
+            foreach (var wb in SpellResolver.WallBlocks)
+                snapshot.walls.Add(new SpellResolver.WallBlockData { x = wb.x, y = wb.y, hp = SpellResolver.HpOf(wb), height = wb.height, baseHeights = new List<int>(wb.baseHeights) });
             var sorted = new List<Unit>(_units);
             sorted.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
             foreach (var u in sorted)
@@ -602,6 +617,8 @@ namespace PangeaSkirmish
         public void SendStateSnapshotToClient(ulong targetClientId)
         {
             var snapshot = new StateSnapshot();
+            foreach (var wb in SpellResolver.WallBlocks)
+                snapshot.walls.Add(new SpellResolver.WallBlockData { x = wb.x, y = wb.y, hp = SpellResolver.HpOf(wb), height = wb.height, baseHeights = new List<int>(wb.baseHeights) });
             var sorted = new List<Unit>(_units);
             sorted.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
             foreach (var u in sorted)
@@ -672,9 +689,32 @@ namespace PangeaSkirmish
         /// que faltam, remove as que o host não tem e copia o estado completo (HP, mana, stamina,
         /// posição, morte e efeitos).
         /// </summary>
+        /// <summary>Alinha as muralhas locais com as do host: ergue as que faltam, desmorona as que já caíram e copia o Hp.</summary>
+        private void ApplyTerrain(StateSnapshot snapshot)
+        {
+            var grid = _round != null ? _round.Grid : null;
+            if (grid == null || snapshot.walls == null) return;
+            var field = SpellField.Current;
+            int raised = 0, broken = 0;
+            foreach (var mine in new List<SpellResolver.WallBlockData>(SpellResolver.WallBlocks))
+            {
+                var host = snapshot.walls.Find(w => w.x == mine.x && w.y == mine.y);
+                if (host == null) { if (mine.zone != null && field != null) { mine.zone.Hp = 0; field.Remove(mine.zone); } else SpellResolver.BreakBlock(grid, mine); broken++; }
+                else if (mine.zone != null) mine.zone.Hp = host.hp;
+            }
+            foreach (var host in snapshot.walls)
+            {
+                if (SpellResolver.WallBlocks.Exists(w => w.x == host.x && w.y == host.y)) continue;
+                SpellResolver.RaiseBlock(grid, field, host, null);
+                raised++;
+            }
+            if (raised + broken > 0) Debug.Log($"[Lockstep] snapshot: Muralha — {raised} bloco(s) erguido(s), {broken} desmoronado(s)");
+        }
+
         private void ApplySnapshot(StateSnapshot snapshot)
         {
             EnsureWired();
+            ApplyTerrain(snapshot);
             var diff = new StringBuilder();
             var hostIds = new HashSet<uint>();
             foreach (var e in snapshot.entries)
@@ -736,6 +776,119 @@ namespace PangeaSkirmish
         // =========================================================================
         // Desconexão de jogador durante batalha
         // =========================================================================
+        // =========================================================================
+        // Votação: quem caiu — esperar voltar ou IA assume (2026-12-05, etapa 5)
+        // =========================================================================
+        private const float VoteSeconds = 20f;
+        private int _voteId;
+        private ulong _voteDropped;
+        private readonly Dictionary<ulong, bool> _votes = new Dictionary<ulong, bool>();   // clientId -> IA assume
+        private readonly HashSet<ulong> _aiOwners = new HashSet<ulong>();                   // só no host
+        private Coroutine _voteCo;
+        private List<ulong> _voteEligible = new List<ulong>();
+
+        private DropVoteResult TallyNow(List<ulong> eligible, bool timedOut)
+        {
+            int ai = 0, wait = 0;
+            foreach (var v in _votes) { if (!eligible.Contains(v.Key)) continue; if (v.Value) ai++; else wait++; }
+            return RejoinPolicy.Tally(ai, wait, eligible.Count, timedOut);
+        }
+
+        public bool IsAiOwner(ulong ownerId) => _aiOwners.Contains(ownerId);
+
+        /// <summary>Host: abre a votação entre os jogadores vivos e conectados (sem o caído nem espectadores).</summary>
+        public void HostBeginDropVote(ulong droppedId, string playerName)
+        {
+            if (!IsServer || RoomManager.Instance == null) return;
+            var alive = AliveOwnerIds();
+            var eligible = new List<ulong>();
+            foreach (var slot in RoomManager.Instance.Slots)
+                if (slot.ClientId != droppedId && alive.Contains(slot.ClientId) && !RoomManager.Instance.IsSpectator(slot.ClientId))
+                    eligible.Add(slot.ClientId);
+            if (eligible.Count == 0) return;   // ninguém para votar: segue o padrão (esperar)
+            if (_voteCo != null)
+            {
+                // Segunda queda com a votação anterior aberta: encerra a anterior com os votos que já existem.
+                StopCoroutine(_voteCo); _voteCo = null;
+                var r0 = TallyNow(_voteEligible, true);
+                if (r0 == DropVoteResult.IA) _aiOwners.Add(_voteDropped);
+                CloseDropVoteClientRpc(_voteId, r0 == DropVoteResult.IA);
+            }
+            _voteEligible = eligible;
+            _voteId++; _voteDropped = droppedId; _votes.Clear();
+            var target = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = eligible.ToArray() } };
+            OpenDropVoteClientRpc(_voteId, playerName, (int)VoteSeconds, target);
+            _voteCo = StartCoroutine(DropVoteRoutine(_voteId, droppedId, eligible));
+        }
+
+        private IEnumerator DropVoteRoutine(int id, ulong dropped, List<ulong> eligible)
+        {
+            float end = Time.realtimeSinceStartup + VoteSeconds;
+            DropVoteResult res;
+            while (true)
+            {
+                res = TallyNow(eligible, Time.realtimeSinceStartup >= end);
+                if (res != DropVoteResult.Pendente) break;
+                yield return null;
+            }
+            _voteCo = null;
+            if (id != _voteId) yield break;   // já fechada (o jogador voltou)
+            if (res == DropVoteResult.IA) _aiOwners.Add(dropped);
+            MpDiag.Log("DropVote", $"votação {id} de {dropped}: {res}");
+            CloseDropVoteClientRpc(id, res == DropVoteResult.IA);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        public void CastDropVoteServerRpc(int voteId, bool aiTakeover, ServerRpcParams rpc = default)
+        {
+            if (voteId != _voteId || _voteCo == null) return;
+            _votes[rpc.Receive.SenderClientId] = aiTakeover;
+        }
+
+        /// <summary>Host: o jogador voltou. Fecha a votação aberta e tira a IA — vale a partir do próximo round.</summary>
+        public void HostDropperReturned(ulong oldOwner)
+        {
+            if (!IsServer) return;
+            bool wasAi = _aiOwners.Remove(oldOwner);
+            if (_voteCo != null && _voteDropped == oldOwner)
+            {
+                StopCoroutine(_voteCo); _voteCo = null;
+                CloseDropVoteClientRpc(_voteId, false);
+            }
+            if (wasAi) MpDiag.Log("DropVote", $"{oldOwner} voltou — IA solta o controle no próximo round.");
+        }
+
+        /// <summary>Host: planos da IA para as unidades de quem caiu (mesma fonte para todos: vão no envelope).</summary>
+        private void AppendAiPlans(RoundPlansWire envelope)
+        {
+            if (_aiOwners.Count == 0 || !EnsureWired() || _round.Grid == null) return;
+            var list = new List<Unit>(_units);
+            list.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
+            foreach (var u in list)
+            {
+                if (u == null || u.IsDead || !u.CanPlanThisRound || !_aiOwners.Contains(u.ownerId)) continue;
+                // preview:true não zera o dano registrado só no host; o zeramento vai por aiPlanned, igual em todas as máquinas.
+                BeastAI.Plan(u, _units, _round.Grid, preview: true);
+                var w = UnitPlanWire.FromUnit(u);
+                w.aiPlanned = true;
+                envelope.plans.Add(w);
+            }
+        }
+
+        [ClientRpc]
+        private void OpenDropVoteClientRpc(int voteId, string playerName, int seconds, ClientRpcParams p = default)
+        {
+            var hud = UnityEngine.Object.FindAnyObjectByType<BattleHUD>();
+            hud?.ShowDropVote(playerName, seconds, ai => CastDropVoteServerRpc(voteId, ai));
+        }
+
+        [ClientRpc]
+        private void CloseDropVoteClientRpc(int voteId, bool ai)
+        {
+            var hud = UnityEngine.Object.FindAnyObjectByType<BattleHUD>();
+            hud?.HideDropVote(ai ? "IA assumiu o personagem." : null);
+        }
+
         public void EliminateDisconnectedPlayer(ulong clientId)
         {
             if (!IsServer) return;
@@ -759,17 +912,8 @@ namespace PangeaSkirmish
         // =========================================================================
         // Reação (Ações Bônus rework) — escolha do jogador dono sincronizada via RPC
         // =========================================================================
-        [ServerRpc(RequireOwnership = false)]
-        public void SubmitReactionServerRpc(uint reactorId, int kind, ServerRpcParams rpcParams = default)
-        {
-            var reactor = UnitRegistry.Get(reactorId);
-            // Autoridade: só o dono real (cliente que enviou o RPC) pode submeter a
-            // reação de sua unidade. Sem isto, um cliente não-dono poderia falsificar
-            // a escolha de outro e reagir a uma reação que não é sua.
-            ulong sender = rpcParams.Receive.SenderClientId;
-            if (reactor == null || reactor.ownerId != sender) return;
-            ApplyReactionClientRpc(reactorId, kind);
-        }
+        // 2026-12-05: removidos SubmitReactionServerRpc/ApplyReactionClientRpc (legado, sem chamadores): deixavam o dono
+        // aplicar reação a qualquer hora, sem janela nem Stamina. Reação só entra pela janela do host (HostTakeReaction).
 
         // ---- Janela de REAÇÃO (2026-11-13): o host abre, aceita a 1ª escolha e fecha para todos ----
         private int _openReactSeq, _closedReactSeq;
@@ -914,13 +1058,6 @@ namespace PangeaSkirmish
             var rm = UnityEngine.Object.FindObjectOfType<RoundManager>();
             if (rm != null) rm.OnIncrementWindowClosed(seq);
         }
-
-        [ClientRpc]
-        private void ApplyReactionClientRpc(uint reactorId, int kind)
-        {
-            var rm = UnityEngine.Object.FindObjectOfType<RoundManager>();
-            if (rm != null) rm.ApplyReactionRemote(reactorId, kind);
-        }
     }
 
     // ---- DTOs de snapshot -------------------------------------------------------
@@ -1000,5 +1137,7 @@ namespace PangeaSkirmish
     public class StateSnapshot
     {
         public List<UnitStateEntry> entries = new List<UnitStateEntry>();
+        /// <summary>Muralhas vivas (posição, Hp, alturas originais): sem isso quem reconecta volta com o mapa original.</summary>
+        public List<SpellResolver.WallBlockData> walls = new List<SpellResolver.WallBlockData>();
     }
 }
