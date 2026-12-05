@@ -609,7 +609,7 @@ namespace PangeaSkirmish
                 case SpellEffect.PrepCurve:
                     u.curveReady = true; u.curveCharges = echo; u.curveRicochet = elem > 0;
                     // 2026-12-05 (log: o texto antigo da Curva ainda aparecia): o Teleguiado só age se o tiro errar.
-                    BattleFeedback.Status(u, "Teleguiado", new Color(0.55f, 0.85f, 1f));
+                    BattleFeedback.Status(u, "Teleguiado", ElementInfo.Color(SpellElement.Air));   // 2026-12-05: cor do elemento, como no resto da HUD
                     log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância são teleguiados" : "o próximo ataque à distância é teleguiado")}: se errar, pode refazer o tiro sem Stamina");
                     break;
                 case SpellEffect.PrepTrueAim:
@@ -623,7 +623,7 @@ namespace PangeaSkirmish
                     u.physBarrier = Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * s.multiplier);
                     u.stoneSkinMult = s.multiplier;
                     u.thornsDamage = elem;   // Espinhos
-                    BattleFeedback.Status(u, "Escudo físico", new Color(0.86f, 0.80f, 0.70f));
+                    BattleFeedback.Status(u, "Escudo físico", ElementInfo.Color(SpellElement.Earth));
                     log.Add($"{head}: barreira de {u.physBarrier} contra dano físico (STR+VIT), por {u.stoneSkinTicks} ticks ou até quebrar");
                     break;
                 case SpellEffect.PrepMagicShield:
@@ -632,7 +632,7 @@ namespace PangeaSkirmish
                     u.magicShieldMult = s.multiplier;
                     u.magicBarrier = Mathf.RoundToInt((u.stats.VIT + u.stats.WIS) * s.multiplier);
                     u.shieldAbsorb = elem > 0;   // Absorver
-                    BattleFeedback.Status(u, "Escudo mágico", new Color(0.66f, 0.55f, 0.91f));
+                    BattleFeedback.Status(u, "Escudo mágico", ElementInfo.Color(SpellElement.Magic));
                     log.Add($"{head}: barreira de {u.magicBarrier} contra dano mágico (VIT+WIS), por {u.magicShieldTicks} ticks ou até quebrar");
                     break;
                 case SpellEffect.PrepFlow:
@@ -665,7 +665,7 @@ namespace PangeaSkirmish
                 e.TakeDamage(dmg);
                 e.physDamageTaken += dmg;
                 int moved = Push(e, caster.anchor, 1, all, grid, field);
-                BattleFeedback.Status(e, moved > 0 ? "Empurrado!" : "Pouso!", new Color(0.86f, 0.62f, 0.35f));
+                BattleFeedback.Status(e, moved > 0 ? "Empurrado!" : "Pouso!", ElementInfo.Color(SpellElement.Physical));
                 log.Add($"  ↳ pouso em {e.unitName}: {dmg} de dano" + (moved > 0 ? " e empurrado" : ""));
             }
         }

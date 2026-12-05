@@ -238,7 +238,8 @@ namespace PangeaSkirmish
             _planPlus.clicked    += () => { _planningValue = Mathf.Min(180f, _planningValue + 5f); _planLabel.text = _planningValue + "s"; SyncConfig(); };
 
             // Max players (host) — padrão 4, editável na sala.
-            _maxMinus.clicked += () => { _maxPlayersValue = Mathf.Max(2, _maxPlayersValue - 1); _maxLabel.text = _maxPlayersValue.ToString(); SyncConfig(); };
+            // Não desce abaixo de quem já está na sala (o lobby recusaria).
+            _maxMinus.clicked += () => { _maxPlayersValue = Mathf.Max(Mathf.Max(2, PlayersInRoom()), _maxPlayersValue - 1); _maxLabel.text = _maxPlayersValue.ToString(); SyncConfig(); };
             _maxPlus.clicked  += () => { _maxPlayersValue = Mathf.Min(8, _maxPlayersValue + 1); _maxLabel.text = _maxPlayersValue.ToString(); SyncConfig(); };
 
             // Renomear sala (host) — confirma com Enter.
@@ -903,6 +904,29 @@ namespace PangeaSkirmish
                 MaxPlayers = _maxPlayersValue
             };
             RoomManager.Instance.SetConfigServerRpc(cfg);
+            QueueLobbyMaxPlayers();
+        }
+
+        private int PlayersInRoom() => RoomManager.Instance != null && RoomManager.Instance.Slots != null ? RoomManager.Instance.Slots.Count : 1;
+
+        // O lobby online também precisa do novo máximo (é ele que deixa ou não alguém entrar). Espera um instante
+        // para vários cliques no +/− virarem um pedido só (o serviço limita quantas mudanças por segundo).
+        private Coroutine _lobbyMaxJob;
+        private void QueueLobbyMaxPlayers()
+        {
+            if (string.IsNullOrEmpty(LobbyService.CurrentLobbyId)) return;   // loopback / sem lobby
+            if (_lobbyMaxJob != null) { StopCoroutine(_lobbyMaxJob); _lobbyMaxJob = null; }
+            if (LobbyService.CurrentLobbyMaxPlayers == _maxPlayersValue) return;   // já está certo
+            _lobbyMaxJob = StartCoroutine(PushLobbyMaxPlayers());
+        }
+
+        private System.Collections.IEnumerator PushLobbyMaxPlayers()
+        {
+            yield return new WaitForSecondsRealtime(0.6f);
+            _lobbyMaxJob = null;
+            int want = Mathf.Clamp(_maxPlayersValue, Mathf.Max(2, PlayersInRoom()), RelayWssStrategy.RoomCap);
+            var t = LobbyService.UpdateLobbyMaxPlayersAsync(want);
+            while (!t.IsCompleted) yield return null;   // falhou: tenta de novo na próxima mudança
         }
 
         private void UpdateModeHighlight()

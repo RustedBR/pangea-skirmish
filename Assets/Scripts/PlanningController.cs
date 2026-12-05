@@ -40,6 +40,9 @@ namespace PangeaSkirmish
         public bool IsPicking => _active && _mode != PlanMode.Idle;
         /// <summary>Há uma ação escolhida esperando o alvo? O ✓ do celular só aparece nesse caso.</summary>
         public static bool ArmedForTouch { get; private set; }
+        /// <summary>Quem está mirando um golpe (Atacar unidade): a placa do inimigo sob o mouse mostra a prévia do dano.</summary>
+        public static Unit AimingAttacker { get; private set; }
+        private void OnDestroy() { if (AimingAttacker == _controlled) AimingAttacker = null; }
         /// <summary>Jogador no meio de montar a jogada (intenção armada ou prévia na tela): o relógio de decisão pausa.</summary>
         /// <summary>Planejamento aberto (Sandbox: o Esc fora dele é do menu da sala).</summary>
         public bool IsActive => _active;
@@ -1707,6 +1710,7 @@ namespace PangeaSkirmish
             // Ação armada (andar, atacar, mirar, magia): no toque, UM toque no alvo já confirma (2026-11-14).
             // Celular (2026-11-15): com ação armada, o toque no alvo mostra a prévia e o ✓ confirma.
             ArmedForTouch = _active && _mode != PlanMode.Idle;
+            AimingAttacker = _active && _mode == PlanMode.AttackUnitPicking ? _controlled : null;
             if (!_active || !PointerInput.Available) return;
             // Sandbox: com o menu da sala aberto, o mapa não recebe nada.
             if (SandboxLauncher.MenuOpen) return;

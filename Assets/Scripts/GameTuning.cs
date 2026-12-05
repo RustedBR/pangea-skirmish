@@ -748,6 +748,12 @@ namespace PangeaSkirmish
         public bool tickBarFlagRoundCrossing = true;
         [Tooltip("Segundos da animação do bloco entrando na barra e empurrando os outros (0 = sem animação).")]
         public float tickBarPushAnimSeconds = 0.3f;
+        [Tooltip("Reação na barra de ticks: quanto tempo o bloco da reação fica por cima da fileira antes de descer (0 = sem animação).")]
+        public float tickBarReactHoverSeconds = 0.7f;
+        [Tooltip("Reação na barra de ticks: segundos do bloco descendo e empurrando o resto da fila.")]
+        public float tickBarReactSlideSeconds = 0.6f;
+        [Tooltip("Reação na barra de ticks: segundos do contorno de onde as ações estavam até sumir.")]
+        public float tickBarReactGhostSeconds = 1.8f;
 
         // ═════════════════════════ REAÇÕES (Ações Bônus rework) ═════════════════════════
         [Header("═══ REAÇÕES (Ações Bônus) ═══")]
