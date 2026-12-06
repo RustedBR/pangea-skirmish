@@ -414,8 +414,8 @@ namespace PangeaSkirmish.UI
             D("dmg", "Golpe", st.PhysicalDamage.ToString());
             D("range", "Alcance", st.AttackRange.ToString());
             D("move", "Andada", st.MoveStep.ToString(), over ? Bad : (Color?)null);
-            D("def", "Defesa", "−" + st.PhysicalDefense);
-            D("mdef", "Def. mágica", "−" + st.MagicDefense);
+            D("def", "Defesa", st.PhysicalDefense.ToString());
+            D("mdef", "Def. mágica", st.MagicDefense.ToString());
             D("dodge", "Esquiva", $"{st.DodgeChance * 100:0}%");
         }
 

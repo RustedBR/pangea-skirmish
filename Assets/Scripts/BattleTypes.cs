@@ -79,7 +79,7 @@ namespace PangeaSkirmish
     public class UnitStatBlock
     {
         public float STR = 1f, VIT = 1f, DEX = 1f, AGI = 1f, INT = 1f, WIS = 1f;
-        public int   Footprint   = AttributeStats.DefaultFootprint;   // GDD-028: unidade padrão 9×9
+        public int   Footprint   = AttributeStats.DefaultFootprint;   // GDD-028: unidade padrão 4×4 (escala de 2026-12-05)
         public int   AttackRange = 1;
 
         public AttributeStats ToAttributeStats() => new AttributeStats
@@ -100,7 +100,7 @@ namespace PangeaSkirmish
         public float INT = 1f;
         public float WIS = 1f;
 
-        public const int DefaultFootprint = 9;
+        public const int DefaultFootprint = 4;   // 2026-12-05: escala 2,3,4,5,6,7 (Tiny..Gargantuan); jogador = Medium 4×4
         public int Footprint = DefaultFootprint;
 
         public static StatFormulas Formulas = new StatFormulas();
@@ -221,10 +221,10 @@ namespace PangeaSkirmish
         /// <summary>Unidades menores esquivam melhor (multiplicador inverso ao tamanho).</summary>
         public float DodgeChance => Mathf.Clamp01(AGI * F.dodgePerAGI * UnitSize.Of(Footprint).dodge - OverWeight * 0.04f);
         public float CritChance => Mathf.Clamp01(DEX * F.critPerDEX);
-        public int PhysicalDefense => F.armorBase + Mathf.RoundToInt(VIT * F.armorPerVIT) + ArmorPhys;
+        public int PhysicalDefense => Mathf.Max(0, F.armorBase + Mathf.RoundToInt(VIT * F.armorPerVIT) + ArmorPhys);   // inteiro, nunca negativo
         /// <summary>Redução percentual do dano físico pela VIT (0..armorPctMax).</summary>
         public float PhysicalReduction => Mathf.Clamp(VIT * F.armorPctPerVIT, 0f, F.armorPctMax);
-        public int MagicDefense => F.magicResistBase + Mathf.RoundToInt(WIS * F.magicResistPerWIS) + ArmorMag;
+        public int MagicDefense => Mathf.Max(0, F.magicResistBase + Mathf.RoundToInt(WIS * F.magicResistPerWIS) + ArmorMag);   // inteiro, nunca negativo
 
         public HitResult RollHit(float attackerHitChance, float targetDodgeChance)
         {
@@ -330,7 +330,7 @@ namespace PangeaSkirmish
                 stats.AttackTicks = Mathf.Max(1, w.attackTicks);
                 // Reach por tamanho (PF2e Table 9-1): Large +1, Huge +2, Gargantuan +3, Tiny -1.
                 stats.strScalesDamage = w.KindRange <= (tuning != null ? tuning.strDamageMaxRange : 4);
-                // 2026-11-30: corpo a corpo ganha alcance extra (o corpo tem 9 sub-tiles; 1–2 era encostar).
+                // 2026-11-30: corpo a corpo ganha alcance extra (o corpo tem poucos sub-tiles; 1–2 era encostar).
                 int melee = stats.strScalesDamage && tuning != null ? tuning.meleeReachBonus : 0;
                 stats.AttackRange = Mathf.Max(1, baseRange + w.range + melee + UnitSize.Of(stats.Footprint).reach);
                 stats.dexScalesDamage = !stats.strScalesDamage;
@@ -739,7 +739,7 @@ namespace PangeaSkirmish
             return n;
         }
 
-        /// <summary>Tiles que a forma pega num alvo do tamanho padrão (9×9) quando centralizada nele (golpe vindo de baixo).</summary>
+        /// <summary>Tiles que a forma pega num alvo do tamanho padrão (4×4) quando centralizada nele (golpe vindo de baixo).</summary>
         public static int CenteredTiles(WeaponDef w)
         {
             int fp = AttributeStats.DefaultFootprint;

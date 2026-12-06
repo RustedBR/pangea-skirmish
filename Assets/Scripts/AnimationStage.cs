@@ -135,7 +135,7 @@ namespace PangeaSkirmish
             u.weaponId = monster ? "Claws" : ActorId;
             if (!monster && !string.IsNullOrEmpty(BodyId)) u.modelId = BodyId;
             if (!monster && !Equipment.IsTwoHanded(ActorId)) u.offhandId = OffhandId;
-            u.stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = monster ? 2 : 3 }.ToAttributeStats();
+            u.stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = monster ? 3 : 4 }.ToAttributeStats();
             var tint = RuntimeTuning.Active != null ? RuntimeTuning.Active.playerTeamColor : Color.white;
             u.Init(_grid, new Vector2Int(3, 3), tint, "Sprites/TinyTactics/Warrior");
             u.currentHP = u.stats.MaxHP;
