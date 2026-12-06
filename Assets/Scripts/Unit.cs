@@ -443,6 +443,27 @@ namespace PangeaSkirmish
         /// <summary>Reação usada se o tempo do menu acabar (marcada no plano; None = não reagir).</summary>
         public ReactionKind defaultReaction = ReactionKind.None;
 
+        // ── IA nova das feras + Visão arcana ao vivo (2026-12-06) ──
+        /// <summary>Magias que a IA desta unidade conhece (vem do CharacterPreset). Vazio = conhece tudo (jogadores).
+        /// Só o gerador de candidatos da IA consulta (Knows); jogadores nunca são limitados.</summary>
+        public List<string> grimoire = new List<string>();
+        /// <summary>Dificuldade da IA esperta: 0 = legado (tutorial, BeastAI.Plan/IntentBuilder.BeastCharge); 1..5 = camada.</summary>
+        public int aiTier;
+        /// <summary>Papel da fera (BeastRole como int): 0 nenhum, 1 Bruto, 2 Conjurador, 3 Suporte, 4 Escaramuçador.</summary>
+        public int aiRole;
+        /// <summary>A IA pode usar esta magia? (grimório vazio = todas)</summary>
+        public bool Knows(string id) => grimoire == null || grimoire.Count == 0 || (id != null && grimoire.Contains(id));
+        /// <summary>Plano desta rodada veio do host (UnitPlanWire.hostAi) e BeastAI.IsSmartPlanned valia aqui: o
+        /// ActionRoutine NÃO replaneja. Limpo em EnterPlanning em toda máquina; marcado só pelo envelope.</summary>
+        [System.NonSerialized] public bool hostPlanned;
+        /// <summary>Fases de planejamento restantes com Visão arcana (vê feras pensando e rascunhos). Muda só em código
+        /// determinístico: SpellResolver (Visão arcana) e o começo do ActionRoutine (−1).</summary>
+        [System.NonSerialized] public int foresightPlans;
+        /// <summary>Vê o planejamento (rascunhos/pensamento) nesta fase.</summary>
+        public bool HasPlanningVision => foresightPlans > 0;
+        /// <summary>Intenção de reação da fera (vem no wire junto do defaultReaction; BeastReactionPolicy lê).</summary>
+        public BeastReactionMode reactionMode = BeastReactionMode.Default;
+
         /// <summary>Stamina de cada reação (GDD-020 §8). Sem limite de frequência: a Stamina é o limite.</summary>
         public static int ReactionCost(ReactionKind k)
         {
@@ -461,7 +482,8 @@ namespace PangeaSkirmish
         public bool CanReact() => !IsDead && currentStamina >= Mathf.Min(ReactionCost(ReactionKind.Dodge), ReactionCost(ReactionKind.Block));
         /// <summary>Custo real: o Hit Again do Teleguiado já vem no custo do tiro (sem Stamina).</summary>
         public int ReactionCostNow(ReactionKind k) => (k == ReactionKind.HitAgain && teleguiadoOrigin.HasValue) ? 0 : ReactionCost(k);
-        public bool CanReact(ReactionKind k) => !IsDead && remainingReactions > 0 && currentStamina >= ReactionCostNow(k);   // 1 reação por round
+        public bool CanReact(ReactionKind k) => !IsDead && remainingReactions > 0 && currentStamina >= ReactionCostNow(k)
+            && !(k == ReactionKind.Dodge && perfectDodges > 0);   // Esquiva perfeita (2026-12-06): é automática, não oferece Esquivar (1 reação por round)
         public void ConsumeReaction(ReactionKind k = ReactionKind.None)
         {
             currentStamina = Mathf.Max(0, currentStamina - ReactionCostNow(k));
@@ -493,6 +515,20 @@ namespace PangeaSkirmish
             currentHP = Mathf.Min(currentHP, hp1);
             currentMana = Mathf.Min(currentMana, mp1);
             currentStamina = Mathf.Min(currentStamina, st1);
+        }
+        /// <summary>
+        /// Põe a postura SEM somar ganhos de máximo ao atual (resync/reconexão: o estado atual já veio do host).
+        /// Igual ao SetPosture menos o "ganho de máximo entra no atual"; só corta o atual se passar do novo máximo.
+        /// </summary>
+        public void SetPostureSilently(Posture p)
+        {
+            if (p == posture || stats == null) return;
+            PostureRules.Apply(stats, posture, -1);
+            posture = p;
+            PostureRules.Apply(stats, posture, +1);
+            currentHP = Mathf.Min(currentHP, stats.MaxHP);
+            currentMana = Mathf.Min(currentMana, stats.MaxMana);
+            currentStamina = Mathf.Min(currentStamina, stats.MaxStamina);
         }
         public void ResetReactionsForRound() => remainingReactions = 1;
 
@@ -581,6 +617,7 @@ namespace PangeaSkirmish
             if (burningTicks > 0) p.Add($"Queimando {burningTicks}t (−{burningDamage}/ação)");
             if (soakedTicks > 0) p.Add($"Encharcado {soakedTicks}t (−1 andada)");
             if (foresightTicks > 0) p.Add($"Visão arcana {foresightTicks}t");
+            if (foresightPlans > 0) p.Add(foresightPlans > 1 ? $"Visão arcana: vê o planejamento ({foresightPlans} rounds)" : "Visão arcana: vê o planejamento");
             if (dodgeReactTiles > 0) p.Add("Esquivando");
             if (blockFlat > 0) p.Add($"Bloqueando ({blockFlat})");
             if (IsDulled) p.Add($"Embotado (pouca Mana: −{Tuning.Get().dullRangePenalty} alcance, −{Tuning.Get().dullHitPenalty * 100:0}% acerto)");
@@ -1005,7 +1042,7 @@ namespace PangeaSkirmish
             if (stoneSkinTicks > 0) l.Add("stone");
             if (furyReady > 0f) l.Add("fury");
             if (curveReady || trueAimCrit > 0f) l.Add("eye");
-            if (foresightTicks > 0) l.Add("cast");
+            if (foresightTicks > 0 || foresightPlans > 0) l.Add("cast");
             if (blockFlat > 0) l.Add("def");
             if (dodgeReactTiles > 0) l.Add("dodge");
             if (IsDulled) l.Add("dulled");
@@ -1188,6 +1225,7 @@ namespace PangeaSkirmish
             if (trueAimCrit > 0f) p.Add("Olho certeiro");
             if (curveReady) p.Add("Curva");
             if (foresightTicks > 0) p.Add($"Visão {foresightTicks}");
+            else if (foresightPlans > 0) p.Add("Visão (plano)");
             if (blockFlat > 0) p.Add($"Escudo {blockFlat}");
             if (dodgeReactTiles > 0) p.Add("Esquivando");
             if (IsDulled) p.Add("Embotado");
@@ -1590,8 +1628,16 @@ namespace PangeaSkirmish
             }
             AudioManager.I?.Play(AudioManager.I.sfxHit);
             OnDamageTaken?.Invoke(this, amount, isCritical);
-            StartCoroutine(FlashHit());
-            if (_model != null) { if (IsDead) _model.PlayDeath(); else _model.PlayHit(); }
+            if (_model != null && !IsDead && _model.IsDodging)
+            {
+                // 2026-12-06 (Marcus): a esquiva toca inteira primeiro; só depois vale o dano (recuo e flash).
+                StartCoroutine(HitAfterDodge());
+            }
+            else
+            {
+                StartCoroutine(FlashHit());
+                if (_model != null) { if (IsDead) _model.PlayDeath(); else _model.PlayHit(); }
+            }
             if (IsDead)
             {
                 // 2026-12-02 (log #74): a fila lógica continuava mostrando ataques de quem já tinha
@@ -1636,6 +1682,15 @@ namespace PangeaSkirmish
             if (_barsRoot != null) _barsRoot.gameObject.SetActive(true);
             TeleportTo(spawnAnchor);
             StartIdleAnim();
+        }
+
+        private IEnumerator HitAfterDodge()
+        {
+            float guard = 1.5f;
+            while (_model != null && _model.IsDodging && guard > 0f) { guard -= Time.deltaTime; yield return null; }
+            if (IsDead) yield break;   // a morte já tocou o próprio visual
+            StartCoroutine(FlashHit());
+            if (_model != null) _model.PlayHit();
         }
 
         private IEnumerator FlashHit()

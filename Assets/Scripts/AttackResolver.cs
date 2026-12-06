@@ -252,6 +252,10 @@ namespace PangeaSkirmish
             return Mathf.Clamp(Mathf.RoundToInt(tiles * f), 1, tiles);
         }
 
+        /// <summary>Tiles tirados por uma carga de Esquiva perfeita (2026-12-06): AGI+DEX, número inteiro, sem sorteio (mín. 1, até o golpe todo).</summary>
+        public static int PerfectDodgeTilesFor(Unit u, int tiles) =>
+            tiles <= 0 ? 0 : Mathf.Clamp(Mathf.FloorToInt(u.stats.AGI + u.stats.DEX), 1, tiles);
+
         /// <summary>Legado (texto): tiles de um golpe 3×1 típico.</summary>
         public static int DodgeTiles(Unit u) =>
             Mathf.Max(1, Mathf.FloorToInt(u.stats.AGI) / Mathf.Max(1, Tuning.Get().dodgeAgiPerTile));
@@ -417,14 +421,15 @@ namespace PangeaSkirmish
                 // Esquiva tira tiles (GDD-020 §4). A reação Esquivar garante; senão rola pela AGI (crítico não se esquiva).
                 int removed = 0;
                 if (curve || forceHit) removed = 0;          // a Curva segue o alvo; o Olho certeiro acerta
-                else if (t.dodgeReactTiles > 0) removed = DodgeTilesFor(t, tiles);
-                else if (t.perfectDodges > 0 && res != HitResult.Critical && !trueAim)
+                else if (t.perfectDodges > 0 && !trueAim)
                 {
-                    // 2026-12-04 (Esquiva perfeita): esquiva automática; o corpo anda entre os ticks (RoundManager).
+                    // 2026-12-06 (Esquiva perfeita): automática e mais forte que a esquiva normal — tira uma fração dos
+                    // tiles que cresce com AGI+DEX (até crítico); o corpo anda entre os ticks (RoundManager).
                     t.perfectDodges--;
-                    removed = Mathf.Max(1, DodgeTilesFor(t, tiles));   // a carga gasta sempre esquiva (golpe de 1 tile não falha no sorteio)
-                    if (removed > 0) PendingAutoDodges.Add((t, attacker));
+                    removed = PerfectDodgeTilesFor(t, tiles);
+                    PendingAutoDodges.Add((t, attacker));
                 }
+                else if (t.dodgeReactTiles > 0) removed = DodgeTilesFor(t, tiles);
                 else if (res != HitResult.Critical && !trueAim &&
                          BattleRng.Roll10000() < Mathf.RoundToInt(t.stats.DodgeChance * 10000f))
                     removed = DodgeTilesFor(t, tiles);

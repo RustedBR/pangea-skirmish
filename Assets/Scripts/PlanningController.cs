@@ -548,6 +548,7 @@ namespace PangeaSkirmish
             int n = PostureRules.All.Length;
             _controlled.plannedPosture = PostureRules.All[((i < 0 ? 0 : i) + dir + n) % n];
             _hud.LogAction($"{_controlled.unitName}: postura {PostureRules.Name(_controlled.plannedPosture)} ({PostureRules.Effect(_controlled.plannedPosture)})", _controlled);
+            DraftStream.NotifyLocalPlanChanged(_controlled);   // 2026-12-06: postura aparece no rascunho (Visão arcana)
         }
 
         private int CountPlanned(ActionType t)
@@ -1738,6 +1739,7 @@ namespace PangeaSkirmish
 
         private void Update()
         {
+            DraftStream.Tick();   // 2026-12-06: envio atrasado do rascunho local (limite de frequência)
             UpdatePickDebug();
             // Ação armada (andar, atacar, mirar, magia): no toque, UM toque no alvo já confirma (2026-11-14).
             // Celular (2026-11-15): com ação armada, o toque no alvo mostra a prévia e o ✓ confirma.
@@ -2242,6 +2244,8 @@ namespace PangeaSkirmish
                     _hud.SetActionSequence(seq.ConvertAll(a => a.Type), seq);
                 }
             }
+            // 2026-12-06: rascunho do plano para quem tem Visão arcana (só MP; hash + limite no DraftStream).
+            if (_active && _controlled != null) DraftStream.NotifyLocalPlanChanged(_controlled);
         }
 
         // ------------------------------------------------------------------ HELPERS

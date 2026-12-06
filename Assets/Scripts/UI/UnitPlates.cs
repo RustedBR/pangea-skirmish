@@ -179,7 +179,10 @@ namespace PangeaSkirmish
                 }
 
                 // nome e postura
-                if (p.name.text != u.unitName) p.name.text = u.unitName;
+                // 2026-12-06: 👁 no nome de quem tem Visão arcana no planejamento (fera ou jogador): sinal de justiça.
+                // Compara com o texto já convertido (TextIcons troca o símbolo por sprite) para não reescrever todo quadro.
+                string nm = u.HasPlanningVision ? TextIcons.Apply("👁 " + u.unitName) : u.unitName;
+                if (p.name.text != nm) { if (u.HasPlanningVision) p.name.enableRichText = true; p.name.text = nm; }
                 string pi = PostureIcon(u.posture);
                 p.posture.style.display = pi != null ? DisplayStyle.Flex : DisplayStyle.None;
                 if (pi != null) SetIcon(p.posture, pi);
@@ -327,6 +330,7 @@ namespace PangeaSkirmish
             if (u.curveReady) _status.Add(new StatusInfo("eye", "Teleguiado", "próx. tiro", air));
             if (u.trueAimCrit > 0f) _status.Add(new StatusInfo("eye", "Olho certeiro", "próx. golpe", air));
             if (u.foresightTicks > 0) _status.Add(new StatusInfo("cast", "Visão arcana", $"{u.foresightTicks}t", magic));
+            else if (u.foresightPlans > 0) _status.Add(new StatusInfo("eye", "Visão arcana", "vê o planejamento", magic));   // 2026-12-06
             if (u.blockFlat > 0) _status.Add(new StatusInfo("def", "Bloqueando", $"{u.blockFlat}", PhysCol));
             if (u.dodgeReactTiles > 0) _status.Add(new StatusInfo("dodge", "Esquivando", "", water));
             if (u.IsDulled) _status.Add(new StatusInfo("dulled", "Embotado", "", OtherCol));

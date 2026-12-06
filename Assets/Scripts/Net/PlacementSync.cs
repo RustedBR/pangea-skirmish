@@ -123,6 +123,7 @@ namespace PangeaSkirmish
                 {
                     u.ownerId = newOwner;
                     LockstepBattleSync.Instance?.HostDropperReturned(oldOwner);   // IA para no próximo round
+                    LockstepBattleSync.Instance?.ForgetDraftRev(kv.Key);   // 2026-12-06: o contador de rev recomeça
                     MpDiag.Log("Replay", $"Unidade {kv.Key} remapeada: owner {oldOwner} -> {newOwner}");
                 }
             }
@@ -1010,7 +1011,7 @@ namespace PangeaSkirmish
                 var size = BeastAI.SizeFor(spawned, layer);
                 int wanted = BeastAI.FootprintOf(size);
                 var fps = new List<int>();
-                foreach (int c in new[] { wanted, 2, 1 })
+                foreach (int c in new[] { wanted, 3, 2 })   // 2026-12-06: o menor corpo é 2 (antes {wanted,2,1})
                     if (c <= wanted && !fps.Contains(c)) fps.Add(c);
 
                 bool placed = false;
@@ -1032,7 +1033,7 @@ namespace PangeaSkirmish
 
                         foreach (var c2 in cells) _occupiedCells.Add(c2);
                         uint unitId = _nextUnitId++;
-                        string json = JsonUtility.ToJson(BeastAI.BuildPreset(spawned, layer, budget, size, fp));
+                        string json = JsonUtility.ToJson(BeastAI.BuildPreset(spawned, layer, budget, size, fp, count));
                         _unitPresets[unitId] = json;
                         _unitSpawn[unitId] = (BeastAI.OwnerId, BeastAI.TeamId, x, y);
                         SpawnUnitClientRpc(unitId, BeastAI.OwnerId, BeastAI.TeamId, json, x, y);
@@ -1129,6 +1130,10 @@ namespace PangeaSkirmish
             if (BeastAI.Controls(unit)) unit.definitionId = "monster"; // usa o modelo 3D da fera
             unit.modelId  = preset.modelId ?? "";                        // aparência escolhida na criação
             unit.stats    = (preset.stats ?? new UnitStatBlock()).ToAttributeStats();
+            // IA nova das feras (2026-12-06): grimório, dificuldade e papel vêm do preset (iguais em toda máquina).
+            unit.grimoire = preset.grimoire != null ? new List<string>(preset.grimoire) : new List<string>();
+            unit.aiTier   = preset.aiTier;
+            unit.aiRole   = preset.aiRole;
             unit.Init(_grid, new Vector2Int(x, y), color,
                 !string.IsNullOrEmpty(preset.spritePath) ? preset.spritePath : CharacterSpriteCatalog.Default);
 

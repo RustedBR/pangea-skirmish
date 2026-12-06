@@ -529,7 +529,7 @@
 .bh-sr-lv:hover { background-color: rgb(242, 181, 68); color: rgb(22, 24, 28); }
 .bh-mobile .bh-sr-lv { width: 36px; height: 36px; font-size: 18px; }
 .bh-mobile .bh-sr-boost { min-height: 44px; }
-.bh-sr-res { margin-top: auto; font-size: 14px; -unity-font-style: bold; -unity-text-align: middle-right; padding: 6px 10px; background-color: rgb(31, 34, 39); border-radius: 8px; }
+.bh-sr-res { margin-top: auto; font-size: 14px; color: rgb(237, 230, 214); -unity-font-style: bold; -unity-text-align: middle-right; padding: 6px 10px; background-color: rgb(31, 34, 39); border-radius: 8px; }
 .bh-mobile .bh-sr { left: 2%; width: 96%; height: 80%; bottom: 6%; }
 
 /* Atacar (2026-11-30): a etiqueta do giro (Horizontal/Vertical) fica centralizada no topo e o ícone
@@ -590,3 +590,23 @@
 .bh-inv-btn--descent { flex-grow: 0; flex-basis: auto; min-height: 44px; padding: 0 2.2%; margin-left: 1%; font-size: 14px; }
 .bh-mobile .bh-loot-card { width: 47%; }
 .bh-mobile .bh-inv-cell { width: 31%; }
+
+/* FILEIRAS DE RASCUNHO — Visão arcana ao vivo (2026-12-06). Coluna de nome: largura em % definida num lugar só
+   (BattleHUD.NameColPct, régua e todas as fileiras). Pulso "pensando" = troca da classe .bh-draft-pulse a cada 120 ms. */
+.bh-tick-name { min-width: 0; flex-shrink: 0; }
+.bh-draft-row > .bh-tick-track { border-radius: 4px; transition-property: opacity, background-color; transition-duration: 0.45s, 0.12s; }
+.bh-draft-thinking > .bh-tick-track { opacity: 0.7; }
+.bh-draft-thinking.bh-draft-pulse > .bh-tick-track { opacity: 0.45; }
+.bh-draft-waiting > .bh-tick-track { opacity: 0.6; }
+.bh-draft-human > .bh-tick-track { opacity: 0.85; }
+.bh-draft-locked > .bh-tick-track { opacity: 1; }
+.bh-draft-flash > .bh-tick-track { background-color: rgba(255, 230, 128, 0.35); }
+/* 2026-12-06: o brilho fica numa camada por cima dos blocos (o fundo da faixa é todo coberto por segmentos opacos). */
+.bh-draft-flash-overlay { background-color: rgba(255, 230, 128, 0); border-radius: 4px; transition-property: background-color; transition-duration: 0.12s; }
+.bh-draft-flash .bh-draft-flash-overlay { background-color: rgba(255, 230, 128, 0.45); }
+.bh-draft-ghost { border-radius: 4px; }
+.bh-draft-posture { font-size: 11px; -unity-font-style: bold; -unity-text-align: middle-center; }
+.bh-draft-badge { font-size: 9px; -unity-text-align: middle-center; padding: 0; margin: 0; }
+.bh-draft-summary { opacity: 0.9; }
+.bh-mobile .bh-draft-posture { font-size: 12px; }
+.bh-mobile .bh-draft-badge { font-size: 10px; }
