@@ -17,7 +17,10 @@ public class UiLayoutTests
     private PanelSettings _panel; private Vector2Int _keepRes;
 
     [SetUp] public void SetUp() { _panel = Resources.Load<PanelSettings>(PangeaScreen.PanelSettingsResource); _keepRes = _panel.referenceResolution; }
-    [TearDown] public void TearDown() { _panel.referenceResolution = _keepRes; Battlefield.Clean(); RuntimeMultiplayerSession.IsMultiplayer = false; }
+    [TearDown] public void TearDown() { PangeaScreen.ForceMobileClass = false; _panel.referenceResolution = _keepRes; Battlefield.Clean(); RuntimeMultiplayerSession.IsMultiplayer = false; }
+
+    /// <summary>Troca a resolução de referência e marca a classe "pg-mobile" na variante celular, como no aparelho.</summary>
+    private void SetRes(Vector2Int res) { _panel.referenceResolution = res; PangeaScreen.ForceMobileClass = res == Phone; }
 
     private static IEnumerator Settle() { for (int i = 0; i < 4; i++) yield return null; }
 
@@ -29,7 +32,7 @@ public class UiLayoutTests
 
     private IEnumerator Menus(Vector2Int res, List<string> bad)
     {
-        _panel.referenceResolution = res;
+        SetRes(res);
         string tag = res == Pc ? "PC" : "celular";
         foreach (var make in new System.Func<PangeaScreen>[]
                  {
@@ -59,7 +62,7 @@ public class UiLayoutTests
 
     private IEnumerator Battle(Vector2Int res, List<string> bad)
     {
-        _panel.referenceResolution = res;
+        SetRes(res);
         string tag = res == Pc ? "PC" : "celular";
         var b = new Battlefield(); yield return b.Build();
         var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
@@ -102,7 +105,7 @@ public class UiLayoutTests
         var problems = new List<string>();
         foreach (var res in new[] { Pc, Phone })
         {
-            _panel.referenceResolution = res;
+            SetRes(res);
             var b = new Battlefield(); yield return b.Build();
             var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
             b.Add("Fera", Team.Enemy, new Vector2Int(12, 8), "Claws", 1);
@@ -141,7 +144,7 @@ public class UiLayoutTests
     public IEnumerator UnitPlate_CompactAndOpen_ShowBarriersAndStatus()
     {
         LogAssert.ignoreFailingMessages = true;
-        _panel.referenceResolution = Pc;
+        SetRes(Pc);
         var b = new Battlefield(); yield return b.Build();
         var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(10, 10), "IronSword", 0);
         b.Add("Fera", Team.Enemy, new Vector2Int(14, 12), "Claws", 1);
@@ -197,7 +200,7 @@ public class UiLayoutTests
     public IEnumerator TickBar_Reaction_RisesThenPushesTheQueue()
     {
         LogAssert.ignoreFailingMessages = true;
-        _panel.referenceResolution = Pc;
+        SetRes(Pc);
         var b = new Battlefield(); yield return b.Build();
         var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
         b.Add("Fera", Team.Enemy, new Vector2Int(12, 8), "Claws", 1);
@@ -337,7 +340,7 @@ public class UiLayoutTests
         var T = Tuning.Get();
         foreach (var res in new[] { Pc, Phone })
         {
-            _panel.referenceResolution = res;
+            SetRes(res);
             string tag = res == Pc ? "PC" : "celular";
             var b = new Battlefield(); yield return b.Build();
             var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
@@ -416,7 +419,7 @@ public class UiLayoutTests
     public IEnumerator TickBar_DraftRow_AllyOnlyWithVision()
     {
         LogAssert.ignoreFailingMessages = true;
-        _panel.referenceResolution = Pc;
+        SetRes(Pc);
         Assert.IsTrue(Tuning.Get().tickBarShowAllies, "o teste supõe aliados visíveis (padrão)");
         foreach (bool vision in new[] { true, false })
         {
