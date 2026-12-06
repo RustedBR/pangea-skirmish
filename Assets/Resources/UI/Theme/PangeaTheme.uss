@@ -382,3 +382,13 @@
 }
 .pg-panel .pg-button--danger:hover, .bh-window .pg-button--danger:hover { background-color: rgb(160, 46, 50); }
 .pg-panel .pg-toggle, .bh-window .pg-toggle { color: var(--pg-text); }
+
+/* ---- Celular (classe "pg-mobile") ----------------------------------------
+   PangeaScreen.ApplyPlatformClasses(root) liga "pg-mobile" na raiz de cada tela quando MobileHUD.Active
+   (aparelho ou ?mobile=1). No celular a UI roda a 1120x630 de referência e fica pequena na mão.
+   PONTO DE EXTENSÃO: cada tela/área põe suas regras de fonte maior em seu próprio .uss como
+   ".pg-mobile .classe-da-area { font-size: ... }" (pessoal, status, barra de ações, texto da magia...).
+   Piso global: font-size herdado na raiz. Todo texto SEM font-size próprio herda 16px; texto com
+   font-size explícito não muda (USS não tem "mínimo", e uma regra por .unity-label encolheria os títulos). */
+.pg-mobile { font-size: 16px; }
+.pg-mobile .unity-base-text-field__input { font-size: 16px; }

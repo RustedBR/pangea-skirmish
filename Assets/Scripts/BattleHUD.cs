@@ -47,6 +47,8 @@ namespace PangeaSkirmish
         private VisualElement _ticksBar, _ticksTrack, _ticksQueue;
         private Label  _ticksLabel;
         private VisualElement _intentsPanel;
+        /// <summary>Fonte inline legível: no celular sobe +4 (piso 14), no PC mantém.</summary>
+        private static int Fs(int px) => MobileHUD.Active ? Mathf.Max(px + 4, 14) : px;
         private VisualElement _reactionMenu, _reactionButtons;
         private Label _reactionTimer, _reactionText;
         private VisualElement _promptPanel, _endPanel, _endWin;
@@ -282,7 +284,10 @@ namespace PangeaSkirmish
             SpellDef rowsFor = null;
             // enableRichText desde a criação: o texto já chega com <sprite>/<color> (TextIcons.Apply),
             // então o TextIcons.LateUpdate não teria emoji para detectar e ligar o rich text depois.
-            var res = new Label { pickingMode = PickingMode.Ignore, enableRichText = true }; res.AddToClassList("bh-sr-res"); right.Add(res);
+            var res = new Label { pickingMode = PickingMode.Ignore, enableRichText = true }; res.AddToClassList("bh-sr-res");
+            // cor e fundo explícitos (contraste garantido: claro sobre grafite, não depende da herança do tema)
+            res.style.color = new Color(237 / 255f, 230 / 255f, 214 / 255f); res.style.backgroundColor = new Color(31 / 255f, 34 / 255f, 39 / 255f);
+            right.Add(res);
 
             var body = new VisualElement(); body.AddToClassList("bh-sr-body");
             body.Add(left); body.Add(mid); body.Add(right);
@@ -1642,7 +1647,7 @@ namespace PangeaSkirmish
             if (_ticksRows == null)
             {
                 _ticksRowsHeader = new Label { pickingMode = PickingMode.Ignore };
-                _ticksRowsHeader.style.fontSize = 11; _ticksRowsHeader.style.color = new Color(0.73f, 0.69f, 0.61f);
+                _ticksRowsHeader.style.fontSize = Fs(11); _ticksRowsHeader.style.color = new Color(0.73f, 0.69f, 0.61f);
                 _ticksRowsHeader.style.unityFontStyleAndWeight = FontStyle.Bold;
                 _ticksRowsHeader.style.unityTextAlign = TextAnchor.UpperLeft;
                 _ticksRowsHeader.style.flexGrow = 1; _ticksRowsHeader.style.whiteSpace = WhiteSpace.Normal;
@@ -1656,7 +1661,7 @@ namespace PangeaSkirmish
                 // do canto inferior, sem área com rolagem. Quem fica de fora da fila fora do planejamento já não ocupa linha.
                 _ticksRows = new VisualElement { name = "ticks-rows" };
                 _previewLine = new Label { pickingMode = PickingMode.Ignore };
-                _previewLine.style.fontSize = 11; _previewLine.style.color = new Color(0.73f, 0.69f, 0.61f);
+                _previewLine.style.fontSize = Fs(11); _previewLine.style.color = new Color(0.73f, 0.69f, 0.61f);
                 _previewLine.style.marginTop = 4; _previewLine.style.whiteSpace = WhiteSpace.Normal;
                 _ticksBar.Add(_headerRow);
                 _ticksBar.Add(_ticksRows);
@@ -1728,7 +1733,7 @@ namespace PangeaSkirmish
             ruler.style.flexDirection = FlexDirection.Row; ruler.style.marginBottom = 2;
             var rpad = new Label("") { pickingMode = PickingMode.Ignore };
             NameColumn(rpad);   // 2026-12-06: mesma coluna de nome (em %) da régua e de todas as fileiras
-            rpad.style.fontSize = 9; rpad.style.unityTextAlign = TextAnchor.MiddleLeft;
+            rpad.style.fontSize = Fs(9); rpad.style.unityTextAlign = TextAnchor.MiddleLeft;
             rpad.style.color = new Color(0.73f, 0.69f, 0.61f);
             ruler.Add(rpad);
             var rtrack = new VisualElement { pickingMode = PickingMode.Ignore, name = "ticks-ruler-track" };
@@ -1740,7 +1745,7 @@ namespace PangeaSkirmish
             {
                 bool next = k >= R, past = k < nowCol, now = k == nowCol;
                 var rl = new Label((casc ? k + 1 : _tlTick - inRound + k + 1).ToString()) { pickingMode = PickingMode.Ignore };   // tick global (sem "próx")
-                rl.style.flexGrow = 1; rl.style.flexBasis = 0; rl.style.fontSize = 14; rl.style.height = 20;
+                rl.style.flexGrow = 1; rl.style.flexBasis = 0; rl.style.fontSize = Fs(14); rl.style.height = MobileHUD.Active ? 24 : 20;
                 rl.style.unityTextAlign = TextAnchor.MiddleCenter; rl.style.marginRight = 0;
                 rl.style.color = now ? new Color(0.11f, 0.08f, 0.03f) : next ? new Color(0.73f, 0.69f, 0.61f) : past ? new Color(0.45f, 0.48f, 0.46f) : new Color(0.93f, 0.90f, 0.84f);
                 rl.style.unityFontStyleAndWeight = FontStyle.Bold;
@@ -1931,7 +1936,7 @@ namespace PangeaSkirmish
             // 👁 = enxerga o que os outros planejam (Visão arcana), feras incluídas — sinal de justiça (2026-12-06).
             bool eye = (visionAll && enemy) || u.HasPlanningVision;
             var name = new Label((eye ? "👁 " : "") + (casc && u.initiativeRank >= 0 ? $"{u.initiativeRank + 1}º " : "") + u.unitName) { pickingMode = PickingMode.Ignore, name = "tick-unit-name" };
-            name.style.fontSize = draftRow ? 10 : 11; name.style.overflow = Overflow.Hidden; name.style.flexShrink = 1; name.style.flexGrow = 1;
+            name.style.fontSize = Fs(draftRow ? 10 : 11); name.style.overflow = Overflow.Hidden; name.style.flexShrink = 1; name.style.flexGrow = 1;
             name.style.whiteSpace = WhiteSpace.NoWrap; name.style.textOverflow = TextOverflow.Ellipsis;
             name.style.unityTextAlign = TextAnchor.MiddleLeft;
             // v2 (tema grafite): você em dourado, aliado em verde-água, inimigo em vermelho claro.
@@ -2185,7 +2190,7 @@ namespace PangeaSkirmish
                     {
                         var l = (Label)rest.ElementAt(0);
                         l.style.color = draftRow ? new Color(0.72f, 0.66f, 1f) : new Color(0.52f, 0.90f, 0.60f);
-                        if (draftRow) l.style.fontSize = 10;
+                        if (draftRow) l.style.fontSize = Fs(10);
                         if (firstSeg && deciding) _rowRefs[u] = new RowRef { seg = rest, label = l, defaultText = restText, baseColor = TlEmpty };
                     }
                     track.Add(rest);
@@ -2223,7 +2228,7 @@ namespace PangeaSkirmish
                     string who = th.by != null ? th.by.unitName : "inimigo";
                     if (who.Length > 9) who = who.Substring(0, 8) + "…";
                     var ml = new Label($"⚠ {who} acerta") { pickingMode = PickingMode.Ignore };
-                    ml.style.position = Position.Absolute; ml.style.top = 3; ml.style.right = 5; ml.style.fontSize = 10;
+                    ml.style.position = Position.Absolute; ml.style.top = 3; ml.style.right = 5; ml.style.fontSize = Fs(10);
                     ml.style.whiteSpace = WhiteSpace.NoWrap;
                     ml.style.color = new Color(1f, 0.90f, 0.88f); ml.style.unityFontStyleAndWeight = FontStyle.Bold;
                     ml.style.backgroundColor = new Color(0.62f, 0.16f, 0.14f, 0.95f);
@@ -2410,7 +2415,7 @@ namespace PangeaSkirmish
             _pipsRow.Clear();
             if (u == null) return;
             var lab = new Label("Stamina") { pickingMode = PickingMode.Ignore };
-            lab.style.fontSize = 10; lab.style.color = new Color(0.37f, 0.38f, 0.45f); lab.style.marginRight = 5;
+            lab.style.fontSize = Fs(10); lab.style.color = new Color(0.37f, 0.38f, 0.45f); lab.style.marginRight = 5;
             _pipsRow.Add(lab);
             int max = u.stats.MaxStamina, free = Mathf.Clamp(u.remainingBAP, 0, max), have = Mathf.Clamp(u.currentStamina, 0, max);
             for (int i = 0; i < max; i++)
@@ -2596,7 +2601,7 @@ namespace PangeaSkirmish
             var l = new Label(text) { pickingMode = PickingMode.Ignore };
             l.style.paddingLeft = 6; l.style.paddingRight = 6;
             l.style.paddingTop = 2; l.style.paddingBottom = 2;
-            l.style.fontSize = 12; l.style.whiteSpace = WhiteSpace.NoWrap; l.style.overflow = Overflow.Hidden;
+            l.style.fontSize = Fs(12); l.style.whiteSpace = WhiteSpace.NoWrap; l.style.overflow = Overflow.Hidden;
             l.style.unityTextAlign = TextAnchor.MiddleCenter; l.style.textOverflow = TextOverflow.Ellipsis;
             l.style.unityFontStyleAndWeight = strong ? FontStyle.Bold : FontStyle.Normal;
             l.style.color = (color.r + color.g + color.b) > 1.9f ? new Color(0.06f, 0.08f, 0.16f) : Color.white;

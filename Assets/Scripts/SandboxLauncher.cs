@@ -109,6 +109,7 @@ namespace PangeaSkirmish
             var theme = Resources.Load<StyleSheet>("UI/Theme/PangeaTheme");
             if (theme != null) root.styleSheets.Add(theme);
             root.AddToClassList("pg-theme");
+            PangeaScreen.ApplyPlatformClasses(root);
             root.pickingMode = PickingMode.Ignore;
 
             _overlay = new VisualElement { name = "sandbox-menu" };

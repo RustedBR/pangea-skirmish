@@ -274,10 +274,10 @@ namespace PangeaSkirmish
             row.style.flexDirection = FlexDirection.Row; row.style.alignItems = Align.Center; row.style.marginBottom = 2;
             var n = new Label("+" + names.Count) { pickingMode = PickingMode.Ignore };
             NameColumn(n);
-            n.style.fontSize = 10; n.style.color = DraftPurple; n.style.unityFontStyleAndWeight = FontStyle.Bold;
+            n.style.fontSize = Fs(10); n.style.color = DraftPurple; n.style.unityFontStyleAndWeight = FontStyle.Bold;
             row.Add(n);
             var txt = new Label(string.Join(", ", names)) { pickingMode = PickingMode.Ignore };
-            txt.style.flexGrow = 1; txt.style.flexBasis = 0; txt.style.fontSize = 10; txt.style.overflow = Overflow.Hidden;
+            txt.style.flexGrow = 1; txt.style.flexBasis = 0; txt.style.fontSize = Fs(10); txt.style.overflow = Overflow.Hidden;
             txt.style.whiteSpace = WhiteSpace.NoWrap; txt.style.textOverflow = TextOverflow.Ellipsis;
             txt.style.color = new Color(0.73f, 0.69f, 0.61f);
             row.Add(txt);
@@ -373,7 +373,7 @@ namespace PangeaSkirmish
                 rest = MakeSegment(restW, TlEmpty, DraftStateText(d), false);
                 var l = (Label)rest.ElementAt(0);
                 l.style.color = d.Locked ? new Color(0.52f, 0.90f, 0.60f) : new Color(0.72f, 0.66f, 1f);
-                l.style.fontSize = 10;
+                l.style.fontSize = Fs(10);
                 sumFrom += GrowFrom(restKey, restW, true);
             }
             float deficit = cols - sumFrom;
