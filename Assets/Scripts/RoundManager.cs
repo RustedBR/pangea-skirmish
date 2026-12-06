@@ -866,6 +866,7 @@ namespace PangeaSkirmish
                     foreach (var line in spellLines)
                         _hud.LogAction(line, su);
                     yield return PlayPendingDodges();   // o dano da magia entrou: agora quem esquivou anda
+                    yield return PlayAutoDodges();      // 2026-12-06: quem esquivou desta magia anda antes do Hit Again (o que sobrou aqui é só deles)
                     // 2026-12-04 (Teleguiado para magias): se a magia caiu num ponto vazio, o jogador refaz a mira de reação.
                     // O re-lançamento é de graça (a Mana já foi paga) e precisa estar dentro de DEX+INT do ponto do erro.
                     if (su.teleguiadoOrigin.HasValue && !su.IsDead && su.CanReact(ReactionKind.HitAgain))
@@ -959,16 +960,7 @@ namespace PangeaSkirmish
 
                 yield return PlayPendingDodges();   // garantia: nenhuma esquiva fica sem andar na tela
                 // Esquiva perfeita (2026-12-04): as esquivas automáticas deste tick andam agora, entre os ticks.
-                while (AttackResolver.PendingAutoDodges.Count > 0)
-                {
-                    var (dt, da) = AttackResolver.PendingAutoDodges[0];
-                    AttackResolver.PendingAutoDodges.RemoveAt(0);
-                    if (dt == null || dt.IsDead) continue;
-                    _hud.LogAction($"<color=#2456a8>↯</color> {dt.unitName}: esquiva perfeita", dt);
-                    BattleFeedback.Status(dt, "Esquiva perfeita", ElementInfo.Color(SpellElement.Water));
-                    dt.autoDodgeExtraTiles = Mathf.RoundToInt((dt.stats.AGI + dt.stats.DEX) / 4f);   // 1 tile a cada 4 pontos de AGI+DEX
-                    yield return DodgeMove(dt, null, da);
-                }
+                yield return PlayAutoDodges();
                 // 2026-12-05: a esquiva automática muda a posição lógica dentro de DodgeMove, e o corpo só anda
                 // com PlayPendingDodges. Sem este passo, a regra ficava no novo lugar e o corpo parado (desalinhado).
                 yield return PlayPendingDodges();
@@ -2429,7 +2421,15 @@ namespace PangeaSkirmish
 
                 // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
                 // você mira de novo, tile a tile, e o golpe sai com bônus de mira livre e sem errar.
+                // 2026-12-06 (Marcus): o Hit Again só abre depois de todo mundo se mover/desviar.
+                // (só quem errou/esquivou espera; os demais andam no fim do golpe)
                 var missed = AttackResolver.Last.Missed;
+                if (missed != null && missed.Count > 0)
+                {
+                    var escaped = new HashSet<Unit>(missed);
+                    yield return PlayPendingDodges(escaped);
+                    yield return PlayAutoDodges(escaped);
+                }
                 bool emptyMiss = AttackResolver.Last.EmptyMissAim.HasValue;
                 if (((missed != null && missed.Count > 0) || emptyMiss) && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
                 {
@@ -2685,6 +2685,23 @@ namespace PangeaSkirmish
             u.anchor = best;
         }
 
+        /// <summary>Esquiva perfeita: as esquivas automáticas pendentes andam agora (2026-12-04). Roda antes do Hit Again (2026-12-06).</summary>
+        private IEnumerator PlayAutoDodges(ICollection<Unit> only = null)
+        {
+            for (int i = 0; i < AttackResolver.PendingAutoDodges.Count;)
+            {
+                var (dt, da) = AttackResolver.PendingAutoDodges[i];
+                if (only != null && !only.Contains(dt)) { i++; continue; }
+                AttackResolver.PendingAutoDodges.RemoveAt(i);
+                if (dt == null || dt.IsDead) continue;
+                _hud.LogAction($"<color=#2456a8>↯</color> {dt.unitName}: esquiva perfeita", dt);
+                BattleFeedback.Status(dt, "Esquiva perfeita", ElementInfo.Color(SpellElement.Water));
+                dt.autoDodgeExtraTiles = Mathf.RoundToInt((dt.stats.AGI + dt.stats.DEX) / 4f);   // 1 tile a cada 4 pontos de AGI+DEX
+                yield return DodgeMove(dt, null, da);
+            }
+            yield return PlayPendingDodges(only);
+        }
+
         /// <summary>Esquivas que já valeram no dano e ainda não andaram na tela.</summary>
         private readonly List<(Unit u, Vector2Int from)> _pendingDodges = new List<(Unit, Vector2Int)>();
         public const float DodgeAnimSpeed = 2f;
@@ -2708,11 +2725,15 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Depois do dano: quem esquivou anda até o tile novo, todos juntos, 2× mais rápido.</summary>
-        private IEnumerator PlayPendingDodges()
+        private IEnumerator PlayPendingDodges(ICollection<Unit> only = null)
         {
             if (_pendingDodges.Count == 0) yield break;
-            var list = new List<(Unit u, Vector2Int from)>(_pendingDodges);
-            _pendingDodges.Clear();
+            var list = new List<(Unit u, Vector2Int from)>();
+            for (int i = 0; i < _pendingDodges.Count; i++)
+                if (only == null || only.Contains(_pendingDodges[i].u)) list.Add(_pendingDodges[i]);
+            if (list.Count == 0) yield break;
+            if (only == null) _pendingDodges.Clear();
+            else _pendingDodges.RemoveAll(d => only.Contains(d.u));
             var running = new List<Coroutine>();
             foreach (var (u, from) in list)
                 if (u != null && !u.IsDead) running.Add(u.StartCoroutine(u.AnimateMoveFrom(from, DodgeAnimSpeed)));

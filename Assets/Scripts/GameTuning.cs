@@ -71,7 +71,7 @@ namespace PangeaSkirmish
         public int dodgeAgiPerTile = 3;
         [Tooltip("Esquiva natural (contra arma) e Esquivar contra magia de alvo único tiram AGI × isto dos tiles do golpe, até dodgeFracCap. Contra golpe de 1 tile vira chance de errar. Contra forma/área, o Esquivar só anda (dodgeAgiPerMoveTile).")]
         public float dodgeFracPerAGI = 0.05f;   // era 0.06
-        public float dodgeFracCap = 0.5f;        // era 0.6
+        public float dodgeFracCap = 0.8f;        // 2026-12-06: teto 80% (era 0.5; antes 0.6)
         [Tooltip("Garras das feras: dano por tile, ações, forma arco 3×1.")]
         public int beastClawDamage = 4;   // 2026-11-29: garra = arma como outra qualquer (dano 4, igual às armas)
         public int beastClawTicks = 2;
