@@ -612,7 +612,15 @@ namespace PangeaSkirmish
                 // a área conta os tiles dela dentro do quadrado; alvo único pega todos. Esquivar tira tiles.
                 int full = t.stats.Footprint * t.stats.Footprint;
                 int tiles = s.area > 0 ? TilesInArea(t, center, radius) : full;
-                int dodged = t.dodgeReactTiles > 0 && !curved ? AttackResolver.DodgeTilesFor(t, tiles) : 0;
+                int dodged = 0;
+                if (t.perfectDodges > 0 && !curved && t != caster)
+                {
+                    // Esquiva perfeita (2026-12-06): também vale contra magia que causa dano; tira tiles por AGI+DEX e o corpo anda.
+                    t.perfectDodges--;
+                    dodged = AttackResolver.PerfectDodgeTilesFor(t, tiles);
+                    AttackResolver.PendingAutoDodges.Add((t, caster));
+                }
+                else if (t.dodgeReactTiles > 0 && !curved) dodged = AttackResolver.DodgeTilesFor(t, tiles);
                 t.dodgeReactTiles = 0;
                 int left = tiles - dodged;
                 if (left <= 0)

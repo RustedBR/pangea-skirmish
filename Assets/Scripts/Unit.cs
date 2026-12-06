@@ -461,7 +461,8 @@ namespace PangeaSkirmish
         public bool CanReact() => !IsDead && currentStamina >= Mathf.Min(ReactionCost(ReactionKind.Dodge), ReactionCost(ReactionKind.Block));
         /// <summary>Custo real: o Hit Again do Teleguiado já vem no custo do tiro (sem Stamina).</summary>
         public int ReactionCostNow(ReactionKind k) => (k == ReactionKind.HitAgain && teleguiadoOrigin.HasValue) ? 0 : ReactionCost(k);
-        public bool CanReact(ReactionKind k) => !IsDead && remainingReactions > 0 && currentStamina >= ReactionCostNow(k);   // 1 reação por round
+        public bool CanReact(ReactionKind k) => !IsDead && remainingReactions > 0 && currentStamina >= ReactionCostNow(k)
+            && !(k == ReactionKind.Dodge && perfectDodges > 0);   // Esquiva perfeita (2026-12-06): é automática, não oferece Esquivar (1 reação por round)
         public void ConsumeReaction(ReactionKind k = ReactionKind.None)
         {
             currentStamina = Mathf.Max(0, currentStamina - ReactionCostNow(k));
@@ -1590,8 +1591,16 @@ namespace PangeaSkirmish
             }
             AudioManager.I?.Play(AudioManager.I.sfxHit);
             OnDamageTaken?.Invoke(this, amount, isCritical);
-            StartCoroutine(FlashHit());
-            if (_model != null) { if (IsDead) _model.PlayDeath(); else _model.PlayHit(); }
+            if (_model != null && !IsDead && _model.IsDodging)
+            {
+                // 2026-12-06 (Marcus): a esquiva toca inteira primeiro; só depois vale o dano (recuo e flash).
+                StartCoroutine(HitAfterDodge());
+            }
+            else
+            {
+                StartCoroutine(FlashHit());
+                if (_model != null) { if (IsDead) _model.PlayDeath(); else _model.PlayHit(); }
+            }
             if (IsDead)
             {
                 // 2026-12-02 (log #74): a fila lógica continuava mostrando ataques de quem já tinha
@@ -1636,6 +1645,15 @@ namespace PangeaSkirmish
             if (_barsRoot != null) _barsRoot.gameObject.SetActive(true);
             TeleportTo(spawnAnchor);
             StartIdleAnim();
+        }
+
+        private IEnumerator HitAfterDodge()
+        {
+            float guard = 1.5f;
+            while (_model != null && _model.IsDodging && guard > 0f) { guard -= Time.deltaTime; yield return null; }
+            if (IsDead) yield break;   // a morte já tocou o próprio visual
+            StartCoroutine(FlashHit());
+            if (_model != null) _model.PlayHit();
         }
 
         private IEnumerator FlashHit()
