@@ -327,7 +327,7 @@ namespace PangeaSkirmish
             if (u.curveReady) _status.Add(new StatusInfo("eye", "Teleguiado", "próx. tiro", air));
             if (u.trueAimCrit > 0f) _status.Add(new StatusInfo("eye", "Olho certeiro", "próx. golpe", air));
             if (u.foresightTicks > 0) _status.Add(new StatusInfo("cast", "Visão arcana", $"{u.foresightTicks}t", magic));
-            if (u.blockFlat > 0) _status.Add(new StatusInfo("def", "Bloqueando", $"−{u.blockFlat}", PhysCol));
+            if (u.blockFlat > 0) _status.Add(new StatusInfo("def", "Bloqueando", $"{u.blockFlat}", PhysCol));
             if (u.dodgeReactTiles > 0) _status.Add(new StatusInfo("dodge", "Esquivando", "", water));
             if (u.IsDulled) _status.Add(new StatusInfo("dulled", "Embotado", "", OtherCol));
 

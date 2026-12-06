@@ -26,6 +26,7 @@ namespace PangeaSkirmish
             public List<Unit> Missed;    // quem estava na forma e escapou (errou ou esquivou tudo)
             public bool Ranged;          // golpe à distância (mais de 1 célula até o alvo)
             public bool Ricocheted;      // o Ricochete da Curva já pulou neste golpe
+            public Vector2Int? EmptyMissAim; // Curva: o golpe caiu em ponto vazio (ponto de partida do Teleguiado)
         }
         public static LastStrike Last;
 
@@ -155,7 +156,11 @@ namespace PangeaSkirmish
                     var aim = attack.TargetTile;
                     if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > attacker.EffectiveAttackRange)
                         return $"<color=#6f6a5e>x</color> {attacker.unitName}: mira fora de alcance";
-                    return Strike(attacker, aim, !attack.Clamped, null, all, 1f, interceptor, protectedUnit);
+                    // Golpe limitado ao alcance: ainda é "no alvo" para a Curva (ela recentra nele e vira reação se errar).
+                    // Fora de alcance o golpe cai no alcance máximo e erra de verdade (Marcus 2026-12-05): a Curva não o redireciona ao alvo;
+                    // errando, ela gasta a carga e abre o Hit Again a partir do ponto do erro.
+                    Unit clampedPrimary = null;
+                    return Strike(attacker, aim, !attack.Clamped, clampedPrimary, all, 1f, interceptor, protectedUnit);
                 }
                 case AttackMode.Unit:
                 {
@@ -327,6 +332,14 @@ namespace PangeaSkirmish
             if (order.Count == 0)
             {
                 if (!opportunity) ConsumeStrBuffOnHit(attacker);
+                // Curva: errar até em ponto vazio conta como erro — gasta a carga e abre o Teleguiado (Hit Again).
+                if (curve && !attacker.IsDead)
+                {
+                    attacker.SpendCurve();
+                    attacker.teleguiadoOrigin = aim;
+                    Last.EmptyMissAim = aim;
+                    BattleFeedback.Status(attacker, "Curva!", new Color(0.55f, 0.85f, 1f));
+                }
                 return $"<color=#6f6a5e>x</color> {attacker.unitName}: o golpe não pegou ninguém";
             }
 

@@ -25,7 +25,7 @@ namespace PangeaSkirmish
         [Tooltip("Janela entre ações (segundos) para incrementar a próxima ação (golpe poderoso, mirar).")]
         public float incrementWindowSeconds = 5f;   // 1,8 s não dava tempo de incrementar (2026-11-13)
         [Tooltip("Zoom mínimo (tamanho ortográfico) ao enquadrar o grupo durante as ações. Maior = mais longe.")]
-        public float tickFrameMinSize = 24f;   // 2026-12-04 (feedback #81): 8 dava um zoom apertado que escondia o resto do grupo
+        public float tickFrameMinSize = 14f;   // 2026-12-04 (feedback #81): 8 dava um zoom apertado que escondia o resto do grupo
         [Tooltip("Quantas ações à frente a fila de uma unidade pode ir.")]
         public int maxQueueTicks = 4;
         [Tooltip("Contra-atacar só com arma de alcance até este valor (corpo a corpo).")]
@@ -221,6 +221,8 @@ namespace PangeaSkirmish
         // ═════════════════════════ UNIDADES ═════════════════════════
 
         [Header("═══ UNIDADES: VISUAL ═══")]
+        [Tooltip("2026-12-05: multiplicador visual das unidades (escala nova de corpos 2..7). 1.2 = +20%.")]
+        public float unitVisualScale = 1.2f;
         [Tooltip("Escala do sprite relativa ao footprint. Maior = personagens maiores sobre os mesmos tiles.")]
         public float spriteScalePerFootprint = 1.12f;
         [Tooltip("Escala do losango de footprint relativa ao footprint no grid. 1 = cobre a célula exata.")]

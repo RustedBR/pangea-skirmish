@@ -12,7 +12,7 @@ namespace PangeaSkirmish
         public int selected = 0;
         /// <summary>Dinheiro do jogador (GDD-024): feras abatidas e itens vendidos; a loja troca por XP.</summary>
         public int gold = 0;
-        /// <summary>Versão da escala de tamanho dos footprints salvos. 0 = antiga (1..4), 2 = sub-tiles (3/6/9/12).</summary>
+        /// <summary>Versão da escala de tamanho dos footprints salvos. 0 = antiga (1..4), 2 = sub-tiles (3/6/9/12), 3 = escala 2..7 (2026-12-05).</summary>
         public int sizeScale = 0;
     }
 
@@ -61,20 +61,25 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Escala atual dos footprints salvos (ver PlayerProfileData.sizeScale).</summary>
-        private const int CurrentSizeScale = 2;
+        private const int CurrentSizeScale = 3;
 
         /// <summary>
         /// Saves de antes da escala de sub-tiles guardavam o tamanho em 1..4 (Tiny..Large). Multiplica por 3
         /// (Tiny 3, Small 6, Medium 9, Large 12). Um 9 salvo pela migração antiga do GDD-028 já é Medium e fica.
         /// Roda uma vez por perfil (sizeScale), para não confundir o Tiny novo (3) com o Medium antigo (3).
         /// </summary>
-        private static bool MigrateFootprint(CharacterPreset c)
+        private static bool MigrateFootprint(CharacterPreset c, int fromScale)
         {
             if (c == null || c.stats == null) return false;
             int fp = c.stats.Footprint;
-            if (fp < 1 || fp > 4) return false;
-            Debug.Log($"[Perfil] migrando footprint de '{c.presetName}': {fp} → {fp * 3}");
-            c.stats.Footprint = fp * 3;
+            // 0 = antiga (1..4: Tiny..Large) → ×3 (sub-tiles) → escala nova (n/3 + 1): na prática, n + 1.
+            // 2 = sub-tiles (3/6/9/12/15/18) → n/3 + 1 (2/3/4/5/6/7).
+            int next;
+            if (fromScale < 2 && fp >= 1 && fp <= 4) next = fp + 1;      // escala antiga 1..4 (já escrita pela versão 0)
+            else if (fp >= 3 && fp <= 18) next = fp / 3 + 1;             // sub-tiles (inclui o 9 já migrado do GDD-028)
+            else return false;
+            Debug.Log($"[Perfil] migrando footprint de '{c.presetName}': {fp} → {next}");
+            c.stats.Footprint = next;
             return true;
         }
 
@@ -137,7 +142,7 @@ namespace PangeaSkirmish
             _data.characters.RemoveAll(c => c == null || c.stats == null);
             bool footprintMigrated = false;
             bool scaleOld = _data.sizeScale < CurrentSizeScale;
-            foreach (var c in _data.characters) { Equipment.EnsureKit(c); MigrateLevel(c); if (scaleOld) footprintMigrated |= MigrateFootprint(c); }   // GDD-021: kit antigo; escala de tamanho ×3
+            foreach (var c in _data.characters) { Equipment.EnsureKit(c); MigrateLevel(c); if (scaleOld) footprintMigrated |= MigrateFootprint(c, _data.sizeScale); }   // GDD-021: kit antigo; escala de tamanho ×3
             if (scaleOld) { _data.sizeScale = CurrentSizeScale; footprintMigrated = true; }
             if (footprintMigrated) Save();
             Debug.Log($"[Perfil] carregado: nome='{_data.playerName}', {_data.characters.Count} personagem(ns), em uso={_data.selected}");
