@@ -456,8 +456,11 @@ namespace PangeaSkirmish
             {
                 case SpellEffect.Foresight:
                     caster.foresightTicks = Mathf.Max(caster.foresightTicks, DurationTicks(s));
+                    // 2026-12-06: Visão arcana também vale nas próximas fases de PLANEJAMENTO (rascunhos/IA pensando).
+                    // Determinístico (toda máquina resolve igual); só cai no início do ActionRoutine.
+                    caster.foresightPlans = Mathf.Max(caster.foresightPlans, Mathf.Max(1, s.durationRounds));
                     BattleFeedback.Status(caster, "Visão arcana", new Color(0.78f, 0.62f, 1f));
-                    log.Add($"{head}: vê as filas inimigas +2 ações à frente por {DurationText(s)}");
+                    log.Add($"{head}: vê as filas inimigas +2 ações à frente e o planejamento por {DurationText(s)}");
                     return log;
 
                 case SpellEffect.Teleport:

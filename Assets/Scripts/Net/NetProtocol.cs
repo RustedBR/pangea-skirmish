@@ -1,0 +1,31 @@
+// Net/NetProtocol.cs
+// Versão do protocolo de rede (2026-12-06). Sobe a cada mudança que um cliente de outro build não entenderia do
+// mesmo jeito (ex.: UnitPlanWire.hostAi da IA nova: um build antigo ignora o campo, replaneja a fera e dessincroniza).
+// Vai no lobby (dado público "proto") e no aperto de mão da sala (RoomManager.ReportProtocolServerRpc).
+
+namespace PangeaSkirmish
+{
+    public static class NetProtocol
+    {
+        /// <summary>
+        /// Versão atual. Histórico: 1 = antes da IA nova (sem campo); 2 = IA do host (hostAi/reactionMode no plano,
+        /// rascunhos da Visão arcana, envelope em pedaços, UnitStateEntry com postura).
+        /// </summary>
+        public const int Version = 2;
+
+        /// <summary>Chave pública do lobby com a versão do host.</summary>
+        public const string LobbyKey = "proto";
+
+        /// <summary>Segundos que o host espera o cliente informar a versão antes de recusar (build antigo não informa).</summary>
+        public const float HandshakeSeconds = 10f;
+
+        /// <summary>Lê a versão publicada no lobby (ausente = 1, build antigo).</summary>
+        public static int ParseLobby(string value) => int.TryParse(value, out int v) ? v : 1;
+
+        /// <summary>Mensagem pt-BR para o jogador recusado.</summary>
+        public static string MismatchMessage(int hostVersion, int myVersion) =>
+            hostVersion > myVersion
+                ? $"Versão do jogo diferente da sala (sala v{hostVersion}, sua v{myVersion}). Atualize o jogo para entrar."
+                : $"Versão do jogo diferente da sala (sala v{hostVersion}, sua v{myVersion}). O anfitrião precisa atualizar o jogo.";
+    }
+}

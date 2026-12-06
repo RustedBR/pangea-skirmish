@@ -190,6 +190,7 @@ namespace PangeaSkirmish
             u.burningTicks = 0;
             u.soakedTicks = 0;
             u.foresightTicks = 0;
+            u.foresightPlans = 0;   // 2026-12-06: Visão arcana no planejamento também zera
             u.dodgeReactTiles = 0;
             u.blockFlat = 0;
             u.gameObject.SetActive(active);

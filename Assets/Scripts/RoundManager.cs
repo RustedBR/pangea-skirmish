@@ -43,6 +43,8 @@ namespace PangeaSkirmish
 
         // ---- Lockstep MP (Fase 6) ----
         private bool _waitingLockstep; // true enquanto aguarda ExecuteRoundClientRpc
+        /// <summary>2026-12-06: o host fechou a coleta (pode estar esperando a IA das feras): Desfazer não vale mais.</summary>
+        private bool _collectionClosed;
 
         private RoundPhase _phase = RoundPhase.Resolving;
         /// <summary>Só HUD (aviso de atraso por reação): o avanço das filas deste tick já aconteceu?</summary>
@@ -126,6 +128,10 @@ namespace PangeaSkirmish
             // (causaria rótulo de dano em duplicata no MP).
             Unit.OnDamageTaken -= SpawnDamageLabel;
             Unit.OnDamageTaken += SpawnDamageLabel;
+            // Visão arcana ao vivo (2026-12-06): rascunhos/pensamento recebidos vão para a barra de ticks.
+            DraftStream.Reset();
+            DraftStream.Changed -= OnDraftChanged;
+            DraftStream.Changed += OnDraftChanged;
             _screenFlash = ScreenFlash.Create(hud.Document);
             DayNight.Reset();   // GDD-024: toda partida começa de dia
 
@@ -146,7 +152,49 @@ namespace PangeaSkirmish
         private void OnDisable()
         {
             Unit.OnDamageTaken -= SpawnDamageLabel;
+            DraftStream.Changed -= OnDraftChanged;
         }
+
+        /// <summary>Rascunho (IA pensando ou outro jogador) entrou no buffer: mostra na barra. Só exibição.</summary>
+        private void OnDraftChanged(PlanDraft d)
+        {
+            if (d == null || _hud == null) return;
+            _hud.SetDraftPlan(UnitRegistry.Get(d.UnitId), d);
+        }
+
+        /// <summary>Round sendo planejado (o mesmo número que o host usa nos rascunhos). 0 fora do MP.</summary>
+        private static int PlannedRoundNum() =>
+            LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.CurrentRound + 1 : 0;
+
+        /// <summary>
+        /// MP (todas as máquinas): o host fechou a coleta. O plano enviado é o que vale (some o Desfazer) e, se a IA
+        /// das feras ainda pensa, o texto de espera ganha "Inimigos pensando…" (RefreshWaitingNames).
+        /// </summary>
+        public void OnCollectionClosed(bool aiThinking)
+        {
+            _collectionClosed = true;
+            if (_hud == null) return;
+            _hud.SetUndoConfirmVisible(false);
+            // 2026-12-06: quem ainda estava planejando (não confirmou, ou o Desfazer correu à frente deste aviso e o
+            // host o ignorou) não edita mais: o envelope vai usar o que o host já tem. Sem isto o jogador editava por
+            // até ~4 s (espera da IA) e via as mudanças descartadas sem explicação.
+            if (_phase == RoundPhase.Planning && !_waitingLockstep && RuntimeMultiplayerSession.IsMultiplayer && !TutorialSession.Active)
+            {
+                _planner?.End();
+                _waitingLockstep = true;
+                _closedBeforeConfirm = true;
+                _hud.SetTimerVisible(false);
+                _hud.SetTimerWarning(false);
+                _hud.SetConfirmVisible(false);
+                _hud.SetPhase($"Ação {_globalTick} — Round fechado");
+                _hud.ShowWaitingForPlacement();
+            }
+            _hud.SetAiThinking(aiThinking);
+            RefreshWaitingNames();
+        }
+
+        /// <summary>A coleta fechou com o planejador local ainda aberto (texto de espera explica o que vale).</summary>
+        private bool _closedBeforeConfirm;
 
         private void SpawnDamageLabel(Unit unit, int damage, bool isCritical)
         {
@@ -325,7 +373,20 @@ namespace PangeaSkirmish
             // e planeja só os ticks que sobram depois dela.
             foreach (var u in _units)
                 if (!u.IsDead) u.BeginPlanning();
+            // 2026-12-06: plano do host vale só um round (marcado de novo pelo envelope, em toda máquina).
+            // reactionMode também: intenção do host do round passado não vale para uma fera que cair no legado.
+            foreach (var u in _units) { u.hostPlanned = false; u.reactionMode = BeastReactionMode.Default; }
+            _collectionClosed = false;
+            _closedBeforeConfirm = false;
+            _hud.SetAiThinking(false);
+            // Rascunhos de rounds anteriores saem; os deste round que chegaram antes (host mais rápido) ficam.
+            int plannedRound = PlannedRoundNum();
+            DraftStream.Clear(plannedRound);
+            _hud.ClearDraftPlans();
             LogTimeline();   // barra de ticks no modo planejamento (só HUD; não mexe na simulação)
+            if (RuntimeMultiplayerSession.IsMultiplayer)
+                foreach (var d in new List<PlanDraft>(DraftStream.Drafts.Values))
+                    if (d.RoundNum == plannedRound) _hud.SetDraftPlan(UnitRegistry.Get(d.UnitId), d);
             float decisionTime = Tuning.Get().decisionTime;
 
             // Tutorial (GDD-027 §8): sem timer de decisão — o jogador planeja no ritmo dele.
@@ -537,6 +598,8 @@ namespace PangeaSkirmish
         {
             if (_phase != RoundPhase.Planning) return;
             if (_waitingLockstep) return; // já confirmou, aguardando host
+            // 2026-12-06: coleta já fechada (host esperando a IA): um plano novo seria ignorado ("FORA da janela").
+            if (_collectionClosed && RuntimeMultiplayerSession.IsMultiplayer && !TutorialSession.Active) return;
             AudioManager.I?.Play(AudioManager.I.sfxUIConfirm);
             _planner.End();
             _hud.SetTimerVisible(false);
@@ -550,7 +613,7 @@ namespace PangeaSkirmish
                 // alguns segundos antes de fechar a coleta).
                 _hud.ShowWaitingForPlacement();
                 RefreshWaitingNames();
-                _hud.SetUndoConfirmVisible(true);
+                _hud.SetUndoConfirmVisible(!_collectionClosed);   // coleta já fechada: nada a desfazer
                 if (LockstepBattleSync.Instance != null)
                 {
                     LockstepBattleSync.Instance.OnPlanningComplete();
@@ -579,6 +642,8 @@ namespace PangeaSkirmish
         {
             if (_phase != RoundPhase.Planning || !_waitingLockstep) return;
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
+            // 2026-12-06: coleta já fechada (host esperando a IA): o plano enviado vai rodar; não reabre o planejador.
+            if (_collectionClosed) { _hud.SetUndoConfirmVisible(false); return; }
             var sync = LockstepBattleSync.Instance;
             if (sync != null) sync.RetractPlan();
 
@@ -646,6 +711,8 @@ namespace PangeaSkirmish
             // movimento/ataque, o timer de decisão podia zerar e reenviar o plano.
             _phase = RoundPhase.Resolving;
             _hud.TimelinePlanning = false;
+            // Visão arcana no planejamento (2026-12-06): uma fase de planejamento a menos, em toda máquina, uma vez.
+            foreach (var u in _units) if (u.foresightPlans > 0) u.foresightPlans--;
 
             // 1) Unidades livres comprometem o plano na fila (plano vazio = Esperar).
             //    Ordem por unitId: mesma em todas as máquinas (lockstep).
@@ -664,7 +731,9 @@ namespace PangeaSkirmish
                     if (u.IsBusy) continue;          // fera com ação em andamento segue nela (a IA planeja do zero)
                     if (TutorialHud.Active && TutorialHud.BeastIdle)
                         FillWaits(u);                // tutorial (anexo §2.10): antes das reações a fera só espera o round inteiro
-                    else BeastAI.Plan(u, _units, _grid);
+                    // 2026-12-06: fera esperta com plano do host (envelope) NÃO replaneja; sem plano (tutorial, tier 0,
+                    // falha da busca) segue o legado — determinístico em toda máquina.
+                    else if (!u.hostPlanned) BeastAI.Plan(u, _units, _grid);
                 }
                 else if (u.IsBusy && u.carriedTicks <= 0) continue;   // ocupada sem ter passado pelo planejamento: segue na fila
                 u.BuildQueueFromPlan();
@@ -1147,6 +1216,7 @@ namespace PangeaSkirmish
         {
             _phase = RoundPhase.Resolving;
             _awaitingDescent = true;
+            LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: nenhuma busca da IA atravessa a troca de camada
             _hud.SetTimerVisible(false);
             _hud.SetConfirmVisible(false);
             AudioManager.I?.Play(AudioManager.I.sfxVictory);
@@ -1538,6 +1608,8 @@ namespace PangeaSkirmish
         /// <summary>Todas as máquinas: a próxima camada começa (unidades já preparadas e feras criadas).</summary>
         public void BeginNextLayer(int layer)
         {
+            LockstepBattleSync.Instance?.OnBattleFlowReset();
+            DraftStream.Reset();
             Layer = layer;
             _awaitingDescent = false;
             _lootView = LootView.Closed;
@@ -1891,16 +1963,25 @@ namespace PangeaSkirmish
                 if (_phase == RoundPhase.Planning && RuntimeMultiplayerSession.IsMultiplayer && LockstepBattleSync.Instance != null)
                 {
                     var falta = LockstepBattleSync.Instance.MissingCharacterNames(true);
-                    _hud.SetPlanProgress(falta.Count > 0 ? "Faltam confirmar: " + string.Join(", ", falta) : "");
+                    // 2026-12-06: "Inimigos pensando…" (IA do host depois do fechamento) também aqui, para quem não confirmou.
+                    _hud.SetPlanProgress(_hud.AppendAiThinking(falta.Count > 0 ? "Faltam confirmar: " + string.Join(", ", falta) : ""));
                 }
                 else _hud.SetPlanProgress("");
                 return;
             }
             _hud.SetPlanProgress("");
+            if (_closedBeforeConfirm)
+            {
+                bool sent = LockstepBattleSync.Instance != null && LockstepBattleSync.Instance.IsLocalSubmitted;
+                _hud.SetWaitingText(_hud.AppendAiThinking(sent
+                    ? "O round já fechou — vale o plano enviado."
+                    : "O round já fechou — sem plano confirmado a tempo."));
+                return;
+            }
             var missing = LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.MissingCharacterNames() : new List<string>();
-            _hud.SetWaitingText(missing.Count > 0
+            _hud.SetWaitingText(_hud.AppendAiThinking(missing.Count > 0
                 ? $"Plano enviado.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", missing)}</b></color>"
-                : "Plano enviado. Aguardando o fechamento do round...");
+                : "Plano enviado. Aguardando o fechamento do round..."));
         }
 
         private float _tickStart;
@@ -3276,29 +3357,9 @@ namespace PangeaSkirmish
         /// <summary>Quem seria protegido no pedido de Interpor em andamento (decisão da IA).</summary>
         private Unit _interceptFor;
 
-        private ReactionKind AutoPickReaction(Unit reactor, List<ReactionKind> options)
-        {
-            // AoO sempre prioritário se disponível
-            if (options.Contains(ReactionKind.CounterAttack)) return ReactionKind.CounterAttack;
-            // Interpor (2026-12-01, Marcus: "em TODOS os ataques está demais"): a fera só se põe na frente de
-            // uma aliada já ferida (≤ 50% de HP) e só se ela própria está mais inteira que a protegida.
-            if (options.Contains(ReactionKind.Intercept))
-            {
-                var p = _interceptFor;
-                // Fera grande (2026-12-01) interpõe mais: basta a aliada ter perdido 25% e ela estar inteira o bastante.
-                bool large = reactor.stats.Footprint >= BeastAI.FootprintOf(BeastAI.BeastSize.Large);
-                bool worth = p != null && !p.IsDead && (large
-                    ? p.currentHP * 4 <= p.stats.MaxHP * 3 && reactor.currentHP * 2 > reactor.stats.MaxHP
-                    : p.currentHP * 2 <= p.stats.MaxHP
-                      && reactor.currentHP * p.stats.MaxHP > p.currentHP * reactor.stats.MaxHP);
-                if (worth) return ReactionKind.Intercept;
-                if (options.Count == 1) return ReactionKind.None;
-            }
-            // Esquiva se AGI > VIT, senão Bloqueio
-            if (options.Contains(ReactionKind.Dodge) && options.Contains(ReactionKind.Block))
-                return reactor.stats.AGI >= reactor.stats.VIT ? ReactionKind.Dodge : ReactionKind.Block;
-            return options[0];
-        }
+        /// <summary>2026-12-06: delega à BeastReactionPolicy (determinística, só estado replicado; tier 0 = regra antiga).</summary>
+        private ReactionKind AutoPickReaction(Unit reactor, List<ReactionKind> options) =>
+            BeastReactionPolicy.Pick(reactor, options, _interceptFor);
 
         /// <summary>
         /// Interrupção (2026-11-30): tira só a ação atual. O que faltava dela vira "tempo perdido" (espera marcada),
@@ -3553,6 +3614,8 @@ namespace PangeaSkirmish
             // Sandbox: sem inimigos, a partida não acaba (sai pelo Esc → Sair da sala).
             if (SandboxLauncher.Active) { Debug.Log("[Sandbox] GameOver suprimido: " + message); return; }
             _phase = RoundPhase.GameOver;
+            LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: para a busca da IA no fim da batalha
+            DraftStream.Reset();
             bool victory = message.StartsWith("Vitória") || message.Contains("venceu");
             AudioManager.I?.Play(victory ? AudioManager.I.sfxVictory : AudioManager.I.sfxDefeat);
             _hud.SetPhase("Fim de jogo");
@@ -3638,6 +3701,12 @@ namespace PangeaSkirmish
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
             _waitingLockstep = false;
             _planner?.End();   // se o jogador desfez a confirmação tarde demais, não planeja durante a ação
+            _hud.SetAiThinking(false);
+            // 2026-12-06: SetAiThinking pode ter reescrito "Faltam confirmar: …" (ainda em Planning, _submittedOnClient
+            // já zerado) no cabeçalho da barra — durante a ação não falta ninguém.
+            _hud.SetPlanProgress("");
+            _closedBeforeConfirm = false;
+            _hud.SetUndoConfirmVisible(false);
             _hud.HideWaitingForPlacement();
             BattleRng.Seed(seed);
             StartCoroutine(ActionRoutineMp());
