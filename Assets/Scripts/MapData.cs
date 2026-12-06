@@ -115,6 +115,7 @@ namespace PangeaSkirmish
             new CharacterLookDef { displayName = "Tanque",     modelId = "Tank",      spritePath = Fighter,    blurb = "Elmo de crânio e peitoral de osso." },
             new CharacterLookDef { displayName = "Arqueiro",   modelId = "Archer",    spritePath = Fighter,    blurb = "Capuz, aljava nas costas e botas altas." },
             new CharacterLookDef { displayName = "Mago",       modelId = "Mage",      spritePath = MageSprite, blurb = "Manto, chapéu pontudo e conduíte no peito." },
+            new CharacterLookDef { displayName = "Guerreiro (FBX)", modelId = "GuerreiroFbx", spritePath = Fighter, blurb = "Modelo animado do Tripo (esqueleto): corre, golpeia, esquiva e cai." },
             new CharacterLookDef { displayName = "Aventureiro",modelId = "Character", spritePath = Fighter,    blurb = "Sem adereços." },
         };
 

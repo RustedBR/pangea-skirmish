@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 
 namespace PangeaSkirmish
 {
@@ -111,6 +113,7 @@ namespace PangeaSkirmish
             var go = World3D.Spawn(ModelName, _root);
             if (go == null) { enabled = false; Destroy(_root.gameObject); return; }
             _model = go.transform;
+            SetupClipRig(go);
 
             // Altura na tela parecida com a do sprite antigo; o monstro é mais baixo e comprido.
             _scale = spriteHeight * (_monster ? 0.62f : 0.80f) / CharacterHeight;
@@ -124,6 +127,10 @@ namespace PangeaSkirmish
                 _legFR = MakePivot("LegFR", 0f, 1f, 0f);
                 _legBL = MakePivot("LegBL", 0f, 1f, 0f);
                 _legBR = MakePivot("LegBR", 0f, 1f, 0f);
+            }
+            else if (_clipRig)
+            {
+                _head = World3D.FindPart(_model, "Head");   // alma, mira e projéteis saem do osso da cabeça
             }
             else
             {
@@ -427,6 +434,64 @@ namespace PangeaSkirmish
         /// <summary>Cabeça em mundo: onde mora a alma.</summary>
         public Vector3 HeadWorld3D => _head != null ? _head.position + Vector3.up * 0.15f * _scale : transform.position + Vector3.up * 0.8f * _scale;
 
+        // ---------------- rig por clipes (FBX do Tripo) ----------------
+        private const float ClipYaw = 0f;   // se o FBX olhar para outro lado, ajuste aqui
+        private bool _clipRig;
+        private PlayableGraph _graph;
+        private AnimationMixerPlayable _mix;
+        private AnimationClipPlayable _pRun, _pSlash, _pDive, _pFall;
+        private float _runTime;
+
+        private static AnimationClip FindClip(AnimationClip[] all, string prefix)
+        {
+            foreach (var c in all) if (c != null && !c.name.StartsWith("__") && c.name.StartsWith(prefix)) return c;
+            return null;
+        }
+
+        /// <summary>Modelo com Animator e clipes run/slash/dive/fall: ele é dirigido por Playables, sem animação por código.</summary>
+        private void SetupClipRig(GameObject go)
+        {
+            _clipRig = false;
+            if (_monster || go == null) return;
+            var anim = go.GetComponentInChildren<Animator>();
+            var all = Resources.LoadAll<AnimationClip>("Models/Base/" + ModelName);
+            var run = FindClip(all, "run"); var slash = FindClip(all, "slash"); var dive = FindClip(all, "dive"); var fall = FindClip(all, "fall");
+            if (anim == null || run == null) return;
+            anim.applyRootMotion = false; anim.runtimeAnimatorController = null;
+            _graph = PlayableGraph.Create("Rig_" + name);
+            _graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            _mix = AnimationMixerPlayable.Create(_graph, 4);
+            _pRun = AnimationClipPlayable.Create(_graph, run); _pSlash = AnimationClipPlayable.Create(_graph, slash != null ? slash : run);
+            _pDive = AnimationClipPlayable.Create(_graph, dive != null ? dive : run); _pFall = AnimationClipPlayable.Create(_graph, fall != null ? fall : run);
+            foreach (var p in new[] { _pRun, _pSlash, _pDive, _pFall }) p.SetApplyFootIK(false);
+            _graph.Connect(_pRun, 0, _mix, 0); _graph.Connect(_pSlash, 0, _mix, 1); _graph.Connect(_pDive, 0, _mix, 2); _graph.Connect(_pFall, 0, _mix, 3);
+            var output = AnimationPlayableOutput.Create(_graph, "out", anim);
+            output.SetSourcePlayable(_mix);
+            _graph.Play();
+            _clipRig = true;
+        }
+
+        private void ApplyClips(float dt, float atkT, float dgT, float leapT)
+        {
+            if (!_graph.IsValid()) return;
+            bool atk = atkT >= 0f, dodge = dgT >= 0f || leapT >= 0f, dead = _deathT >= 0f;
+            float wFall = dead ? 1f : 0f;
+            float wDive = !dead && dodge ? 1f : 0f;
+            float wSlash = !dead && !dodge && atk ? 1f : 0f;
+            float wRun = 1f - Mathf.Max(wFall, Mathf.Max(wDive, wSlash));
+            _mix.SetInputWeight(0, wRun); _mix.SetInputWeight(1, wSlash); _mix.SetInputWeight(2, wDive); _mix.SetInputWeight(3, wFall);
+            // Parado = pose do começo do passo (não há clipe idle); andando = ciclo de corrida.
+            float runLen = Mathf.Max(0.1f, (float)_pRun.GetAnimationClip().length);
+            if (_walkBlend > 0.05f) _runTime = Mathf.Repeat(_runTime + dt, runLen); else _runTime = 0f;
+            _pRun.SetTime(_runTime);
+            _pSlash.SetTime(Mathf.Clamp01(atkT) * _pSlash.GetAnimationClip().length);
+            _pDive.SetTime(Mathf.Clamp01(leapT >= 0f ? leapT : dgT) * _pDive.GetAnimationClip().length);
+            _pFall.SetTime(Mathf.Clamp01(_deathT) * _pFall.GetAnimationClip().length * 0.98f);
+            _graph.Evaluate(0f);
+        }
+
+        private void OnDestroy() { if (_graph.IsValid()) _graph.Destroy(); }
+
         private static float Ease(float t) => t * t * (3f - 2f * t);
         private static float Tick(ref float t, float dt, float dur)
         {
@@ -549,6 +614,13 @@ namespace PangeaSkirmish
             _root.position = transform.position + leapOffset;
             _model.localPosition = new Vector3(side, lift, lunge);
             _model.localRotation = Quaternion.Euler(pitch, twist, roll);
+            if (_clipRig)
+            {
+                // Esqueleto animado por clipes: nada de pitch/twist de morte e golpe (os clipes já fazem isso).
+                _model.localRotation = Quaternion.Euler(-hit * 16f + block * 8f, ClipYaw, roll);
+                ApplyClips(dt, atkT, dgT, leapT);
+                return;
+            }
 
             // ---------------- membros ----------------
             if (_monster)
