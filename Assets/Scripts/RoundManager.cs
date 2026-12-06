@@ -923,6 +923,13 @@ namespace PangeaSkirmish
                     yield return ResolveAttackSlot(attacksThisSlot);
 
                 movesThisSlot.RemoveAll(m => m.u.moveCancelledThisTick || m.u.IsDead);   // Lasca de pedra / morreu na magia ou no golpe
+                // Empurrado neste mesmo tick: a andada de agora segue o Dest já deslocado na fila.
+                for (int mi = 0; mi < movesThisSlot.Count; mi++)
+                {
+                    var mv = movesThisSlot[mi];
+                    if (mv.u.queue.Count > 0 && mv.u.queue[0].Type == ActionType.Move && mv.u.queue[0].Dest != mv.dest)
+                        movesThisSlot[mi] = (mv.u, mv.u.queue[0].Dest, mv.incr);
+                }
                 var beforeAnchor = new Dictionary<Unit, Vector2Int>();
                 if (movesThisSlot.Count > 0)
                 {
@@ -966,7 +973,10 @@ namespace PangeaSkirmish
                 // com PlayPendingDodges. Sem este passo, a regra ficava no novo lugar e o corpo parado (desalinhado).
                 yield return PlayPendingDodges();
                 yield return AdvanceGlobalTick();
-                if (t < segment) foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);   // zonas/DoT contam só ticksPerRound por round, como antes
+                // Cascata (2026-12-05): depois dos ticksPerRound globais, só quem ainda age continua a contar escudos/DoT
+                // (as zonas seguem só nos primeiros ticks), senão a duração dos últimos da fila nunca andava.
+                if (t < segment) foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);
+                else if (_cascadeRound) foreach (var line in SpellResolver.TickEffects(_units, _spellField, cu3 => CascadeActive(cu3, segment), false)) _hud.LogAction(line, null);   // zonas/DoT contam só ticksPerRound por round, como antes
 
                 // Interrupção (GDD-019 §9.3; 2026-11-30): corta SÓ a ação atingida. O que faltava dela vira tempo
                 // perdido e o resto da fila segue no lugar. A Mana da magia já foi gasta.
@@ -1041,11 +1051,14 @@ namespace PangeaSkirmish
             }
 
             // Cascata acabou: efeitos de fim de round uma vez só e o relógio volta a alinhar com ticksPerRound.
-            _cascadeRound = false;
+            _cascadeRound = false; CascadeInProgress = false;
             foreach (var cu2 in _units) { cu2.initiativeRoll = -1; cu2.initiativeRank = -1; cu2.initiativeWaiting = false; cu2.initiativeRevealed = false; }
             {
                 int perR = Mathf.Max(1, T.ticksPerRound);
+                int tickBefore = _globalTick;
                 _globalTick = ((_globalTick + perR - 1) / perR) * perR; CurrentGlobalTick = _globalTick;
+                // A imunidade a provocação "do próximo tick" não se perde no salto do relógio.
+                foreach (var cu4 in _units) if (cu4.provokeImmuneTick >= tickBefore) cu4.provokeImmuneTick = _globalTick;
                 yield return RoundEndEffects();
             }
 
@@ -1664,8 +1677,13 @@ namespace PangeaSkirmish
 
         // ---------------- Iniciativa em cascata (2026-12-05) ----------------
         /// <summary>Só para testes: fixa a rolagem de iniciativa de cada unidade (maior age primeiro).</summary>
-        public static System.Func<Unit, int> InitiativeOverride;
+        public System.Func<Unit, int> InitiativeOverride;   // de instância (2026-12-06): não vaza entre partidas/testes
         private bool _cascadeRound;
+        // Leitura para a barra de ações (HUD): cascata em andamento, tick em que começou e quantas ações cada unidade já cumpriu.
+        public static bool CascadeInProgress { get; private set; }
+        public static int CascadeStartTick { get; private set; }
+        private static Dictionary<Unit, int> _cascadeOwnRef;
+        public static int OwnTicksOf(Unit u) => _cascadeOwnRef != null && _cascadeOwnRef.TryGetValue(u, out var n) ? n : 0;
         private List<Unit> _initOrder = new List<Unit>();
         private readonly Dictionary<Unit, int> _ownTicks = new Dictionary<Unit, int>();
         private readonly HashSet<Unit> _released = new HashSet<Unit>();
@@ -1673,6 +1691,7 @@ namespace PangeaSkirmish
         private IEnumerator RollRoundInitiative()
         {
             _cascadeRound = true; _ownTicks.Clear(); _released.Clear(); _initOrder.Clear();
+            CascadeInProgress = true; CascadeStartTick = _globalTick; _cascadeOwnRef = _ownTicks;
             var live = _units.FindAll(u => u != null && !u.IsDead);
             live.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));   // mesma ordem de rolagem em toda máquina
             var totals = new Dictionary<Unit, int>();
@@ -1736,6 +1755,19 @@ namespace PangeaSkirmish
         /// <summary>Libera o próximo da ordem: o 2º quando o 1º termina; os demais quando o anterior cumpriu 2 ações.</summary>
         private void UpdateCascadeRelease(int segment)
         {
+            // Quem surgiu depois da rolagem (chamado/nascido no meio do round) rola ao aparecer e entra no FIM da fila (2026-12-06).
+            if (_cascadeRound)
+            {
+                var late = _units.FindAll(x => x != null && !x.IsDead && !_initOrder.Contains(x));
+                late.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
+                foreach (var lu in late)
+                {
+                    int roll = InitiativeOverride != null ? InitiativeOverride(lu) : RollInitiative(lu, quiet: true).total;
+                    lu.initiativeRoll = roll; lu.initiativeRank = _initOrder.Count; lu.initiativeWaiting = true; lu.initiativeRevealed = true;
+                    _initOrder.Add(lu);
+                    _hud.LogAction($"<color=#2456a8>◎</color> {lu.unitName} entra no fim da fila de iniciativa ({_initOrder.Count}º)", lu);
+                }
+            }
             for (int i = 0; i < _initOrder.Count; i++)
             {
                 var u = _initOrder[i];
@@ -1746,8 +1778,7 @@ namespace PangeaSkirmish
                 {
                     var pred = _initOrder[i - 1];
                     if (!_released.Contains(pred)) break;
-                    ok = i == 1 ? IsFinished(pred, segment, _ownTicks)
-                               : (_ownTicks.TryGetValue(pred, out var n) && n >= 2) || IsFinished(pred, segment, _ownTicks);
+                    ok = (_ownTicks.TryGetValue(pred, out var n) && n >= 2) || IsFinished(pred, segment, _ownTicks);   // todos entram após 2 ações do anterior (2026-12-05)
                 }
                 if (!ok) break;
                 _released.Add(u); u.initiativeWaiting = false;
@@ -2399,11 +2430,13 @@ namespace PangeaSkirmish
                 // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
                 // você mira de novo, tile a tile, e o golpe sai com bônus de mira livre e sem errar.
                 var missed = AttackResolver.Last.Missed;
-                if (missed != null && missed.Count > 0 && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
+                bool emptyMiss = AttackResolver.Last.EmptyMissAim.HasValue;
+                if (((missed != null && missed.Count > 0) || emptyMiss) && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
                 {
-                    var miss = missed[0];
+                    var miss = emptyMiss ? u : missed[0];
+                    _hitAgainEmptyAim = emptyMiss ? AttackResolver.Last.EmptyMissAim : null;
                     if (log != null) { _hud.LogAction(log, u); log = null; }
-                    _reactionAttacker = miss; _hitAgainTarget = miss;
+                    _reactionAttacker = miss; _hitAgainTarget = emptyMiss ? null : miss;
                     yield return React(u, new List<ReactionKind> { ReactionKind.HitAgain }, miss);
                     if (_lastApplied == ReactionKind.HitAgain && !u.IsDead)
                     {
@@ -2419,7 +2452,7 @@ namespace PangeaSkirmish
                         }
                         log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
                     }
-                    _hitAgainTarget = null; _hitAgainAim = null;
+                    _hitAgainTarget = null; _hitAgainAim = null; _hitAgainEmptyAim = null;
                     u.teleguiadoOrigin = null;   // o Teleguiado vale só para o re-tiro deste tiro
                 }
                 if (log != null)
@@ -2726,7 +2759,7 @@ namespace PangeaSkirmish
                 var t = atk.TargetUnit;
                 if (t == null || t.IsDead) return false;
                 return GridManager.FootprintGap(u.anchor, u.stats.Footprint,
-                                                t.anchor, t.stats.Footprint) <= u.stats.AttackRange;
+                                                t.anchor, t.stats.Footprint) <= u.EffectiveAttackRange;
             }
 
             // Mira livre: no alcance e com algum inimigo dentro da forma.
@@ -2975,6 +3008,7 @@ namespace PangeaSkirmish
         // ── Tela de reação v3 + Hit Again (2026-11-29) ──
         private int _curReactSeq; private bool _curReactLocalChooser;
         private Vector2Int? _hitAgainAim;   // célula escolhida para o Hit Again
+        private Vector2Int? _hitAgainEmptyAim;
         private Unit _hitAgainTarget;       // quem escapou do golpe (mira padrão)
 
         /// <summary>Hover do jogador que escolhe, vindo da rede: destaca a opção para quem só assiste.</summary>
@@ -2984,7 +3018,7 @@ namespace PangeaSkirmish
         }
 
         private Vector2Int HitAgainFallback() =>
-            _hitAgainTarget != null ? AttackShape.Center(_hitAgainTarget.anchor, _hitAgainTarget.stats.Footprint) : Vector2Int.zero;
+            _hitAgainEmptyAim.HasValue ? _hitAgainEmptyAim.Value : _hitAgainTarget != null ? AttackShape.Center(_hitAgainTarget.anchor, _hitAgainTarget.stats.Footprint) : Vector2Int.zero;
 
         // Tipo + célula num int só (PlanWire/RPC já levam int): bits 0-7 tipo, 8-19 x+1, 20-30 y+1.
         public static int PackReaction(ReactionKind k, Vector2Int? aim) =>
@@ -3010,7 +3044,10 @@ namespace PangeaSkirmish
             bool spellAim = _reAimSpell.HasValue;
             bool inRange = spellAim
                 ? GridManager.FootprintGap(_reAimOrigin, 1, cell, 1) <= Mathf.Max(1, Mathf.RoundToInt(u.stats.DEX + u.stats.INT))
-                : GridManager.FootprintGap(u.anchor, u.stats.Footprint, cell, 1) <= u.EffectiveAttackRange;
+                : u.teleguiadoOrigin.HasValue
+                    // Teleguiado: o re-tiro parte do ponto do erro, com alcance DEX+INT (igual a AttackResolver.ResolveHitAgain).
+                    ? GridManager.FootprintGap(u.teleguiadoOrigin.Value, u.stats.Footprint, cell, 1) <= Mathf.Max(1, Mathf.RoundToInt(u.stats.DEX + u.stats.INT))
+                    : GridManager.FootprintGap(u.anchor, u.stats.Footprint, cell, 1) <= u.EffectiveAttackRange;
             if (lastCell != cell)
             {
                 lastCell = cell;
@@ -3305,8 +3342,8 @@ namespace PangeaSkirmish
                 case ReactionKind.Block:
                     reactor.blockFlat = BlockAmount(reactor);
                     reactor.PlayReactionAnim(ReactionKind.Block);
-                    BattleFeedback.Status(reactor, $"Escudo erguido (−{reactor.blockFlat})", new Color(1f, 0.86f, 0.40f));
-                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {reactor.unitName}: Bloquear! −{reactor.blockFlat} de dano; se absorver tudo, desequilibra o atacante (−{Unit.ReactionCost(kind)} Stamina)", reactor);
+                    BattleFeedback.Status(reactor, $"Escudo erguido ({reactor.blockFlat})", new Color(1f, 0.86f, 0.40f));
+                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {reactor.unitName}: Bloquear! defesa {reactor.blockFlat}; se absorver tudo, desequilibra o atacante (−{Unit.ReactionCost(kind)} Stamina)", reactor);
                     break;
                 case ReactionKind.HitAgain:
                     BattleFeedback.Status(reactor, "Hit Again!", new Color(0.33f, 0.80f, 1f));
@@ -3367,7 +3404,7 @@ namespace PangeaSkirmish
             yield return FocusCamera(u.transform.position, zoomSize, camMoveDuration);
 
             // Destaque dos tiles alcançáveis (mesma cor da seleção de movimento) + cursor losango.
-            _grid.HighlightAnchors(reachable, _grid.highlightColor, true, ((_playerUnit != null ? _playerUnit.stats.Footprint : 3) - 1) / 2);
+            _grid.HighlightAnchors(reachable, _grid.highlightColor, true, ((_playerUnit != null ? _playerUnit.stats.Footprint : AttributeStats.DefaultFootprint) - 1) / 2);
             var ghost = BuildStepGhost(fp);
             _hud.ShowPrompt("Passo extra: clique num tile  •  Esc = pular");
 

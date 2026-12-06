@@ -16,12 +16,12 @@ public class RoundFlowTests
         UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
         _b = new Battlefield(); yield return _b.Build();
     }
-    [TearDown] public void TearDown() { RoundManager.InitiativeOverride = null; Battlefield.Clean(); RuntimeMultiplayerSession.IsMultiplayer = false; }
+    [TearDown] public void TearDown() { Battlefield.Clean(); RuntimeMultiplayerSession.IsMultiplayer = false; }
 
     /// <summary>Iniciativa em cascata (2026-12-05): quem rola mais age o round inteiro antes. O teste fixa quem é o primeiro.</summary>
     private IEnumerator SameTick(Unit actor, ActionType type, Unit target, string spell, Vector2Int away, bool actorFirst = true)
     {
-        RoundManager.InitiativeOverride = u => (u == actor) == actorFirst ? 100 : 0;
+        _b.Round.InitiativeOverride = u => (u == actor) == actorFirst ? 100 : 0;
         int d = type == ActionType.Spell ? TickRules.Duration(actor, ActionType.Spell, false, SpellCatalog.Get(spell)) : TickRules.Duration(actor, type, false);
         int mv = TickRules.Duration(target, ActionType.Move, false);
         int waits = Battlefield.Align(target, d, mv);
@@ -301,9 +301,9 @@ public class RoundFlowTests
     {
         RuntimeMultiplayerSession.IsMultiplayer = false;
         var small = _b.Add("Pequena", Team.Player, new Vector2Int(4, 4), "IronSword", 0);
-        small.stats.Footprint = 3; small.SnapToAnchor();
+        small.stats.Footprint = 2; small.SnapToAnchor();
         var big = _b.Add("Grande", Team.Enemy, new Vector2Int(20, 4), "Claws", 1);
-        big.stats.Footprint = 12; big.stats.AGI = 1; big.SnapToAnchor();
+        big.stats.Footprint = 5; big.stats.AGI = 1; big.SnapToAnchor();
         yield return null;
         Battlefield.Begin(small); Battlefield.Begin(big);
         Battlefield.Move(big, new Vector2Int(4, 4));   // tentaria atravessar a pequena
@@ -319,9 +319,9 @@ public class RoundFlowTests
     public IEnumerator LeapLanding_DamagesAndPushesAdjacentEnemy()
     {
         var caster = _b.Add("Saltador", Team.Player, new Vector2Int(4, 4), "IronSword", 0, agi: 6);
-        caster.stats.Footprint = 3; caster.SnapToAnchor();
+        caster.stats.Footprint = 2; caster.SnapToAnchor();
         var foe = _b.Add("Vizinho", Team.Enemy, new Vector2Int(7, 4), "Claws", 1);
-        foe.stats.Footprint = 3; foe.SnapToAnchor();
+        foe.stats.Footprint = 2; foe.SnapToAnchor();
         yield return null;
         int hp = foe.currentHP, x0 = foe.anchor.x;
         var log = new System.Collections.Generic.List<string>();
@@ -404,7 +404,7 @@ public class RoundFlowTests
     {
         var mage = _b.Add("Maga", Team.Player, new Vector2Int(2, 2), "WoodenStaff", 0, intel: 10);
         var beast = _b.Add("Fera Grande", Team.Enemy, new Vector2Int(14, 10), "Claws", 1);
-        beast.stats.Footprint = 12; beast.currentHP = 1000;
+        beast.stats.Footprint = 5; beast.currentHP = 1000;
         yield return null;
         var s = SpellCatalog.Get("Explosion");
         int amount = SpellResolver.AmountFor(mage, new PlannedSpell { SpellId = "Explosion" });
