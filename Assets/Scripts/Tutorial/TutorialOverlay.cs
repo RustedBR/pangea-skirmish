@@ -114,6 +114,7 @@ namespace PangeaSkirmish
             if (theme != null) _root.styleSheets.Add(theme);
             if (hudSheet != null) _root.styleSheets.Add(hudSheet);
             _root.AddToClassList("pg-theme");
+            PangeaScreen.ApplyPlatformClasses(_root);
             bool mobile = UnityEngine.Device.Application.isMobilePlatform;
 
             // Anel de realce (spotlight) — posicionado a cada frame sobre o alvo.
