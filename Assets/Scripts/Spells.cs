@@ -172,7 +172,7 @@ namespace PangeaSkirmish
             E("Gust",       "Rajada",         Air, 1, 1, 1, 0, SpellEffect.Push, 1, 1f, push: 1,
               desc: "~{amount} de dano de Ar e empurra {push} tile para longe (+1 com INT 8 ou mais)."),
             E("ArcaneSight","Visão arcana",   Magic, 1, 1, -1, 0, SpellEffect.Foresight, dur: 1,
-              desc: "Por {dur}, vê a fila inimiga 2 ações além do normal."),
+              desc: "Por {dur}, vê a fila inimiga 2 ações além do normal. Na próxima fase de planejamento, vê as feras pensando e os rascunhos dos outros jogadores enquanto montam o plano."),
 
             // ---- Elemental pares (GDD-019 §3.2): Mana ----
             E("Explosion",  "Explosão",            new[]{ SpellElement.Fire,  SpellElement.Air }, 1, 2, 1, 1, SpellEffect.Damage, 1, 1f, push: 1,
