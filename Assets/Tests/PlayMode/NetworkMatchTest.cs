@@ -38,7 +38,7 @@ public class NetworkMatchTest
         var preset = new CharacterPreset
         {
             presetName = "Escudeiro", weaponId = "IronSword", modelId = "Tank", level = 4,
-            stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = 3, AttackRange = 4 },
+            stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = 2, AttackRange = 4 },
         };
         Assert.GreaterOrEqual(PlayerProfile.Put(-1, preset), 0, "personagem válido no perfil");
         RuntimeMultiplayerSession.PlayerName = PlayerProfile.Name;

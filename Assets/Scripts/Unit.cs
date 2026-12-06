@@ -582,7 +582,7 @@ namespace PangeaSkirmish
             if (soakedTicks > 0) p.Add($"Encharcado {soakedTicks}t (−1 andada)");
             if (foresightTicks > 0) p.Add($"Visão arcana {foresightTicks}t");
             if (dodgeReactTiles > 0) p.Add("Esquivando");
-            if (blockFlat > 0) p.Add($"Bloqueando (−{blockFlat})");
+            if (blockFlat > 0) p.Add($"Bloqueando ({blockFlat})");
             if (IsDulled) p.Add($"Embotado (pouca Mana: −{Tuning.Get().dullRangePenalty} alcance, −{Tuning.Get().dullHitPenalty * 100:0}% acerto)");
             return string.Join(" · ", p);
         }
@@ -765,7 +765,7 @@ namespace PangeaSkirmish
 
             var T = Tuning.Get();
             float footprintScale = stats.Footprint * T.footprintScalePerFootprint;
-            float spriteScale    = stats.Footprint * T.spriteScalePerFootprint;
+            float spriteScale    = stats.Footprint * T.spriteScalePerFootprint * T.unitVisualScale;
             _spriteH = spriteScale;
 
             // Footprint (diamante BRANCO tingido pela cor do time — tem o tamanho do footprint;
@@ -1188,7 +1188,7 @@ namespace PangeaSkirmish
             if (trueAimCrit > 0f) p.Add("Olho certeiro");
             if (curveReady) p.Add("Curva");
             if (foresightTicks > 0) p.Add($"Visão {foresightTicks}");
-            if (blockFlat > 0) p.Add($"Escudo −{blockFlat}");
+            if (blockFlat > 0) p.Add($"Escudo {blockFlat}");
             if (dodgeReactTiles > 0) p.Add("Esquivando");
             if (IsDulled) p.Add("Embotado");
             if (posture != Posture.Neutral) p.Add(PostureRules.Glyph(posture) + " " + PostureRules.Name(posture));

@@ -72,7 +72,7 @@ namespace PangeaSkirmish
         /// alterna com a camada (cada camada comeca num tamanho diferente, garantindo mistura).</summary>
         public static BeastSize SizeFor(int index, int layer) => (BeastSize)((index + layer) % 3);
 
-        public static int FootprintOf(BeastSize s) => s == BeastSize.Small ? 6 : s == BeastSize.Medium ? 9 : 12;   // 2026-11-29: alinhado à tabela de tamanhos
+        public static int FootprintOf(BeastSize s) => s == BeastSize.Small ? 3 : s == BeastSize.Medium ? 4 : 5;   // 2026-11-29: alinhado à tabela de tamanhos
 
         private static string SizeName(BeastSize s) =>
             s == BeastSize.Small ? "Fera Pequena" : s == BeastSize.Medium ? "Fera Média" : "Fera Grande";

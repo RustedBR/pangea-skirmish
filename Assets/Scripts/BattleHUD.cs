@@ -942,8 +942,8 @@ namespace PangeaSkirmish
             combat.Add(Chip("range", $"{u.EffectiveAttackRange}", "Alcance da arma em células (uma unidade ocupa 3)."));
             combat.Add(Chip("hit", $"{u.EffectiveHitChance * 100:0}%", "Chance de acertar (DEX)."));
             combat.Add(Chip("dodge", $"{s.DodgeChance * 100:0}%", $"Chance de esquiva (AGI); a esquiva tira {AttackResolver.DodgeFrac(u) * 100:0}% dos tiles do golpe."));
-            combat.Add(Chip("def", $"−{s.PhysicalDefense}", $"Defesa física fixa por golpe (VIT × {F.armorPerVIT:0.##} + armadura). Bloquear soma {RoundManager.BlockAmount(u)}."));
-            combat.Add(Chip("mdef", $"−{s.MagicDefense}", $"Defesa contra magia (WIS + armadura {s.ArmorMag})."));
+            combat.Add(Chip("def", $"{s.PhysicalDefense}", $"Defesa física fixa por golpe (VIT × {F.armorPerVIT:0.##} + armadura). Bloquear soma {RoundManager.BlockAmount(u)}."));
+            combat.Add(Chip("mdef", $"{s.MagicDefense}", $"Defesa contra magia (WIS + armadura {s.ArmorMag})."));
             if (_inspectExpanded) combat.Add(Chip("move", $"{u.EffectiveMoveStep}", "Células por andada (AGI)."));
             _inspectBody.Add(combat);
 
@@ -1290,7 +1290,7 @@ namespace PangeaSkirmish
         public bool HandleChoiceKeys()
         {
             if (_reactionMenu == null || _reactionButtons == null || Keyboard.current == null) return false;
-            if (_reactionMenu.resolvedStyle.display != DisplayStyle.Flex) return false;
+            if (_reactionMenu.style.display != DisplayStyle.Flex && _reactionMenu.resolvedStyle.display != DisplayStyle.Flex) return false;
             var kb = Keyboard.current;
             var keys = new[] { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9 };
             int i = 0;
@@ -1299,7 +1299,9 @@ namespace PangeaSkirmish
                 if (child is not Button b || i >= keys.Length) continue;
                 if (kb[keys[i]].wasPressedThisFrame && b.enabledSelf)
                 {
-                    using (var ev = ClickEvent.GetPooled()) { ev.target = b; b.SendEvent(ev); }
+                    // Chama a ação direto: um ClickEvent sintético não dispara Button.clicked (que ouve o ponteiro).
+                    if (b.userData is System.Action act) act();
+                    else using (var ev = ClickEvent.GetPooled()) { ev.target = b; b.SendEvent(ev); }
                     return true;
                 }
                 i++;
@@ -1705,7 +1707,8 @@ namespace PangeaSkirmish
             // Fica claro quando o round acaba: o que passa da linha cai no próximo round.
             var TB = Tuning.Get();
             int R = Mathf.Max(1, TB.ticksPerRound);
-            int cols = R + Mathf.Clamp(TB.tickBarNextRoundTicks, 0, R);   // só um pedaço do próximo round: blocos legíveis
+            bool casc = !TimelinePlanning && RoundManager.CascadeInProgress;   // cascata: uma linha por unidade, só as ações do plano
+            int cols = casc ? R : R + Mathf.Clamp(TB.tickBarNextRoundTicks, 0, R);   // só um pedaço do próximo round: blocos legíveis
             // Anima só no planejamento (bloco entrando/ficando mais caro empurra os outros). Durante o tick a barra
             // se reorganiza a cada tick e a animação deixaria os blocos fora da régua por um instante.
             _growSeconds = TimelinePlanning ? Mathf.Max(0f, TB.tickBarPushAnimSeconds) : 0f;
@@ -1715,7 +1718,7 @@ namespace PangeaSkirmish
             // Planejando, a fila começa no 1º tick do round. Resolvendo, _tlTick já avançou (LogTimeline vem depois
             // do AdvanceGlobalTick): inRound é o próximo tick a rodar e a fila começa nele.
             int start = planPhase ? 0 : inRound;
-            int nowCol = start;
+            int nowCol = casc ? -1 : start;
             var ruler = new VisualElement { pickingMode = PickingMode.Ignore };
             ruler.style.flexDirection = FlexDirection.Row; ruler.style.marginBottom = 2;
             var rpad = new Label("") { pickingMode = PickingMode.Ignore };
@@ -1730,7 +1733,7 @@ namespace PangeaSkirmish
             for (int k = 0; k < cols; k++)
             {
                 bool next = k >= R, past = k < nowCol, now = k == nowCol;
-                var rl = new Label((_tlTick - inRound + k + 1).ToString()) { pickingMode = PickingMode.Ignore };   // tick global (sem "próx")
+                var rl = new Label((casc ? k + 1 : _tlTick - inRound + k + 1).ToString()) { pickingMode = PickingMode.Ignore };   // tick global (sem "próx")
                 rl.style.flexGrow = 1; rl.style.flexBasis = 0; rl.style.fontSize = 14; rl.style.height = 20;
                 rl.style.unityTextAlign = TextAnchor.MiddleCenter; rl.style.marginRight = 0;
                 rl.style.color = now ? new Color(0.11f, 0.08f, 0.03f) : next ? new Color(0.73f, 0.69f, 0.61f) : past ? new Color(0.45f, 0.48f, 0.46f) : new Color(0.93f, 0.90f, 0.84f);
@@ -1776,7 +1779,9 @@ namespace PangeaSkirmish
                 }
             }
 
-            foreach (var u in _tlUnits)
+            var rowUnits = new List<Unit>(_tlUnits);
+            if (casc) rowUnits.Sort((a, b) => (a.initiativeRank < 0 ? 999 : a.initiativeRank).CompareTo(b.initiativeRank < 0 ? 999 : b.initiativeRank));
+            foreach (var u in rowUnits)
             {
                 if (u == null || u.IsDead) continue;
                 bool mine = IsMine(u);
@@ -1797,29 +1802,31 @@ namespace PangeaSkirmish
                 row.style.flexDirection = FlexDirection.Row; row.style.alignItems = Align.Stretch;
                 row.style.marginBottom = 3;
 
-                var name = new Label((visionAll && enemy ? "👁 " : "") + u.unitName) { pickingMode = PickingMode.Ignore };
+                var name = new Label((visionAll && enemy ? "👁 " : "") + (casc && u.initiativeRank >= 0 ? $"{u.initiativeRank + 1}º " : "") + u.unitName) { pickingMode = PickingMode.Ignore };
                 name.style.width = 78; name.style.fontSize = 11; name.style.overflow = Overflow.Hidden;
                 name.style.unityTextAlign = TextAnchor.MiddleLeft;
                 // v2 (tema grafite): você em dourado, aliado em verde-água, inimigo em vermelho claro.
                 name.style.color = enemy ? new Color(1f, 0.45f, 0.42f) : (mine || isPlanRow) ? new Color(0.95f, 0.71f, 0.27f) : new Color(0.37f, 0.78f, 0.69f);
                 name.style.unityFontStyleAndWeight = mine ? FontStyle.Bold : FontStyle.Normal;
+                if (casc && u.initiativeWaiting) name.style.opacity = 0.55f;   // ainda espera a vez
                 row.Add(name);
 
                 var track = new VisualElement { pickingMode = PickingMode.Ignore };
                 track.style.flexDirection = FlexDirection.Row; track.style.flexGrow = 1; track.style.height = 32;
                 track.style.position = Position.Relative;
                 string uid = UnitRegistry.GetId(u).ToString();
-                int used = start;          // coluna absoluta (0..cols) onde o próximo bloco começa
+                int ustart = casc ? Mathf.Min(RoundManager.OwnTicksOf(u), R) : start;   // na cascata cada unidade tem o seu próprio andamento
+                int used = ustart;          // coluna absoluta (0..cols) onde o próximo bloco começa
                 int segN = 0;
                 bool firstSeg = true;
 
-                int roundStartTick = _tlTick - inRound;
+                int roundStartTick = casc ? RoundManager.CascadeStartTick : _tlTick - inRound;
                 var headQ = !planPhase && u.queue.Count > 0 ? u.queue[0] : null;
                 bool pushedNow = headQ != null && headQ.PushedAtTick >= roundStartTick && headQ.PushedAtTick >= 0;
-                int lostPast = pushedNow ? Mathf.Clamp(headQ.LostTicks, 0, start) : 0;
-                if (start > 0)
+                int lostPast = pushedNow ? Mathf.Clamp(headQ.LostTicks, 0, ustart) : 0;
+                if (ustart > 0)
                 {   // Ticks que já passaram neste round.
-                    int pastN = start - lostPast;
+                    int pastN = ustart - lostPast;
                     if (pastN > 0)
                     {
                         var past = MakeSegment(pastN, new Color(0.80f, 0.74f, 0.62f, 0.25f), "", false);
@@ -2067,7 +2074,7 @@ namespace PangeaSkirmish
                 if (insertTail != null) foreach (var el in insertTail) track.Add(el);
                 foreach (var g in ghosts)
                 {
-                    if (g.col < start || g.col >= cols) continue;
+                    if (g.col < ustart || g.col >= cols) continue;
                     var gh = new VisualElement { pickingMode = PickingMode.Ignore };
                     gh.style.position = Position.Absolute; gh.style.top = 2; gh.style.bottom = 2;
                     gh.style.left = Length.Percent(g.col * 100f / cols); gh.style.width = Length.Percent(Mathf.Min(g.d, cols - g.col) * 100f / cols);
@@ -2078,11 +2085,11 @@ namespace PangeaSkirmish
                     track.Add(gh);   // por cima dos blocos: some em seguida, então pode cobrir
                     FadeGhost(gh, pushT0, inserted);
                 }
-                if (!planPhase) track.Add(Playhead(nowCol, cols, playPhase));
+                if (!planPhase) track.Add(Playhead(casc ? (u.initiativeWaiting ? 0 : Mathf.Min(ustart, cols - 1)) : nowCol, cols, playPhase));
                 if (mine)
                     foreach (var th in threats)
                     {
-                        int col = start + th.endTick;
+                        int col = ustart + th.endTick;
                         if (th.target != u || col > cols) continue;
                         var mark = new VisualElement { pickingMode = PickingMode.Ignore };
                         mark.style.position = Position.Absolute; mark.style.top = 0; mark.style.bottom = 0;
@@ -2746,8 +2753,10 @@ namespace PangeaSkirmish
                 {
                     int idx = i;
                     var opt = i < options.Count ? options[i] : ReactionKind.None;
-                    var btn = new Button(() => { if (interactive) _reactionPick?.Invoke(opt); })
+                    System.Action pickAct = () => { if (interactive) _reactionPick?.Invoke(opt); };
+                    var btn = new Button(pickAct)
                     {
+                        userData = pickAct,
                         text = $"{i + 1} · " + (i < options.Count ? ReactionLabelFor(opt, reactor) : (options.Count == 1 ? "Não" : "Não reagir"))
                     };
                     btn.AddToClassList("pg-button");

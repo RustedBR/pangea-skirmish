@@ -678,12 +678,12 @@ namespace PangeaSkirmish
         // ---------------------------------------------------------------- ticks
 
         /// <summary>Um tick global: Queimando, lava, timers de status e zonas. Devolve linhas do histórico.</summary>
-        public static List<string> TickEffects(List<Unit> all, SpellField field)
+        public static List<string> TickEffects(List<Unit> all, SpellField field, System.Func<Unit, bool> only = null, bool zones = true)
         {
             var log = new List<string>();
             foreach (var u in all)
             {
-                if (u.IsDead) continue;
+                if (u.IsDead || (only != null && !only(u))) continue;
                 if (u.burningTicks > 0)
                 {
                     u.TakeDamage(u.burningDamage);
@@ -698,7 +698,7 @@ namespace PangeaSkirmish
                 if (u.perfectTicks > 0 && --u.perfectTicks == 0) { u.perfectDodges = 0; u.flowDodgeBonus = 0; }
                 if (u.foresightTicks > 0) u.foresightTicks--;
             }
-            if (field == null) return log;
+            if (field == null || !zones) return log;
             foreach (var z in new List<SpellZone>(field.Zones))
             {
                 if (z.Kind == SpellEffect.ZoneLava && z.TickDamage > 0)
@@ -866,6 +866,7 @@ namespace PangeaSkirmish
                     if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue;
                     var a = new Vector2Int(u.anchor.x + dx, u.anchor.y + dy);
                     if (!grid.IsAnchorInBounds(a, fp)) continue;
+                    if (Mathf.Abs(grid.GetHeight(a.x, a.y) - grid.GetHeight(u.anchor.x, u.anchor.y)) > Tuning.Get().maxStepClimb) continue;   // não joga a unidade num degrau alto demais
                     bool bad = false;
                     for (int ox = 0; ox < fp && !bad; ox++) for (int oy = 0; oy < fp; oy++)
                         if (wallCells.Contains(new Vector2Int(a.x + ox, a.y + oy))) { bad = true; break; }
@@ -873,7 +874,9 @@ namespace PangeaSkirmish
                     foreach (var o in all)
                         if (o != u && !o.IsDead && GridManager.FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) { bad = true; break; }
                     if (bad) continue;
+                    var before = u.anchor;
                     u.TeleportTo(a);
+                    ShiftQueuedMoves(u, before, grid);
                     return true;
                 }
             }
@@ -1025,19 +1028,42 @@ namespace PangeaSkirmish
             return true;
         }
 
+        /// <summary>
+        /// Depois de um empurrão (ou de ser tirado de uma Muralha), as andadas que já estavam na fila continuam valendo
+        /// a partir do novo lugar: cada Dest anda o mesmo deslocamento. Passo que não cabe (fora do mapa, parede,
+        /// degrau alto) fica no último ponto bom, e a unidade apenas não anda esse trecho.
+        /// </summary>
+        public static void ShiftQueuedMoves(Unit u, Vector2Int oldAnchor, GridManager grid)
+        {
+            var delta = u.anchor - oldAnchor;
+            if (delta == Vector2Int.zero || u.queue == null) return;
+            var prev = u.anchor;
+            foreach (var q in u.queue)
+            {
+                if (q.Type != ActionType.Move) continue;
+                var nd = q.Dest + delta;
+                bool ok = grid == null || (grid.IsAnchorInBounds(nd, u.stats.Footprint) && (nd == prev || grid.CanStepBetween(prev, nd)));
+                q.Dest = ok ? nd : prev;
+                prev = q.Dest;
+            }
+        }
+
         /// <summary>Empurra tile a tile para longe de 'from' até bater em algo. Devolve quantos tiles andou.</summary>
         private static int Push(Unit t, Vector2Int from, int tiles, List<Unit> all, GridManager grid, SpellField field)
         {
             var dir = new Vector2Int(System.Math.Sign(t.anchor.x - from.x), System.Math.Sign(t.anchor.y - from.y));
             if (dir == Vector2Int.zero) return 0;
             int moved = 0;
+            var start = t.anchor;
             for (int i = 0; i < tiles; i++)
             {
                 var next = t.anchor + dir;
                 if (!FreeFor(t, next, all, grid, field)) break;
+                if (grid != null && !grid.CanStepBetween(t.anchor, next)) break;   // o empurrão respeita altura/parede como uma andada
                 t.TeleportTo(next);
                 moved++;
             }
+            if (moved > 0) ShiftQueuedMoves(t, start, grid);
             return moved;
         }
     }
