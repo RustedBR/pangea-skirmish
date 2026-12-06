@@ -39,6 +39,9 @@ namespace PangeaSkirmish
         public static MobileHUD Create(bool applyDeviceSettings)
         {
             Active = true;
+            // Telas já acordadas na cena inicial (Awake roda antes do AfterSceneLoad) ainda não têm "pg-mobile".
+            foreach (var scr in FindObjectsByType<PangeaScreen>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (scr.Document != null) PangeaScreen.ApplyPlatformClasses(scr.Document.rootVisualElement);
             var go = new GameObject("MobileHUD");
             DontDestroyOnLoad(go);
             var hud = go.AddComponent<MobileHUD>();
@@ -106,6 +109,7 @@ namespace PangeaSkirmish
             var theme = Resources.Load<StyleSheet>("UI/Theme/PangeaTheme");
             if (theme != null) root.styleSheets.Add(theme);
             root.AddToClassList("pg-theme");
+            PangeaScreen.ApplyPlatformClasses(root);
             root.pickingMode = PickingMode.Ignore;
             root.style.position = Position.Absolute;
             root.style.left = 0; root.style.right = 0; root.style.top = 0; root.style.bottom = 0;
