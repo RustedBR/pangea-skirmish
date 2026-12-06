@@ -71,7 +71,7 @@ namespace PangeaSkirmish
         public int dodgeAgiPerTile = 3;
         [Tooltip("Esquiva natural (contra arma) e Esquivar contra magia de alvo único tiram AGI × isto dos tiles do golpe, até dodgeFracCap. Contra golpe de 1 tile vira chance de errar. Contra forma/área, o Esquivar só anda (dodgeAgiPerMoveTile).")]
         public float dodgeFracPerAGI = 0.05f;   // era 0.06
-        public float dodgeFracCap = 0.5f;        // era 0.6
+        public float dodgeFracCap = 0.8f;        // 2026-12-06: teto 80% (era 0.5; antes 0.6)
         [Tooltip("Garras das feras: dano por tile, ações, forma arco 3×1.")]
         public int beastClawDamage = 4;   // 2026-11-29: garra = arma como outra qualquer (dano 4, igual às armas)
         public int beastClawTicks = 2;
@@ -771,6 +771,119 @@ namespace PangeaSkirmish
         public float maxBlockReduction    = 0.60f;
         [Tooltip("Multiplicador de dano do Contra-ataque (AoO). 1 = dano normal; 0.5 = metade.")]
         public float aooDamageMult        = 1f;   // rebalance 2026-11-14: contra-ataque forte demais (era 1.0)
+
+        // ═════════════════════════ IA DAS FERAS: BUSCA (2026-12-06) ═════════════════════════
+        // Índice dos arrays "ByTier" = tier − 1 (tier = clamp(camada, 1, 5)). Pesos internos da IA em centi-pontos inteiros.
+        [Header("═══ IA DAS FERAS: BUSCA ═══")]
+        [Tooltip("Milissegundos de busca por quadro no host (PC). Maior = IA pensa mais rápido, mas o quadro do host pode engasgar.")]
+        public int aiSliceMs = 4;
+        [Tooltip("Milissegundos de busca por quadro no host em WebGL/celular (sem threads). Maior = mais rápido, mais engasgo.")]
+        public int aiSliceMsWeb = 2;
+        [Tooltip("Mínimo de segundos que a linha 'pensando' da Visão arcana leva para travar (só a reprodução visual; a busca roda a toda).")]
+        public float aiMinThinkSeconds = 3f;
+        [Tooltip("Depois que todos confirmam, segundos de folga para a IA terminar antes de usar o melhor achado.")]
+        public float aiGraceAfterCloseSeconds = 1.5f;
+        [Tooltip("Teto DURO: depois que todos confirmam, a IA tem no máximo estes segundos (aviso 'Inimigos pensando…'); depois usa o melhor achado.")]
+        public float aiMaxExtraSeconds = 4f;
+        [Tooltip("Intervalo mínimo (ms) entre fotos do pensamento da IA enviadas para quem tem Visão arcana.")]
+        public int aiSnapshotIntervalMs = 300;
+        [Tooltip("Passo (ms) da reprodução das revisões guardadas do pensamento (mostra a IA 'tentando' alternativas).")]
+        public int aiPlaybackStepMs = 350;
+        [Tooltip("Mínimo de revisões mostradas por fera antes de travar (se a busca achou tantas).")]
+        public int aiMinPlaybackRevisions = 3;
+        [Tooltip("Envelope do round (gzip) acima destes bytes vai em pedaços (margem do MTU do Relay).")]
+        public int aiEnvelopeChunkBytes = 3000;
+        [Tooltip("Orçamento de simulações de folha por fera, por tier (1..5). Maior = IA mais esperta e mais lenta. WebGL usa a fração aiWebBudgetPct.")]
+        public int[] aiNodeBudgetByTier = { 800, 2500, 6000, 15000, 40000 };
+        [Tooltip("WebGL/celular: % do orçamento de simulações (aiNodeBudgetByTier) usado. 100 = igual ao PC.")]
+        public int aiWebBudgetPct = 40;
+        [Tooltip("Largura do feixe da busca por tier. Maior = considera mais alternativas por passo.")]
+        public int[] aiBeamByTier = { 3, 5, 8, 12, 16 };
+        [Tooltip("Quantos destinos de andada a busca mantém por passo, por tier (poda).")]
+        public int[] aiMovePruneByTier = { 4, 6, 8, 10, 12 };
+        [Tooltip("Passadas de coordenação do time (melhor resposta) por tier. Maior = feras mais coordenadas.")]
+        public int[] aiTeamPassesByTier = { 1, 1, 2, 3, 4 };
+        [Tooltip("Rounds olhados à frente por tier (1 = só este round; 2 = estima o próximo).")]
+        public int[] aiLookaheadRoundsByTier = { 1, 1, 1, 2, 2 };
+        [Tooltip("Nível máximo de incremento por magia que a IA usa, por tier (até 3; a IA também combina dois incrementos na mesma magia, ex.: Salto com Alcance 3 + Impacto).")]
+        public int[] aiMaxBoostLevelByTier = { 1, 2, 2, 3, 3 };   // 2026-12-06 (Marcus): feras pensam nos incrementos desde a camada 1
+        [Tooltip("Erros de propósito por mil decisões, por tier (250 = 25%). Camada 1 erra mais.")]
+        public int[] aiMistakePermilleByTier = { 250, 120, 60, 20, 0 };
+        [Tooltip("Aversão a risco (%) por tier: quanto o pior caso pesa na chance de morrer. Maior = mais cautelosa.")]
+        public int[] aiRiskAversionPctByTier = { 20, 35, 50, 60, 70 };
+        [Tooltip("Arquétipos de jogador considerados na previsão por tier (Agressor, Conjurador, Defensor, Parado).")]
+        public int[] aiOpponentArchetypesByTier = { 1, 2, 3, 4, 4 };
+        [Tooltip("Erro de propósito só escolhe a 2ª/3ª opção se a nota dela estiver a até este % da melhor.")]
+        public int aiMistakeScoreGapPct = 20;
+        [Tooltip("Erro de propósito nunca escolhe plano com chance de morrer (%) acima disto.")]
+        public int aiMistakeMaxDeathPct = 30;
+
+        // ═════════════════════════ IA DAS FERAS: PESOS (centi-pontos inteiros) ═════════════════════════
+        [Header("═══ IA DAS FERAS: PESOS ═══")]
+        [Tooltip("Custo de uma morte (própria ou de aliada) × chance. Maior = protege mais a vida do grupo.")]
+        public int aiWDeath = 5000;
+        [Tooltip("Custo por ponto de vida perdido (escala com a vida que já falta).")]
+        public int aiWHpPerPt = 100;
+        [Tooltip("Multiplicador (%) dos termos de sobrevivência do GRUPO sobre o ataque. 150 = sobreviver pesa 1,5× atacar.")]
+        public int aiSurvivalMulPct = 150;
+        [Tooltip("Valor por ponto de dano causado.")]
+        public int aiWDmgPerPt = 70;
+        [Tooltip("Valor de derrubar um inimigo × chance.")]
+        public int aiWKill = 3000;
+        [Tooltip("Bônus por ponto de dano no alvo de foco do grupo (até o necessário para derrubar).")]
+        public int aiWFocus = 400;
+        [Tooltip("Pressão/ritmo: valor por ponto de diferença de vida (%) entre os times. Evita a IA só se esconder.")]
+        public int aiWTempo = 40;
+        [Tooltip("Valor por ponto de Mana guardado até a meta do papel.")]
+        public int aiWManaPt = 25;
+        [Tooltip("Valor por ponto de Stamina guardado até a meta do papel.")]
+        public int aiWStaPt = 15;
+        [Tooltip("Custo de terminar Embotada (pouca Mana).")]
+        public int aiWDull = 200;
+        [Tooltip("Desempate de formação (linha de frente na frente dos conjuradores).")]
+        public int aiWFormation = 40;
+        [Tooltip("Desempate de flanco (feras dos dois lados do alvo).")]
+        public int aiWFlank = 30;
+        [Tooltip("Valor por efeito de controle (Queimando, Encharcado, Cancelar andada, Empurrar, Lama, Vapor…).")]
+        public int aiWControl = 40;
+        [Tooltip("Bônus por aliada coberta por um buff COMPARTILHADO (incremento Compartilhar em Pele de pedra, Escudo mágico, Fúria, Esquiva perfeita).")]
+        public int aiWSharedBuff = 150;
+        [Tooltip("Bônus por ponto de dano que IGNORA defesa (Queimando, lava, Chama arcana, Maré mental, incremento Perfurar).")]
+        public int aiWIgnoreDefense = 80;
+        [Tooltip("Bônus por magia FÍSICA escolhida (a IA prefere físicas a magias que escalam com INT).")]
+        public int aiWPhysicalSpell = 120;
+        [Tooltip("Valor por ponto de vida curado (Bálsamo) até a vida que falta.")]
+        public int aiWHealPt = 120;
+        [Tooltip("Penalidade por magia de dano que escala com INT (a IA evita quando há alternativa).")]
+        public int aiPenaltyIntScaling = 300;   // 2026-12-06: feras preferiam INT; agora só quando realmente compensa
+        [Tooltip("Penalidade por ficar em postura Neutra (a IA sempre escolhe uma postura, salvo se nenhuma ajudar).")]
+        public int aiPenaltyNeutralPosture = 80;
+        [Tooltip("Penalidade por trocar de postura de novo (evita ficar alternando a cada round).")]
+        public int aiWPostureSwap = 10;
+        [Tooltip("Abaixo desta vida (%) a fera tende a recuar/curar, se houver como.")]
+        public int aiRetreatHpPct = 35;
+        [Tooltip("Stamina que a fera guarda para reagir (não reage se ficar abaixo, com vida acima de 60%).")]
+        public int aiReactionStaminaReserve = 2;
+
+        // ═════════════════════════ FERAS HÍBRIDAS (2026-12-06) ═════════════════════════
+        [Header("═══ FERAS HÍBRIDAS ═══")]
+        [Tooltip("Mana máxima mínima de uma fera na camada 1 (sobe WIS para alcançar).")]
+        public int beastManaFloor = 6;
+        [Tooltip("Mana mínima extra por camada acima da 1.")]
+        public int beastManaFloorPerLayer = 2;
+        [Tooltip("WIS extra da fera Grande (Mana por WIS menor), além do orçamento.")]
+        public int beastExtraWisLarge = 2;
+
+        // ═════════════════════════ VISÃO ARCANA AO VIVO (2026-12-06) ═════════════════════════
+        [Header("═══ VISÃO ARCANA: RASCUNHOS ═══")]
+        [Tooltip("Intervalo mínimo (ms) entre envios do rascunho do jogador enquanto monta o plano.")]
+        public int draftSendIntervalMs = 250;
+        [Tooltip("Segundos da troca de bloco no rascunho (bloco antigo some, novo entra).")]
+        public float visionDraftSwapSeconds = 0.2f;
+        [Tooltip("Aliados sem Visão arcana também veem os rascunhos uns dos outros.")]
+        public bool visionDraftsToAllies = false;
+        [Tooltip("Máximo de linhas de Visão (feras/jogadores) na barra; o resto vira '+N'.")]
+        public int visionMaxRows = 6;
     }
 
     /// <summary>

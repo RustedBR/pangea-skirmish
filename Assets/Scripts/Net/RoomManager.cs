@@ -202,6 +202,9 @@ namespace PangeaSkirmish
 
             // Sincronizar config atual no cliente
             RuntimeMultiplayerSession.CurrentConfig = _config.Value.ToData();
+
+            // 2026-12-06: aperto de mão da versão do protocolo (build diferente = desync garantido).
+            if (!IsServer) ReportProtocolServerRpc(NetProtocol.Version);
         }
 
         public override void OnNetworkDespawn()
@@ -225,6 +228,8 @@ namespace PangeaSkirmish
         // ---- Callbacks do servidor ------------------------------------------
         private void ServerOnClientConnected(ulong clientId)
         {
+            // Versão do protocolo: o cliente informa em ReportProtocolServerRpc; build antigo não informa → recusado.
+            if (clientId != NetworkManager.ServerClientId) StartCoroutine(ProtocolHandshakeTimeout(clientId));
             // Nome será enviado via SetPlayerNameRpc em seguida
             AddSlot(clientId, "...");
             Debug.Log($"[MP] Player conectou: clientId={clientId} | jogadores na sala={_slots.Count}");
@@ -257,6 +262,9 @@ namespace PangeaSkirmish
 
         private void ServerOnClientDisconnected(ulong clientId)
         {
+            _protocolOk.Remove(clientId);
+            // Recusado por versão: nunca jogou — sai sem vaga, votação nem eliminação.
+            if (_protocolRejected.Remove(clientId)) { RemoveSlot(clientId); _spectators.Remove(clientId); return; }
             if (_takenOver.Remove(clientId)) { MpDiag.Log("RoomManager", $"Id antigo {clientId} solto após reassumir."); return; }
             if (_spectators.Remove(clientId)) { MpDiag.Log("RoomManager", $"Espectador {clientId} saiu."); RemoveSlot(clientId); return; }
             // Obter nome antes de remover o slot
@@ -322,6 +330,7 @@ namespace PangeaSkirmish
                     [LobbyMatchState.LayerKey] = (battle && rm != null ? rm.Layer : 0).ToString(),
                     [LobbyMatchState.RoundKey] = (battle && LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.CurrentRound : 0).ToString(),
                     [LobbyMatchState.OpenKey]  = LobbyMatchState.SerializeOpen(open),
+                    [NetProtocol.LobbyKey]     = NetProtocol.Version.ToString(),
                 };
             });
         }
@@ -452,6 +461,61 @@ namespace PangeaSkirmish
         // =========================================================================
         // RPCs
         // =========================================================================
+
+        // --- Versão do protocolo (2026-12-06) ------------------------------------
+        private readonly HashSet<ulong> _protocolOk = new HashSet<ulong>();
+        private readonly HashSet<ulong> _protocolRejected = new HashSet<ulong>();
+
+        /// <summary>Cliente informa a versão do protocolo dele logo ao entrar (RoomManager.OnNetworkSpawn).</summary>
+        [ServerRpc(RequireOwnership = false)]
+        public void ReportProtocolServerRpc(int version, ServerRpcParams rpc = default)
+        {
+            ulong sender = rpc.Receive.SenderClientId;
+            if (version == NetProtocol.Version) { _protocolOk.Add(sender); return; }
+            RejectProtocol(sender, version);
+        }
+
+        private IEnumerator ProtocolHandshakeTimeout(ulong clientId)
+        {
+            yield return new WaitForSecondsRealtime(NetProtocol.HandshakeSeconds);
+            if (_protocolOk.Contains(clientId) || _protocolRejected.Contains(clientId)) yield break;
+            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.ConnectedClients.ContainsKey(clientId)) yield break;
+            RejectProtocol(clientId, 1);   // não informou: build anterior ao aperto de mão
+        }
+
+        /// <summary>Host: recusa o cliente de outra versão (aviso pt-BR para ele e desconexão logo depois).</summary>
+        private void RejectProtocol(ulong clientId, int theirVersion)
+        {
+            if (!IsServer || clientId == NetworkManager.ServerClientId || !_protocolRejected.Add(clientId)) return;
+            string msg = NetProtocol.MismatchMessage(NetProtocol.Version, theirVersion);
+            MpDiag.Log("RoomManager", $"Cliente {clientId} recusado: protocolo v{theirVersion} ≠ v{NetProtocol.Version}.");
+            ProtocolRejectedClientRpc(NetProtocol.Version, BuildTargetParams(clientId));
+            StartCoroutine(DisconnectSoon(clientId, msg));
+        }
+
+        private IEnumerator DisconnectSoon(ulong clientId, string reason)
+        {
+            yield return new WaitForSecondsRealtime(0.5f);   // dá tempo de o aviso chegar antes da queda
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer
+                && NetworkManager.Singleton.ConnectedClients.ContainsKey(clientId))
+                NetworkManager.Singleton.DisconnectClient(clientId, reason);
+        }
+
+        /// <summary>Cliente: a sala tem outra versão. Sai da sala e volta ao menu com o aviso.</summary>
+        [ClientRpc]
+        private void ProtocolRejectedClientRpc(int hostVersion, ClientRpcParams target = default)
+        {
+            if (IsServer) return;
+            string msg = NetProtocol.MismatchMessage(hostVersion, NetProtocol.Version);
+            Debug.LogWarning("[MP] " + msg);
+            OnChatMessage?.Invoke("Sistema", msg);
+            PangeaSkirmish.UI.MainMenuScreen.PendingNotice = msg;
+            RuntimeMultiplayerSession.ClearPendingSession();   // não tenta "voltar à partida" numa sala incompatível
+            RuntimeMultiplayerSession.Reset();
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening) NetworkManager.Singleton.Shutdown();
+            _ = LobbyService.LeaveAsync();
+            if (Application.CanStreamedLevelBeLoaded("MainMenu")) SceneManager.LoadScene("MainMenu");
+        }
 
         // --- Cliente envia seu nome ao conectar --------------------------------
         [ServerRpc(RequireOwnership = false)]

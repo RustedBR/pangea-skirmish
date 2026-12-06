@@ -1,0 +1,340 @@
+// AI/Sim/SimPlan.cs
+// Plano que a busca monta para uma fera e o PlanMaterializer transforma em UnitPlanWire (2026-12-06).
+// CONTRATO (WP-A): os campos abaixo são fixos; o pacote do simulador acrescenta o resto (ações, custos, nota, hash).
+// Builder: CanAdd*/Add* projetam Mana/Stamina/âncora a partir dos valores JÁ com a postura do plano
+// (Unit.BuildQueueFromPlan chama SetPosture antes de cobrar: Unit.cs:318) e respeitam o orçamento de ticks
+// (Unit.RecomputeTickBudget/CanFit, Unit.cs:174/298: a ação precisa COMEÇAR antes de maxQueueTicks).
+
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PangeaSkirmish
+{
+    /// <summary>Uma ação do plano (espelho de ScheduledAction + listas do Unit, por valor).</summary>
+    public struct SimAction
+    {
+        public ActionType Type;
+        public Vector2Int Dest;           // Move: âncora de destino (plannedPath)
+        public bool Bonus;                // golpe poderoso (Attack). Passo rápido NÃO é gerado pelo builder.
+        public bool Aimed;                // Mirar (Attack)
+        // Attack
+        public AttackMode Mode;           // Unit ou Tile
+        public int TargetIdx;             // índice em SimState.Units (−1 = nenhum)
+        public uint TargetId;             // UnitRegistry id do alvo (materializador)
+        public Vector2Int TargetTile;     // Tile: célula mirada; Spell: tile alvo
+        public bool Vertical;
+        // Spell
+        public string SpellId; public int Boosts; public SpellDef Def; public List<Vector2Int> Pieces;
+        // Wait
+        public int WaitTicks;
+        // projeção
+        public int Ticks;                 // duração com a postura do plano
+        public int StartTick;             // tick (relativo ao round) em que começa
+        public int ManaCost, StaCost;
+    }
+
+    public class SimPlan
+    {
+        /// <summary>UnitRegistry id da fera.</summary>
+        public uint UnitId;
+        /// <summary>Postura planejada (nunca Neutral, salvo se nenhuma ajudar).</summary>
+        public Posture Posture = Posture.Neutral;
+        /// <summary>Reação padrão (UnitPlanWire.defaultReaction).</summary>
+        public ReactionKind DefaultReaction = ReactionKind.None;
+        /// <summary>Intenção de reação (UnitPlanWire.reactionMode).</summary>
+        public BeastReactionMode ReactionMode = BeastReactionMode.Default;
+
+        // ---------------------------------------------------------------- acrescentado pelo WP-B
+        public const int MaxActions = 8;
+        public readonly SimAction[] Actions = new SimAction[MaxActions];
+        public int Count;
+        public int TicksUsed;             // ticks do plano (sem os carregados)
+        public int ManaCost, StaCost;
+        public long Score;
+        public int StableHash;
+        public string Note;
+        // projeção (estado no fim das ações já postas)
+        public int UnitIdx = -1;
+        public int StartTicks;            // carriedTicks
+        public Vector2Int ProjAnchor;
+        public int ProjMana, ProjSta, ProjManaLow, ProjStaLow;
+        public bool ProjOk = true;
+        /// <summary>Stamina dos bônus (golpe poderoso/mirar) — o jogo cobra TUDO no começo do round, antes de qualquer
+        /// ação (Unit.BuildQueueFromPlan/ProjectPlan; PlanMaterializer.Project). 2026-12-06.</summary>
+        public int UpfrontSta;
+        private int _startSta;
+        private PostureStats _p;
+        private SimState _s;
+
+        public int TicksLeft => _s != null ? _s.Shared.Consts.MaxQueueTicks - StartTicks - TicksUsed : 0;
+
+        /// <summary>Começa um plano vazio para a unidade <paramref name="unitIdx"/> com a postura <paramref name="p"/>.</summary>
+        public SimPlan Begin(SimState s, int unitIdx, Posture p)
+        {
+            _s = s; UnitIdx = unitIdx; Posture = p; Count = 0; TicksUsed = 0; ManaCost = 0; StaCost = 0; Score = 0; StableHash = 0; Note = null;
+            var u = s.Units[unitIdx];
+            UnitId = u.Info.Id;
+            StartTicks = u.CarriedTicks;
+            ProjAnchor = u.Anchor;
+            for (int i = 0; i < u.QCount; i++)
+            {
+                var q = u.Q[i];
+                if (q.Type == ActionType.Move) ProjAnchor = q.Dest;
+                else if (q.Type == ActionType.Spell && q.Def != null && (q.Def.effect == SpellEffect.Leap || q.Def.effect == SpellEffect.Teleport)) ProjAnchor = q.TargetTile;
+            }
+            _p = u.Info.P[(int)p];
+            PostureValues(u, p, out ProjMana, out ProjSta, out _);
+            _startSta = ProjSta; UpfrontSta = 0;
+            ProjManaLow = ProjMana; ProjStaLow = ProjSta; ProjOk = true;
+            return this;
+        }
+
+        /// <summary>Mana/Stamina/HP(centi) depois de SetPosture(p) (Unit.cs:504), sem mexer na unidade.</summary>
+        public static void PostureValues(SimUnit u, Posture p, out int mana, out int sta, out int hpCenti)
+        {
+            var a = u.S; var b = u.Info.P[(int)p];
+            int hp = u.Hp, m = u.Mana, st = u.Sta;
+            if (p != u.Posture)
+            {
+                if (b.MaxHp > a.MaxHp && !u.IsDead) hp += (b.MaxHp - a.MaxHp) * 100;
+                if (b.MaxMana > a.MaxMana) m += b.MaxMana - a.MaxMana;
+                if (b.MaxSta > a.MaxSta) st += b.MaxSta - a.MaxSta;
+                hp = Mathf.Min(hp, b.MaxHp * 100); m = Mathf.Min(m, b.MaxMana); st = Mathf.Min(st, b.MaxSta);
+            }
+            mana = m; sta = st; hpCenti = hp;
+        }
+
+        private bool HasRoom => _s != null && Count < MaxActions && StartTicks + TicksUsed < _s.Shared.Consts.MaxQueueTicks;
+        private SimConsts C => _s.Shared.Consts;
+        private SimUnit U => _s.Units[UnitIdx];
+
+        /// <summary>Passo de andada no fim do plano (Unit.EffectiveMoveStep sem Lama: a projeção não sabe da zona futura).</summary>
+        public int ProjMoveStep()
+        {
+            var u = U;
+            if (_s.Field.InZone(ProjAnchor, u.Fp, SpellEffect.ZoneMud)) return 1;
+            return Mathf.Max(1, _p.MoveStep - (u.SoakTicks > 0 ? 1 : 0) + (u.FlowTicks > 0 ? 1 : 0));
+        }
+
+        // ---------------------------------------------------------------- legalidade
+
+        public bool CanAddMove(Vector2Int dest)
+        {
+            if (!HasRoom || dest == ProjAnchor) return false;
+            var u = U;
+            var r = _s.Shared.Terrain.Reachable(ProjAnchor, ProjMoveStep(), u.Fp);
+            for (int i = 0; i < r.Length; i++) if (r[i] == dest) return true;
+            return false;
+        }
+
+        public bool CanAddAttack(AttackMode mode, int targetIdx, bool power, bool aimed)
+        {
+            if (!HasRoom) return false;
+            if (mode == AttackMode.Unit)
+            {
+                if (targetIdx < 0 || targetIdx >= _s.Count || _s.Units[targetIdx].IsDead || !_s.Shared.Hostile(UnitIdx, targetIdx)) return false;
+            }
+            else if (mode != AttackMode.Tile) return false;
+            // 2026-12-06: o custo do bônus é cobrado no começo do round — tem de caber junto com os outros bônus, e as
+            // magias já postas (StaminaPart) ainda precisam caber depois desse débito (mesma regra do materializador).
+            int up = SimRules.UpfrontStamina(C, ActionType.Attack, power, aimed);
+            return up <= 0 || StaWalk(UpfrontSta + up, out _, out _);
+        }
+
+        /// <summary>
+        /// Stamina do plano como o jogo/materializador projeta: começa em (inicial − TODOS os bônus); cada magia paga a
+        /// StaminaPart ao começar; Respirar devolve (teto MaxSta). False se algum pagamento faltou.
+        /// </summary>
+        private bool StaWalk(int upfront, out int end, out int low)
+        {
+            int st = _startSta - upfront;
+            low = st; end = st;
+            if (st < 0) return false;
+            int maxS = _p.MaxSta;
+            for (int i = 0; i < Count; i++)
+            {
+                ref var a = ref Actions[i];
+                if (a.Type == ActionType.Spell)
+                {
+                    int part = a.Def != null ? a.Def.StaminaPart : 0;
+                    if (st < part) { end = st - part; low = Mathf.Min(low, end); return false; }
+                    st -= part;
+                }
+                else if (a.Type == ActionType.Breathe) st = Mathf.Min(maxS, st + C.BreatheStamina);
+                low = Mathf.Min(low, st);
+            }
+            end = st;
+            return true;
+        }
+
+        /// <summary>Refaz ProjSta/ProjStaLow pela regra do jogo (bônus no começo). ProjOk cai se faltou Stamina.</summary>
+        private void RecomputeSta()
+        {
+            if (!StaWalk(UpfrontSta, out int end, out int low)) ProjOk = false;
+            ProjSta = end;
+            ProjStaLow = Mathf.Min(ProjStaLow, low);
+        }
+
+        public bool CanAddSpell(string spellId, int boosts, int targetIdx, Vector2Int tile)
+        {
+            if (!HasRoom || string.IsNullOrEmpty(spellId) || !U.Info.Knows(spellId)) return false;
+            var def = SpellBoosts.Apply(SpellCatalog.Get(spellId), boosts);
+            if (def == null) return false;
+            if (ProjMana < def.ManaPart || ProjSta < def.StaminaPart) return false;
+            if (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)
+            {
+                var u = U;
+                int reach = def.effect == SpellEffect.Leap ? Mathf.Max(1, Mathf.RoundToInt(ProjMoveStep() * def.multiplier)) : ReachAtEnd(def);
+                if (SimRules.Gap(ProjAnchor, u.Fp, tile, u.Fp) > reach) return false;
+                if (!_s.Shared.Terrain.InBounds(tile, u.Fp)) return false;
+                if (def.effect == SpellEffect.Leap && _s.Shared.Terrain.Height(tile.x, tile.y) - _s.Shared.Terrain.Height(ProjAnchor.x, ProjAnchor.y) > C.LeapRise) return false;
+            }
+            if (targetIdx >= 0 && (targetIdx >= _s.Count || _s.Units[targetIdx].IsDead)) return false;
+            return true;
+        }
+
+        public bool CanAddConcentrate() => HasRoom && _p.MaxMana > 0;
+        public bool CanAddBreathe() => HasRoom;
+        public bool CanAddWait() => HasRoom;
+
+        /// <summary>Alcance da magia no fim do plano (com a INT da postura do plano).</summary>
+        public int ReachAtEnd(SpellDef s)
+        {
+            if (s.range <= 0) return s.range;
+            int r = Mathf.RoundToInt(s.range * C.SpellRangeMult + _p.INT * C.SpellRangePerINT) + U.Info.SpellRangeBonus;
+            bool dull = _p.MaxMana > 0 && ProjMana < Mathf.CeilToInt(_p.MaxMana * C.DullManaFraction);
+            return dull ? Mathf.Max(1, r - C.DullRangePenalty) : Mathf.Max(1, r);
+        }
+
+        // ---------------------------------------------------------------- inclusão (sem checar: chame CanAdd* antes)
+
+        private void Push(ref SimAction a)
+        {
+            a.StartTick = StartTicks + TicksUsed;
+            Actions[Count++] = a;
+            TicksUsed += a.Ticks;
+            ManaCost += a.ManaCost; StaCost += a.StaCost;
+            if (a.Type == ActionType.Attack) UpfrontSta += a.StaCost;
+            ProjManaLow = Mathf.Min(ProjManaLow, ProjMana);
+            if (ProjMana < 0) ProjOk = false;
+            RecomputeSta();
+        }
+
+        public void AddMove(Vector2Int dest)
+        {
+            var a = new SimAction { Type = ActionType.Move, Dest = dest, TargetIdx = -1, Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Move, false, null) };
+            ProjAnchor = dest;
+            Push(ref a);
+        }
+
+        public void AddAttack(AttackMode mode, int targetIdx, Vector2Int tile, bool vertical, bool power, bool aimed)
+        {
+            int st = SimRules.UpfrontStamina(C, ActionType.Attack, power, aimed);
+            var a = new SimAction
+            {
+                Type = ActionType.Attack, Mode = mode, TargetIdx = mode == AttackMode.Unit ? targetIdx : -1,
+                TargetId = mode == AttackMode.Unit && targetIdx >= 0 ? _s.Units[targetIdx].Info.Id : 0,
+                TargetTile = tile, Vertical = vertical, Bonus = power, Aimed = aimed, StaCost = st,
+                Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Attack, power, null),
+            };
+            Push(ref a);   // Stamina refeita em Push (bônus cobrado no começo do round)
+        }
+
+        public void AddSpell(string spellId, int boosts, int targetIdx, Vector2Int tile, List<Vector2Int> pieces = null)
+        {
+            var def = SpellBoosts.Apply(SpellCatalog.Get(spellId), boosts);
+            var a = new SimAction
+            {
+                Type = ActionType.Spell, SpellId = spellId, Boosts = boosts, Def = def, TargetIdx = targetIdx,
+                TargetId = targetIdx >= 0 ? _s.Units[targetIdx].Info.Id : 0, TargetTile = tile, Pieces = pieces,
+                ManaCost = def != null ? def.ManaPart : 0, StaCost = def != null ? def.StaminaPart : 0,
+                Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Spell, false, def),
+            };
+            ProjMana -= a.ManaCost;   // Stamina: refeita em Push
+            if (def != null && (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)) ProjAnchor = tile;
+            Push(ref a);
+        }
+
+        public void AddConcentrate()
+        {
+            var a = new SimAction { Type = ActionType.Concentrate, TargetIdx = -1, Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Concentrate, false, null) };
+            Push(ref a);
+            ProjMana = Mathf.Min(_p.MaxMana, ProjMana + C.ConcentrateMana);
+        }
+
+        public void AddBreathe()
+        {
+            var a = new SimAction { Type = ActionType.Breathe, TargetIdx = -1, Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Breathe, false, null) };
+            Push(ref a);   // a devolução de Stamina entra no StaWalk
+        }
+
+        /// <summary>Esperar <paramref name="ticks"/> ticks (o materializador emite ticks/ticksWait entradas Wait).</summary>
+        public void AddWait(int ticks = 1)
+        {
+            int w = Mathf.Max(1, C.TicksWait);
+            int n = Mathf.Max(1, (ticks + w - 1) / w);
+            var a = new SimAction { Type = ActionType.Wait, TargetIdx = -1, WaitTicks = n * w, Ticks = n * w };
+            Push(ref a);
+        }
+
+        /// <summary>Tira a última ação (a projeção é refeita do zero).</summary>
+        public void Pop()
+        {
+            if (Count == 0) return;
+            int n = Count - 1;
+            var tmp = new SimAction[n];
+            System.Array.Copy(Actions, tmp, n);
+            Begin(_s, UnitIdx, Posture);
+            for (int i = 0; i < n; i++) Replay(tmp[i]);
+        }
+
+        private void Replay(in SimAction a)
+        {
+            switch (a.Type)
+            {
+                case ActionType.Move: AddMove(a.Dest); break;
+                case ActionType.Attack: AddAttack(a.Mode, a.TargetIdx, a.TargetTile, a.Vertical, a.Bonus, a.Aimed); break;
+                case ActionType.Spell: AddSpell(a.SpellId, a.Boosts, a.TargetIdx, a.TargetTile, a.Pieces); break;
+                case ActionType.Concentrate: AddConcentrate(); break;
+                case ActionType.Breathe: AddBreathe(); break;
+                default: AddWait(a.WaitTicks > 0 ? a.WaitTicks : a.Ticks); break;
+            }
+        }
+
+        /// <summary>Copia o plano (sem alocar se <paramref name="dst"/> já existe).</summary>
+        public SimPlan CopyTo(SimPlan dst)
+        {
+            dst = dst ?? new SimPlan();
+            dst.UnitId = UnitId; dst.Posture = Posture; dst.DefaultReaction = DefaultReaction; dst.ReactionMode = ReactionMode;
+            System.Array.Copy(Actions, dst.Actions, Count);
+            dst.Count = Count; dst.TicksUsed = TicksUsed; dst.ManaCost = ManaCost; dst.StaCost = StaCost; dst.Score = Score;
+            dst.StableHash = StableHash; dst.Note = Note; dst.UnitIdx = UnitIdx; dst.StartTicks = StartTicks; dst.ProjAnchor = ProjAnchor;
+            dst.ProjMana = ProjMana; dst.ProjSta = ProjSta; dst.ProjManaLow = ProjManaLow; dst.ProjStaLow = ProjStaLow; dst.ProjOk = ProjOk;
+            dst.UpfrontSta = UpfrontSta; dst._startSta = _startSta;
+            dst._p = _p; dst._s = _s;
+            return dst;
+        }
+
+        /// <summary>Hash estável do conteúdo (FNV-1a): postura, reação e ações (sem Score/Note).</summary>
+        public int ComputeHash()
+        {
+            unchecked
+            {
+                uint h = 2166136261;
+                void Mix(int v) { h = (h ^ (uint)v) * 16777619; }
+                Mix((int)UnitId); Mix((int)Posture); Mix((int)DefaultReaction); Mix((int)ReactionMode); Mix(Count);
+                for (int i = 0; i < Count; i++)
+                {
+                    var a = Actions[i];
+                    Mix((int)a.Type); Mix(a.Dest.x); Mix(a.Dest.y); Mix(a.Bonus ? 1 : 0); Mix(a.Aimed ? 1 : 0);
+                    Mix((int)a.Mode); Mix((int)a.TargetId); Mix(a.TargetTile.x); Mix(a.TargetTile.y); Mix(a.Vertical ? 1 : 0);
+                    Mix(a.Boosts); Mix(a.WaitTicks);
+                    if (a.SpellId != null) for (int k = 0; k < a.SpellId.Length; k++) Mix(a.SpellId[k]);
+                    if (a.Pieces != null) for (int k = 0; k < a.Pieces.Count; k++) { Mix(a.Pieces[k].x); Mix(a.Pieces[k].y); }
+                }
+                StableHash = (int)h;
+                return StableHash;
+            }
+        }
+    }
+}

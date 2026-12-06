@@ -19,7 +19,7 @@ using UnityEngine;
 
 namespace PangeaSkirmish
 {
-    public class LockstepBattleSync : NetworkBehaviour
+    public partial class LockstepBattleSync : NetworkBehaviour
     {
         public static LockstepBattleSync Instance { get; private set; }
 
@@ -75,6 +75,8 @@ namespace PangeaSkirmish
 
         public override void OnNetworkDespawn()
         {
+            CancelAi();   // 2026-12-06: a busca da IA não sobrevive ao objeto de rede
+            if (DraftStream.HumanLockedOf == (Func<uint, bool>)IsUnitOwnerSubmitted) DraftStream.HumanLockedOf = null;
             if (Instance == this) Instance = null;
         }
 
@@ -147,6 +149,11 @@ namespace PangeaSkirmish
             {
                 _afkRounds[myId] = 0;
             }
+
+            // 2026-12-06: rascunho final (sem limite de frequência) ANTES do plano — quem tem Visão arcana vê o
+            // plano completo, e o "travado" vem do SubmittedStatus que o plano dispara.
+            foreach (var u in _units)
+                if (u != null && u.ownerId == LocalId && !u.IsDead) DraftStream.FlushNow(u);
 
             string json = JsonUtility.ToJson(wire);
             byte[] gz   = NetCompression.GzipCompress(Encoding.UTF8.GetBytes(json));
@@ -229,7 +236,13 @@ namespace PangeaSkirmish
             _submittedOnClient.Clear();
             foreach (var id in submitted) _submittedOnClient.Add(id);
             _round?.RefreshWaitingNames();
+            // Rascunhos humanos: "travado" = o dono já confirmou (derivado aqui, não viaja no rascunho).
+            DraftStream.HumanLockedOf = IsUnitOwnerSubmitted;
+            DraftStream.RefreshHumanLocks();
         }
+
+        /// <summary>Esta máquina já tem o plano confirmado na coleta atual? (2026-12-06)</summary>
+        public bool IsLocalSubmitted => IsServer ? _receivedPlans.ContainsKey(LocalId) : _submittedOnClient.Contains(LocalId);
 
         /// <summary>Nomes dos personagens dos jogadores (não dos bots/feras) que ainda não enviaram o plano. Exclui o seu.</summary>
         public List<string> MissingCharacterNames(bool includeSelf = false)
@@ -310,9 +323,14 @@ namespace PangeaSkirmish
         public void BeginCollection(int expectedPlayers)
         {
             if (!IsServer) return;
+            // Rascunhos de rounds já fechados não interessam mais (os do round planejado ficam: chegaram cedo).
+            var stale = new List<uint>();
+            foreach (var kv in _hostDrafts) if (kv.Value.RoundNum <= _currentRound) stale.Add(kv.Key);
+            foreach (var id in stale) _hostDrafts.Remove(id);
             _receivedPlans.Clear();
             BroadcastSubmitted();   // zera o "quem já enviou" nos clientes a cada coleta
             _collectingPlans = true;
+            _broadcasting    = false;   // 2026-12-06: rede de segurança (um broadcast morto nunca trava a coleta nova)
             _expectedCount   = expectedPlayers;
             _collectionTimer = 0f;
             // Defensivo: se por algum motivo ainda houver um timeout pendente de uma coleta
@@ -320,6 +338,8 @@ namespace PangeaSkirmish
             // de iniciar um novo — nunca mais de um CollectionTimeout vivo por vez.
             if (_timeoutCoroutine != null) StopCoroutine(_timeoutCoroutine);
             _timeoutCoroutine = StartCoroutine(CollectionTimeout());
+            // 2026-12-06: IA esperta das feras — busca durante todo o planejamento (cancela a anterior).
+            StartAiSearch();
         }
 
         private IEnumerator CollectionTimeout()
@@ -342,47 +362,109 @@ namespace PangeaSkirmish
             }
         }
 
+        private bool _broadcasting;
+
         private IEnumerator BroadcastRound()
         {
+            // Guarda: timeout e janela de desfazer não podem fechar o mesmo round duas vezes (agora o broadcast espera a IA).
+            if (_broadcasting || !_collectingPlans) yield break;
+            _broadcasting = true;
             _collectingPlans = false;
-            _currentRound++;
-            RoomManager.Instance?.PublishLobbyState();   // selo "Em partida" com o round atual
-
-            // Seed novo para o round
-            int seed = UnityEngine.Random.Range(int.MinValue, int.MaxValue);
-
-            // Monta envelope
-            var envelope = new RoundPlansWire { roundSeed = seed, roundNum = _currentRound };
-            foreach (var kv in _receivedPlans)
+            // 2026-12-06: try/finally — uma exceção em qualquer ponto (IA, HUD da Visão arcana, RPC) NUNCA pode deixar
+            // _broadcasting preso em true (todo round seguinte voltaria na guarda e a partida congelaria).
+            try
             {
-                try
+                float closeTime = Time.realtimeSinceStartup;
+
+                // 2026-12-06: coleta fechada → todos escondem o Desfazer (o plano enviado é o que vale); se a IA das feras
+                // ainda pensa, "Inimigos pensando…" para todo mundo enquanto o host espera (teto duro de 4 s).
+                bool thinking = _ai != null && !_ai.Cancelled && !_ai.Done;
+                try { AiStatusClientRpc(thinking); }
+                catch (Exception e) { Debug.LogWarning($"[Lockstep] falha no aviso de coleta fechada: {e.Message}"); }
+                if (thinking) yield return WaitAi(closeTime);
+                else SafeForceFinishAi();   // já terminou: no-op (foto travada já saiu)
+
+                // 2026-12-06: o round só avança DEPOIS da espera da IA — durante WaitAi o round planejado no host
+                // (DraftStream.PlannedRound = CurrentRound + 1) continua igual ao dos clientes.
+                _currentRound++;
+                try { RoomManager.Instance?.PublishLobbyState(); }   // selo "Em partida" com o round atual
+                catch (Exception e) { Debug.LogWarning($"[Lockstep] falha ao publicar o estado do lobby: {e.Message}"); }
+
+                // Seed novo para o round
+                int seed = UnityEngine.Random.Range(int.MinValue, int.MaxValue);
+
+                // Monta envelope
+                var envelope = new RoundPlansWire { roundSeed = seed, roundNum = _currentRound };
+                foreach (var kv in _receivedPlans)
                 {
-                    string json = Encoding.UTF8.GetString(NetCompression.GzipDecompress(kv.Value));
-                    var partial = JsonUtility.FromJson<RoundPlansWire>(json);
-                    if (partial?.plans != null)
+                    try
                     {
-                        envelope.plans.AddRange(partial.plans);
-                        int m = 0, a = 0, s = 0;
-                        foreach (var p in partial.plans) { m += p.plannedMoveCount; a += p.attacks.Count; }
-                        Debug.Log($"[Lockstep] plano de clientId={kv.Key}: unidades={partial.plans.Count} moves={m} atks={a}");
+                        string json = Encoding.UTF8.GetString(NetCompression.GzipDecompress(kv.Value));
+                        var partial = JsonUtility.FromJson<RoundPlansWire>(json);
+                        if (partial?.plans != null)
+                        {
+                            // Um cliente não manda plano de fera esperta nem marca hostAi (só o host calcula).
+                            foreach (var p in partial.plans) p.hostAi = false;
+                            envelope.plans.AddRange(partial.plans);
+                            int m = 0, a = 0;
+                            foreach (var p in partial.plans) { m += p.plannedMoveCount; a += p.attacks.Count; }
+                            Debug.Log($"[Lockstep] plano de clientId={kv.Key}: unidades={partial.plans.Count} moves={m} atks={a}");
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogWarning($"[Lockstep] Falha ao desserializar plano do client {kv.Key}: {e.Message}");
                     }
                 }
+                // Feras espertas (IA do host), ANTES dos planos de quem caiu. Falha → nenhuma fera no envelope
+                // (legado BeastAI.Plan em toda máquina); o envelope sai de qualquer jeito.
+                int before = envelope.plans.Count;
+                try { AppendBeastPlans(envelope); }
                 catch (Exception e)
                 {
-                    Debug.LogWarning($"[Lockstep] Falha ao desserializar plano do client {kv.Key}: {e.Message}");
+                    if (envelope.plans.Count > before) envelope.plans.RemoveRange(before, envelope.plans.Count - before);
+                    Debug.LogWarning($"[IA] falha ao montar os planos das feras: {e} — feras no legado neste round.");
                 }
-            }
-            AppendAiPlans(envelope);
-            Debug.Log($"[Lockstep] broadcast round {_currentRound}: {envelope.plans.Count} planos de {_receivedPlans.Count} jogadores (seed={seed})");
+                AppendAiPlans(envelope);
+                CancelAi();                   // resultado já usado; a busca deste round acabou
+                Debug.Log($"[Lockstep] broadcast round {_currentRound}: {envelope.plans.Count} planos de {_receivedPlans.Count} jogadores (seed={seed})");
 
-            string envJson = JsonUtility.ToJson(envelope);
-            byte[] gz = NetCompression.GzipCompress(Encoding.UTF8.GetBytes(envJson));
-            ExecuteRoundClientRpc(gz);
-            yield break;
+                string envJson = JsonUtility.ToJson(envelope);
+                byte[] gz = NetCompression.GzipCompress(Encoding.UTF8.GetBytes(envJson));
+                Debug.Log($"[Lockstep] envelope do round {_currentRound}: {gz.Length} bytes gz ({envJson.Length} json)");
+                _broadcasting = false;
+                SendRoundEnvelope(_currentRound, gz);
+            }
+            finally
+            {
+                _broadcasting = false;
+            }
+        }
+
+        /// <summary>ForceFinish protegido: exceção vira "sem plano de fera" (legado), nunca derruba o broadcast.</summary>
+        private void SafeForceFinishAi()
+        {
+            var ai = _ai;
+            if (ai == null || ai.Cancelled) return;
+            try { ai.ForceFinish(); }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[IA] falha ao fechar a busca: {e} — feras no legado neste round.");
+                CancelAi();
+            }
         }
 
         [ClientRpc]
         private void ExecuteRoundClientRpc(byte[] gz)
+        {
+            ExecuteRoundFromGz(gz);
+        }
+
+        /// <summary>
+        /// Corpo único do envelope do round (ExecuteRoundClientRpc e o envelope em pedaços, em TODA máquina,
+        /// inclusive o host): aplica os planos, marca hostPlanned e roda a fase de ação.
+        /// </summary>
+        private void ExecuteRoundFromGz(byte[] gz)
         {
             _submittedOnClient.Clear();
             try
@@ -395,18 +477,11 @@ namespace PangeaSkirmish
                 // Sincroniza o contador local de round com o do host (ver comentário em
                 // RoundPlansWire.roundNum) — sem isto, o cliente sempre reportava "round 0".
                 _currentRound = envelope.roundNum;
+                // Rascunhos deste round viraram plano: some da barra (os do próximo round, se já chegaram, ficam).
+                DraftStream.Clear(envelope.roundNum + 1);
 
-                // Aplica os planos de TODAS as unidades
-                int applied = 0;
-                foreach (var pw in envelope.plans)
-                {
-                    var unit = UnitRegistry.Get(pw.unitId);
-                    if (unit == null) { Debug.LogWarning($"[Lockstep] plano p/ unitId={pw.unitId} sem unidade local"); continue; }
-                    UnitPlanWire.ApplyToUnit(pw, unit);
-                    if (pw.aiPlanned) { unit.physDamageTaken = 0; unit.magicDamageTaken = 0; }
-                    applied++;
-                }
-                Debug.Log($"[Lockstep] executando round: {applied}/{envelope.plans.Count} planos aplicados (seed={envelope.roundSeed})");
+                int applied = ApplyEnvelope(envelope, out int hostAi);
+                Debug.Log($"[Lockstep] executando round: {applied}/{envelope.plans.Count} planos aplicados, {hostAi} de fera pelo host (seed={envelope.roundSeed})");
 
                 // Semeia RNG e manda o RoundManager executar a fase de ação
                 _round?.RunActionPhaseMp(envelope.roundSeed);
@@ -415,6 +490,29 @@ namespace PangeaSkirmish
             {
                 Debug.LogError($"[Lockstep] Falha ao processar ExecuteRound: {e}");
             }
+        }
+
+        /// <summary>
+        /// Aplica os planos de TODAS as unidades do envelope (mesma regra em toda máquina). 2026-12-06: plano da IA
+        /// esperta (hostAi) só marca hostPlanned se o predicado ÚNICO BeastAI.IsSmartPlanned valer AQUI, avaliado
+        /// antes de aplicar (estado do planejamento). Devolve quantos planos foram aplicados.
+        /// </summary>
+        public static int ApplyEnvelope(RoundPlansWire envelope, out int hostAi)
+        {
+            hostAi = 0;
+            int applied = 0;
+            if (envelope?.plans == null) return 0;
+            foreach (var pw in envelope.plans)
+            {
+                var unit = UnitRegistry.Get(pw.unitId);
+                if (unit == null) { Debug.LogWarning($"[Lockstep] plano p/ unitId={pw.unitId} sem unidade local"); continue; }
+                bool smart = pw.hostAi && BeastAI.IsSmartPlanned(unit);
+                UnitPlanWire.ApplyToUnit(pw, unit);
+                if (pw.aiPlanned) { unit.physDamageTaken = 0; unit.magicDamageTaken = 0; }
+                if (smart) { unit.hostPlanned = true; hostAi++; }
+                applied++;
+            }
+            return applied;
         }
 
         // =========================================================================
@@ -561,6 +659,8 @@ namespace PangeaSkirmish
                 hash = FnvMix(hash, FnvPrime, (ulong)u.statusEffects.Count);
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.physDamageTaken);
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.magicDamageTaken);
+                // 2026-12-06: postura aplicada (feras trocam todo round) — divergência aparece já, não depois pelo HP.
+                hash = FnvMix(hash, FnvPrime, (ulong)(uint)(int)u.posture);
             }
             return hash;
         }
@@ -577,7 +677,7 @@ namespace PangeaSkirmish
         // =========================================================================
         private IEnumerator SendStateSnapshot()
         {
-            var snapshot = new StateSnapshot();
+            var snapshot = new StateSnapshot { roundNum = _currentRound };
             foreach (var wb in SpellResolver.WallBlocks)
                 snapshot.walls.Add(new SpellResolver.WallBlockData { x = wb.x, y = wb.y, hp = SpellResolver.HpOf(wb), height = wb.height, baseHeights = new List<int>(wb.baseHeights) });
             var sorted = new List<Unit>(_units);
@@ -616,7 +716,7 @@ namespace PangeaSkirmish
         /// voltou só precisa alinhar), em vez do AdvanceRoundClientRpc do resync de DESYNC.</summary>
         public void SendStateSnapshotToClient(ulong targetClientId)
         {
-            var snapshot = new StateSnapshot();
+            var snapshot = new StateSnapshot { roundNum = _currentRound };
             foreach (var wb in SpellResolver.WallBlocks)
                 snapshot.walls.Add(new SpellResolver.WallBlockData { x = wb.x, y = wb.y, hp = SpellResolver.HpOf(wb), height = wb.height, baseHeights = new List<int>(wb.baseHeights) });
             var sorted = new List<Unit>(_units);
@@ -714,6 +814,9 @@ namespace PangeaSkirmish
         private void ApplySnapshot(StateSnapshot snapshot)
         {
             EnsureWired();
+            // 2026-12-06: quem reconecta/entra no meio nasce com _currentRound = 0 — sem isto os rascunhos dele iam
+            // com o round errado e o host os recusava até o próximo envelope. Nunca volta (pedaço atrasado).
+            if (snapshot.roundNum > _currentRound) _currentRound = snapshot.roundNum;
             ApplyTerrain(snapshot);
             var diff = new StringBuilder();
             var hostIds = new HashSet<uint>();
@@ -1074,6 +1177,13 @@ namespace PangeaSkirmish
         public int  anchorY;
         public bool isDead;
         public List<StatusEffect> effects = new List<StatusEffect>();
+        // 2026-12-06 (IA nova): estado que a simulação lê e que o presetJson não recria.
+        public int  posture;            // postura APLICADA (Posture como int)
+        public int  plannedPosture;
+        public int  defaultReaction;    // ReactionKind
+        public int  reactionMode;       // BeastReactionMode
+        public int  foresightPlans;     // Visão arcana no planejamento
+        public int  remainingReactions = 1;
         // Para recriar a unidade num cliente que não a tem.
         public ulong  owner;
         public int    team;
@@ -1094,6 +1204,12 @@ namespace PangeaSkirmish
                 isDead  = u.IsDead,
                 owner   = u.ownerId,
                 team    = u.teamId,
+                posture         = (int)u.posture,
+                plannedPosture  = (int)u.plannedPosture,
+                defaultReaction = (int)u.defaultReaction,
+                reactionMode    = (int)u.reactionMode,
+                foresightPlans  = u.foresightPlans,
+                remainingReactions = u.remainingReactions,
             };
             foreach (var se in u.statusEffects) e.effects.Add(JsonUtility.FromJson<StatusEffect>(JsonUtility.ToJson(se)));
             if (PlacementSync.Instance != null && PlacementSync.Instance.TryGetSpawnInfo(e.unitId, out _, out _, out var pj))
@@ -1103,6 +1219,13 @@ namespace PangeaSkirmish
 
         public void ApplyTo(Unit u)
         {
+            // Postura primeiro e SEM somar ganhos (o HP/Mana/Stamina atuais vêm do host logo abaixo).
+            u.SetPostureSilently((Posture)posture);
+            u.plannedPosture     = (Posture)plannedPosture;
+            u.defaultReaction    = (ReactionKind)defaultReaction;
+            u.reactionMode       = (BeastReactionMode)reactionMode;
+            u.foresightPlans     = foresightPlans;
+            u.remainingReactions = remainingReactions;
             u.currentHP      = hp;
             u.currentMana    = mana;
             u.currentStamina = stamina;
@@ -1129,6 +1252,9 @@ namespace PangeaSkirmish
             Add("dano físico (IA)", physTaken, host.physTaken);
             Add("dano mágico (IA)", magicTaken, host.magicTaken);
             Add("dono", owner, host.owner);
+            Add("postura", (Posture)posture, (Posture)host.posture);
+            Add("visão (planos)", foresightPlans, host.foresightPlans);
+            Add("reações", remainingReactions, host.remainingReactions);
             return sb.ToString();
         }
     }
@@ -1137,6 +1263,8 @@ namespace PangeaSkirmish
     public class StateSnapshot
     {
         public List<UnitStateEntry> entries = new List<UnitStateEntry>();
+        /// <summary>2026-12-06: último round executado no host (cliente que reconecta acerta o round dos rascunhos).</summary>
+        public int roundNum;
         /// <summary>Muralhas vivas (posição, Hp, alturas originais): sem isso quem reconecta volta com o mapa original.</summary>
         public List<SpellResolver.WallBlockData> walls = new List<SpellResolver.WallBlockData>();
     }

@@ -80,6 +80,8 @@ namespace PangeaSkirmish
                 new UnitStatBlock { STR = 3, VIT = 8, DEX = 3, AGI = 3, INT = 1, WIS = 1, Footprint = AttributeStats.DefaultFootprint, AttackRange = 1 },
                 "", BeastAI.OwnerId);
             beast.definitionId = "monster"; beast.tutorialSafe = true;
+            // 2026-12-06: fera de tutorial fica no caminho LEGADO (IntentBuilder.BeastCharge): sem IA esperta nem grimório.
+            beast.aiTier = 0; beast.grimoire.Clear();
             beast.gameObject.SetActive(false);
 
             UnitRegistry.Register(1, hero);

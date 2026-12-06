@@ -972,6 +972,8 @@ namespace PangeaSkirmish
                 f.stats.STR = Mathf.Round(feraBase.STR * k); f.stats.VIT = Mathf.Round(feraBase.VIT * k);
                 f.stats.DEX = Mathf.Round(feraBase.DEX * k); f.stats.AGI = Mathf.Round(feraBase.AGI * k);
                 f.currentHP = f.stats.MaxHP;
+                // 2026-12-06: a lição segue no caminho LEGADO (sem IA esperta; INT/WIS da fera de treino ficam como estão).
+                f.aiTier = 0; f.grimoire.Clear();
                 h.RestoreForNextLayer(0.30f, 0.50f, 0.25f);          // a descida cura só uma parte
                 h.currentHP = Mathf.Max(h.currentHP, h.stats.MaxHP / 2);
                 if (d.Round.Layer < 2) d.Round.BeginNextLayer(2);

@@ -283,6 +283,163 @@ public class UiLayoutTests
         yield return null;
     }
 
+    // ── Visão arcana ao vivo (2026-12-06): fileiras de rascunho na barra de ticks ──
+
+    private static PlanDraft FakeDraft(Unit u, int rev, params (ActionType t, int ticks, string spell, int destX)[] blocks)
+    {
+        var d = new PlanDraft
+        {
+            UnitId = UnitRegistry.GetId(u), RoundNum = 1, Rev = rev,
+            Source = BeastAI.Controls(u) ? DraftSource.AiThinking : DraftSource.HumanDraft,
+            ConfidencePct = 70, Posture = Posture.Aggressive,
+        };
+        foreach (var b in blocks)
+            d.Blocks.Add(new DraftBlock
+            {
+                Type = b.t, Ticks = b.ticks, SpellId = b.spell, Dest = new Vector2Int(b.destX, 0), Tiles = 1,
+                Boosts = b.t == ActionType.Spell ? SpellBoosts.WithLevel(0, SpellBoost.Power, 1) : 0,
+            });
+        d.AssignIds();
+        return d;
+    }
+
+    private static Unit SmartBeast(Battlefield b, string name, int x)
+    {
+        var u = b.Add(name, Team.Enemy, new Vector2Int(x, 12), "Claws", BeastAI.TeamId);
+        u.ownerId = BeastAI.OwnerId; u.aiTier = 2;
+        return u;
+    }
+
+    private static float Left(VisualElement e) => e.worldBound.xMin;
+
+    /// <summary>Soma dos flex-grow e das larguras dos blocos que ocupam a faixa (sem os absolutos: fantasmas, cabeça...).</summary>
+    private static (float grow, float width) Sums(VisualElement track)
+    {
+        float g = 0f, w = 0f;
+        foreach (var ch in track.Children())
+        {
+            if (ch.resolvedStyle.position == Position.Absolute || ch.resolvedStyle.display == DisplayStyle.None) continue;
+            g += ch.resolvedStyle.flexGrow; w += ch.layout.width;
+        }
+        return (g, w);
+    }
+
+    /// <summary>
+    /// 3 feras com rascunhos falsos (PC e celular): a barra fica na tela, a borda esquerda das faixas bate com a da
+    /// régua (coluna de nome em %), a SUA fileira fica embaixo, a troca mantém a soma dos blocos = colunas no meio da
+    /// animação e os fantasmas somem depois de visionDraftSwapSeconds.
+    /// </summary>
+    [UnityTest]
+    public IEnumerator TickBar_DraftRows_StayOnScreen_AlignAndSwapCleanly()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        var problems = new List<string>();
+        var T = Tuning.Get();
+        foreach (var res in new[] { Pc, Phone })
+        {
+            _panel.referenceResolution = res;
+            string tag = res == Pc ? "PC" : "celular";
+            var b = new Battlefield(); yield return b.Build();
+            var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
+            var beasts = new[] { SmartBeast(b, "Fera A", 12), SmartBeast(b, "Fera B", 15), SmartBeast(b, "Fera C", 18) };
+            hero.foresightPlans = 1;   // Visão arcana no planejamento
+            var planner = new GameObject("Planner").AddComponent<PlanningController>();
+            planner.Setup(b.Grid, b.Cam, b.Units); planner.SetHUD(b.Hud); planner.Begin(hero);
+            b.Hud.SetActionBarVisible(true, hero);
+            b.Hud.ClearDraftPlans();
+            b.Hud.TimelinePlanning = true;
+            b.Hud.UpdateTimeline(0, b.Units, u => u == hero);
+            for (int i = 0; i < 8; i++) yield return null;
+            var root = b.Hud.GetComponent<UIDocument>().rootVisualElement;
+            var bar = root.Q<VisualElement>("ticks-bar");
+            var rows = root.Q<VisualElement>("ticks-rows");
+            int placeholders = rows.Query<VisualElement>(className: "bh-draft-row").ToList().Count;
+            if (placeholders != 3) problems.Add($"[{tag}] placeholders no começo do planejamento: {placeholders} (esperado 3)");
+
+            foreach (var be in beasts)
+                b.Hud.SetDraftPlan(be, FakeDraft(be, 1, (ActionType.Spell, 2, "Ember", 0), (ActionType.Attack, 1, null, 0), (ActionType.Move, 1, null, 3)));
+            for (int i = 0; i < 8; i++) yield return null;
+
+            var wb = bar.worldBound; var pb = root.worldBound;
+            if (wb.yMin < pb.yMin - 1f || wb.yMax > pb.yMax + 1f || wb.xMin < pb.xMin - 1f || wb.xMax > pb.xMax + 1f)
+                problems.Add($"[{tag}] barra com rascunhos fora da tela: {wb} em {pb}");
+            var ruler = bar.Q<VisualElement>("ticks-ruler-track");
+            var tracks = rows.Query<VisualElement>("tick-track").ToList();
+            if (tracks.Count != 4) problems.Add($"[{tag}] fileiras: {tracks.Count} (esperado 3 feras + a sua)");
+            foreach (var tr in tracks)
+                if (Mathf.Abs(Left(tr) - Left(ruler)) > 1f) problems.Add($"[{tag}] faixa começa em {Left(tr):0.0}, régua em {Left(ruler):0.0}");
+            var lastRow = rows.Query<VisualElement>("tick-row").ToList();
+            var lastName = lastRow.Count > 0 ? lastRow[lastRow.Count - 1].Q<Label>("tick-unit-name") : null;
+            if (lastName == null || !lastName.text.Contains("Escudeiro")) problems.Add($"[{tag}] a fileira do plano não ficou embaixo ({lastName?.text})");
+            if (bar.Query<VisualElement>("draft-block").ToList().Count < 9) problems.Add($"[{tag}] blocos de rascunho faltando");
+
+            // Troca: magia trocada no mesmo lugar (crossfade), ataque removido, andada mantida, Concentrar novo.
+            var a = beasts[0];
+            yield return new WaitForSecondsRealtime(0.2f);
+            b.Hud.SetDraftPlan(a, FakeDraft(a, 2, (ActionType.Spell, 2, "Explosion", 0), (ActionType.Move, 1, null, 3), (ActionType.Concentrate, 2, null, 0)));
+            yield return null;
+            if (bar.Query<VisualElement>("draft-ghost").ToList().Count == 0) problems.Add($"[{tag}] troca sem fantasma");
+            yield return null; yield return null;
+            yield return new WaitForSecondsRealtime(Mathf.Max(0.03f, T.tickBarPushAnimSeconds * 0.4f));
+            VisualElement aTrack = null;
+            foreach (var r in rows.Query<VisualElement>("tick-row").ToList())
+                if (r.Q<Label>("tick-unit-name")?.text.Contains("Fera A") == true) aTrack = r.Q<VisualElement>("tick-track");
+            if (aTrack == null) problems.Add($"[{tag}] fileira da Fera A sumiu");
+            else
+            {
+                int cols = Mathf.Max(1, T.ticksPerRound) + Mathf.Clamp(T.tickBarNextRoundTicks, 0, Mathf.Max(1, T.ticksPerRound));
+                var (g, w) = Sums(aTrack);
+                if (Mathf.Abs(g - cols) > 0.3f) problems.Add($"[{tag}] no meio da troca a soma dos blocos é {g:0.00} (colunas {cols})");
+                if (Mathf.Abs(w - aTrack.contentRect.width) > 2f) problems.Add($"[{tag}] no meio da troca as larguras somam {w:0.0} de {aTrack.contentRect.width:0.0}");
+            }
+            yield return new WaitForSecondsRealtime(Mathf.Max(T.visionDraftSwapSeconds, T.tickBarPushAnimSeconds) + 0.35f);
+            int left = bar.Query<VisualElement>("draft-ghost").ToList().Count;
+            if (left > 0) problems.Add($"[{tag}] {left} fantasma(s) ainda na barra depois da troca");
+            if (aTrack != null)
+            {
+                var (g2, _) = Sums(aTrack);
+                int cols = Mathf.Max(1, T.ticksPerRound) + Mathf.Clamp(T.tickBarNextRoundTicks, 0, Mathf.Max(1, T.ticksPerRound));
+                if (Mathf.Abs(g2 - cols) > 0.05f) problems.Add($"[{tag}] depois da troca a soma dos blocos é {g2:0.00} (colunas {cols})");
+            }
+            ScreenCapture.CaptureScreenshot($"Temp/drafts_{tag}.png");
+            yield return null;
+            planner.End();
+            Object.Destroy(planner.gameObject);
+            Battlefield.Clean();
+            yield return null;
+        }
+        Assert.IsEmpty(problems, string.Join("\n", problems));
+    }
+
+    /// <summary>Coop com aliados visíveis: quem tem Visão arcana vê a fileira de rascunho do colega; quem não tem, não.</summary>
+    [UnityTest]
+    public IEnumerator TickBar_DraftRow_AllyOnlyWithVision()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        _panel.referenceResolution = Pc;
+        Assert.IsTrue(Tuning.Get().tickBarShowAllies, "o teste supõe aliados visíveis (padrão)");
+        foreach (bool vision in new[] { true, false })
+        {
+            var b = new Battlefield(); yield return b.Build();
+            var hero = b.Add("Escudeiro", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
+            var mate = b.Add("Colega", Team.Player, new Vector2Int(8, 6), "IronSword", 0);
+            hero.foresightPlans = vision ? 1 : 0;
+            b.Hud.SetActionBarVisible(true, hero);
+            b.Hud.ClearDraftPlans();
+            b.Hud.TimelinePlanning = true;
+            b.Hud.UpdateTimeline(0, b.Units, u => u == hero);
+            b.Hud.SetDraftPlan(mate, FakeDraft(mate, 1, (ActionType.Move, 1, null, 9), (ActionType.Attack, 1, null, 0)));
+            for (int i = 0; i < 8; i++) yield return null;
+            var rows = b.Hud.GetComponent<UIDocument>().rootVisualElement.Q<VisualElement>("ticks-rows");
+            bool seen = false;
+            foreach (var r in rows.Query<VisualElement>(className: "bh-draft-row").ToList())
+                if (r.Q<Label>("tick-unit-name")?.text.Contains("Colega") == true) seen = true;
+            Assert.AreEqual(vision, seen, vision ? "com Visão arcana a fileira do colega aparece" : "sem Visão arcana não aparece");
+            Battlefield.Clean();
+            yield return null;
+        }
+    }
+
     [UnityTest]
     public IEnumerator BattleHud_FitsAndReads_IncludingLeftMenus()
     {
@@ -293,8 +450,12 @@ public class UiLayoutTests
         Report(bad);
     }
 
+    /// <summary>
+    /// Menu de magias radial (2026-11-29): cada montagem de elementos do catálogo é alcançável no círculo (1 ou 2
+    /// elementos) e mostra uma magia; e a caixa de informações tem tamanho fixo (trocar de magia não move o painel).
+    /// </summary>
     [UnityTest]
-    public IEnumerator SpellMenu_GroupsSearchAndFixedDescription()
+    public IEnumerator SpellMenu_RadialReachesEverySpell_AndFixedInfoBox()
     {
         LogAssert.ignoreFailingMessages = true;
         var b = new Battlefield(); yield return b.Build();
@@ -304,19 +465,28 @@ public class UiLayoutTests
         yield return Settle();
         var menu = b.Hud.GetComponent<UIDocument>().rootVisualElement.Q<VisualElement>("spell-menu");
         Assert.IsNotNull(menu);
-        Assert.AreEqual(SpellCatalog.All().Length, menu.Query<Button>(className: "bh-spellblock").ToList().Count, "toda magia tem um bloco");
-        var search = menu.Q<TextField>("spell-search");
-        search.value = "agua"; yield return Settle();
-        Assert.AreEqual(DisplayStyle.None, menu.Q<Button>("spell-Ember").resolvedStyle.display, "busca sem acento filtra");
-        search.value = ""; yield return Settle();
-        float top = menu.worldBound.yMin;
-        foreach (var id in new[] { "Explosion", "Ember" })
+        Assert.AreEqual(6, menu.Query<Button>(className: "bh-sr-el").ToList().Count, "os 6 elementos estão no círculo");
+        var title = menu.Q<Label>(className: "bh-sr-title");
+        float top = menu.worldBound.yMin, height = menu.worldBound.height;
+        var seen = new HashSet<string>();
+        foreach (var sp in SpellCatalog.All())
         {
-            var bl = menu.Q<Button>("spell-" + id);
-            using (var e = PointerEnterEvent.GetPooled()) { e.target = bl; bl.SendEvent(e); }
+            var key = string.Join("+", System.Array.ConvertAll(sp.elements, e => e.ToString()));
+            if (!seen.Add(key)) continue;   // montagens repetidas (técnicas físicas) caem na mesma escolha do círculo
+            // limpa a seleção e escolhe os elementos da montagem
+            foreach (var btn in menu.Query<Button>(className: "bh-sr-el--on").ToList()) Click(btn);
+            foreach (var e in sp.elements) Click(menu.Q<Button>("spell-el-" + e));
             yield return Settle();
-            Assert.AreEqual(top, menu.worldBound.yMin, 0.5f, "a descrição não move o painel");
+            Assert.IsFalse(string.IsNullOrEmpty(title.text) || title.text.StartsWith("Escolha"), $"montagem {key} não mostra magia");
+            Assert.AreNotEqual("Combinação sem magia", menu.Q<Label>(className: "bh-sr-disk-text").text, $"montagem {key} sem magia");
+            Assert.AreEqual(top, menu.worldBound.yMin, 0.5f, "trocar de magia não move o painel");
+            Assert.AreEqual(height, menu.worldBound.height, 0.5f, "trocar de magia não muda o tamanho do painel");
         }
+    }
+
+    private static void Click(Button btn)
+    {
+        using (var e = NavigationSubmitEvent.GetPooled()) { e.target = btn; btn.SendEvent(e); }
     }
 
     [UnityTest]
