@@ -75,6 +75,10 @@ namespace PangeaSkirmish
         [Tooltip("Garras das feras: dano por tile, ações, forma arco 3×1.")]
         public int beastClawDamage = 4;   // 2026-11-29: garra = arma como outra qualquer (dano 4, igual às armas)
         public int beastClawTicks = 2;
+        [Tooltip("Descida: a partir desta camada, um herói pronto pode vir no lugar de uma fera.")]
+        public int coopRivalFromLayer = 2;
+        [Tooltip("Descida: 1 chance em N de vir um herói pronto como inimigo (0 = nunca).")]
+        public int coopRivalOneIn = 2;
         [Tooltip("Feras: fração do orçamento dos jogadores na camada 1 e multiplicador de força por tamanho (pequena, média, grande).")]
         public float beastBudgetFrac = 0.4f;
         public Vector3 beastSizeMul = new Vector3(1f, 1f, 1f);   // 2026-11-29: sem multiplicador oculto; o tamanho age pela UnitSize
@@ -760,7 +764,7 @@ namespace PangeaSkirmish
         // ═════════════════════════ REAÇÕES (Ações Bônus rework) ═════════════════════════
         [Header("═══ REAÇÕES (Ações Bônus) ═══")]
         [Tooltip("Tempo (s) que o jogador tem para escolher a reação. Expira → não reage. Válido em SP e MP. Marcus 2026-07-10: 10x (50s) — era 5s e 'piscava'.")]
-        public float reactionChoiceTime   = 10f;
+        public float reactionChoiceTime   = 8f;
         [Tooltip("Legado (não usado): a chance de esquiva é StatFormulas.dodgePerAGI e a fração de tiles é dodgeFracPerAGI.")]
         public float dodgeReactionPerAGI  = 0.09f;
         [Tooltip("Legado (não usado): o Bloquear agora é fixo, ver blockFlatPerVIT.")]

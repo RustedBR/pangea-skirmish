@@ -319,6 +319,36 @@ namespace PangeaSkirmish
             };
         }
 
+        /// <summary>Camada da descida em que um herói pronto aparece como inimigo (roll: sorteio do host, 0..coopRivalOneIn-1).</summary>
+        public static bool RivalAppears(int layer, int roll)
+        {
+            var T = Tuning.Get();
+            return T.coopRivalOneIn > 0 && layer >= T.coopRivalFromLayer && roll == 0;
+        }
+
+        /// <summary>
+        /// Herói pronto (QuickBuilds) como inimigo da descida: mesmo equipamento e aparência do herói, com os pontos
+        /// de uma fera da camada divididos na proporção dele. Joga com a IA das feras.
+        /// </summary>
+        public static CharacterPreset BuildRivalPreset(QuickBuilds.Build build, int layer, int attributeBudget)
+        {
+            var c = build.Create();
+            var role = build.INT >= 5 ? BeastRole.Caster
+                     : build.INT >= 3 && build.WIS >= 4 ? BeastRole.Support
+                     : build.VIT >= 4 ? BeastRole.Brute : BeastRole.Skirmisher;
+            var own = new[] { build.STR, build.VIT, build.DEX, build.AGI, build.INT, build.WIS };
+            int total = 0; foreach (int v in own) total += v;
+            int pts = Mathf.Max(6, PointsFor(layer, attributeBudget));
+            var a = new int[6];
+            for (int k = 0; k < 6; k++) a[k] = Mathf.Clamp(Mathf.RoundToInt(own[k] * pts / (float)total), 1, Tuning.Get().attributeMax);
+            c.stats.STR = a[0]; c.stats.VIT = a[1]; c.stats.DEX = a[2]; c.stats.AGI = a[3]; c.stats.INT = a[4]; c.stats.WIS = a[5];
+            c.presetName = "Rival " + build.Name;
+            c.grimoire = GrimoireFor(role, layer);
+            c.aiTier = Mathf.Clamp(layer, 1, 5);
+            c.aiRole = (int)role;
+            return c;
+        }
+
         /// <summary>Maior resto: base = pts·‰/1000 e as unidades que faltam vão para os maiores restos
         /// (desempate pela prioridade do papel). A soma dá exatamente <paramref name="pts"/>.</summary>
         private static int[] SplitPoints(int pts, int[] permille, int[] priority)

@@ -39,10 +39,12 @@ public class UiLayoutTests
                      () => PangeaScreen.Spawn<MainMenuScreen>("MainMenuScreen"),
                      () => PangeaScreen.Spawn<ProfileScreen>("ProfileScreen"),
                      () => PangeaScreen.Spawn<CharCreationHUD>("CharCreationHUD"),
+                     () => PangeaScreen.Spawn<QuickPickScreen>("QuickPickScreen"),
                  })
         {
             var s = make();
             yield return Settle();
+            if (s is QuickPickScreen pick) { pick.Show(); yield return Settle(); }
             bad.AddRange(UiAudit.Run(s.GetComponent<UIDocument>().rootVisualElement, $"{s.GetType().Name}/{tag}"));
             Object.Destroy(s.gameObject);
             yield return null;
