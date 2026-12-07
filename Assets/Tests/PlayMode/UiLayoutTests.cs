@@ -13,7 +13,7 @@ using UnityEngine.UIElements;
 /// </summary>
 public class UiLayoutTests
 {
-    private static readonly Vector2Int Pc = new Vector2Int(1920, 1080), Phone = new Vector2Int(1120, 630);
+    private static readonly Vector2Int Pc = new Vector2Int(1920, 1080), Phone = MobileHUD.MobileReference;
     private PanelSettings _panel; private Vector2Int _keepRes;
 
     [SetUp] public void SetUp() { _panel = Resources.Load<PanelSettings>(PangeaScreen.PanelSettingsResource); _keepRes = _panel.referenceResolution; }
