@@ -1006,10 +1006,14 @@ namespace PangeaSkirmish
 
             // Tamanhos (teste 2026-11-13): Pequena 1x1 fraca, Media 2x2 ~2x, Grande 4x4 ~4x + alcance.
             // Cada fera tenta o tamanho do seu slot; se nao couber, tenta os menores antes de desistir.
+            // 2026-12-06: às vezes a última vaga é de um herói pronto (só o host sorteia; o preset viaja no spawn).
+            var rival = BeastAI.RivalAppears(layer, UnityEngine.Random.Range(0, Mathf.Max(1, Tuning.Get().coopRivalOneIn)))
+                ? QuickBuilds.All[UnityEngine.Random.Range(0, QuickBuilds.All.Length)] : null;
             while (spawned < count)
             {
                 var size = BeastAI.SizeFor(spawned, layer);
-                int wanted = BeastAI.FootprintOf(size);
+                bool isRival = rival != null && spawned == count - 1;
+                int wanted = isRival ? AttributeStats.DefaultFootprint : BeastAI.FootprintOf(size);
                 var fps = new List<int>();
                 foreach (int c in new[] { wanted, 3, 2 })   // 2026-12-06: o menor corpo é 2 (antes {wanted,2,1})
                     if (c <= wanted && !fps.Contains(c)) fps.Add(c);
@@ -1033,7 +1037,10 @@ namespace PangeaSkirmish
 
                         foreach (var c2 in cells) _occupiedCells.Add(c2);
                         uint unitId = _nextUnitId++;
-                        string json = JsonUtility.ToJson(BeastAI.BuildPreset(spawned, layer, budget, size, fp, count));
+                        var preset = isRival ? BeastAI.BuildRivalPreset(rival, layer, budget)
+                                             : BeastAI.BuildPreset(spawned, layer, budget, size, fp, count);
+                        preset.stats.Footprint = fp;
+                        string json = JsonUtility.ToJson(preset);
                         _unitPresets[unitId] = json;
                         _unitSpawn[unitId] = (BeastAI.OwnerId, BeastAI.TeamId, x, y);
                         SpawnUnitClientRpc(unitId, BeastAI.OwnerId, BeastAI.TeamId, json, x, y);
@@ -1127,7 +1134,7 @@ namespace PangeaSkirmish
             if (Equipment.IsTwoHanded(unit.weaponId)) unit.offhandId = "";
             if (!BeastAI.Controls(unit) && preset.backpack != null)   // 2026-12-01: a mochila do personagem salvo desce junto
                 foreach (var id in preset.backpack) if (Loot.IsBagItem(id) && unit.backpack.Count < Unit.BackpackSize) unit.backpack.Add(id);
-            if (BeastAI.Controls(unit)) unit.definitionId = "monster"; // usa o modelo 3D da fera
+            if (BeastAI.Controls(unit) && string.IsNullOrEmpty(preset.modelId)) unit.definitionId = "monster"; // fera usa o modelo 3D da fera; herói rival, o dele
             unit.modelId  = preset.modelId ?? "";                        // aparência escolhida na criação
             unit.stats    = (preset.stats ?? new UnitStatBlock()).ToAttributeStats();
             // IA nova das feras (2026-12-06): grimório, dificuldade e papel vêm do preset (iguais em toda máquina).
