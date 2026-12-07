@@ -224,7 +224,7 @@ public class UiLayoutTests
         for (int i = 0; i < 4; i++) yield return null;
         var card = bar.Q<VisualElement>("react-card");
         Assert.IsNotNull(card, "o bloco da reação aparece");
-        yield return new WaitForSecondsRealtime(0.45f);
+        yield return new WaitForSecondsRealtime(0.25f);
         var track = card.parent;
         Assert.Less(card.worldBound.yMax, track.worldBound.yMin + 2f, $"surge por cima da fileira: {card.worldBound} sobre {track.worldBound}");
         ScreenCapture.CaptureScreenshot("Temp/react_hover.png");
@@ -234,7 +234,7 @@ public class UiLayoutTests
         yield return new WaitForSecondsRealtime(0.4f);
         ScreenCapture.CaptureScreenshot("Temp/react_slide.png");
         yield return new WaitForSecondsRealtime(0.15f);
-        yield return new WaitForSecondsRealtime(0.6f);
+        yield return new WaitForSecondsRealtime(1.8f);
         card = bar.Q<VisualElement>("react-card");
         Assert.AreEqual(DisplayStyle.None, card.resolvedStyle.display, "pousou: a cópia some e fica o bloco da fileira");
         Assert.AreEqual(0f, bar.Q<VisualElement>("react-spacer").resolvedStyle.flexGrow, 0.01f, "o espaço do fim fechou");

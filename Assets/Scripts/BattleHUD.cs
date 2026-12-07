@@ -2313,7 +2313,7 @@ namespace PangeaSkirmish
             System.Action step = () =>
             {
                 float e = Time.unscaledTime - t0;
-                float rise = EaseOut(e / 0.36f), s = EaseOut((e - hover) / slide);
+                float rise = EaseOut(e / 2.16f), s = EaseOut((e - hover) / slide);
                 bool landed = e >= hover + slide;
                 card.style.display = landed ? DisplayStyle.None : DisplayStyle.Flex;
                 card.style.opacity = rise;

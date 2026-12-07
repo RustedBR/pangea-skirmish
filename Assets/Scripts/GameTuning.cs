@@ -751,11 +751,11 @@ namespace PangeaSkirmish
         [Tooltip("Segundos da animação do bloco entrando na barra e empurrando os outros (0 = sem animação).")]
         public float tickBarPushAnimSeconds = 0.3f;
         [Tooltip("Reação na barra de ações: quanto tempo o bloco da reação fica por cima da fileira antes de descer (0 = sem animação).")]
-        public float tickBarReactHoverSeconds = 0.12f;
+        public float tickBarReactHoverSeconds = 0.72f;
         [Tooltip("Reação na barra de ações: segundos do bloco descendo e empurrando o resto da fila.")]
-        public float tickBarReactSlideSeconds = 0.25f;
+        public float tickBarReactSlideSeconds = 1.5f;
         [Tooltip("Reação na barra de ações: segundos do contorno de onde as ações estavam até sumir.")]
-        public float tickBarReactGhostSeconds = 0.45f;
+        public float tickBarReactGhostSeconds = 2.7f;
 
         // ═════════════════════════ REAÇÕES (Ações Bônus rework) ═════════════════════════
         [Header("═══ REAÇÕES (Ações Bônus) ═══")]
