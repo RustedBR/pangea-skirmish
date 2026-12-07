@@ -365,7 +365,7 @@
 .bh-act-confirm { flex-basis: 100%; height: 50px; font-size: 18px; margin-bottom: 5px; }
 
 /* CELULAR: classe .bh-mobile no root quando MobileHUD está ativo. Tudo maior, sem a faixa de dica. */
-.bh-mobile .bh-abar { width: 20%; }
+.bh-mobile .bh-abar { width: 24%; }
 .bh-mobile .bh-abtn-cap { font-size: 12px; }
 .bh-mobile .bh-abar-tip { width: 20%; font-size: 14px; }
 .bh-mobile .bh-intents { width: 20%; gap: 8px; }
@@ -373,7 +373,7 @@
 .bh-mobile .bh-actbtn { height: 48px; font-size: 16px; }
 .bh-mobile .bh-act-confirm { height: 64px; font-size: 22px; }
 .bh-mobile .bh-ticks { width: 40%; }
-.bh-mobile .bh-reaction { bottom: 25%; width: 30%; }
+.bh-mobile .bh-reaction { bottom: 4%; width: 30%; max-height: 92%; padding: 1.5%; gap: 1%; overflow: hidden; }
 .bh-mobile .bh-minilog-content .bh-log-line-text { font-size: 14px; }
 .bh-mobile .bh-mp-waiting-text { font-size: 24px; }
 
@@ -689,3 +689,9 @@
 .pg-mobile .bh-prompt-text { font-size: 16px; }
 .pg-mobile .bh-bonus-timer { font-size: 18px; }
 .pg-mobile .bh-undo-confirm { font-size: 15px; }
+
+/* CELULAR (pg-mobile): barra de ações mais larga (rótulos "Horizontal"/"Concentrar" cabem sem reduzir a fonte) e menu de escolha dentro da tela, em %. */
+.pg-mobile .bh-abar { width: 24%; }
+.pg-mobile .bh-reaction { bottom: 4%; width: 30%; max-height: 92%; padding: 1.5%; gap: 1%; overflow: hidden; }
+.pg-mobile .bh-reaction-buttons { gap: 1%; }
+.pg-mobile .bh-reaction .pg-button { min-height: 0; }
