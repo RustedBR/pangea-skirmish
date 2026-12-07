@@ -40,7 +40,9 @@ namespace PangeaSkirmish
                     IsPrivate = false,
                     Data = new Dictionary<string, DataObject>
                     {
-                        [RelayCodeKey] = new DataObject(DataObject.VisibilityOptions.Public, relayJoinCode)
+                        [RelayCodeKey] = new DataObject(DataObject.VisibilityOptions.Public, relayJoinCode),
+                        // 2026-12-06: versão do protocolo de rede (cliente de outro build é recusado antes de conectar).
+                        [NetProtocol.LobbyKey] = new DataObject(DataObject.VisibilityOptions.Public, NetProtocol.Version.ToString()),
                     }
                 };
 
@@ -81,6 +83,8 @@ namespace PangeaSkirmish
                 string relayCode = null;
                 if (_currentLobby.Data != null && _currentLobby.Data.TryGetValue(RelayCodeKey, out var data))
                     relayCode = data.Value;
+                string versionError = await CheckProtocolAsync();
+                if (versionError != null) return (null, versionError);
 
                 if (string.IsNullOrEmpty(relayCode))
                     return (null, "Lobby encontrado mas sem relay code.");
@@ -97,6 +101,22 @@ namespace PangeaSkirmish
                 Debug.LogWarning($"[LobbyService] Erro inesperado ao entrar: {ex.Message}");
                 return (null, ex.Message);
             }
+        }
+
+        /// <summary>
+        /// 2026-12-06: compara a versão do protocolo publicada pelo host com a deste build. Diferente: sai do lobby
+        /// e devolve a mensagem pt-BR (sem chave = host de build antigo, v1).
+        /// </summary>
+        private static async Task<string> CheckProtocolAsync()
+        {
+            int host = 1;
+            if (_currentLobby?.Data != null && _currentLobby.Data.TryGetValue(NetProtocol.LobbyKey, out var pv))
+                host = NetProtocol.ParseLobby(pv.Value);
+            if (host == NetProtocol.Version) return null;
+            string msg = NetProtocol.MismatchMessage(host, NetProtocol.Version);
+            Debug.LogWarning($"[LobbyService] {msg}");
+            try { await LeaveAsync(); } catch (Exception) { }
+            return msg;
         }
 
         // -------------------------------------------------------------------------
@@ -137,6 +157,7 @@ namespace PangeaSkirmish
                         if (l.Data.TryGetValue(LobbyMatchState.LayerKey, out var ly)) int.TryParse(ly.Value, out added.Layer);
                         if (l.Data.TryGetValue(LobbyMatchState.RoundKey, out var rd)) int.TryParse(rd.Value, out added.Round);
                         if (l.Data.TryGetValue(LobbyMatchState.OpenKey, out var op)) added.OpenSlots = LobbyMatchState.ParseOpen(op.Value);
+                        added.Protocol = l.Data.TryGetValue(NetProtocol.LobbyKey, out var pv) ? NetProtocol.ParseLobby(pv.Value) : 1;
                     }
                 }
                 return result;
@@ -168,6 +189,8 @@ namespace PangeaSkirmish
                 string relayCode = null;
                 if (_currentLobby.Data != null && _currentLobby.Data.TryGetValue(RelayCodeKey, out var data))
                     relayCode = data.Value;
+                string versionError = await CheckProtocolAsync();
+                if (versionError != null) return (null, versionError);
 
                 if (string.IsNullOrEmpty(relayCode))
                     return (null, "Lobby encontrado mas sem relay code.");
@@ -290,6 +313,9 @@ namespace PangeaSkirmish
             public int    Layer;
             public int    Round;
             public List<OpenSlotInfo> OpenSlots = new List<OpenSlotInfo>();
+            /// <summary>Versão do protocolo de rede do host (1 = build antigo, sem a chave).</summary>
+            public int    Protocol = 1;
+            public bool   CompatibleProtocol => Protocol == NetProtocol.Version;
         }
 
         // -------------------------------------------------------------------------

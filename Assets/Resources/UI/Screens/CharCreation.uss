@@ -169,3 +169,15 @@
 .pg-mobile .cc-title { font-size: 24px; }
 .pg-mobile .cc-attr-short { display: none; }
 .pg-mobile .cc-step { width: 44px; height: 44px; }
+/* celular: fontes maiores (piso ~14-16px na referência 1120x630) */
+.pg-mobile .cc-budget { font-size: 22px; }
+.pg-mobile .cc-h2 { font-size: 22px; }
+.pg-mobile .cc-caption { font-size: 15px; }
+.pg-mobile .cc-pick-caption { font-size: 16px; }
+.pg-mobile .cc-pick-value { font-size: 19px; }
+.pg-mobile .cc-attr-label { font-size: 20px; }
+.pg-mobile .cc-step-value { font-size: 26px; width: 44px; }
+.pg-mobile .cc-eq-slot { font-size: 14px; }
+.pg-mobile .cc-eq-item { font-size: 18px; }
+.pg-mobile .cc-weapon-info { font-size: 15px; }
+.pg-mobile .cc-status { font-size: 16px; }

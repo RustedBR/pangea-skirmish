@@ -65,6 +65,8 @@ namespace PangeaSkirmish.UI
             el.RegisterCallback<PointerUpEvent>(e => OnUp(st, e));
             el.RegisterCallback<PointerCaptureOutEvent>(_ => EndDrag(st));
             el.RegisterCallback<AttachToPanelEvent>(_ => LoadSaved(st));
+            el.RegisterCallback<GeometryChangedEvent>(_ => KeepOnScreen(st));
+            el.parent?.RegisterCallback<GeometryChangedEvent>(_ => KeepOnScreen(st));
             if (allowResize) BuildGrip(st);
             if (el.panel != null) LoadSaved(st);
         }
@@ -284,6 +286,22 @@ namespace PangeaSkirmish.UI
             st.TopFrac = r.yMin / Mathf.Max(1f, parent.layout.height);
             st.Scale = 1f;
             st.Custom = true;
+            Apply(st);
+        }
+
+        /// <summary>Posição salva em outra proporção de tela (ou painel que cresceu) pode deixar o painel para fora:
+        /// encosta de volta dentro da tela. Só ajusta o que está aplicado; o valor salvo só muda se o jogador mover.</summary>
+        private static void KeepOnScreen(State st)
+        {
+            if (!st.Custom || st.Dragging || st.Resizing) return;
+            var parent = st.El.parent; if (parent == null) return;
+            float pw = parent.layout.width, ph = parent.layout.height;
+            var size = VisualSize(st);
+            if (pw < 1f || ph < 1f || size.x < 1f || size.y < 1f) return;
+            float l = Mathf.Clamp(st.LeftFrac, 0f, Mathf.Max(0f, 1f - size.x / pw));
+            float t = Mathf.Clamp(st.TopFrac, 0f, Mathf.Max(0f, 1f - size.y / ph));
+            if (Mathf.Abs(l - st.LeftFrac) < 0.0005f && Mathf.Abs(t - st.TopFrac) < 0.0005f) return;
+            st.LeftFrac = l; st.TopFrac = t;
             Apply(st);
         }
 

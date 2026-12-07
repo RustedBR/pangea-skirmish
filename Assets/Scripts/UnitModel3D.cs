@@ -383,6 +383,9 @@ namespace PangeaSkirmish
         /// <summary>Bloquear: braço/escudo à frente, joelhos dobrados, por <paramref name="hold"/> segundos.</summary>
         public void PlayBlock(float hold = 0.7f) { if (_deathT < 0f) { _blockT = 0f; _blockDur = Mathf.Max(0.2f, hold); } }
 
+        /// <summary>Esquiva ainda tocando (o recuo de dano espera ela terminar).</summary>
+        public bool IsDodging => _dodgeT >= 0f && _deathT < 0f;
+
         /// <summary>Esquiva: pulo lateral curto.</summary>
         public void PlayDodge()
         {

@@ -73,7 +73,19 @@ public class Battlefield
         yield return null;
     }
 
-    public object Call(string method, params object[] args) => typeof(RoundManager).GetMethod(method, F).Invoke(Round, args);
+    public object Call(string method, params object[] args)
+    {
+        var m = typeof(RoundManager).GetMethod(method, F);
+        var ps = m.GetParameters();
+        if (args.Length < ps.Length)   // parâmetros opcionais (ex.: 'only') — a reflexão exige todos os argumentos
+        {
+            var full = new object[ps.Length];
+            args.CopyTo(full, 0);
+            for (int i = args.Length; i < ps.Length; i++) full[i] = ps[i].HasDefaultValue ? ps[i].DefaultValue : null;
+            args = full;
+        }
+        return m.Invoke(Round, args);
+    }
 
     // ── Planos ──
     public static void Begin(Unit u) => u.BeginPlanning();

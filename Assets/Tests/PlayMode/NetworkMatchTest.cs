@@ -38,7 +38,7 @@ public class NetworkMatchTest
         var preset = new CharacterPreset
         {
             presetName = "Escudeiro", weaponId = "IronSword", modelId = "Tank", level = 4,
-            stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = 3, AttackRange = 4 },
+            stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = 2, AttackRange = 4 },
         };
         Assert.GreaterOrEqual(PlayerProfile.Put(-1, preset), 0, "personagem válido no perfil");
         RuntimeMultiplayerSession.PlayerName = PlayerProfile.Name;
@@ -65,18 +65,36 @@ public class NetworkMatchTest
 
             // Baú do grupo: pegar (troca com o equipado), deixar e vender.
             ps.HostGenerateLoot(1);
-            yield return WaitFor(() => ps.Stash.Count >= 2, 3f, "baú com 1 por personagem + 1");
-            int pick = ps.Stash.FindIndex(id => ItemCatalog.Get(id) != null && Loot.CanEquip(mine, ItemCatalog.Get(id), out _));
-            Assume.That(pick >= 0);
-            var it = ItemCatalog.Get(ps.Stash[pick]);
-            ps.LootTakeServerRpc(myId, pick, it.id);
-            yield return WaitFor(() => Loot.Current(mine, it.slot) == it.id, 3f, "item equipado");
-            ps.LootLeaveServerRpc(myId, (int)it.slot);
-            yield return WaitFor(() => Loot.Current(mine, it.slot) == "", 3f, "item deixado no baú");
-            int gold = PlayerProfile.Gold, n = ps.Stash.Count, idx = ps.Stash.IndexOf(it.id);
-            ps.LootSellServerRpc(myId, idx, it.id);
-            yield return WaitFor(() => ps.Stash.Count == n - 1, 3f, "vendido");
-            Assert.AreEqual(gold + Loot.SellPrice(it), PlayerProfile.Gold, "moedas para quem vendeu");
+            // Desde 2026-11-30 o baú abre em votação: 1 por personagem + 1 itens em disputa; o ganho vai para a mochila.
+            yield return WaitFor(() => ps.Rolls.Count >= 2, 3f, "baú com 1 por personagem + 1 em votação");
+            for (int r = 0; r < ps.Rolls.Count; r++) ps.LootVoteServerRpc(myId, r, (int)LootVote.Need);
+            yield return WaitFor(() => !ps.RollsOpen, 3f, "votação encerrada (único votante)");
+            // O que foi para a mochila vai para o baú do grupo (Deixar), volta (Pegar), é equipado e vendido.
+            int won = mine.backpack.Count;
+            Assume.That(won >= 1, "a votação rendeu itens de mochila");
+            while (mine.backpack.Count > 0)
+            {
+                int before = ps.Stash.Count;
+                ps.InvServerRpc(myId, (int)PlacementSync.InvAction.Drop, 0, mine.backpack[0], 0);
+                yield return WaitFor(() => ps.Stash.Count > before, 3f, "item da mochila deixado no baú");
+            }
+            Assert.AreEqual(won, ps.Stash.Count);
+            ps.InvServerRpc(myId, (int)PlacementSync.InvAction.Take, 0, ps.Stash[0], 0);
+            yield return WaitFor(() => mine.backpack.Count == 1 && ps.Stash.Count == won - 1, 3f, "item pego do baú");
+            string bagId = mine.backpack[0];
+            if (Loot.CanEquipId(mine, bagId, out _))
+            {
+                ps.InvServerRpc(myId, (int)PlacementSync.InvAction.Equip, 0, bagId, 0);
+                yield return WaitFor(() => mine.backpack.Count == 0 || mine.backpack[0] != bagId, 3f, "item equipado");
+                bagId = mine.backpack.Count > 0 ? mine.backpack[0] : null;
+            }
+            if (bagId != null)
+            {
+                int gold = PlayerProfile.Gold;
+                ps.InvServerRpc(myId, (int)PlacementSync.InvAction.Sell, 0, bagId, 0);
+                yield return WaitFor(() => mine.backpack.Count == 0, 3f, "vendido");
+                Assert.AreEqual(gold + Loot.SellPrice(bagId), PlayerProfile.Gold, "moedas para quem vendeu");
+            }
 
             // Descanso: cura tudo, passa o tempo e aceita ponto de nível na unidade.
             mine.currentHP = 1;

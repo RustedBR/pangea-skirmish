@@ -26,6 +26,7 @@ namespace PangeaSkirmish
             public List<Unit> Missed;    // quem estava na forma e escapou (errou ou esquivou tudo)
             public bool Ranged;          // golpe à distância (mais de 1 célula até o alvo)
             public bool Ricocheted;      // o Ricochete da Curva já pulou neste golpe
+            public Vector2Int? EmptyMissAim; // Curva: o golpe caiu em ponto vazio (ponto de partida do Teleguiado)
         }
         public static LastStrike Last;
 
@@ -48,7 +49,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Contra-atacar (golpe de oportunidade, GDD-020 §8): golpe comum centralizado no provocador.</summary>
-        public static string ResolveOpportunityStrike(Unit attacker, Unit target, IEnumerable<Unit> all)
+        public static string ResolveOpportunityStrike(Unit attacker, Unit target, IEnumerable<Unit> all, Vector2Int? aim = null)
         {
             Last = new LastStrike { Hit = new List<Unit>(), Missed = new List<Unit>() };
             if (target == null || target.IsDead || !attacker.IsHostileTo(target)) return null;
@@ -56,7 +57,7 @@ namespace PangeaSkirmish
             BeginAttack();
             float mult = Tuning.Get().aooDamageMult * (Equipment.HasEffect(attacker, ItemEffect.SharpCounter) ? 1.3f : 1f);
             // 2026-12-01 (Marcus): o golpe de oportunidade não usa nem gasta preparos (Fúria, Curva, Golpe poderoso, Mira).
-            string log = Strike(attacker, AttackShape.Center(target.anchor, target.stats.Footprint), false, target, all,
+            string log = Strike(attacker, aim ?? AttackShape.Center(target.anchor, target.stats.Footprint), false, target, all,
                                 mult, null, null, opportunity: true);
             return log != null ? "<color=#a4541a>⚔ Oportunidade</color> " + log : null;
         }
@@ -155,7 +156,11 @@ namespace PangeaSkirmish
                     var aim = attack.TargetTile;
                     if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > attacker.EffectiveAttackRange)
                         return $"<color=#6f6a5e>x</color> {attacker.unitName}: mira fora de alcance";
-                    return Strike(attacker, aim, !attack.Clamped, null, all, 1f, interceptor, protectedUnit);
+                    // Golpe limitado ao alcance: ainda é "no alvo" para a Curva (ela recentra nele e vira reação se errar).
+                    // Fora de alcance o golpe cai no alcance máximo e erra de verdade (Marcus 2026-12-05): a Curva não o redireciona ao alvo;
+                    // errando, ela gasta a carga e abre o Hit Again a partir do ponto do erro.
+                    Unit clampedPrimary = null;
+                    return Strike(attacker, aim, !attack.Clamped, clampedPrimary, all, 1f, interceptor, protectedUnit);
                 }
                 case AttackMode.Unit:
                 {
@@ -247,6 +252,10 @@ namespace PangeaSkirmish
             return Mathf.Clamp(Mathf.RoundToInt(tiles * f), 1, tiles);
         }
 
+        /// <summary>Tiles tirados por uma carga de Esquiva perfeita (2026-12-06): AGI+DEX, número inteiro, sem sorteio (mín. 1, até o golpe todo).</summary>
+        public static int PerfectDodgeTilesFor(Unit u, int tiles) =>
+            tiles <= 0 ? 0 : Mathf.Clamp(Mathf.FloorToInt(u.stats.AGI + u.stats.DEX), 1, tiles);
+
         /// <summary>Legado (texto): tiles de um golpe 3×1 típico.</summary>
         public static int DodgeTiles(Unit u) =>
             Mathf.Max(1, Mathf.FloorToInt(u.stats.AGI) / Mathf.Max(1, Tuning.Get().dodgeAgiPerTile));
@@ -275,7 +284,7 @@ namespace PangeaSkirmish
             // Teleguiado (2026-12-05, Marcus: "seguir o alvo também"): o tiro armado segue o alvo se ele se mover ou esquivar
             // (como a Curva). Se errar, guarda o ponto do erro para o re-tiro (Hit Again) de graça, com alcance DEX+INT.
             bool curve = !opportunity && !teleRetry && attacker.curveReady;   // o re-tiro do Teleguiado não gasta Eco nem reaplica Curva/Ricochete
-            if (curve && primary != null && !primary.IsDead) aim = AttackShape.Center(primary.anchor, primary.stats.Footprint);
+            if (curve && primary != null && !primary.IsDead && !primary.perfectDodged) aim = AttackShape.Center(primary.anchor, primary.stats.Footprint);
             var cells = CellsFor(attacker, aim);
 
             // Quem está dentro da forma (só inimigos, GDD-020 §2) e quantos tiles cada um tem nela.
@@ -327,6 +336,14 @@ namespace PangeaSkirmish
             if (order.Count == 0)
             {
                 if (!opportunity) ConsumeStrBuffOnHit(attacker);
+                // Curva: errar até em ponto vazio conta como erro — gasta a carga e abre o Teleguiado (Hit Again).
+                if (curve && !attacker.IsDead)
+                {
+                    attacker.SpendCurve();
+                    attacker.teleguiadoOrigin = aim;
+                    Last.EmptyMissAim = aim;
+                    BattleFeedback.Status(attacker, "Curva!", new Color(0.55f, 0.85f, 1f));
+                }
                 return $"<color=#6f6a5e>x</color> {attacker.unitName}: o golpe não pegou ninguém";
             }
 
@@ -403,15 +420,16 @@ namespace PangeaSkirmish
 
                 // Esquiva tira tiles (GDD-020 §4). A reação Esquivar garante; senão rola pela AGI (crítico não se esquiva).
                 int removed = 0;
-                if (curve || forceHit) removed = 0;          // a Curva segue o alvo; o Olho certeiro acerta
-                else if (t.dodgeReactTiles > 0) removed = DodgeTilesFor(t, tiles);
-                else if (t.perfectDodges > 0 && res != HitResult.Critical && !trueAim)
+                if (curve || forceHit || t.perfectDodged) removed = 0;   // Curva/Olho certeiro acertam; já esquivou: vale a posição
+                else if (t.perfectDodges > 0 && !trueAim)
                 {
-                    // 2026-12-04 (Esquiva perfeita): esquiva automática; o corpo anda entre os ticks (RoundManager).
+                    // 2026-12-06 (Esquiva perfeita): automática e mais forte que a esquiva normal — tira uma fração dos
+                    // tiles que cresce com AGI+DEX (até crítico); o corpo anda entre os ticks (RoundManager).
                     t.perfectDodges--;
-                    removed = Mathf.Max(1, DodgeTilesFor(t, tiles));   // a carga gasta sempre esquiva (golpe de 1 tile não falha no sorteio)
-                    if (removed > 0) PendingAutoDodges.Add((t, attacker));
+                    removed = PerfectDodgeTilesFor(t, tiles);
+                    PendingAutoDodges.Add((t, attacker));
                 }
+                else if (t.dodgeReactTiles > 0) removed = DodgeTilesFor(t, tiles);
                 else if (res != HitResult.Critical && !trueAim &&
                          BattleRng.Roll10000() < Mathf.RoundToInt(t.stats.DodgeChance * 10000f))
                     removed = DodgeTilesFor(t, tiles);

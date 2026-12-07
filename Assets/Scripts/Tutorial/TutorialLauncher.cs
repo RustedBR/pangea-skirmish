@@ -105,6 +105,8 @@ namespace PangeaSkirmish
                 new UnitStatBlock { STR = 3, VIT = 8, DEX = 3, AGI = 3, INT = 1, WIS = 1, Footprint = AttributeStats.DefaultFootprint, AttackRange = 1 },
                 isPlayerChar: false, weaponId: "", ownerId: BeastAI.OwnerId);
             fera.definitionId = "monster";   // modelo 3D da fera
+            // 2026-12-06: fera de treino fica no caminho LEGADO (IntentBuilder.BeastCharge): sem IA esperta nem grimório.
+            fera.aiTier = 0; fera.grimoire.Clear();
 
             UnitRegistry.Register(1, player);
             UnitRegistry.Register(2, fera);
