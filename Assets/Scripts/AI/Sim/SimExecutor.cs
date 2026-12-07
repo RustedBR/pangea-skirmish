@@ -445,7 +445,7 @@ namespace PangeaSkirmish
         private int DefenseMask(int idx)
         {
             var u = S.Units[idx]; int m = 0;
-            if (u.CanReact(C, ReactionKind.Dodge)) m |= SimReactions.Bit(ReactionKind.Dodge);
+            if (!u.PerfectDodged && u.CanReact(C, ReactionKind.Dodge)) m |= SimReactions.Bit(ReactionKind.Dodge);
             if (u.CanReact(C, ReactionKind.Block)) m |= SimReactions.Bit(ReactionKind.Block);
             return m;
         }
@@ -454,7 +454,17 @@ namespace PangeaSkirmish
         private void DefendAgainst(int idx, int from, Vector2Int[] shape, Vector2Int aim, int areaR, Vector2Int areaCenter, int expectedCenti)
         {
             var u = S.Units[idx];
-            if (u.IsDead || !u.CanReactAny(C)) return;
+            if (u.IsDead) return;
+            // RoundManager.PerfectPreDodge: sai antes do golpe; só defende quem continuou na forma.
+            var fu = S.Units[from];
+            if (shape != null && u.PerfectDodges > 0 && Sh.Hostile(idx, from))
+            {
+                u.PerfectDodges--; u.PerfectDodged = true;
+                u.AutoDodgeExtra = Mathf.Max(0, Mathf.FloorToInt(u.S.AGI + u.S.DEX) - u.DodgeMoveTiles());
+                DodgeMove(idx, shape, aim, -1, default, from);
+                if (ShapeTable.TilesOn(shape, aim, u.Anchor, u.Fp) == 0) return;
+            }
+            if (!u.CanReactAny(C)) return;
             int mask = DefenseMask(idx);
             if (mask == 0) return;
             var k = SimReactions.Pick(S, idx, mask, -1, expectedCenti);
@@ -569,14 +579,16 @@ namespace PangeaSkirmish
             ApplyReaction(best, ReactionKind.CounterAttack);
             var striker = S.Units[best];
             if (striker.IsDead || pu.IsDead) return false;
-            // O provocador pode Esquivar/Bloquear o contra-golpe (2026-12-05). O golpe mira o corpo onde ele estiver.
+            // O provocador pode Esquivar/Bloquear o contra-golpe (2026-12-05). O golpe mira o corpo onde ele estiver; na Esquiva perfeita, onde ele estava.
             var offs = striker.Info.Shape.For(SimRules.Center(striker.Anchor, striker.Fp), SimRules.Center(pu.Anchor, pu.Fp), false);
-            DefendAgainst(p, best, offs, SimRules.Center(pu.Anchor, pu.Fp), -1, default, 0);
+            var oppAim = SimRules.Center(pu.Anchor, pu.Fp);   // mira travada antes da esquiva
+            DefendAgainst(p, best, offs, oppAim, -1, default, 0);
             if (pu.CounterInterrupted) { pu.CounterInterrupted = false; pu.DodgeReactTiles = 0; pu.BlockFlat = 0; }
             float mult = C.AooDamageMult * (striker.Info.SharpCounter ? 1.3f : 1f);
             bool saveV = _vertical; _vertical = false;
             ResetDefense();
-            Strike(best, SimRules.Center(pu.Anchor, pu.Fp), false, p, mult, -1, -1, default, false, true, false, false, false);
+            Strike(best, pu.PerfectDodged ? oppAim : SimRules.Center(pu.Anchor, pu.Fp), false, p, mult, -1, -1, default, false, true, false, false, false);
+            pu.PerfectDodged = false;
             _vertical = saveV;
             bool hit = _anyHit;
             if (hit) pu.AccAooTaken++;
@@ -601,7 +613,7 @@ namespace PangeaSkirmish
             var au = S.Units[a];
             var c = C;
             bool curve = !opportunity && au.CurveReady;
-            if (curve && primary >= 0 && !S.Units[primary].IsDead) aim = SimRules.Center(S.Units[primary].Anchor, S.Units[primary].Fp);
+            if (curve && primary >= 0 && !S.Units[primary].IsDead && !S.Units[primary].PerfectDodged) aim = SimRules.Center(S.Units[primary].Anchor, S.Units[primary].Fp);
             var table = offhand ? au.Info.OffShape : au.Info.Shape;
             if (table == null) return;
             var offs = table.For(SimRules.Center(au.Anchor, au.Fp), aim, _vertical);
@@ -684,8 +696,8 @@ namespace PangeaSkirmish
                 var si = new StrikeIn
                 {
                     Tiles = tiles, PerTile = perTile, AimDmg = aimDmg, FuryDmg = fury > 0 ? Mathf.RoundToInt((au.S.STR + au.S.VIT) * fury) : 0,
-                    HitChance = hit, CritChance = au.S.CritChance, ForceHit = forceHit, NoRemoval = curve || forceHit,
-                    Perfect = t.PerfectDodges > 0, PerfectTiles = SimRules.PerfectDodgeTiles(t.S.AGI, t.S.DEX, tiles),
+                    HitChance = hit, CritChance = au.S.CritChance, ForceHit = forceHit, NoRemoval = curve || forceHit || t.PerfectDodged,
+                    Perfect = t.PerfectDodges > 0 && !t.PerfectDodged, PerfectTiles = SimRules.PerfectDodgeTiles(t.S.AGI, t.S.DEX, tiles),
                     ReactDodge = t.DodgeReactTiles > 0, DodgeFrac = t.S.DodgeFrac, DodgeChance = t.S.DodgeChance,
                     PhysReduction = t.S.PhysReduction, Variance = c.DamageVariance, CritMul = c.CritDamageMul,
                     Fix = _defFix[i], Block = _defBlock[i], Floor = c.MinDamageFloor, Barrier = t.PhysBarrier, BlockFlatOn = t.BlockFlat > 0,
@@ -827,6 +839,7 @@ namespace PangeaSkirmish
                     Strike(a, aim, freeAim && !it.Clamped, -1, c.OffhandDamageMult, -1, -1, default, false, false, false, false, true);
                     absorbed |= _absorbedAll;
                 }
+                for (int i = 0; i < S.Count; i++) S.Units[i].PerfectDodged = false;
                 if (absorbed && !u.IsDead) u.Staggered = true;
                 // Hit Again (RoundManager.cs:2433): quem escapou anda primeiro; depois re-mira sem errar.
                 if (missedN > 0) FlushAutoDodges(true);
@@ -1279,7 +1292,7 @@ namespace PangeaSkirmish
                 int full = t.Fp * t.Fp;
                 int tiles = s.area > 0 ? SimRules.TilesInArea(t.Anchor, t.Fp, center, radius) : full;
                 int dodged = 0; long pKeep = 1000;
-                if (t.PerfectDodges > 0 && !curved && i != ci) { t.PerfectDodges--; dodged = SimRules.PerfectDodgeTiles(t.S.AGI, t.S.DEX, tiles); QueueAutoDodge(i, ci); }
+                if (t.PerfectDodges > 0 && i != ci) { t.PerfectDodges--; dodged = curved ? tiles : SimRules.PerfectDodgeTiles(t.S.AGI, t.S.DEX, tiles); QueueAutoDodge(i, ci); }
                 else if (t.DodgeReactTiles > 0 && !curved)
                 {
                     // AttackResolver.DodgeTilesFor: 1 tile vira chance (valor esperado); senão fração da AGI, mínimo 1.
@@ -1381,7 +1394,18 @@ namespace PangeaSkirmish
                 var e = S.Units[i];
                 if (e.IsDead || e.Info.Team == cu.Info.Team) continue;
                 if (SimRules.Gap(cu.Anchor, cu.Fp, e.Anchor, e.Fp) > 1) continue;
-                if (dmg > 0) TakeDamage(i, dmg * 100, 0, ci);
+                if (dmg > 0)
+                {
+                    int tiles = e.Fp * e.Fp, dodged = 0;
+                    if (e.PerfectDodges > 0) { e.PerfectDodges--; dodged = SimRules.PerfectDodgeTiles(e.S.AGI, e.S.DEX, tiles); QueueAutoDodge(i, ci); }
+                    else if (e.DodgeReactTiles > 0) dodged = Mathf.Clamp(Mathf.RoundToInt(tiles * e.S.DodgeFrac), 1, tiles);
+                    e.DodgeReactTiles = 0;
+                    int left = tiles - Mathf.Min(dodged, tiles);
+                    if (left <= 0) continue;
+                    int taken = Mathf.Max(c.MinDamageFloor, Mathf.RoundToInt(dmg * left / (float)tiles) - e.S.PhysDef);
+                    int held = Mathf.Min(e.PhysBarrier, taken); e.PhysBarrier -= held; taken -= held;
+                    if (taken > 0) TakeDamage(i, taken * 100, 0, ci);
+                }
                 Push(i, cu.Anchor, 1);
             }
             if (impact > 0)

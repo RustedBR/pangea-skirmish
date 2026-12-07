@@ -174,6 +174,7 @@ namespace PangeaSkirmish
         public int minDamageFloor = 1;
         [Tooltip("Reações v2: escala de tempo (câmera lenta) enquanto alguém escolhe a reação.")]
         public float reactionSlowMo = 0.15f;
+        public float dodgeSlowMo = 0.4f;   // câmera lenta enquanto o corpo esquiva
         [Tooltip("Fluxo contínuo: duração fixa de uma ação (s). Animações mais longas seguem tocando na ação seguinte.")]
         public float tickDuration = 0.5f;
         [Tooltip("Reações v2: segundos (tempo real) de câmera lenta antes da reação da IA, para ser vista.")]

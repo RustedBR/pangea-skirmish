@@ -217,8 +217,16 @@ namespace PangeaSkirmish
         [System.NonSerialized] public bool pendingMoveThisTick, moveCancelledThisTick;
 
         /// <summary>Mana/Stamina no fim do plano (projeção do planejamento, 2026-11-14).</summary>
-        public int ProjectedManaEnd { get => actionSequence.Count == 0 ? currentMana : _projMana; private set => _projMana = value; }
-        public int ProjectedStaminaEnd { get => actionSequence.Count == 0 ? currentStamina : _projStamina; private set => _projStamina = value; }
+        /// <summary>Atributos, Mana e Stamina já com a postura planejada (ela vale desde o primeiro tick do plano).</summary>
+        private AttributeStats PlanBase(out int mana, out int stamina) =>
+            PlanMaterializer.PlannedStats(this, plannedPosture, out mana, out stamina, out _);
+        public int PlanMaxMana => PlanBase(out _, out _).MaxMana;
+        public int PlanMaxStamina => PlanBase(out _, out _).MaxStamina;
+        public int PlanStartMana { get { PlanBase(out int m, out _); return m; } }
+        public int PlanStartStamina { get { PlanBase(out _, out int s); return s; } }
+
+        public int ProjectedManaEnd { get => actionSequence.Count == 0 ? PlanStartMana : _projMana; private set => _projMana = value; }
+        public int ProjectedStaminaEnd { get => actionSequence.Count == 0 ? PlanStartStamina : _projStamina; private set => _projStamina = value; }
         private int _projMana, _projStamina;
 
         /// <summary>
@@ -229,8 +237,8 @@ namespace PangeaSkirmish
         /// </summary>
         public (int manaEnd, int staminaEnd, int manaLow, int staminaLow, bool ok) ProjectPlan()
         {
-            int maxM = stats.MaxMana, maxS = stats.MaxStamina;
-            int mana = currentMana, st = currentStamina;
+            var ps = PlanBase(out int mana, out int st);
+            int maxM = ps.MaxMana, maxS = ps.MaxStamina;
             foreach (var a in actionSequence) st -= TickRules.StaminaCost(a);   // imediatos (não-magia)
             // Magia que veio do round anterior e ainda não começou vai cobrar antes do plano novo.
             if (carriedTicks > 0)
@@ -253,7 +261,7 @@ namespace PangeaSkirmish
                 int gm = maxM > 0 ? t / rm - regM : 0, gs = t / rs - regS;
                 regM += gm; regS += gs;
                 mana = Mathf.Min(maxM, mana + gm); st = Mathf.Min(maxS, st + gs);
-                if (a.Type == ActionType.Concentrate) mana = Mathf.Min(maxM, mana + stats.ConcentrateMana);
+                if (a.Type == ActionType.Concentrate) mana = Mathf.Min(maxM, mana + ps.ConcentrateMana);
                 if (a.Type == ActionType.Breathe) st = Mathf.Min(maxS, st + Mathf.Max(0, Tuning.Get().breatheStamina));
             }
             return (mana, st, lowM, lowS, ok);
@@ -590,6 +598,8 @@ namespace PangeaSkirmish
         [System.NonSerialized] public int   perfectDodges, perfectTicks;
         /// <summary>Tiles extras na próxima esquiva automática (AGI+DEX da Esquiva perfeita). Zera depois de andar.</summary>
         [System.NonSerialized] public int   autoDodgeExtraTiles;
+        /// <summary>A Esquiva perfeita já tirou o corpo antes deste golpe: o dano vem só do que ficou na forma.</summary>
+        [System.NonSerialized] public bool  perfectDodged;
         [System.NonSerialized] public int   physDamageTaken, magicDamageTaken;   // desde o último plano (IA das feras)        // Fluxo (Física + Água): +1 andada e Esquiva
         [System.NonSerialized] public int   burningTicks, burningDamage; // Queimando
         [System.NonSerialized] public int   soakedTicks;    // Encharcado: −1 tile de andada
