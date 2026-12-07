@@ -400,8 +400,8 @@ namespace PangeaSkirmish
             }
             // 2026-11-29: desconta a Mana das magias já planejadas (antes, com Mana cheia no começo do
             // turno não dava para planejar Concentrar depois de uma magia).
-            int projectedMana = _controlled.currentMana - _controlled.PlannedManaCost() + _controlled.plannedConcentrations * _controlled.stats.ConcentrateMana;
-            if (projectedMana >= _controlled.stats.MaxMana)
+            int projectedMana = _controlled.PlanStartMana - _controlled.PlannedManaCost() + _controlled.plannedConcentrations * _controlled.stats.ConcentrateMana;
+            if (projectedMana >= _controlled.PlanMaxMana)
             {
                 _hud.LogAction($"{_controlled.unitName} mana ja cheia", _controlled);
                 return;
@@ -472,12 +472,12 @@ namespace PangeaSkirmish
                 new BattleHUD.ActionBarItem { Id = "concentrate", Glyph = "✦", Icon = "act_concentrate", Key = "4", Name = "Concentrar",
                     Tip = () => $"Parado, recupera <b>+{_controlled.stats.ConcentrateMana} Mana</b>. {Ticks(ActionType.Concentrate)}. Shift: até encher a fila ou a Mana.",
                     Enabled = () => _controlled.CanFit(ActionType.Concentrate),
-                    Badge = () => _controlled.plannedConcentrations > 0 ? "×" + _controlled.plannedConcentrations : $"{_controlled.ProjectedManaEnd}/{_controlled.stats.MaxMana}",
+                    Badge = () => _controlled.plannedConcentrations > 0 ? "×" + _controlled.plannedConcentrations : $"{_controlled.ProjectedManaEnd}/{_controlled.PlanMaxMana}",
                     OnClick = fill => AddRepeat(OnConcentrateClick, ActionType.Concentrate, fill) },
                 new BattleHUD.ActionBarItem { Id = "breathe", Glyph = "❂", Icon = "act_breathe", Key = "5", Name = "Respirar",
                     Tip = () => $"Parado, recupera <b>+{T.breatheStamina} Stamina</b>. {Ticks(ActionType.Breathe)}. Shift: até encher a fila ou a Stamina.",
                     Enabled = () => _controlled.CanFit(ActionType.Breathe),
-                    Badge = () => { int n = CountPlanned(ActionType.Breathe); return n > 0 ? "×" + n : $"{_controlled.ProjectedStaminaEnd}/{_controlled.stats.MaxStamina}"; },
+                    Badge = () => { int n = CountPlanned(ActionType.Breathe); return n > 0 ? "×" + n : $"{_controlled.ProjectedStaminaEnd}/{_controlled.PlanMaxStamina}"; },
                     OnClick = fill => AddRepeat(OnBreatheClick, ActionType.Breathe, fill) },
                 new BattleHUD.ActionBarItem { Id = "item", Glyph = "⬢", Icon = "act_concentrate", Key = "7", Name = "Poção",
                     Tip = () => $"Bebe uma poção da mochila: recupera na hora em que a ação termina. {Ticks(ActionType.UseItem)}.",
@@ -548,6 +548,7 @@ namespace PangeaSkirmish
             int n = PostureRules.All.Length;
             _controlled.plannedPosture = PostureRules.All[((i < 0 ? 0 : i) + dir + n) % n];
             _hud.LogAction($"{_controlled.unitName}: postura {PostureRules.Name(_controlled.plannedPosture)} ({PostureRules.Effect(_controlled.plannedPosture)})", _controlled);
+            _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);   // Mana/Stamina do plano mudam com a postura
             DraftStream.NotifyLocalPlanChanged(_controlled);   // 2026-12-06: postura aparece no rascunho (Visão arcana)
         }
 
@@ -617,8 +618,8 @@ namespace PangeaSkirmish
             if (!_active || _controlled == null) return;
             if (!_controlled.CanFit(ActionType.Breathe))
             { _hud.LogAction($"<color=#6f6a5e>x</color> {_controlled.unitName}: sem tempo na fila para respirar", _controlled); return; }
-            int projected = _controlled.currentStamina - _controlled.PlannedStaminaCost() + CountPlanned(ActionType.Breathe) * Tuning.Get().breatheStamina;
-            if (projected >= _controlled.stats.MaxStamina)
+            int projected = _controlled.PlanStartStamina - _controlled.PlannedStaminaCost() + CountPlanned(ActionType.Breathe) * Tuning.Get().breatheStamina;
+            if (projected >= _controlled.PlanMaxStamina)
             { _hud.LogAction($"{_controlled.unitName}: Stamina já cheia", _controlled); return; }
             _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Breathe, Index = 0, IsBonus = false, BonusStep = Vector2Int.zero });
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
@@ -1939,7 +1940,7 @@ namespace PangeaSkirmish
                 isPicking: _mode == PlanMode.AttackTilePicking);
             _hud.SetConcentrateState(
                 canAdd:    _controlled.CanFit(ActionType.Concentrate)
-                           && (_controlled.currentMana - _controlled.PlannedManaCost() + _controlled.plannedConcentrations * _controlled.stats.ConcentrateMana) < _controlled.stats.MaxMana,
+                           && (_controlled.PlanStartMana - _controlled.PlannedManaCost() + _controlled.plannedConcentrations * _controlled.stats.ConcentrateMana) < _controlled.PlanMaxMana,
                 isPicking: false);
             _hud.SetIncrementState(
                 canAdd:    _controlled.remainingBAP > 0 && hasSequence,
@@ -2056,7 +2057,7 @@ namespace PangeaSkirmish
             ClearPlanResourceLabel();
             if (_controlled == null || _controlled.actionSequence.Count == 0 || _cam == null) return;
             var s = _controlled.stats;
-            string txt = $"fim do plano · Mana {_controlled.ProjectedManaEnd}/{s.MaxMana} · Stamina {_controlled.ProjectedStaminaEnd}/{s.MaxStamina}";
+            string txt = $"fim do plano · Mana {_controlled.ProjectedManaEnd}/{_controlled.PlanMaxMana} · Stamina {_controlled.ProjectedStaminaEnd}/{_controlled.PlanMaxStamina}";
             _planResourceLabel = BattleLabel.CreateTag(_cam, world, txt, new Color(0.93f, 0.90f, 0.84f), new Color32(0xF2, 0xB5, 0x44, 255));
         }
 

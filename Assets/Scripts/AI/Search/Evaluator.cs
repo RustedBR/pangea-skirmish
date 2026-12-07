@@ -102,7 +102,12 @@ namespace PangeaSkirmish
                     // ---- ataque: dano das feras (excesso além da vida não conta) × prioridade
                     long dealt = System.Math.Min(o.DmgFromBeasts[i], hpStart);
                     long prio = 1000 + (1000 - hpStart * 1000 / maxC) / 2;
-                    if (u.Info.BestDamageSpell != null && u.S.INT >= u.S.STR) prio += 200;
+                    // alvo pela ficha: conjurador e atirador primeiro, depois quem bate mais forte e quem tem pouca vida
+                    // (a defesa dele já entra no dano simulado)
+                    var foe = EnemyProfile.Of(s, i, self, s.Units[self].Anchor);
+                    if (foe.Caster) prio += 300; else if (foe.Ranged) prio += 200;
+                    prio += Mathf.Min(200, Mathf.Max(foe.Physical, foe.Magical) * 10);   // vale golpe e magia
+                    prio += Mathf.Max(0, 200 - u.S.MaxHp * 8);
                     off += wDmg * dealt / 100 * prio / 1000;
                     off += (long)wKill * o.DeathPermille[i] / 1000;
                     if (i == _bb.FocusTarget)
@@ -141,6 +146,16 @@ namespace PangeaSkirmish
                 if (e.Info.Melee && g <= e.AttackRange(c)) inMelee = true;
             }
             if (nearIdx < 0) return 0;
+            // posição contra cada inimigo: frágil se cola; de quem bate no corpo a corpo, o atirador mantém distância
+            bool shooter = role == BeastRole.Caster || role == BeastRole.Support || u.AttackRange(c) > 1;
+            for (int i = 0; i < s.Count; i++)
+            {
+                if (o.HpEnd[i] <= 0 || !s.Shared.Hostile(self, i)) continue;
+                var foe = EnemyProfile.Of(s, i, self, end);
+                int g = SimRules.Gap(end, u.Fp, o.EndAnchor[i], s.Units[i].Fp);
+                if (!shooter && foe.Fragile && g <= 1) v += wForm * 2;
+                if (shooter && !foe.Fragile && foe.Reaches) v -= wForm;
+            }
             long maxC = Mathf.Max(1, u.S.MaxHp) * 100L;
             bool low = o.HpEnd[self] * 100 < maxC * retreatPct;
             if (role == BeastRole.Caster || role == BeastRole.Support)
@@ -193,7 +208,7 @@ namespace PangeaSkirmish
             if (p.Posture == Posture.Neutral) v -= pNeutral;
             if (p.Posture != u.Posture) v -= wSwap;
             Vector2Int at = p.Count > 0 ? StartAnchor(u) : u.Anchor;
-            bool acts = false; int concentrates = 0;
+            bool acts = false; int concentrates = 0, preps = 0; bool helpsAllies = false;
             int manaT = CandidateGen.ManaTarget(u);
             int mana = 0; SimPlan.PostureValues(u, p.Posture, out mana, out _, out _);
             for (int k = 0; k < p.Count; k++)
@@ -213,7 +228,7 @@ namespace PangeaSkirmish
                         var d = a.Def;
                         if (d == null) break;
                         mana -= d.ManaPart;
-                        if (d.IsPhysical) v += wPhys;
+                        if (d.IsPhysical && (!SpellResolver.IsPrep(d.effect) || d.BoostLevel(SpellBoost.Share) > 0)) v += wPhys;   // preparo só em si não ganha pontos por conjurar
                         if (CandidateGen.IgnoresDefense(d)) v += wIgnore;
                         if (CandidateGen.IsIntScalingDamage(d)) v -= pIntScaling;
                         int share = d.BoostLevel(SpellBoost.Share);
@@ -229,16 +244,27 @@ namespace PangeaSkirmish
                                     && !_bb.BuffCommittedByOther(j, self, d.effect)) recv++;
                             }
                             v += recv > 0 ? (long)wShared * recv : -wShared;
+                            helpsAllies |= recv > 0;
                         }
                         if (SpellResolver.IsPrep(d.effect))
                         {
                             // valor do buff que sobra para o próximo round (a simulação só vê o round atual)
                             int threat = _opp.Threat(self, at, u.Fp);
-                            if (threat > 0 && (d.effect == SpellEffect.PrepStoneSkin || d.effect == SpellEffect.PrepMagicShield))
+                            // 2026-12-07 (Marcus): escudo pela ficha de quem de fato alcança esta fera.
+                            Incoming(self, at, out int phys, out int mag);
+                            bool wrongShield = (d.effect == SpellEffect.PrepStoneSkin && mag > phys)
+                                            || (d.effect == SpellEffect.PrepMagicShield && phys >= mag);
+                            if (wrongShield) v -= wDull * 3;
+                            if (!wrongShield && threat > 0 && (d.effect == SpellEffect.PrepStoneSkin || d.effect == SpellEffect.PrepMagicShield))
                                 v += (long)wHp * Mathf.Min(threat, Mathf.RoundToInt((u.S.STR + u.S.VIT) * d.multiplier)) / 3;
                             if (d.effect == SpellEffect.PrepFlow && threat > 0) v += wHp * 2;
-                            if (d.effect == SpellEffect.PrepFury && !HasLaterAttack(p, k)) v += wDmg * 2;
+                            // 2026-12-07 (Marcus: "gastando recurso demais e não atacando"): defesa sem ninguém para bater,
+                            // Fúria sem golpe depois e o 2º preparo do mesmo plano são desperdício.
+                            if (threat <= 0 && share == 0 && (d.effect == SpellEffect.PrepStoneSkin || d.effect == SpellEffect.PrepMagicShield || d.effect == SpellEffect.PrepFlow)) v -= wDull;
+                            if (d.effect == SpellEffect.PrepFury && share == 0 && !HasLaterAttack(p, k)) v -= wDull;
+                            if (share == 0 && ++preps >= 2) v -= wDull;
                         }
+                        v += Neutralize(d, self, at);
                         if (d.effect == SpellEffect.Foresight) v += wControl * 3;
                         if (d.effect == SpellEffect.ZoneMud || d.effect == SpellEffect.ZoneSteam || d.effect == SpellEffect.ZoneSandstorm) v += wControl;
                         if (d.effect == SpellEffect.Damage || d.effect == SpellEffect.Push || d.effect == SpellEffect.CancelMove || d.effect == SpellEffect.DrainMana
@@ -246,6 +272,13 @@ namespace PangeaSkirmish
                         break;
                     }
                 }
+            }
+            // longe e sem ação útil: quem não se aproxima está jogando o round fora
+            if (!acts && !helpsAllies && u.Hp * 100 >= Mathf.Max(1, u.S.MaxHp) * 100L * 50 && CandidateGen.RoleOf(u.Info) != BeastRole.Caster && CandidateGen.RoleOf(u.Info) != BeastRole.Support)
+            {
+                OpponentModelNearest(self, u.Anchor, out int before);
+                OpponentModelNearest(self, at, out int after);
+                if (before > u.AttackRange(c) && after >= before) v -= wDull;
             }
             // plano sem ação útil com HP bom e inimigo perto = tartaruga
             long maxC = Mathf.Max(1, u.S.MaxHp) * 100L;
@@ -256,6 +289,36 @@ namespace PangeaSkirmish
             }
             if (concentrates >= 2) v -= wDull / 2;
             return v;
+        }
+
+        /// <summary>O maior golpe físico e a maior magia entre quem alcança a fera (sem ninguém perto: entre todos).</summary>
+        private void Incoming(int self, Vector2Int at, out int phys, out int mag)
+        {
+            int p = 0, m = 0, pAll = 0, mAll = 0;
+            for (int i = 0; i < _s.Count; i++)
+            {
+                if (_s.Units[i].IsDead || !_s.Shared.Hostile(self, i)) continue;
+                var foe = EnemyProfile.Of(_s, i, self, at);
+                pAll = Mathf.Max(pAll, foe.Physical); mAll = Mathf.Max(mAll, foe.Magical);
+                if (foe.Reaches) { p = Mathf.Max(p, foe.Physical); m = Mathf.Max(m, foe.Magical); }
+            }
+            bool near = p > 0 || m > 0;
+            phys = near ? p : pAll; mag = near ? m : mAll;
+        }
+
+        /// <summary>Controle vale pelo perigo que neutraliza: dreno em conjurador; terreno/trava em quem precisa chegar.</summary>
+        private long Neutralize(SpellDef d, int self, Vector2Int at)
+        {
+            bool drain = d.effect == SpellEffect.DrainMana;
+            bool hold = d.effect == SpellEffect.ZoneMud || d.effect == SpellEffect.Barrier || d.effect == SpellEffect.CancelMove;
+            if (!drain && !hold) return 0;
+            for (int i = 0; i < _s.Count; i++)
+            {
+                if (_s.Units[i].IsDead || !_s.Shared.Hostile(self, i)) continue;
+                var foe = EnemyProfile.Of(_s, i, self, at);
+                if (drain ? foe.Caster : !foe.Fragile) return wControl * 3;
+            }
+            return -wControl * 3;
         }
 
         private static bool HasLaterAttack(SimPlan p, int k)

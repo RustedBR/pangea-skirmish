@@ -185,6 +185,8 @@ namespace PangeaSkirmish
             long maxC = Mathf.Max(1, u.S.MaxHp) * 100L;
             if (u.Hp * 100 < maxC * 35 && p.CanAddSpell("Balm", 0, self, p.ProjAnchor)) p.AddSpell("Balm", 0, self, p.ProjAnchor);
             if (target < 0) { if (p.Count == 0 && p.CanAddWait()) p.AddWait(1); return p; }
+            int caster = EnemyProfile.CasterInReach(s, self, p.ProjAnchor);
+            if (caster >= 0) target = caster;
             var t = s.Units[target];
             int range = u.AttackRange(c);
             int atk = SimRules.ActionTicks(c, u.Info, u.Info.P[(int)p.Posture], ActionType.Attack, false, null);

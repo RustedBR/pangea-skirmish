@@ -261,6 +261,34 @@ public class AiSearchTests
         }
     }
 
+    [TestCase(false, "MagicShield")]   // inimigo de força: nada de escudo mágico
+    [TestCase(true, "StoneSkin")]      // inimigo de mente: nada de defesa física
+    public void Shield_FollowsEnemyAttributes(bool caster, string wrong)
+    {
+        Beast("B1", new Vector2Int(5, 5), 1, BeastRole.Brute, 3, "StoneSkin", "MagicShield");
+        var h = Human("H1", new Vector2Int(9, 5), 2, str: caster ? 1 : 10);
+        if (caster) { h.stats.INT = 12; h.stats.WIS = 12; h.stats.AGI = 1; h.currentHP = h.stats.MaxHP; h.currentMana = h.stats.MaxMana; }
+        var st = SimState.Capture(new List<Unit>(_made), null, 1, 6);
+        var res = Solve(st, Cfg(3, 600));
+        Assert.IsFalse(Has(PlanFor(res, 1), a => a.Type == ActionType.Spell && a.SpellId == wrong), "não levanta " + wrong);
+    }
+
+    [Test]
+    public void Target_PrefersTheCasterByItsSheet()
+    {
+        Beast("B1", new Vector2Int(5, 7), 1, BeastRole.Brute, 3, "Fury");
+        Human("Brute", new Vector2Int(8, 10), 2, str: 8);
+        var mage = Human("Mage", new Vector2Int(8, 4), 3, str: 1);
+        mage.stats.INT = 10; mage.stats.WIS = 8; mage.currentHP = mage.stats.MaxHP; mage.currentMana = 0;   // sem Mana o modelo não prevê fuga: sobra só a escolha pela ficha
+        mage.grimoire = new List<string> { "Ember" };   // conjurador = tem magia de dano e mente acima da força
+        var st = SimState.Capture(new List<Unit>(_made), null, 1, 6);
+        var res = Solve(st, Cfg(3, 600));
+        var plan = PlanFor(res, 1);
+        var dump = "";
+        for (int i = 0; i < plan.Count; i++) dump += $"{plan.Actions[i].Type} alvo={plan.Actions[i].TargetId} magia={plan.Actions[i].SpellId}; ";
+        Assert.AreEqual(3u, FirstAttackTarget(plan), "ataca quem conjura: " + dump);
+    }
+
     [Test]
     public void ShareBoost_ChosenWhenAlliesAreNear()
     {
