@@ -294,6 +294,9 @@ namespace PangeaSkirmish
                     // chance de morte ‰ domina; depois a fração de vida que as feras já tiram; depois menos vida
                     long maxC = Mathf.Max(1, u.S.MaxHp) * 100L;
                     long key = o.DeathPermille[i] * 1000000L + (o.DmgFromBeasts[i] * 1000 / Mathf.Max(1, u.Hp)) * 1000 + (1000 - u.Hp * 1000 / maxC);
+                    // pela ficha: quem conjura (e depois quem atira) vira o foco quando as chances são parecidas
+                    var foe = EnemyProfile.Of(s, i, self, s.Units[self].Anchor);
+                    key += foe.Caster ? 2000000L : foe.Ranged ? 1000000L : 0L;   // acima da fração de vida: a ficha decide o foco
                     if (key > bestKey) { bestKey = key; FocusTarget = i; }
                 }
                 else

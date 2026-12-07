@@ -887,7 +887,11 @@ namespace PangeaSkirmish
                         actors.Add(a.u.transform.position);
                         if (a.atk.TargetUnit != null && !a.atk.TargetUnit.IsDead) actors.Add(a.atk.TargetUnit.transform.position);
                     }
-                    yield return FrameGroup(actors);
+                    var playing = new List<Unit>();
+                    foreach (var sp in spellsThisSlot) if (!playing.Contains(sp.u)) playing.Add(sp.u);
+                    foreach (var m in movesThisSlot) if (!playing.Contains(m.u)) playing.Add(m.u);
+                    foreach (var a in attacksThisSlot) if (!playing.Contains(a.u)) playing.Add(a.u);
+                    yield return FrameGroup(actors, playing);
                 }
 
                 // Fuga por AGI (2026-11-14): a andada de quem tem MAIS AGI que todos os inimigos que golpeiam
@@ -958,8 +962,10 @@ namespace PangeaSkirmish
                                 ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air), 0.8f, 0.6f);
                                 BattleFeedback.Status(su, "Teleguiado!", ElementInfo.Color(SpellElement.Air));
                                 List<string> relaunch;
+                                SpellResolver.NoDodge = true;
                                 try { relaunch = SpellResolver.Resolve(su, ps2, _units, _grid, _spellField); }
                                 catch (System.Exception ex) { Debug.LogError($"[Teleguiado] {ex}"); relaunch = new List<string>(); }
+                                finally { SpellResolver.NoDodge = false; }
                                 foreach (var line in relaunch) _hud.LogAction("<color=#2456a8>◎ Re-lançamento</color> " + line, su);
                                 yield return PlayPendingDodges();
                             }
@@ -1896,14 +1902,27 @@ namespace PangeaSkirmish
 
         /// <summary>Enquadra um grupo de posições (respeita câmera Manual).</summary>
         private Vector3 _lastFrameCenter; private float _lastFrameSize = -1f;
-        private IEnumerator FrameGroup(List<Vector3> positions)
+        private IEnumerator FrameGroup(List<Vector3> positions, List<Unit> playing)
         {
             if (_camCtrl == null || _camCtrl.Mode == CameraMode.Manual) yield break;
-            // Enquadra TODAS as unidades vivas (mais os destinos): a câmera fica estável de um
-            // tick para o outro e nada que acontece no combate sai de quadro. Antes enquadrava
-            // só quem agia no tick, com zoom apertado, e perdia o resto do grupo.
+            // 2026-12-07 (Marcus): segue quem está jogando agora (na cascata, começa só com o 1º da iniciativa), com
+            // folga em volta e sempre com pelo menos duas unidades no quadro.
             var all = new List<Vector3>(positions);
-            foreach (var u in _units) if (!u.IsDead) all.Add(u.transform.position);
+            int shown = playing.Count;
+            foreach (var u in _units)
+                if (!u.IsDead && !playing.Contains(u) && positions.Contains(u.transform.position)) shown++;   // alvos
+            if (shown < 2 && playing.Count > 0)
+            {
+                Unit near = null; float best = float.MaxValue;
+                foreach (var u in _units)
+                {
+                    if (u.IsDead || u == playing[0]) continue;
+                    float d = (u.transform.position - playing[0].transform.position).sqrMagnitude;
+                    if (u.IsHostileTo(playing[0])) d *= 0.25f;   // prefere mostrar um inimigo
+                    if (d < best) { best = d; near = u; }
+                }
+                if (near != null) all.Add(near.transform.position);
+            }
             if (all.Count == 0) yield break;
             Vector3 c = Vector3.zero;
             float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
@@ -1913,7 +1932,7 @@ namespace PangeaSkirmish
                 minZ = Mathf.Min(minZ, p.z); maxZ = Mathf.Max(maxZ, p.z);
             }
             c = new Vector3((minX + maxX) * 0.5f, 0f, (minZ + maxZ) * 0.5f);
-            float size = Mathf.Max(CalcZoomForPositions(all.ToArray(), 3.5f), Tuning.Get().tickFrameMinSize);
+            float size = Mathf.Max(CalcZoomForPositions(all.ToArray(), 6f), Tuning.Get().tickFrameMinSize);
             // Item 2 (2026-11-16): se a câmera já cobre este alvo (mesmo centro+tamanho de um
             // tick anterior), pula o reframe e o WaitUntilSettled — evita "enquadra a cada tick"
             // que era um dos maiores custos de tempo do combate. Só enquadra quando muda.
@@ -2475,8 +2494,12 @@ namespace PangeaSkirmish
                     }
                 }
                 // Interpor (2026-11-30): o protegido fica atrás do protetor — não defende nem esquiva.
+                // Esquiva perfeita: sai antes do golpe; Bloquear só aparece para quem continuou dentro da forma.
                 foreach (var (hitU, _, _) in inShape)
-                    if (hitU != guarded && !hitU.IsDead && hitU.CanReact())
+                    if (hitU != guarded && hitU != guardUnit) PerfectPreDodge(hitU, u, shapeCells);
+                yield return PlayDodgesBeforeImpact(shapeCells);
+                foreach (var (hitU, _, _) in inShape)
+                    if (hitU != guarded && !hitU.IsDead && hitU.CanReact() && !EscapedPerfectly(hitU, shapeCells))
                         yield return React(hitU, DefenseOptions(hitU, u), u, shapeCells);
                 if (guardUnit != null && !guardUnit.IsDead && guardUnit.CanReact())
                     yield return React(guardUnit, DefenseOptions(guardUnit, u), u, shapeCells);
@@ -2498,6 +2521,7 @@ namespace PangeaSkirmish
                 string log = AttackResolver.ResolveAttack(u, atkEff, _units, guardUnit, guarded);
                 AttackResolver.AimLock = null;
                 AttackResolver.GuardedFrom = null;
+                foreach (var o in _units) o.perfectDodged = false;
                 if (AttackResolver.Last.AbsorbedAll && !u.IsDead) u.staggered = true;
 
                 // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
@@ -2595,7 +2619,7 @@ namespace PangeaSkirmish
         private List<ReactionKind> DefenseOptions(Unit u, Unit attacker)
         {
             var list = new List<ReactionKind>();
-            if (u.CanReact(ReactionKind.Dodge)) list.Add(ReactionKind.Dodge);
+            if (!u.perfectDodged && u.CanReact(ReactionKind.Dodge)) list.Add(ReactionKind.Dodge);
             if (u.CanReact(ReactionKind.Block)) list.Add(ReactionKind.Block);
             return list;
         }
@@ -2637,11 +2661,13 @@ namespace PangeaSkirmish
             {
                 // 2026-12-05 (Marcus): o provocador também pode Esquivar do contra-ataque (além de Bloquear). A esquiva
                 // anda o corpo para fora da forma do golpe antes do impacto, como num ataque comum.
+                var oppAim = AttackShape.Center(provoker.anchor, provoker.stats.Footprint);   // guardada antes de esquivar (vale para a Esquiva perfeita)
+                var oppCells0 = AttackResolver.CellsFor(striker, oppAim);
+                PerfectPreDodge(provoker, striker, oppCells0);
+                yield return PlayDodgesBeforeImpact(oppCells0);
                 var defs = DefenseOptions(provoker, striker);
-                List<Vector2Int> oppCells0 = null;
-                if (defs.Count > 0)
+                if (defs.Count > 0 && !EscapedPerfectly(provoker, oppCells0))
                 {
-                    oppCells0 = AttackResolver.CellsFor(striker, AttackShape.Center(provoker.anchor, provoker.stats.Footprint));
                     _reactionAttacker = striker;
                     yield return AskReaction(new List<(Unit, List<ReactionKind>)> { (provoker, defs) }, striker);
                     var appliedDef = _lastApplied; var reactorDef = _lastReactor;
@@ -2649,16 +2675,16 @@ namespace PangeaSkirmish
                 }
                 // 2026-11-30: o golpe tem animação como um ataque normal — a forma acende, o dano sai no impacto.
                 var Ta = Tuning.Get();
-                var oppAim = AttackShape.Center(provoker.anchor, provoker.stats.Footprint);
-                var oppMarks = ActionFx.HoldMarks(_grid, oppCells0 ?? AttackResolver.CellsFor(striker, oppAim), new Color(0.95f, 0.25f, 0.20f, 0.55f));
+                var oppMarks = ActionFx.HoldMarks(_grid, oppCells0, new Color(0.95f, 0.25f, 0.20f, 0.55f));
                 float swingStart = Time.time;
                 bool swinging = true;
                 StartCoroutine(RunThen(striker.PlayAttackAnim(provoker.transform.position), () => swinging = false));
                 float oppImpact = Mathf.Max(0f, Ta.attackAnimDuration * Ta.attackImpactAt);
                 while (Time.time - swingStart < oppImpact) yield return null;
-                if (oppCells0 != null) yield return PlayDodgesBeforeImpact(oppCells0);
+                yield return PlayDodgesBeforeImpact(oppCells0);
                 yield return SlowBeat(Ta.attackImpactSlowMo);
-                string log = AttackResolver.ResolveOpportunityStrike(striker, provoker, _units);
+                string log = AttackResolver.ResolveOpportunityStrike(striker, provoker, _units, provoker.perfectDodged ? oppAim : (Vector2Int?)null);
+                provoker.perfectDodged = false;
                 _lastCounterHit = AttackResolver.Last.AnyHit;
                 if (log != null) { _hud.LogAction(log, striker); _hud.RefreshUnitInfo(); }
                 if (Ta.attackImpactPause > 0f) yield return new WaitForSecondsRealtime(Ta.attackImpactPause);
@@ -2766,6 +2792,32 @@ namespace PangeaSkirmish
             u.anchor = best;
         }
 
+        /// <summary>
+        /// Esquiva perfeita contra arma: gasta uma carga e move o corpo ANTES do golpe, como o Esquivar.
+        /// Anda até AGI+DEX (nunca menos que o Esquivar). O Olho certeiro não deixa; o Teleguiado erra e refaz o tiro (2026-12-07).
+        /// </summary>
+        private void PerfectPreDodge(Unit t, Unit attacker, List<Vector2Int> shape)
+        {
+            if (t == null || t.IsDead || t.perfectDodges <= 0 || !t.IsHostileTo(attacker)) return;
+            if (attacker.trueAimCrit > 0f) return;
+            t.perfectDodges--;
+            t.perfectDodged = true;
+            _hud.LogAction($"<color=#2456a8>↯</color> {t.unitName}: esquiva perfeita", t);
+            BattleFeedback.Status(t, "Esquiva perfeita", ElementInfo.Color(SpellElement.Water));
+            t.PlayReactionAnim(ReactionKind.Dodge);
+            t.autoDodgeExtraTiles = Mathf.Max(0, Mathf.FloorToInt(t.stats.AGI + t.stats.DEX) - DodgeMoveTiles(t));
+            StartDodgeMove(t, shape, attacker);
+        }
+
+        private void StartDodgeMove(Unit u, List<Vector2Int> cells, Unit from)
+        {
+            var move = DodgeMove(u, cells, from);
+            while (move.MoveNext()) { }   // DodgeMove só muda a posição lógica; não espera quadro nenhum
+        }
+
+        private static bool EscapedPerfectly(Unit u, List<Vector2Int> shape) =>
+            u.perfectDodged && AttackShape.TilesOn(shape, u.anchor, u.stats.Footprint) == 0;
+
         /// <summary>Esquiva perfeita: as esquivas automáticas pendentes andam agora (2026-12-04). Roda antes do Hit Again (2026-12-06).</summary>
         private IEnumerator PlayAutoDodges(ICollection<Unit> only = null)
         {
@@ -2815,10 +2867,14 @@ namespace PangeaSkirmish
             if (list.Count == 0) yield break;
             if (only == null) _pendingDodges.Clear();
             else _pendingDodges.RemoveAll(d => only.Contains(d.u));
+            // 2026-12-07 (Marcus): pequena câmera lenta até a esquiva terminar.
+            float prevScale = Time.timeScale;
+            Time.timeScale = Mathf.Min(prevScale, Mathf.Clamp(Tuning.Get().dodgeSlowMo, 0.01f, 1f));
             var running = new List<Coroutine>();
             foreach (var (u, from) in list)
                 if (u != null && !u.IsDead) running.Add(u.StartCoroutine(u.AnimateMoveFrom(from, DodgeAnimSpeed)));
             foreach (var c in running) yield return c;
+            Time.timeScale = prevScale;
         }
 
         /// <summary>

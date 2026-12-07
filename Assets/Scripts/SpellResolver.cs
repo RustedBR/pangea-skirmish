@@ -616,14 +616,14 @@ namespace PangeaSkirmish
                 int full = t.stats.Footprint * t.stats.Footprint;
                 int tiles = s.area > 0 ? TilesInArea(t, center, radius) : full;
                 int dodged = 0;
-                if (t.perfectDodges > 0 && !curved && t != caster)
+                if (t.perfectDodges > 0 && !NoDodge && t != caster)
                 {
                     // Esquiva perfeita (2026-12-06): também vale contra magia que causa dano; tira tiles por AGI+DEX e o corpo anda.
                     t.perfectDodges--;
-                    dodged = AttackResolver.PerfectDodgeTilesFor(t, tiles);
+                    dodged = curved ? tiles : AttackResolver.PerfectDodgeTilesFor(t, tiles);   // Teleguiado: sai inteiro e o conjurador refaz
                     AttackResolver.PendingAutoDodges.Add((t, caster));
                 }
-                else if (t.dodgeReactTiles > 0 && !curved) dodged = AttackResolver.DodgeTilesFor(t, tiles);
+                else if (t.dodgeReactTiles > 0 && !curved && !NoDodge) dodged = AttackResolver.DodgeTilesFor(t, tiles);
                 t.dodgeReactTiles = 0;
                 int left = tiles - dodged;
                 if (left <= 0)
@@ -802,10 +802,25 @@ namespace PangeaSkirmish
             {
                 if (e == null || e.IsDead || e.team == caster.team) continue;
                 if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, e.anchor, e.stats.Footprint) > 1) continue;
-                if (dmg > 0) { e.TakeDamage(dmg); e.physDamageTaken += dmg; }
+                // 2026-12-07 (Marcus): o que dá dano vale como magia de dano comum: esquiva, defesa e barreira.
+                int taken = 0; string note = "";
+                if (dmg > 0)
+                {
+                    int tiles = e.stats.Footprint * e.stats.Footprint, dodged = 0;
+                    if (e.perfectDodges > 0) { e.perfectDodges--; dodged = AttackResolver.PerfectDodgeTilesFor(e, tiles); AttackResolver.PendingAutoDodges.Add((e, caster)); }
+                    else if (e.dodgeReactTiles > 0) dodged = AttackResolver.DodgeTilesFor(e, tiles);
+                    e.dodgeReactTiles = 0;
+                    int left = tiles - Mathf.Min(dodged, tiles);
+                    if (left <= 0) { BattleFeedback.Dodge(e); log.Add($"  ↳ pouso em {e.unitName}: <color=#2456a8>esquivou</color>"); continue; }
+                    taken = Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(dmg * left / (float)tiles) - e.stats.PhysicalDefense);
+                    taken = StoneSkin(e, taken, physical: true);
+                    if (e.physBarrier > 0) taken = e.AbsorbPhysBarrier(taken);
+                    if (taken > 0) { e.TakeDamage(taken); e.physDamageTaken += taken; }
+                    if (dodged > 0) note = $" (−{dodged} tiles de esquiva)";
+                }
                 int moved = Push(e, caster.anchor, 1, all, grid, field);
                 BattleFeedback.Status(e, moved > 0 ? "Empurrado!" : "Pouso!", ElementInfo.Color(SpellElement.Physical));
-                log.Add($"  ↳ pouso em {e.unitName}: " + (dmg > 0 ? $"{dmg} de dano" : "sem dano") + (moved > 0 ? " e empurrado" : ""));
+                log.Add($"  ↳ pouso em {e.unitName}: " + (dmg > 0 ? $"{taken} de dano{note}" : "sem dano") + (moved > 0 ? " e empurrado" : ""));
             }
         }
 
@@ -973,6 +988,9 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Inimigos que a magia de alvo/área vai atingir (sem efeitos). Mesma regra do Resolve.</summary>
+        /// <summary>Re-lançamento do Teleguiado: o ponto escolhido não é esquivado (2026-12-07).</summary>
+        public static bool NoDodge;
+
         private static List<Unit> HostileTargets(Unit caster, PlannedSpell ps, List<Unit> all)
         {
             var targets = new List<Unit>();
@@ -1005,6 +1023,9 @@ namespace PangeaSkirmish
         public static List<Unit> DamageTargets(Unit caster, PlannedSpell ps, List<Unit> all)
         {
             var s = ps.Def;
+            if (s != null && s.effect == SpellEffect.Leap && s.BoostLevel(SpellBoost.Impact) > 0 && caster != null && !caster.IsDead)
+                return all.FindAll(e => e != null && !e.IsDead && e.team != caster.team
+                    && GridManager.FootprintGap(ps.TargetTile, caster.stats.Footprint, e.anchor, e.stats.Footprint) <= 1);
             if (s == null || s.IsPhysical || caster == null || caster.IsDead) return new List<Unit>();
             switch (s.effect)
             {

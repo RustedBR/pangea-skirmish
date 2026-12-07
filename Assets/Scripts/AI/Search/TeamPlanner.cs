@@ -485,8 +485,14 @@ namespace PangeaSkirmish
             var u = _s.Units[i]; var c = _s.Consts;
             var ps = u.Info.P[(int)p.Posture];
             int hit = 1; int hostiles = 0;
+            int hitNear = 0;
             for (int j = 0; j < _s.Count; j++)
-                if (!_s.Units[j].IsDead && _s.Shared.Hostile(i, j)) { hit = Mathf.Max(hit, Opp.HitDamage(j)); hostiles++; }
+                if (!_s.Units[j].IsDead && _s.Shared.Hostile(i, j))
+                {
+                    hit = Mathf.Max(hit, Opp.HitDamage(j)); hostiles++;
+                    if (EnemyProfile.Of(_s, j, i, u.Anchor).Reaches) hitNear = Mathf.Max(hitNear, Opp.HitDamage(j));
+                }
+            if (hitNear > 0) hit = hitNear;   // Esquivar ou Bloquear pelo golpe de quem alcança, não pelo maior do grupo
             int tilesAvg = Mathf.Max(1, Mathf.Min(4, u.Fp * u.Fp));
             long dodgePrev = (long)(hit * 100 * ps.DodgeFrac);
             long blockPrev = Mathf.Min(hit, ps.BlockAmount) * 100L;

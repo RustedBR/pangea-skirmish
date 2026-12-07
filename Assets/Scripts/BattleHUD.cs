@@ -1622,6 +1622,74 @@ namespace PangeaSkirmish
             RebuildTickRows();
         }
 
+        private VisualElement _hints;
+
+        /// <summary>Avisos do planejamento (2026-12-07): quem alcança você, o que a reação custa ao plano e a Esquiva perfeita.</summary>
+        private void BuildPlanHints(Unit me)
+        {
+            if (_hints == null) return;
+            _hints.Clear();
+            if (me == null || _tlUnits == null) return;
+            var danger = new Color(1f, 0.36f, 0.36f); var gold = new Color(0.95f, 0.71f, 0.27f); var water = new Color(0.35f, 0.62f, 0.95f);
+
+            // O primeiro uso de Stamina/Mana em magia no plano (é o que uma reação ou um golpe pode derrubar).
+            SpellDef spell = null; int spellTick = me.carriedTicks, at = me.carriedTicks;
+            if (_planSched != null)
+                foreach (var a in _planSched)
+                {
+                    int d = TickRules.Duration(me, a);
+                    var s = TickRules.SpellOf(me, a);
+                    if (spell == null && s != null) { spell = s; spellTick = at + d; }
+                    at += d;
+                }
+
+            // Com Visão arcana: o ataque planejado contra você, na ação em que sai.
+            var seen = new HashSet<Unit>();
+            if (me.HasPlanningVision)
+                foreach (var o in _tlUnits)
+                {
+                    if (o == null || o.IsDead || !o.IsHostileTo(me) || !_drafts.TryGetValue(UnitRegistry.GetId(o), out var draft) || draft == null) continue;
+                    int end = o.carriedTicks;
+                    foreach (var b in draft.Blocks)
+                    {
+                        if (!b.Carried) end += b.Ticks;
+                        if (b.Type != ActionType.Attack || b.TargetUnitId != UnitRegistry.GetId(me)) continue;
+                        string before = spell != null && end <= spellTick ? $" antes de {spell.displayName} sair" : "";
+                        AddHint($"Ação {_tlTick + end}: {o.unitName} ataca você{before}", danger);
+                        seen.Add(o);
+                        break;
+                    }
+                }
+
+            var reach = new List<string>();
+            foreach (var o in _tlUnits)
+                if (o != null && !o.IsDead && !seen.Contains(o) && o.IsHostileTo(me)
+                    && GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint) <= o.EffectiveAttackRange)
+                    reach.Add(o.unitName);
+            if (reach.Count > 0) AddHint($"{string.Join(", ", reach)}: {(reach.Count == 1 ? "alcança" : "alcançam")} você de onde {(reach.Count == 1 ? "está" : "estão")}", danger);
+
+            if (spell != null && spell.StaminaPart > 0)
+            {
+                var kind = me.perfectDodges > 0 ? ReactionKind.Block : ReactionKind.Dodge;
+                int low = me.ProjectPlan().staminaLow, cost = Unit.ReactionCost(kind);
+                if (low >= 0 && low < cost && me.PlanStartStamina >= cost)
+                    AddHint($"Se {(kind == ReactionKind.Dodge ? "Esquivar" : "Bloquear")} ({cost} de Stamina), {spell.displayName} falha", gold);
+            }
+
+            if (me.perfectDodges > 0)
+                AddHint($"Esquiva perfeita: {me.perfectDodges} carga{(me.perfectDodges == 1 ? "" : "s")}, vence em {me.perfectTicks} {(me.perfectTicks == 1 ? "ação" : "ações")}", water);
+        }
+
+        private void AddHint(string text, Color bar)
+        {
+            var l = new Label(text) { pickingMode = PickingMode.Ignore, name = "plan-hint" };
+            l.style.fontSize = Fs(11); l.style.color = new Color(0.93f, 0.90f, 0.84f); l.style.whiteSpace = WhiteSpace.Normal;
+            l.style.backgroundColor = new Color(0.13f, 0.17f, 0.16f, 0.95f);
+            l.style.borderLeftWidth = 3; l.style.borderLeftColor = bar;
+            l.style.marginTop = 3; l.style.paddingLeft = 6; l.style.paddingTop = 2; l.style.paddingBottom = 2;
+            _hints.Add(l);
+        }
+
         private static string ActionName(ActionType t, bool bonus) =>
             t == ActionType.Move ? (bonus ? "Passo rápido" : "Andar")
           : t == ActionType.Attack ? (bonus ? "Golpe poderoso" : "Atacar")
@@ -1666,6 +1734,8 @@ namespace PangeaSkirmish
                 _ticksBar.Add(_headerRow);
                 _ticksBar.Add(_ticksRows);
                 _ticksBar.Add(_previewLine);
+                _hints = new VisualElement { pickingMode = PickingMode.Ignore, name = "plan-hints" };
+                _ticksBar.Add(_hints);   // dicas embaixo: a barra é presa no rodapé e cresce para cima
                 _ticksBar.schedule.Execute(FadeRowFlashes).Every(120);
                 _ticksBar.schedule.Execute(StepPushAnims).Every(16);
                 _ticksBar.schedule.Execute(StepDraftAnims).Every(16);    // fantasmas/entrada dos rascunhos (2026-12-06)
@@ -1758,6 +1828,7 @@ namespace PangeaSkirmish
             _ticksRows.Add(ruler);
 
             BuildPips(planning ? planUnit : null);
+            BuildPlanHints(planning ? planUnit : null);
             UpdatePreviewLine(planning ? planUnit : null);
             if (_previewLine != null) _previewLine.style.display = DisplayStyle.None;   // v2: sem linha de texto embaixo
 

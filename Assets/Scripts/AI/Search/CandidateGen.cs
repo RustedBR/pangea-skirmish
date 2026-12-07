@@ -270,12 +270,15 @@ namespace PangeaSkirmish
             var s = _s; var u = s.Units[self]; var c = s.Consts;
             int range = u.AttackRange(c);
             bool tier2 = _cfg.Tier >= 2;
+            // 2026-12-07 (Marcus): conjurador alcançável é sempre o alvo.
+            bool casterFirst = EnemyProfile.CasterInReach(s, self, p.ProjAnchor) >= 0;
             for (int i = 0; i < s.Count; i++)
             {
                 var e = s.Units[i];
                 if (e.IsDead || !s.Shared.Hostile(self, i)) continue;
                 int g = SimRules.Gap(p.ProjAnchor, u.Fp, e.Anchor, e.Fp);
                 if (g > range + 2) continue;   // o ataque espera o alvo entrar; longe demais não vale
+                if (casterFirst && !EnemyProfile.Of(s, i, self, p.ProjAnchor).Caster) continue;
                 long maxC = Mathf.Max(1, e.S.MaxHp) * 100L;
                 int prior = 300 - (g > range ? 150 : 0) + (int)((maxC - e.Hp) * 200 / maxC) + (i == goal ? 120 : 0) - (low ? 250 : 0);
                 var tile = e.Anchor;
@@ -394,6 +397,33 @@ namespace PangeaSkirmish
             return best != p.ProjAnchor;
         }
 
+        /// <summary>
+        /// 2026-12-07 (Marcus: "defesa mágica contra dano físico" e "demoram muito para atacar"): regras fixas, não pontos.
+        /// Escudo só com quem causa aquele dano; um preparo por plano; com alvo ao alcance, bate antes de se defender.
+        /// </summary>
+        private bool PrepAllowed(SimPlan p, int self, SpellEffect fx)
+        {
+            var s = _s; var u = s.Units[self];
+            bool anyMage = false, anyPhysical = false, inReach = false, attacked = false;
+            for (int k = 0; k < p.Count; k++)
+            {
+                var a = p.Actions[k];
+                if (a.Type == ActionType.Attack) attacked = true;
+                else if (a.Type == ActionType.Spell && a.Def != null && SpellResolver.IsPrep(a.Def.effect) && a.Def.BoostLevel(SpellBoost.Share) == 0) return false;
+            }
+            for (int i = 0; i < s.Count; i++)
+            {
+                var e = s.Units[i];
+                if (e.IsDead || !s.Shared.Hostile(self, i)) continue;
+                if (EnemyProfile.Of(s, i, self, p.ProjAnchor).Caster) anyMage = true; else anyPhysical = true;
+                if (SimRules.Gap(p.ProjAnchor, u.Fp, e.Anchor, e.Fp) <= u.AttackRange(s.Consts)) inReach = true;
+            }
+            if (fx == SpellEffect.PrepMagicShield && !anyMage) return false;
+            if (fx == SpellEffect.PrepStoneSkin && !anyPhysical) return false;
+            bool defensive = fx == SpellEffect.PrepStoneSkin || fx == SpellEffect.PrepMagicShield || fx == SpellEffect.PrepFlow;
+            return !(defensive && inReach && !attacked);
+        }
+
         private void GenSpells(SimPlan p, int self, BeastRole role, bool low, int goal, int startT)
         {
             var s = _s; var u = s.Units[self]; var c = s.Consts;
@@ -403,6 +433,7 @@ namespace PangeaSkirmish
             {
                 var d = _known[k];
                 if (p.ProjMana < d.ManaPart || p.ProjSta < d.StaminaPart) continue;
+                if (SpellResolver.IsPrep(d.effect) && !PrepAllowed(p, self, d.effect)) continue;
                 int key = 5000 + k * 64;
                 int style = d.IsPhysical ? 80 : 0;
                 if (IgnoresDefense(d)) style += 60;
