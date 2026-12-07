@@ -1,0 +1,130 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="../Theme/PangeaTheme.uss" />
+    <Style src="CharCreation.uss" />
+    <Style src="QuickPick.uss" />
+    <ui:VisualElement name="root" class="pg-theme cc-root">
+        <ui:VisualElement class="cc-dimmer">
+            <ui:VisualElement class="cc-panel">
+                <ui:VisualElement class="cc-top">
+                    <ui:Label text="Escolha um herói" class="cc-title" />
+                    <ui:Button name="qp-profile" text="Perfil e personagens" class="cc-btn cc-btn--back qp-profile" />
+                </ui:VisualElement>
+                <ui:VisualElement name="qp-tabs" class="qp-tabs" />
+                <ui:ScrollView class="cc-scroll">
+                <ui:VisualElement class="cc-body">
+                    <ui:VisualElement class="cc-col cc-col--id">
+                        <ui:Label text="SEU NOME" class="cc-caption" />
+                        <ui:TextField name="qp-name" class="cc-input" />
+                        <ui:VisualElement name="qp-preview" class="cc-sprite-preview" />
+                        <ui:VisualElement class="cc-pick-row">
+                            <ui:Button name="qp-prev" class="cc-step cc-step--prev no-autofit" />
+                            <ui:Label name="qp-hero" class="cc-pick-value" />
+                            <ui:Button name="qp-next" class="cc-step cc-step--next no-autofit" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement class="cc-col cc-col--attrs">
+                        <ui:Label text="Atributos" class="cc-h2" />
+                        <ui:VisualElement class="cc-attrs">
+                            <ui:VisualElement class="cc-attr-row">
+                                <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-str" />
+                                <ui:VisualElement class="cc-attr-text">
+                                    <ui:Label text="STR" class="cc-attr-label" />
+                                    <ui:Label text="Dano, Stamina" class="cc-attr-short" />
+                                </ui:VisualElement>
+                                <ui:Label name="qp-attr-0" class="cc-step-value" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="cc-attr-row">
+                                <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-vit" />
+                                <ui:VisualElement class="cc-attr-text">
+                                    <ui:Label text="VIT" class="cc-attr-label" />
+                                    <ui:Label text="Vida, defesa" class="cc-attr-short" />
+                                </ui:VisualElement>
+                                <ui:Label name="qp-attr-1" class="cc-step-value" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="cc-attr-row">
+                                <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-dex" />
+                                <ui:VisualElement class="cc-attr-text">
+                                    <ui:Label text="DEX" class="cc-attr-label" />
+                                    <ui:Label text="Acerto, crítico" class="cc-attr-short" />
+                                </ui:VisualElement>
+                                <ui:Label name="qp-attr-2" class="cc-step-value" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="cc-attr-row">
+                                <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-agi" />
+                                <ui:VisualElement class="cc-attr-text">
+                                    <ui:Label text="AGI" class="cc-attr-label" />
+                                    <ui:Label text="Andada, esquiva" class="cc-attr-short" />
+                                </ui:VisualElement>
+                                <ui:Label name="qp-attr-3" class="cc-step-value" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="cc-attr-row">
+                                <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-int" />
+                                <ui:VisualElement class="cc-attr-text">
+                                    <ui:Label text="INT" class="cc-attr-label" />
+                                    <ui:Label text="Poder das magias" class="cc-attr-short" />
+                                </ui:VisualElement>
+                                <ui:Label name="qp-attr-4" class="cc-step-value" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="cc-attr-row">
+                                <ui:VisualElement class="cc-ico cc-ico--lg cc-ico-wis" />
+                                <ui:VisualElement class="cc-attr-text">
+                                    <ui:Label text="WIS" class="cc-attr-label" />
+                                    <ui:Label text="Mana, def. mágica" class="cc-attr-short" />
+                                </ui:VisualElement>
+                                <ui:Label name="qp-attr-5" class="cc-step-value" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:Label name="qp-blurb" class="cc-info" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="cc-col cc-col--equip">
+                        <ui:Label text="Equipamento" class="cc-h2" />
+                        <ui:VisualElement class="cc-eq-row">
+                            <ui:VisualElement class="cc-ico cc-ico--md cc-ico-dmg" />
+                            <ui:VisualElement class="cc-eq-text">
+                                <ui:Label text="MÃO DIREITA" class="cc-eq-slot" />
+                                <ui:Label name="qp-eq-0" class="cc-eq-item" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:VisualElement class="cc-eq-row">
+                            <ui:VisualElement class="cc-ico cc-ico--md cc-ico-shield" />
+                            <ui:VisualElement class="cc-eq-text">
+                                <ui:Label text="MÃO ESQUERDA" class="cc-eq-slot" />
+                                <ui:Label name="qp-eq-1" class="cc-eq-item" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:VisualElement class="cc-eq-row">
+                            <ui:VisualElement class="cc-ico cc-ico--md cc-ico-helm" />
+                            <ui:VisualElement class="cc-eq-text">
+                                <ui:Label text="CABEÇA" class="cc-eq-slot" />
+                                <ui:Label name="qp-eq-2" class="cc-eq-item" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:VisualElement class="cc-eq-row">
+                            <ui:VisualElement class="cc-ico cc-ico--md cc-ico-chest" />
+                            <ui:VisualElement class="cc-eq-text">
+                                <ui:Label text="TORSO" class="cc-eq-slot" />
+                                <ui:Label name="qp-eq-3" class="cc-eq-item" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:VisualElement class="cc-eq-row">
+                            <ui:VisualElement class="cc-ico cc-ico--md cc-ico-boots" />
+                            <ui:VisualElement class="cc-eq-text">
+                                <ui:Label text="PERNAS" class="cc-eq-slot" />
+                                <ui:Label name="qp-eq-4" class="cc-eq-item" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:Label name="qp-derived" class="cc-derived qp-info" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                </ui:ScrollView>
+                <ui:VisualElement class="cc-footer">
+                    <ui:Label name="qp-status" class="cc-status" />
+                    <ui:VisualElement class="cc-footer-buttons">
+                        <ui:Button name="qp-back" text="Voltar" class="cc-btn cc-btn--back" />
+                        <ui:Button name="qp-play" text="Jogar com este" class="cc-btn cc-btn--primary" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

@@ -22,3 +22,11 @@
 .main-menu__resume-box--on { display: flex; }
 .main-menu__resume { font-size: 16px; padding-top: 12px; padding-bottom: 12px; }
 .main-menu__resume-status { color: var(--pg-text-dim, rgb(185, 176, 156)); font-size: 12px; white-space: normal; -unity-text-align: middle-center; margin-top: 6px; }
+
+/* CELULAR (pg-mobile): altura da tela é curta; botões em 2 colunas, tudo em % da tela. */
+.pg-mobile .main-menu__column { width: 56%; min-width: 56%; max-width: 70%; }
+.pg-mobile .main-menu__logo { margin-bottom: 0; }
+.pg-mobile .main-menu__panel { flex-direction: row; flex-wrap: wrap; margin-top: 1%; padding: 1.5%; }
+.pg-mobile .main-menu__panel > .pg-section, .pg-mobile .main-menu__profile { width: 100%; margin-bottom: 1%; }
+.pg-mobile .main-menu__btn { width: 48%; margin: 0.6% 1%; }
+.pg-mobile .main-menu__btn--play { padding-top: 1.2%; padding-bottom: 1.2%; }
