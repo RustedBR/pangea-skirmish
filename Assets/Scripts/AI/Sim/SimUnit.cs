@@ -173,6 +173,7 @@ namespace PangeaSkirmish
         public bool CounterInterrupted, Staggered, PendingMove, MoveCancelled;
         public int ProvokeImmuneTick;
         public int AutoDodgeExtra;
+        public bool PerfectDodged;       // Unit.perfectDodged
         public int PendingAutoDodgeFrom;  // índice do atacante da esquiva perfeita pendente (−1 = nenhuma)
         // Cascata
         public int OwnTicks; public bool Released; public int InitRank;
@@ -206,7 +207,7 @@ namespace PangeaSkirmish
             ForesightTicks = o.ForesightTicks; ForesightPlans = o.ForesightPlans;
             DodgeReactTiles = o.DodgeReactTiles; BlockFlat = o.BlockFlat;
             CounterInterrupted = o.CounterInterrupted; Staggered = o.Staggered; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled;
-            ProvokeImmuneTick = o.ProvokeImmuneTick; AutoDodgeExtra = o.AutoDodgeExtra; PendingAutoDodgeFrom = o.PendingAutoDodgeFrom;
+            ProvokeImmuneTick = o.ProvokeImmuneTick; AutoDodgeExtra = o.AutoDodgeExtra; PerfectDodged = o.PerfectDodged; PendingAutoDodgeFrom = o.PendingAutoDodgeFrom;
             OwnTicks = o.OwnTicks; Released = o.Released; InitRank = o.InitRank; ProvokedTick = o.ProvokedTick;
             HpStart = o.HpStart; AccTaken = o.AccTaken; AccDealt = o.AccDealt; AccHeal = o.AccHeal; AccAooTaken = o.AccAooTaken;
             AccFromBeasts = o.AccFromBeasts; AccFromOpp = o.AccFromOpp; AccReactions = o.AccReactions; AccVar = o.AccVar;

@@ -49,7 +49,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Contra-atacar (golpe de oportunidade, GDD-020 §8): golpe comum centralizado no provocador.</summary>
-        public static string ResolveOpportunityStrike(Unit attacker, Unit target, IEnumerable<Unit> all)
+        public static string ResolveOpportunityStrike(Unit attacker, Unit target, IEnumerable<Unit> all, Vector2Int? aim = null)
         {
             Last = new LastStrike { Hit = new List<Unit>(), Missed = new List<Unit>() };
             if (target == null || target.IsDead || !attacker.IsHostileTo(target)) return null;
@@ -57,7 +57,7 @@ namespace PangeaSkirmish
             BeginAttack();
             float mult = Tuning.Get().aooDamageMult * (Equipment.HasEffect(attacker, ItemEffect.SharpCounter) ? 1.3f : 1f);
             // 2026-12-01 (Marcus): o golpe de oportunidade não usa nem gasta preparos (Fúria, Curva, Golpe poderoso, Mira).
-            string log = Strike(attacker, AttackShape.Center(target.anchor, target.stats.Footprint), false, target, all,
+            string log = Strike(attacker, aim ?? AttackShape.Center(target.anchor, target.stats.Footprint), false, target, all,
                                 mult, null, null, opportunity: true);
             return log != null ? "<color=#a4541a>⚔ Oportunidade</color> " + log : null;
         }
@@ -284,7 +284,7 @@ namespace PangeaSkirmish
             // Teleguiado (2026-12-05, Marcus: "seguir o alvo também"): o tiro armado segue o alvo se ele se mover ou esquivar
             // (como a Curva). Se errar, guarda o ponto do erro para o re-tiro (Hit Again) de graça, com alcance DEX+INT.
             bool curve = !opportunity && !teleRetry && attacker.curveReady;   // o re-tiro do Teleguiado não gasta Eco nem reaplica Curva/Ricochete
-            if (curve && primary != null && !primary.IsDead) aim = AttackShape.Center(primary.anchor, primary.stats.Footprint);
+            if (curve && primary != null && !primary.IsDead && !primary.perfectDodged) aim = AttackShape.Center(primary.anchor, primary.stats.Footprint);
             var cells = CellsFor(attacker, aim);
 
             // Quem está dentro da forma (só inimigos, GDD-020 §2) e quantos tiles cada um tem nela.
@@ -420,7 +420,7 @@ namespace PangeaSkirmish
 
                 // Esquiva tira tiles (GDD-020 §4). A reação Esquivar garante; senão rola pela AGI (crítico não se esquiva).
                 int removed = 0;
-                if (curve || forceHit) removed = 0;          // a Curva segue o alvo; o Olho certeiro acerta
+                if (curve || forceHit || t.perfectDodged) removed = 0;   // Curva/Olho certeiro acertam; já esquivou: vale a posição
                 else if (t.perfectDodges > 0 && !trueAim)
                 {
                     // 2026-12-06 (Esquiva perfeita): automática e mais forte que a esquiva normal — tira uma fração dos
