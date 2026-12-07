@@ -463,7 +463,7 @@ MonoBehaviour:
   uiButtonFrameFlipShading: 0
   worldBarPillRect: {x: 68, y: 68, z: 38, w: 8}
   worldBarPillBorder: {x: 8, y: 3, z: 8, w: 3}
-  reactionChoiceTime: 4
+  reactionChoiceTime: 8
   dodgeReactionPerAGI: 0.09
   blockReductionPerVIT: 0.02
   blockFlatPerVIT: 1

@@ -16,8 +16,8 @@ namespace PangeaSkirmish
         public static bool PointerOver { get; private set; }
         public static bool Active { get; private set; }
 
-        /// <summary>Resolução de referência da UI no celular: menor = UI maior.</summary>
-        private static readonly Vector2Int MobileReference = new Vector2Int(1120, 630);
+        /// <summary>Resolução de referência da UI no celular: menor = UI (e texto) maior. 960×540: 14px = 2,6% da altura da tela.</summary>
+        public static readonly Vector2Int MobileReference = new Vector2Int(960, 540);
 
         private UIDocument _doc;
         private Button _back, _full, _confirm;

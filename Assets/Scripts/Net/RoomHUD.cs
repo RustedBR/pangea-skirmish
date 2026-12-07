@@ -305,6 +305,7 @@ namespace PangeaSkirmish
         public void EnterRoom(string joinCode)
         {
             _inRoom = true;
+            _quick = -1;
             _joinCode = joinCode;
             _joinCodeDisplay.text = joinCode;
             ShowRoomView();
@@ -367,9 +368,31 @@ namespace PangeaSkirmish
         // Personagem do perfil nesta sala
         // =====================================================================
 
+        // Herói pronto em uso na sala (-1 = um personagem salvo). Só vai para o perfil quando a partida começa.
+        private int _quick = -1;
+
+        private CharacterPreset CurrentCharacter() => _quick >= 0 ? QuickBuilds.All[_quick].Create() : PlayerProfile.Selected;
+
+        /// <summary>Heróis prontos que o leque oferece: os que o perfil ainda não tem (perfil cheio: nenhum).</summary>
+        private static System.Collections.Generic.List<int> OfferedBuilds()
+        {
+            var list = new System.Collections.Generic.List<int>();
+            if (PlayerProfile.Count >= PlayerProfile.MaxCharacters) return list;
+            for (int i = 0; i < QuickBuilds.All.Length; i++)
+                if (!PlayerProfile.Data.characters.Exists(c => c.presetName == QuickBuilds.All[i].Name)) list.Add(i);
+            return list;
+        }
+
+        /// <summary>A partida começou com um herói pronto: ele vira um personagem do perfil (ganha XP e itens).</summary>
+        private void KeepQuickBuild()
+        {
+            if (_quick < 0) return;
+            if (PlayerProfile.Put(-1, QuickBuilds.All[_quick].Create()) >= 0) _quick = -1;
+        }
+
         private void SubmitMyCharacter()
         {
-            var c = PlayerProfile.Selected;
+            var c = CurrentCharacter();
             RefreshCharacterPicker();
             if (c == null || RoomManager.Instance == null) return;
             RuntimeMultiplayerSession.LocalCharacterPreset = c;
@@ -379,19 +402,23 @@ namespace PangeaSkirmish
 
         private void StepCharacter(int dir)
         {
-            int n = PlayerProfile.Count;
-            if (n <= 1) return;
             if (RoomManager.Instance != null && RoomManager.Instance.CurrentPhase != RoomPhase.Lobby) return;
-            PlayerProfile.Select((PlayerProfile.Data.selected + dir + n) % n);
+            var builds = OfferedBuilds();
+            int saved = PlayerProfile.Count, n = saved + builds.Count;
+            if (n <= 1) return;
+            int at = _quick >= 0 ? saved + Mathf.Max(0, builds.IndexOf(_quick)) : PlayerProfile.Data.selected;
+            at = (at + dir + n) % n;
+            if (at < saved) { _quick = -1; PlayerProfile.Select(at); }
+            else _quick = builds[at - saved];
             SubmitMyCharacter();
         }
 
         private void RefreshCharacterPicker()
         {
-            var c = PlayerProfile.Selected;
-            if (_charLabel != null) _charLabel.text = c != null ? c.presetName : "(nenhum)";
+            var c = CurrentCharacter();
+            if (_charLabel != null) _charLabel.text = c != null ? c.presetName + (_quick >= 0 ? " (pronto)" : "") : "(nenhum)";
             if (_charInfo != null) _charInfo.text = c != null ? DescribeCharacter(c) : "Crie um personagem no Perfil, no menu principal.";
-            bool many = PlayerProfile.Count > 1;
+            bool many = PlayerProfile.Count + OfferedBuilds().Count > 1;
             _charPrev?.SetEnabled(many);
             _charNext?.SetEnabled(many);
         }
@@ -444,8 +471,10 @@ namespace PangeaSkirmish
             bool isHost = RuntimeMultiplayerSession.IsHost;
             bool isLobby = phase == RoomPhase.Lobby;
             if (_advanceBtn != null) _advanceBtn.SetEnabled(isHost && isLobby);
-            _charPrev?.SetEnabled(isLobby && PlayerProfile.Count > 1);
-            _charNext?.SetEnabled(isLobby && PlayerProfile.Count > 1);
+            if (!isLobby) KeepQuickBuild();
+            bool many = PlayerProfile.Count + OfferedBuilds().Count > 1;
+            _charPrev?.SetEnabled(isLobby && many);
+            _charNext?.SetEnabled(isLobby && many);
 
             if (!isHost && phase != RoomPhase.Lobby)
             {
