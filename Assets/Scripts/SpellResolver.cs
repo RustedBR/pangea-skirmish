@@ -456,8 +456,11 @@ namespace PangeaSkirmish
             {
                 case SpellEffect.Foresight:
                     caster.foresightTicks = Mathf.Max(caster.foresightTicks, DurationTicks(s));
+                    // 2026-12-06: Visão arcana também vale nas próximas fases de PLANEJAMENTO (rascunhos/IA pensando).
+                    // Determinístico (toda máquina resolve igual); só cai no início do ActionRoutine.
+                    caster.foresightPlans = Mathf.Max(caster.foresightPlans, Mathf.Max(1, s.durationRounds));
                     BattleFeedback.Status(caster, "Visão arcana", new Color(0.78f, 0.62f, 1f));
-                    log.Add($"{head}: vê as filas inimigas +2 ações à frente por {DurationText(s)}");
+                    log.Add($"{head}: vê as filas inimigas +2 ações à frente e o planejamento por {DurationText(s)}");
                     return log;
 
                 case SpellEffect.Teleport:
@@ -612,7 +615,15 @@ namespace PangeaSkirmish
                 // a área conta os tiles dela dentro do quadrado; alvo único pega todos. Esquivar tira tiles.
                 int full = t.stats.Footprint * t.stats.Footprint;
                 int tiles = s.area > 0 ? TilesInArea(t, center, radius) : full;
-                int dodged = t.dodgeReactTiles > 0 && !curved ? AttackResolver.DodgeTilesFor(t, tiles) : 0;
+                int dodged = 0;
+                if (t.perfectDodges > 0 && !NoDodge && t != caster)
+                {
+                    // Esquiva perfeita (2026-12-06): também vale contra magia que causa dano; tira tiles por AGI+DEX e o corpo anda.
+                    t.perfectDodges--;
+                    dodged = curved ? tiles : AttackResolver.PerfectDodgeTilesFor(t, tiles);   // Teleguiado: sai inteiro e o conjurador refaz
+                    AttackResolver.PendingAutoDodges.Add((t, caster));
+                }
+                else if (t.dodgeReactTiles > 0 && !curved && !NoDodge) dodged = AttackResolver.DodgeTilesFor(t, tiles);
                 t.dodgeReactTiles = 0;
                 int left = tiles - dodged;
                 if (left <= 0)
@@ -678,12 +689,12 @@ namespace PangeaSkirmish
         // ---------------------------------------------------------------- ticks
 
         /// <summary>Um tick global: Queimando, lava, timers de status e zonas. Devolve linhas do histórico.</summary>
-        public static List<string> TickEffects(List<Unit> all, SpellField field)
+        public static List<string> TickEffects(List<Unit> all, SpellField field, System.Func<Unit, bool> only = null, bool zones = true)
         {
             var log = new List<string>();
             foreach (var u in all)
             {
-                if (u.IsDead) continue;
+                if (u.IsDead || (only != null && !only(u))) continue;
                 if (u.burningTicks > 0)
                 {
                     u.TakeDamage(u.burningDamage);
@@ -698,7 +709,7 @@ namespace PangeaSkirmish
                 if (u.perfectTicks > 0 && --u.perfectTicks == 0) { u.perfectDodges = 0; u.flowDodgeBonus = 0; }
                 if (u.foresightTicks > 0) u.foresightTicks--;
             }
-            if (field == null) return log;
+            if (field == null || !zones) return log;
             foreach (var z in new List<SpellZone>(field.Zones))
             {
                 if (z.Kind == SpellEffect.ZoneLava && z.TickDamage > 0)
@@ -791,10 +802,25 @@ namespace PangeaSkirmish
             {
                 if (e == null || e.IsDead || e.team == caster.team) continue;
                 if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, e.anchor, e.stats.Footprint) > 1) continue;
-                if (dmg > 0) { e.TakeDamage(dmg); e.physDamageTaken += dmg; }
+                // 2026-12-07 (Marcus): o que dá dano vale como magia de dano comum: esquiva, defesa e barreira.
+                int taken = 0; string note = "";
+                if (dmg > 0)
+                {
+                    int tiles = e.stats.Footprint * e.stats.Footprint, dodged = 0;
+                    if (e.perfectDodges > 0) { e.perfectDodges--; dodged = AttackResolver.PerfectDodgeTilesFor(e, tiles); AttackResolver.PendingAutoDodges.Add((e, caster)); }
+                    else if (e.dodgeReactTiles > 0) dodged = AttackResolver.DodgeTilesFor(e, tiles);
+                    e.dodgeReactTiles = 0;
+                    int left = tiles - Mathf.Min(dodged, tiles);
+                    if (left <= 0) { BattleFeedback.Dodge(e); log.Add($"  ↳ pouso em {e.unitName}: <color=#2456a8>esquivou</color>"); continue; }
+                    taken = Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(dmg * left / (float)tiles) - e.stats.PhysicalDefense);
+                    taken = StoneSkin(e, taken, physical: true);
+                    if (e.physBarrier > 0) taken = e.AbsorbPhysBarrier(taken);
+                    if (taken > 0) { e.TakeDamage(taken); e.physDamageTaken += taken; }
+                    if (dodged > 0) note = $" (−{dodged} tiles de esquiva)";
+                }
                 int moved = Push(e, caster.anchor, 1, all, grid, field);
                 BattleFeedback.Status(e, moved > 0 ? "Empurrado!" : "Pouso!", ElementInfo.Color(SpellElement.Physical));
-                log.Add($"  ↳ pouso em {e.unitName}: " + (dmg > 0 ? $"{dmg} de dano" : "sem dano") + (moved > 0 ? " e empurrado" : ""));
+                log.Add($"  ↳ pouso em {e.unitName}: " + (dmg > 0 ? $"{taken} de dano{note}" : "sem dano") + (moved > 0 ? " e empurrado" : ""));
             }
         }
 
@@ -866,6 +892,7 @@ namespace PangeaSkirmish
                     if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue;
                     var a = new Vector2Int(u.anchor.x + dx, u.anchor.y + dy);
                     if (!grid.IsAnchorInBounds(a, fp)) continue;
+                    if (Mathf.Abs(grid.GetHeight(a.x, a.y) - grid.GetHeight(u.anchor.x, u.anchor.y)) > Tuning.Get().maxStepClimb) continue;   // não joga a unidade num degrau alto demais
                     bool bad = false;
                     for (int ox = 0; ox < fp && !bad; ox++) for (int oy = 0; oy < fp; oy++)
                         if (wallCells.Contains(new Vector2Int(a.x + ox, a.y + oy))) { bad = true; break; }
@@ -873,7 +900,9 @@ namespace PangeaSkirmish
                     foreach (var o in all)
                         if (o != u && !o.IsDead && GridManager.FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) { bad = true; break; }
                     if (bad) continue;
+                    var before = u.anchor;
                     u.TeleportTo(a);
+                    ShiftQueuedMoves(u, before, grid);
                     return true;
                 }
             }
@@ -959,6 +988,9 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Inimigos que a magia de alvo/área vai atingir (sem efeitos). Mesma regra do Resolve.</summary>
+        /// <summary>Re-lançamento do Teleguiado: o ponto escolhido não é esquivado (2026-12-07).</summary>
+        public static bool NoDodge;
+
         private static List<Unit> HostileTargets(Unit caster, PlannedSpell ps, List<Unit> all)
         {
             var targets = new List<Unit>();
@@ -991,6 +1023,9 @@ namespace PangeaSkirmish
         public static List<Unit> DamageTargets(Unit caster, PlannedSpell ps, List<Unit> all)
         {
             var s = ps.Def;
+            if (s != null && s.effect == SpellEffect.Leap && s.BoostLevel(SpellBoost.Impact) > 0 && caster != null && !caster.IsDead)
+                return all.FindAll(e => e != null && !e.IsDead && e.team != caster.team
+                    && GridManager.FootprintGap(ps.TargetTile, caster.stats.Footprint, e.anchor, e.stats.Footprint) <= 1);
             if (s == null || s.IsPhysical || caster == null || caster.IsDead) return new List<Unit>();
             switch (s.effect)
             {
@@ -1025,19 +1060,42 @@ namespace PangeaSkirmish
             return true;
         }
 
+        /// <summary>
+        /// Depois de um empurrão (ou de ser tirado de uma Muralha), as andadas que já estavam na fila continuam valendo
+        /// a partir do novo lugar: cada Dest anda o mesmo deslocamento. Passo que não cabe (fora do mapa, parede,
+        /// degrau alto) fica no último ponto bom, e a unidade apenas não anda esse trecho.
+        /// </summary>
+        public static void ShiftQueuedMoves(Unit u, Vector2Int oldAnchor, GridManager grid)
+        {
+            var delta = u.anchor - oldAnchor;
+            if (delta == Vector2Int.zero || u.queue == null) return;
+            var prev = u.anchor;
+            foreach (var q in u.queue)
+            {
+                if (q.Type != ActionType.Move) continue;
+                var nd = q.Dest + delta;
+                bool ok = grid == null || (grid.IsAnchorInBounds(nd, u.stats.Footprint) && (nd == prev || grid.CanStepBetween(prev, nd)));
+                q.Dest = ok ? nd : prev;
+                prev = q.Dest;
+            }
+        }
+
         /// <summary>Empurra tile a tile para longe de 'from' até bater em algo. Devolve quantos tiles andou.</summary>
         private static int Push(Unit t, Vector2Int from, int tiles, List<Unit> all, GridManager grid, SpellField field)
         {
             var dir = new Vector2Int(System.Math.Sign(t.anchor.x - from.x), System.Math.Sign(t.anchor.y - from.y));
             if (dir == Vector2Int.zero) return 0;
             int moved = 0;
+            var start = t.anchor;
             for (int i = 0; i < tiles; i++)
             {
                 var next = t.anchor + dir;
                 if (!FreeFor(t, next, all, grid, field)) break;
+                if (grid != null && !grid.CanStepBetween(t.anchor, next)) break;   // o empurrão respeita altura/parede como uma andada
                 t.TeleportTo(next);
                 moved++;
             }
+            if (moved > 0) ShiftQueuedMoves(t, start, grid);
             return moved;
         }
     }

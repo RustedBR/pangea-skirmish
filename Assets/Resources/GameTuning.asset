@@ -241,7 +241,7 @@ MonoBehaviour:
   weaponShowWhileIdle: 0
   followSpeed: 7
   camInitialSize: 45
-  zoomSize: 30
+  zoomSize: 18
   zoomSpeed: 9
   zoomScrollFactor: 0.1
   viewRotateFxDuration: 0.32
@@ -253,11 +253,11 @@ MonoBehaviour:
   viewRotateDarkenUniform: 0.55
   viewRotateSweepScale: 0.06
   viewRotateStagger: 0.14
-  zoomMin: 15
-  zoomMax: 60
+  zoomMin: 9
+  zoomMax: 36
   edgeMargin: 15
   edgePanSpeed: 12
-  edgePanReferenceZoom: 39
+  edgePanReferenceZoom: 23.4
   dragSpeed: 1
   camManualTimeout: 2
   camSettleThreshold: 0.05
@@ -265,11 +265,11 @@ MonoBehaviour:
   camSettleMinDuration: 1
   camSettleExtra: 1
   attackFocusSettleExtra: 1
-  autoFramePadding: 4.5
-  autoFrameZoomMin: 9
-  autoFrameZoomMax: 60
+  autoFramePadding: 2.7
+  autoFrameZoomMin: 5.4
+  autoFrameZoomMax: 36
   initiativeContestMinRadius: 9
-  initiativeContestZoomPadding: 10.5
+  initiativeContestZoomPadding: 6.3
   camMoveDuration: 0.25
   preActionPause: 0.1
   postActionPause: 0.25
@@ -463,7 +463,7 @@ MonoBehaviour:
   uiButtonFrameFlipShading: 0
   worldBarPillRect: {x: 68, y: 68, z: 38, w: 8}
   worldBarPillBorder: {x: 8, y: 3, z: 8, w: 3}
-  reactionChoiceTime: 4
+  reactionChoiceTime: 8
   dodgeReactionPerAGI: 0.09
   blockReductionPerVIT: 0.02
   blockFlatPerVIT: 1

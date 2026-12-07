@@ -16,6 +16,9 @@ namespace PangeaSkirmish
         private UI.OptionsScreen _optionsScreen;
         private UI.ProfileScreen _profileScreen;
         private RoomHUD _roomHUD;
+        private UI.QuickPickScreen _quickPick;
+
+        public UI.QuickPickScreen QuickPick => _quickPick;
 
         public UI.ProfileScreen Profile => _profileScreen;
         public RoomHUD Rooms => _roomHUD;
@@ -73,6 +76,10 @@ namespace PangeaSkirmish
             _profileScreen.OnBack = ShowMenu;
             _profileScreen.OnContinue = ShowMultiplayer;
 
+            _quickPick = UI.PangeaScreen.Spawn<UI.QuickPickScreen>("QuickPickScreen");
+            _quickPick.OnBack = ShowMenu;
+            _quickPick.OnProfile = () => ShowProfile("");
+
             _roomHUD = UI.PangeaScreen.Spawn<RoomHUD>("RoomHUD");
             _roomHUD.OnBackToMenu += ShowMenu;
 
@@ -85,6 +92,7 @@ namespace PangeaSkirmish
         private void OnPlay()
         {
             if (PlayerProfile.IsReady) ShowMultiplayer();
+            else if (PlayerProfile.Count == 0) ShowQuickPick(ShowMultiplayer);
             else ShowProfile("Antes de jogar: " + PlayerProfile.MissingText);
         }
 
@@ -92,6 +100,7 @@ namespace PangeaSkirmish
         private void OnSandbox()
         {
             if (PlayerProfile.IsReady) SandboxLauncher.Start();
+            else if (PlayerProfile.Count == 0) ShowQuickPick(SandboxLauncher.Start);
             else ShowProfile("Antes da Sandbox: " + PlayerProfile.MissingText);
         }
 
@@ -101,6 +110,7 @@ namespace PangeaSkirmish
             _optionsScreen?.SetVisible(false);
             _profileScreen?.Hide();
             _roomHUD?.HideAll();
+            _quickPick?.Hide();
         }
 
         private void ShowMenu()
@@ -108,6 +118,13 @@ namespace PangeaSkirmish
             HideAll();
             _menuScreen.SetVisible(true);
             _menuScreen.RefreshProfile();
+        }
+
+        private void ShowQuickPick(System.Action then)
+        {
+            HideAll();
+            _quickPick.OnPlay = then;
+            _quickPick.Show();
         }
 
         private void ShowOptions() { HideAll(); _optionsScreen.SetVisible(true); }

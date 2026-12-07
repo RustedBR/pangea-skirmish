@@ -16,8 +16,8 @@ namespace PangeaSkirmish
         public static bool PointerOver { get; private set; }
         public static bool Active { get; private set; }
 
-        /// <summary>Resolução de referência da UI no celular: menor = UI maior.</summary>
-        private static readonly Vector2Int MobileReference = new Vector2Int(1120, 630);
+        /// <summary>Resolução de referência da UI no celular: menor = UI (e texto) maior. 960×540: 14px = 2,6% da altura da tela.</summary>
+        public static readonly Vector2Int MobileReference = new Vector2Int(960, 540);
 
         private UIDocument _doc;
         private Button _back, _full, _confirm;
@@ -39,6 +39,9 @@ namespace PangeaSkirmish
         public static MobileHUD Create(bool applyDeviceSettings)
         {
             Active = true;
+            // Telas já acordadas na cena inicial (Awake roda antes do AfterSceneLoad) ainda não têm "pg-mobile".
+            foreach (var scr in FindObjectsByType<PangeaScreen>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (scr.Document != null) PangeaScreen.ApplyPlatformClasses(scr.Document.rootVisualElement);
             var go = new GameObject("MobileHUD");
             DontDestroyOnLoad(go);
             var hud = go.AddComponent<MobileHUD>();
@@ -106,6 +109,7 @@ namespace PangeaSkirmish
             var theme = Resources.Load<StyleSheet>("UI/Theme/PangeaTheme");
             if (theme != null) root.styleSheets.Add(theme);
             root.AddToClassList("pg-theme");
+            PangeaScreen.ApplyPlatformClasses(root);
             root.pickingMode = PickingMode.Ignore;
             root.style.position = Position.Absolute;
             root.style.left = 0; root.style.right = 0; root.style.top = 0; root.style.bottom = 0;

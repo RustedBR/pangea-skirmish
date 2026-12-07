@@ -36,6 +36,20 @@ namespace PangeaSkirmish.UI
 
         private bool _bound;
 
+        /// <summary>Classe USS aplicada à raiz de toda tela no celular (fontes maiores, regras por área nos .uss).</summary>
+        public const string MobileClass = "pg-mobile";
+
+        /// <summary>Só para testes: simula o celular nas telas criadas depois (MobileHUD.Active segue falso).</summary>
+        public static bool ForceMobileClass;
+
+        /// <summary>Liga/desliga "pg-mobile" na raiz conforme a plataforma (MobileHUD.Active ou ForceMobileClass).
+        /// Chamar em toda raiz de UIDocument, junto de "pg-theme".</summary>
+        public static void ApplyPlatformClasses(VisualElement root)
+        {
+            if (root == null) return;
+            root.EnableInClassList(MobileClass, MobileHUD.Active || ForceMobileClass);
+        }
+
         protected virtual void Awake()
         {
             Document = GetComponent<UIDocument>();
@@ -55,6 +69,7 @@ namespace PangeaSkirmish.UI
                 Debug.LogError($"[PangeaScreen] UXML não encontrado em Resources/{UxmlResource} " +
                                $"({GetType().Name}). Crie a tela via 'Pangea Skirmish/UI/New UI Screen…'.");
             Document.visualTreeAsset = uxml; // atribuir reconstrói a árvore imediatamente
+            ApplyPlatformClasses(Document.rootVisualElement);
         }
 
         protected virtual void OnEnable()  => TryBind();

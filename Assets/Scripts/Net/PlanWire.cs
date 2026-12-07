@@ -65,6 +65,11 @@ namespace PangeaSkirmish
         public int    posture;            // GDD-020 §8.1 (Posture)
         public bool   aiPlanned;          // plano feito pela IA do host (dono caído): todas as máquinas zeram o dano registrado
         public int    defaultReaction;    // reação usada se o menu esgotar (ReactionKind)
+        /// <summary>2026-12-06: plano da IA ESPERTA calculado no host (fera). A máquina que recebe marca
+        /// Unit.hostPlanned só se BeastAI.IsSmartPlanned(u) valer lá. Envelopes antigos: false (JsonUtility).</summary>
+        public bool   hostAi;
+        /// <summary>2026-12-06: BeastReactionMode (int) da fera, junto do defaultReaction.</summary>
+        public int    reactionMode;
 
         /// <summary>Caminho planejado (posições X serializado em paralelo a pathY).</summary>
         public List<int> pathX = new List<int>();
@@ -93,6 +98,7 @@ namespace PangeaSkirmish
                 reservedMana         = u.reservedMana,
                 posture              = (int)u.plannedPosture,
                 defaultReaction      = (int)u.defaultReaction,
+                reactionMode         = (int)u.reactionMode,
             };
 
             foreach (var p in u.plannedPath)
@@ -165,6 +171,7 @@ namespace PangeaSkirmish
             u.reservedMana         = w.reservedMana;
             u.plannedPosture       = (Posture)w.posture;
             u.defaultReaction      = (ReactionKind)w.defaultReaction;
+            u.reactionMode         = (BeastReactionMode)w.reactionMode;
 
             u.plannedPath.Clear();
             int n = Mathf.Min(w.pathX.Count, w.pathY.Count);

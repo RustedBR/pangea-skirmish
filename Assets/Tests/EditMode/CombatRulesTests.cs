@@ -17,7 +17,7 @@ public class CombatRulesTests
         Assert.IsTrue(st.strScalesDamage);
         Assert.AreEqual(1f, _t.statFormulas.dmgPctPerAttr, 1e-4f, "GDD-028 1:1: STR 1 ponto = +1 dano/tile (sem fração)");
         // 2026-11-29: o golpe CHEIO (forma inteira no alvo) vale arma + STR; o valor por tile é ele ÷ células da forma.
-        Assert.AreEqual(WeaponCatalog.Get("IronSword").damage + 10, st.PhysicalDamage);
+        Assert.AreEqual(WeaponCatalog.Get("IronSword").damage + 10f, st.DamagePerTile * st.ShapeCells, 0.6f);
         Assert.AreEqual((WeaponCatalog.Get("IronSword").damage + 10f) / st.ShapeCells, st.DamagePerTile, 0.01f);
     }
 
@@ -48,15 +48,15 @@ public class CombatRulesTests
 
     // ── Esquiva e reações ──
     [Test]
-    public void Dodge_IsFractionOfTiles_CappedAt50Percent()
+    public void Dodge_IsFractionOfTiles_CappedAt80Percent()
     {
         var u = TestKit.Unit(agi: 6);
         try
         {
             Assert.AreEqual(0.30f, AttackResolver.DodgeFrac(u), 1e-4f, "5% por AGI");
             u.stats.AGI = 30;
-            Assert.AreEqual(0.50f, AttackResolver.DodgeFrac(u), 1e-4f, "teto 50%");
-            Assert.AreEqual(3, AttackResolver.DodgeTilesFor(u, 6), "metade dos tiles do golpe");
+            Assert.AreEqual(0.80f, AttackResolver.DodgeFrac(u), 1e-4f, "teto 80% (2026-12-06)");
+            Assert.AreEqual(5, AttackResolver.DodgeTilesFor(u, 6), "80% de 6 tiles, arredondado");
         }
         finally { Object.DestroyImmediate(u.gameObject); }
     }

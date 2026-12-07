@@ -43,6 +43,8 @@ namespace PangeaSkirmish
 
         // ---- Lockstep MP (Fase 6) ----
         private bool _waitingLockstep; // true enquanto aguarda ExecuteRoundClientRpc
+        /// <summary>2026-12-06: o host fechou a coleta (pode estar esperando a IA das feras): Desfazer não vale mais.</summary>
+        private bool _collectionClosed;
 
         private RoundPhase _phase = RoundPhase.Resolving;
         /// <summary>Só HUD (aviso de atraso por reação): o avanço das filas deste tick já aconteceu?</summary>
@@ -126,6 +128,10 @@ namespace PangeaSkirmish
             // (causaria rótulo de dano em duplicata no MP).
             Unit.OnDamageTaken -= SpawnDamageLabel;
             Unit.OnDamageTaken += SpawnDamageLabel;
+            // Visão arcana ao vivo (2026-12-06): rascunhos/pensamento recebidos vão para a barra de ticks.
+            DraftStream.Reset();
+            DraftStream.Changed -= OnDraftChanged;
+            DraftStream.Changed += OnDraftChanged;
             _screenFlash = ScreenFlash.Create(hud.Document);
             DayNight.Reset();   // GDD-024: toda partida começa de dia
 
@@ -146,7 +152,49 @@ namespace PangeaSkirmish
         private void OnDisable()
         {
             Unit.OnDamageTaken -= SpawnDamageLabel;
+            DraftStream.Changed -= OnDraftChanged;
         }
+
+        /// <summary>Rascunho (IA pensando ou outro jogador) entrou no buffer: mostra na barra. Só exibição.</summary>
+        private void OnDraftChanged(PlanDraft d)
+        {
+            if (d == null || _hud == null) return;
+            _hud.SetDraftPlan(UnitRegistry.Get(d.UnitId), d);
+        }
+
+        /// <summary>Round sendo planejado (o mesmo número que o host usa nos rascunhos). 0 fora do MP.</summary>
+        private static int PlannedRoundNum() =>
+            LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.CurrentRound + 1 : 0;
+
+        /// <summary>
+        /// MP (todas as máquinas): o host fechou a coleta. O plano enviado é o que vale (some o Desfazer) e, se a IA
+        /// das feras ainda pensa, o texto de espera ganha "Inimigos pensando…" (RefreshWaitingNames).
+        /// </summary>
+        public void OnCollectionClosed(bool aiThinking)
+        {
+            _collectionClosed = true;
+            if (_hud == null) return;
+            _hud.SetUndoConfirmVisible(false);
+            // 2026-12-06: quem ainda estava planejando (não confirmou, ou o Desfazer correu à frente deste aviso e o
+            // host o ignorou) não edita mais: o envelope vai usar o que o host já tem. Sem isto o jogador editava por
+            // até ~4 s (espera da IA) e via as mudanças descartadas sem explicação.
+            if (_phase == RoundPhase.Planning && !_waitingLockstep && RuntimeMultiplayerSession.IsMultiplayer && !TutorialSession.Active)
+            {
+                _planner?.End();
+                _waitingLockstep = true;
+                _closedBeforeConfirm = true;
+                _hud.SetTimerVisible(false);
+                _hud.SetTimerWarning(false);
+                _hud.SetConfirmVisible(false);
+                _hud.SetPhase($"Ação {_globalTick} — Round fechado");
+                _hud.ShowWaitingForPlacement();
+            }
+            _hud.SetAiThinking(aiThinking);
+            RefreshWaitingNames();
+        }
+
+        /// <summary>A coleta fechou com o planejador local ainda aberto (texto de espera explica o que vale).</summary>
+        private bool _closedBeforeConfirm;
 
         private void SpawnDamageLabel(Unit unit, int damage, bool isCritical)
         {
@@ -325,7 +373,20 @@ namespace PangeaSkirmish
             // e planeja só os ticks que sobram depois dela.
             foreach (var u in _units)
                 if (!u.IsDead) u.BeginPlanning();
+            // 2026-12-06: plano do host vale só um round (marcado de novo pelo envelope, em toda máquina).
+            // reactionMode também: intenção do host do round passado não vale para uma fera que cair no legado.
+            foreach (var u in _units) { u.hostPlanned = false; u.reactionMode = BeastReactionMode.Default; }
+            _collectionClosed = false;
+            _closedBeforeConfirm = false;
+            _hud.SetAiThinking(false);
+            // Rascunhos de rounds anteriores saem; os deste round que chegaram antes (host mais rápido) ficam.
+            int plannedRound = PlannedRoundNum();
+            DraftStream.Clear(plannedRound);
+            _hud.ClearDraftPlans();
             LogTimeline();   // barra de ticks no modo planejamento (só HUD; não mexe na simulação)
+            if (RuntimeMultiplayerSession.IsMultiplayer)
+                foreach (var d in new List<PlanDraft>(DraftStream.Drafts.Values))
+                    if (d.RoundNum == plannedRound) _hud.SetDraftPlan(UnitRegistry.Get(d.UnitId), d);
             float decisionTime = Tuning.Get().decisionTime;
 
             // Tutorial (GDD-027 §8): sem timer de decisão — o jogador planeja no ritmo dele.
@@ -537,6 +598,8 @@ namespace PangeaSkirmish
         {
             if (_phase != RoundPhase.Planning) return;
             if (_waitingLockstep) return; // já confirmou, aguardando host
+            // 2026-12-06: coleta já fechada (host esperando a IA): um plano novo seria ignorado ("FORA da janela").
+            if (_collectionClosed && RuntimeMultiplayerSession.IsMultiplayer && !TutorialSession.Active) return;
             AudioManager.I?.Play(AudioManager.I.sfxUIConfirm);
             _planner.End();
             _hud.SetTimerVisible(false);
@@ -550,7 +613,7 @@ namespace PangeaSkirmish
                 // alguns segundos antes de fechar a coleta).
                 _hud.ShowWaitingForPlacement();
                 RefreshWaitingNames();
-                _hud.SetUndoConfirmVisible(true);
+                _hud.SetUndoConfirmVisible(!_collectionClosed);   // coleta já fechada: nada a desfazer
                 if (LockstepBattleSync.Instance != null)
                 {
                     LockstepBattleSync.Instance.OnPlanningComplete();
@@ -579,6 +642,8 @@ namespace PangeaSkirmish
         {
             if (_phase != RoundPhase.Planning || !_waitingLockstep) return;
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
+            // 2026-12-06: coleta já fechada (host esperando a IA): o plano enviado vai rodar; não reabre o planejador.
+            if (_collectionClosed) { _hud.SetUndoConfirmVisible(false); return; }
             var sync = LockstepBattleSync.Instance;
             if (sync != null) sync.RetractPlan();
 
@@ -646,6 +711,8 @@ namespace PangeaSkirmish
             // movimento/ataque, o timer de decisão podia zerar e reenviar o plano.
             _phase = RoundPhase.Resolving;
             _hud.TimelinePlanning = false;
+            // Visão arcana no planejamento (2026-12-06): uma fase de planejamento a menos, em toda máquina, uma vez.
+            foreach (var u in _units) if (u.foresightPlans > 0) u.foresightPlans--;
 
             // 1) Unidades livres comprometem o plano na fila (plano vazio = Esperar).
             //    Ordem por unitId: mesma em todas as máquinas (lockstep).
@@ -664,7 +731,9 @@ namespace PangeaSkirmish
                     if (u.IsBusy) continue;          // fera com ação em andamento segue nela (a IA planeja do zero)
                     if (TutorialHud.Active && TutorialHud.BeastIdle)
                         FillWaits(u);                // tutorial (anexo §2.10): antes das reações a fera só espera o round inteiro
-                    else BeastAI.Plan(u, _units, _grid);
+                    // 2026-12-06: fera esperta com plano do host (envelope) NÃO replaneja; sem plano (tutorial, tier 0,
+                    // falha da busca) segue o legado — determinístico em toda máquina.
+                    else if (!u.hostPlanned) BeastAI.Plan(u, _units, _grid);
                 }
                 else if (u.IsBusy && u.carriedTicks <= 0) continue;   // ocupada sem ter passado pelo planejamento: segue na fila
                 u.BuildQueueFromPlan();
@@ -818,7 +887,11 @@ namespace PangeaSkirmish
                         actors.Add(a.u.transform.position);
                         if (a.atk.TargetUnit != null && !a.atk.TargetUnit.IsDead) actors.Add(a.atk.TargetUnit.transform.position);
                     }
-                    yield return FrameGroup(actors);
+                    var playing = new List<Unit>();
+                    foreach (var sp in spellsThisSlot) if (!playing.Contains(sp.u)) playing.Add(sp.u);
+                    foreach (var m in movesThisSlot) if (!playing.Contains(m.u)) playing.Add(m.u);
+                    foreach (var a in attacksThisSlot) if (!playing.Contains(a.u)) playing.Add(a.u);
+                    yield return FrameGroup(actors, playing);
                 }
 
                 // Fuga por AGI (2026-11-14): a andada de quem tem MAIS AGI que todos os inimigos que golpeiam
@@ -866,6 +939,7 @@ namespace PangeaSkirmish
                     foreach (var line in spellLines)
                         _hud.LogAction(line, su);
                     yield return PlayPendingDodges();   // o dano da magia entrou: agora quem esquivou anda
+                    yield return PlayAutoDodges();      // 2026-12-06: quem esquivou desta magia anda antes do Hit Again (o que sobrou aqui é só deles)
                     // 2026-12-04 (Teleguiado para magias): se a magia caiu num ponto vazio, o jogador refaz a mira de reação.
                     // O re-lançamento é de graça (a Mana já foi paga) e precisa estar dentro de DEX+INT do ponto do erro.
                     if (su.teleguiadoOrigin.HasValue && !su.IsDead && su.CanReact(ReactionKind.HitAgain))
@@ -888,8 +962,10 @@ namespace PangeaSkirmish
                                 ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air), 0.8f, 0.6f);
                                 BattleFeedback.Status(su, "Teleguiado!", ElementInfo.Color(SpellElement.Air));
                                 List<string> relaunch;
+                                SpellResolver.NoDodge = true;
                                 try { relaunch = SpellResolver.Resolve(su, ps2, _units, _grid, _spellField); }
                                 catch (System.Exception ex) { Debug.LogError($"[Teleguiado] {ex}"); relaunch = new List<string>(); }
+                                finally { SpellResolver.NoDodge = false; }
                                 foreach (var line in relaunch) _hud.LogAction("<color=#2456a8>◎ Re-lançamento</color> " + line, su);
                                 yield return PlayPendingDodges();
                             }
@@ -923,6 +999,13 @@ namespace PangeaSkirmish
                     yield return ResolveAttackSlot(attacksThisSlot);
 
                 movesThisSlot.RemoveAll(m => m.u.moveCancelledThisTick || m.u.IsDead);   // Lasca de pedra / morreu na magia ou no golpe
+                // Empurrado neste mesmo tick: a andada de agora segue o Dest já deslocado na fila.
+                for (int mi = 0; mi < movesThisSlot.Count; mi++)
+                {
+                    var mv = movesThisSlot[mi];
+                    if (mv.u.queue.Count > 0 && mv.u.queue[0].Type == ActionType.Move && mv.u.queue[0].Dest != mv.dest)
+                        movesThisSlot[mi] = (mv.u, mv.u.queue[0].Dest, mv.incr);
+                }
                 var beforeAnchor = new Dictionary<Unit, Vector2Int>();
                 if (movesThisSlot.Count > 0)
                 {
@@ -952,21 +1035,15 @@ namespace PangeaSkirmish
 
                 yield return PlayPendingDodges();   // garantia: nenhuma esquiva fica sem andar na tela
                 // Esquiva perfeita (2026-12-04): as esquivas automáticas deste tick andam agora, entre os ticks.
-                while (AttackResolver.PendingAutoDodges.Count > 0)
-                {
-                    var (dt, da) = AttackResolver.PendingAutoDodges[0];
-                    AttackResolver.PendingAutoDodges.RemoveAt(0);
-                    if (dt == null || dt.IsDead) continue;
-                    _hud.LogAction($"<color=#2456a8>↯</color> {dt.unitName}: esquiva perfeita", dt);
-                    BattleFeedback.Status(dt, "Esquiva perfeita", ElementInfo.Color(SpellElement.Water));
-                    dt.autoDodgeExtraTiles = Mathf.RoundToInt((dt.stats.AGI + dt.stats.DEX) / 4f);   // 1 tile a cada 4 pontos de AGI+DEX
-                    yield return DodgeMove(dt, null, da);
-                }
+                yield return PlayAutoDodges();
                 // 2026-12-05: a esquiva automática muda a posição lógica dentro de DodgeMove, e o corpo só anda
                 // com PlayPendingDodges. Sem este passo, a regra ficava no novo lugar e o corpo parado (desalinhado).
                 yield return PlayPendingDodges();
                 yield return AdvanceGlobalTick();
-                if (t < segment) foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);   // zonas/DoT contam só ticksPerRound por round, como antes
+                // Cascata (2026-12-05): depois dos ticksPerRound globais, só quem ainda age continua a contar escudos/DoT
+                // (as zonas seguem só nos primeiros ticks), senão a duração dos últimos da fila nunca andava.
+                if (t < segment) foreach (var line in SpellResolver.TickEffects(_units, _spellField)) _hud.LogAction(line, null);
+                else if (_cascadeRound) foreach (var line in SpellResolver.TickEffects(_units, _spellField, cu3 => CascadeActive(cu3, segment), false)) _hud.LogAction(line, null);   // zonas/DoT contam só ticksPerRound por round, como antes
 
                 // Interrupção (GDD-019 §9.3; 2026-11-30): corta SÓ a ação atingida. O que faltava dela vira tempo
                 // perdido e o resto da fila segue no lugar. A Mana da magia já foi gasta.
@@ -1041,11 +1118,14 @@ namespace PangeaSkirmish
             }
 
             // Cascata acabou: efeitos de fim de round uma vez só e o relógio volta a alinhar com ticksPerRound.
-            _cascadeRound = false;
+            _cascadeRound = false; CascadeInProgress = false;
             foreach (var cu2 in _units) { cu2.initiativeRoll = -1; cu2.initiativeRank = -1; cu2.initiativeWaiting = false; cu2.initiativeRevealed = false; }
             {
                 int perR = Mathf.Max(1, T.ticksPerRound);
+                int tickBefore = _globalTick;
                 _globalTick = ((_globalTick + perR - 1) / perR) * perR; CurrentGlobalTick = _globalTick;
+                // A imunidade a provocação "do próximo tick" não se perde no salto do relógio.
+                foreach (var cu4 in _units) if (cu4.provokeImmuneTick >= tickBefore) cu4.provokeImmuneTick = _globalTick;
                 yield return RoundEndEffects();
             }
 
@@ -1142,6 +1222,7 @@ namespace PangeaSkirmish
         {
             _phase = RoundPhase.Resolving;
             _awaitingDescent = true;
+            LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: nenhuma busca da IA atravessa a troca de camada
             _hud.SetTimerVisible(false);
             _hud.SetConfirmVisible(false);
             AudioManager.I?.Play(AudioManager.I.sfxVictory);
@@ -1533,6 +1614,8 @@ namespace PangeaSkirmish
         /// <summary>Todas as máquinas: a próxima camada começa (unidades já preparadas e feras criadas).</summary>
         public void BeginNextLayer(int layer)
         {
+            LockstepBattleSync.Instance?.OnBattleFlowReset();
+            DraftStream.Reset();
             Layer = layer;
             _awaitingDescent = false;
             _lootView = LootView.Closed;
@@ -1664,8 +1747,13 @@ namespace PangeaSkirmish
 
         // ---------------- Iniciativa em cascata (2026-12-05) ----------------
         /// <summary>Só para testes: fixa a rolagem de iniciativa de cada unidade (maior age primeiro).</summary>
-        public static System.Func<Unit, int> InitiativeOverride;
+        public System.Func<Unit, int> InitiativeOverride;   // de instância (2026-12-06): não vaza entre partidas/testes
         private bool _cascadeRound;
+        // Leitura para a barra de ações (HUD): cascata em andamento, tick em que começou e quantas ações cada unidade já cumpriu.
+        public static bool CascadeInProgress { get; private set; }
+        public static int CascadeStartTick { get; private set; }
+        private static Dictionary<Unit, int> _cascadeOwnRef;
+        public static int OwnTicksOf(Unit u) => _cascadeOwnRef != null && _cascadeOwnRef.TryGetValue(u, out var n) ? n : 0;
         private List<Unit> _initOrder = new List<Unit>();
         private readonly Dictionary<Unit, int> _ownTicks = new Dictionary<Unit, int>();
         private readonly HashSet<Unit> _released = new HashSet<Unit>();
@@ -1673,6 +1761,7 @@ namespace PangeaSkirmish
         private IEnumerator RollRoundInitiative()
         {
             _cascadeRound = true; _ownTicks.Clear(); _released.Clear(); _initOrder.Clear();
+            CascadeInProgress = true; CascadeStartTick = _globalTick; _cascadeOwnRef = _ownTicks;
             var live = _units.FindAll(u => u != null && !u.IsDead);
             live.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));   // mesma ordem de rolagem em toda máquina
             var totals = new Dictionary<Unit, int>();
@@ -1736,6 +1825,19 @@ namespace PangeaSkirmish
         /// <summary>Libera o próximo da ordem: o 2º quando o 1º termina; os demais quando o anterior cumpriu 2 ações.</summary>
         private void UpdateCascadeRelease(int segment)
         {
+            // Quem surgiu depois da rolagem (chamado/nascido no meio do round) rola ao aparecer e entra no FIM da fila (2026-12-06).
+            if (_cascadeRound)
+            {
+                var late = _units.FindAll(x => x != null && !x.IsDead && !_initOrder.Contains(x));
+                late.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
+                foreach (var lu in late)
+                {
+                    int roll = InitiativeOverride != null ? InitiativeOverride(lu) : RollInitiative(lu, quiet: true).total;
+                    lu.initiativeRoll = roll; lu.initiativeRank = _initOrder.Count; lu.initiativeWaiting = true; lu.initiativeRevealed = true;
+                    _initOrder.Add(lu);
+                    _hud.LogAction($"<color=#2456a8>◎</color> {lu.unitName} entra no fim da fila de iniciativa ({_initOrder.Count}º)", lu);
+                }
+            }
             for (int i = 0; i < _initOrder.Count; i++)
             {
                 var u = _initOrder[i];
@@ -1746,8 +1848,7 @@ namespace PangeaSkirmish
                 {
                     var pred = _initOrder[i - 1];
                     if (!_released.Contains(pred)) break;
-                    ok = i == 1 ? IsFinished(pred, segment, _ownTicks)
-                               : (_ownTicks.TryGetValue(pred, out var n) && n >= 2) || IsFinished(pred, segment, _ownTicks);
+                    ok = (_ownTicks.TryGetValue(pred, out var n) && n >= 2) || IsFinished(pred, segment, _ownTicks);   // todos entram após 2 ações do anterior (2026-12-05)
                 }
                 if (!ok) break;
                 _released.Add(u); u.initiativeWaiting = false;
@@ -1801,14 +1902,27 @@ namespace PangeaSkirmish
 
         /// <summary>Enquadra um grupo de posições (respeita câmera Manual).</summary>
         private Vector3 _lastFrameCenter; private float _lastFrameSize = -1f;
-        private IEnumerator FrameGroup(List<Vector3> positions)
+        private IEnumerator FrameGroup(List<Vector3> positions, List<Unit> playing)
         {
             if (_camCtrl == null || _camCtrl.Mode == CameraMode.Manual) yield break;
-            // Enquadra TODAS as unidades vivas (mais os destinos): a câmera fica estável de um
-            // tick para o outro e nada que acontece no combate sai de quadro. Antes enquadrava
-            // só quem agia no tick, com zoom apertado, e perdia o resto do grupo.
+            // 2026-12-07 (Marcus): segue quem está jogando agora (na cascata, começa só com o 1º da iniciativa), com
+            // folga em volta e sempre com pelo menos duas unidades no quadro.
             var all = new List<Vector3>(positions);
-            foreach (var u in _units) if (!u.IsDead) all.Add(u.transform.position);
+            int shown = playing.Count;
+            foreach (var u in _units)
+                if (!u.IsDead && !playing.Contains(u) && positions.Contains(u.transform.position)) shown++;   // alvos
+            if (shown < 2 && playing.Count > 0)
+            {
+                Unit near = null; float best = float.MaxValue;
+                foreach (var u in _units)
+                {
+                    if (u.IsDead || u == playing[0]) continue;
+                    float d = (u.transform.position - playing[0].transform.position).sqrMagnitude;
+                    if (u.IsHostileTo(playing[0])) d *= 0.25f;   // prefere mostrar um inimigo
+                    if (d < best) { best = d; near = u; }
+                }
+                if (near != null) all.Add(near.transform.position);
+            }
             if (all.Count == 0) yield break;
             Vector3 c = Vector3.zero;
             float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
@@ -1818,7 +1932,7 @@ namespace PangeaSkirmish
                 minZ = Mathf.Min(minZ, p.z); maxZ = Mathf.Max(maxZ, p.z);
             }
             c = new Vector3((minX + maxX) * 0.5f, 0f, (minZ + maxZ) * 0.5f);
-            float size = Mathf.Max(CalcZoomForPositions(all.ToArray(), 3.5f), Tuning.Get().tickFrameMinSize);
+            float size = Mathf.Max(CalcZoomForPositions(all.ToArray(), 6f), Tuning.Get().tickFrameMinSize);
             // Item 2 (2026-11-16): se a câmera já cobre este alvo (mesmo centro+tamanho de um
             // tick anterior), pula o reframe e o WaitUntilSettled — evita "enquadra a cada tick"
             // que era um dos maiores custos de tempo do combate. Só enquadra quando muda.
@@ -1868,16 +1982,25 @@ namespace PangeaSkirmish
                 if (_phase == RoundPhase.Planning && RuntimeMultiplayerSession.IsMultiplayer && LockstepBattleSync.Instance != null)
                 {
                     var falta = LockstepBattleSync.Instance.MissingCharacterNames(true);
-                    _hud.SetPlanProgress(falta.Count > 0 ? "Faltam confirmar: " + string.Join(", ", falta) : "");
+                    // 2026-12-06: "Inimigos pensando…" (IA do host depois do fechamento) também aqui, para quem não confirmou.
+                    _hud.SetPlanProgress(_hud.AppendAiThinking(falta.Count > 0 ? "Faltam confirmar: " + string.Join(", ", falta) : ""));
                 }
                 else _hud.SetPlanProgress("");
                 return;
             }
             _hud.SetPlanProgress("");
+            if (_closedBeforeConfirm)
+            {
+                bool sent = LockstepBattleSync.Instance != null && LockstepBattleSync.Instance.IsLocalSubmitted;
+                _hud.SetWaitingText(_hud.AppendAiThinking(sent
+                    ? "O round já fechou — vale o plano enviado."
+                    : "O round já fechou — sem plano confirmado a tempo."));
+                return;
+            }
             var missing = LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.MissingCharacterNames() : new List<string>();
-            _hud.SetWaitingText(missing.Count > 0
+            _hud.SetWaitingText(_hud.AppendAiThinking(missing.Count > 0
                 ? $"Plano enviado.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", missing)}</b></color>"
-                : "Plano enviado. Aguardando o fechamento do round...");
+                : "Plano enviado. Aguardando o fechamento do round..."));
         }
 
         private float _tickStart;
@@ -2371,8 +2494,12 @@ namespace PangeaSkirmish
                     }
                 }
                 // Interpor (2026-11-30): o protegido fica atrás do protetor — não defende nem esquiva.
+                // Esquiva perfeita: sai antes do golpe; Bloquear só aparece para quem continuou dentro da forma.
                 foreach (var (hitU, _, _) in inShape)
-                    if (hitU != guarded && !hitU.IsDead && hitU.CanReact())
+                    if (hitU != guarded && hitU != guardUnit) PerfectPreDodge(hitU, u, shapeCells);
+                yield return PlayDodgesBeforeImpact(shapeCells);
+                foreach (var (hitU, _, _) in inShape)
+                    if (hitU != guarded && !hitU.IsDead && hitU.CanReact() && !EscapedPerfectly(hitU, shapeCells))
                         yield return React(hitU, DefenseOptions(hitU, u), u, shapeCells);
                 if (guardUnit != null && !guardUnit.IsDead && guardUnit.CanReact())
                     yield return React(guardUnit, DefenseOptions(guardUnit, u), u, shapeCells);
@@ -2394,16 +2521,27 @@ namespace PangeaSkirmish
                 string log = AttackResolver.ResolveAttack(u, atkEff, _units, guardUnit, guarded);
                 AttackResolver.AimLock = null;
                 AttackResolver.GuardedFrom = null;
+                foreach (var o in _units) o.perfectDodged = false;
                 if (AttackResolver.Last.AbsorbedAll && !u.IsDead) u.staggered = true;
 
                 // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
                 // você mira de novo, tile a tile, e o golpe sai com bônus de mira livre e sem errar.
+                // 2026-12-06 (Marcus): o Hit Again só abre depois de todo mundo se mover/desviar.
+                // (só quem errou/esquivou espera; os demais andam no fim do golpe)
                 var missed = AttackResolver.Last.Missed;
-                if (missed != null && missed.Count > 0 && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
+                if (missed != null && missed.Count > 0)
                 {
-                    var miss = missed[0];
+                    var escaped = new HashSet<Unit>(missed);
+                    yield return PlayPendingDodges(escaped);
+                    yield return PlayAutoDodges(escaped);
+                }
+                bool emptyMiss = AttackResolver.Last.EmptyMissAim.HasValue;
+                if (((missed != null && missed.Count > 0) || emptyMiss) && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
+                {
+                    var miss = emptyMiss ? u : missed[0];
+                    _hitAgainEmptyAim = emptyMiss ? AttackResolver.Last.EmptyMissAim : null;
                     if (log != null) { _hud.LogAction(log, u); log = null; }
-                    _reactionAttacker = miss; _hitAgainTarget = miss;
+                    _reactionAttacker = miss; _hitAgainTarget = emptyMiss ? null : miss;
                     yield return React(u, new List<ReactionKind> { ReactionKind.HitAgain }, miss);
                     if (_lastApplied == ReactionKind.HitAgain && !u.IsDead)
                     {
@@ -2419,7 +2557,7 @@ namespace PangeaSkirmish
                         }
                         log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
                     }
-                    _hitAgainTarget = null; _hitAgainAim = null;
+                    _hitAgainTarget = null; _hitAgainAim = null; _hitAgainEmptyAim = null;
                     u.teleguiadoOrigin = null;   // o Teleguiado vale só para o re-tiro deste tiro
                 }
                 if (log != null)
@@ -2481,7 +2619,7 @@ namespace PangeaSkirmish
         private List<ReactionKind> DefenseOptions(Unit u, Unit attacker)
         {
             var list = new List<ReactionKind>();
-            if (u.CanReact(ReactionKind.Dodge)) list.Add(ReactionKind.Dodge);
+            if (!u.perfectDodged && u.CanReact(ReactionKind.Dodge)) list.Add(ReactionKind.Dodge);
             if (u.CanReact(ReactionKind.Block)) list.Add(ReactionKind.Block);
             return list;
         }
@@ -2523,11 +2661,13 @@ namespace PangeaSkirmish
             {
                 // 2026-12-05 (Marcus): o provocador também pode Esquivar do contra-ataque (além de Bloquear). A esquiva
                 // anda o corpo para fora da forma do golpe antes do impacto, como num ataque comum.
+                var oppAim = AttackShape.Center(provoker.anchor, provoker.stats.Footprint);   // guardada antes de esquivar (vale para a Esquiva perfeita)
+                var oppCells0 = AttackResolver.CellsFor(striker, oppAim);
+                PerfectPreDodge(provoker, striker, oppCells0);
+                yield return PlayDodgesBeforeImpact(oppCells0);
                 var defs = DefenseOptions(provoker, striker);
-                List<Vector2Int> oppCells0 = null;
-                if (defs.Count > 0)
+                if (defs.Count > 0 && !EscapedPerfectly(provoker, oppCells0))
                 {
-                    oppCells0 = AttackResolver.CellsFor(striker, AttackShape.Center(provoker.anchor, provoker.stats.Footprint));
                     _reactionAttacker = striker;
                     yield return AskReaction(new List<(Unit, List<ReactionKind>)> { (provoker, defs) }, striker);
                     var appliedDef = _lastApplied; var reactorDef = _lastReactor;
@@ -2535,16 +2675,16 @@ namespace PangeaSkirmish
                 }
                 // 2026-11-30: o golpe tem animação como um ataque normal — a forma acende, o dano sai no impacto.
                 var Ta = Tuning.Get();
-                var oppAim = AttackShape.Center(provoker.anchor, provoker.stats.Footprint);
-                var oppMarks = ActionFx.HoldMarks(_grid, oppCells0 ?? AttackResolver.CellsFor(striker, oppAim), new Color(0.95f, 0.25f, 0.20f, 0.55f));
+                var oppMarks = ActionFx.HoldMarks(_grid, oppCells0, new Color(0.95f, 0.25f, 0.20f, 0.55f));
                 float swingStart = Time.time;
                 bool swinging = true;
                 StartCoroutine(RunThen(striker.PlayAttackAnim(provoker.transform.position), () => swinging = false));
                 float oppImpact = Mathf.Max(0f, Ta.attackAnimDuration * Ta.attackImpactAt);
                 while (Time.time - swingStart < oppImpact) yield return null;
-                if (oppCells0 != null) yield return PlayDodgesBeforeImpact(oppCells0);
+                yield return PlayDodgesBeforeImpact(oppCells0);
                 yield return SlowBeat(Ta.attackImpactSlowMo);
-                string log = AttackResolver.ResolveOpportunityStrike(striker, provoker, _units);
+                string log = AttackResolver.ResolveOpportunityStrike(striker, provoker, _units, provoker.perfectDodged ? oppAim : (Vector2Int?)null);
+                provoker.perfectDodged = false;
                 _lastCounterHit = AttackResolver.Last.AnyHit;
                 if (log != null) { _hud.LogAction(log, striker); _hud.RefreshUnitInfo(); }
                 if (Ta.attackImpactPause > 0f) yield return new WaitForSecondsRealtime(Ta.attackImpactPause);
@@ -2652,6 +2792,49 @@ namespace PangeaSkirmish
             u.anchor = best;
         }
 
+        /// <summary>
+        /// Esquiva perfeita contra arma: gasta uma carga e move o corpo ANTES do golpe, como o Esquivar.
+        /// Anda até AGI+DEX (nunca menos que o Esquivar). O Olho certeiro não deixa; o Teleguiado erra e refaz o tiro (2026-12-07).
+        /// </summary>
+        private void PerfectPreDodge(Unit t, Unit attacker, List<Vector2Int> shape)
+        {
+            if (t == null || t.IsDead || t.perfectDodges <= 0 || !t.IsHostileTo(attacker)) return;
+            if (attacker.trueAimCrit > 0f) return;
+            t.perfectDodges--;
+            t.perfectDodged = true;
+            _hud.LogAction($"<color=#2456a8>↯</color> {t.unitName}: esquiva perfeita", t);
+            BattleFeedback.Status(t, "Esquiva perfeita", ElementInfo.Color(SpellElement.Water));
+            t.PlayReactionAnim(ReactionKind.Dodge);
+            t.autoDodgeExtraTiles = Mathf.Max(0, Mathf.FloorToInt(t.stats.AGI + t.stats.DEX) - DodgeMoveTiles(t));
+            StartDodgeMove(t, shape, attacker);
+        }
+
+        private void StartDodgeMove(Unit u, List<Vector2Int> cells, Unit from)
+        {
+            var move = DodgeMove(u, cells, from);
+            while (move.MoveNext()) { }   // DodgeMove só muda a posição lógica; não espera quadro nenhum
+        }
+
+        private static bool EscapedPerfectly(Unit u, List<Vector2Int> shape) =>
+            u.perfectDodged && AttackShape.TilesOn(shape, u.anchor, u.stats.Footprint) == 0;
+
+        /// <summary>Esquiva perfeita: as esquivas automáticas pendentes andam agora (2026-12-04). Roda antes do Hit Again (2026-12-06).</summary>
+        private IEnumerator PlayAutoDodges(ICollection<Unit> only = null)
+        {
+            for (int i = 0; i < AttackResolver.PendingAutoDodges.Count;)
+            {
+                var (dt, da) = AttackResolver.PendingAutoDodges[i];
+                if (only != null && !only.Contains(dt)) { i++; continue; }
+                AttackResolver.PendingAutoDodges.RemoveAt(i);
+                if (dt == null || dt.IsDead) continue;
+                _hud.LogAction($"<color=#2456a8>↯</color> {dt.unitName}: esquiva perfeita", dt);
+                BattleFeedback.Status(dt, "Esquiva perfeita", ElementInfo.Color(SpellElement.Water));
+                dt.autoDodgeExtraTiles = Mathf.RoundToInt((dt.stats.AGI + dt.stats.DEX) / 4f);   // 1 tile a cada 4 pontos de AGI+DEX
+                yield return DodgeMove(dt, null, da);
+            }
+            yield return PlayPendingDodges(only);
+        }
+
         /// <summary>Esquivas que já valeram no dano e ainda não andaram na tela.</summary>
         private readonly List<(Unit u, Vector2Int from)> _pendingDodges = new List<(Unit, Vector2Int)>();
         public const float DodgeAnimSpeed = 2f;
@@ -2675,15 +2858,23 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Depois do dano: quem esquivou anda até o tile novo, todos juntos, 2× mais rápido.</summary>
-        private IEnumerator PlayPendingDodges()
+        private IEnumerator PlayPendingDodges(ICollection<Unit> only = null)
         {
             if (_pendingDodges.Count == 0) yield break;
-            var list = new List<(Unit u, Vector2Int from)>(_pendingDodges);
-            _pendingDodges.Clear();
+            var list = new List<(Unit u, Vector2Int from)>();
+            for (int i = 0; i < _pendingDodges.Count; i++)
+                if (only == null || only.Contains(_pendingDodges[i].u)) list.Add(_pendingDodges[i]);
+            if (list.Count == 0) yield break;
+            if (only == null) _pendingDodges.Clear();
+            else _pendingDodges.RemoveAll(d => only.Contains(d.u));
+            // 2026-12-07 (Marcus): pequena câmera lenta até a esquiva terminar.
+            float prevScale = Time.timeScale;
+            Time.timeScale = Mathf.Min(prevScale, Mathf.Clamp(Tuning.Get().dodgeSlowMo, 0.01f, 1f));
             var running = new List<Coroutine>();
             foreach (var (u, from) in list)
                 if (u != null && !u.IsDead) running.Add(u.StartCoroutine(u.AnimateMoveFrom(from, DodgeAnimSpeed)));
             foreach (var c in running) yield return c;
+            Time.timeScale = prevScale;
         }
 
         /// <summary>
@@ -2726,7 +2917,7 @@ namespace PangeaSkirmish
                 var t = atk.TargetUnit;
                 if (t == null || t.IsDead) return false;
                 return GridManager.FootprintGap(u.anchor, u.stats.Footprint,
-                                                t.anchor, t.stats.Footprint) <= u.stats.AttackRange;
+                                                t.anchor, t.stats.Footprint) <= u.EffectiveAttackRange;
             }
 
             // Mira livre: no alcance e com algum inimigo dentro da forma.
@@ -2975,6 +3166,7 @@ namespace PangeaSkirmish
         // ── Tela de reação v3 + Hit Again (2026-11-29) ──
         private int _curReactSeq; private bool _curReactLocalChooser;
         private Vector2Int? _hitAgainAim;   // célula escolhida para o Hit Again
+        private Vector2Int? _hitAgainEmptyAim;
         private Unit _hitAgainTarget;       // quem escapou do golpe (mira padrão)
 
         /// <summary>Hover do jogador que escolhe, vindo da rede: destaca a opção para quem só assiste.</summary>
@@ -2984,7 +3176,7 @@ namespace PangeaSkirmish
         }
 
         private Vector2Int HitAgainFallback() =>
-            _hitAgainTarget != null ? AttackShape.Center(_hitAgainTarget.anchor, _hitAgainTarget.stats.Footprint) : Vector2Int.zero;
+            _hitAgainEmptyAim.HasValue ? _hitAgainEmptyAim.Value : _hitAgainTarget != null ? AttackShape.Center(_hitAgainTarget.anchor, _hitAgainTarget.stats.Footprint) : Vector2Int.zero;
 
         // Tipo + célula num int só (PlanWire/RPC já levam int): bits 0-7 tipo, 8-19 x+1, 20-30 y+1.
         public static int PackReaction(ReactionKind k, Vector2Int? aim) =>
@@ -3010,7 +3202,10 @@ namespace PangeaSkirmish
             bool spellAim = _reAimSpell.HasValue;
             bool inRange = spellAim
                 ? GridManager.FootprintGap(_reAimOrigin, 1, cell, 1) <= Mathf.Max(1, Mathf.RoundToInt(u.stats.DEX + u.stats.INT))
-                : GridManager.FootprintGap(u.anchor, u.stats.Footprint, cell, 1) <= u.EffectiveAttackRange;
+                : u.teleguiadoOrigin.HasValue
+                    // Teleguiado: o re-tiro parte do ponto do erro, com alcance DEX+INT (igual a AttackResolver.ResolveHitAgain).
+                    ? GridManager.FootprintGap(u.teleguiadoOrigin.Value, u.stats.Footprint, cell, 1) <= Mathf.Max(1, Mathf.RoundToInt(u.stats.DEX + u.stats.INT))
+                    : GridManager.FootprintGap(u.anchor, u.stats.Footprint, cell, 1) <= u.EffectiveAttackRange;
             if (lastCell != cell)
             {
                 lastCell = cell;
@@ -3218,29 +3413,9 @@ namespace PangeaSkirmish
         /// <summary>Quem seria protegido no pedido de Interpor em andamento (decisão da IA).</summary>
         private Unit _interceptFor;
 
-        private ReactionKind AutoPickReaction(Unit reactor, List<ReactionKind> options)
-        {
-            // AoO sempre prioritário se disponível
-            if (options.Contains(ReactionKind.CounterAttack)) return ReactionKind.CounterAttack;
-            // Interpor (2026-12-01, Marcus: "em TODOS os ataques está demais"): a fera só se põe na frente de
-            // uma aliada já ferida (≤ 50% de HP) e só se ela própria está mais inteira que a protegida.
-            if (options.Contains(ReactionKind.Intercept))
-            {
-                var p = _interceptFor;
-                // Fera grande (2026-12-01) interpõe mais: basta a aliada ter perdido 25% e ela estar inteira o bastante.
-                bool large = reactor.stats.Footprint >= BeastAI.FootprintOf(BeastAI.BeastSize.Large);
-                bool worth = p != null && !p.IsDead && (large
-                    ? p.currentHP * 4 <= p.stats.MaxHP * 3 && reactor.currentHP * 2 > reactor.stats.MaxHP
-                    : p.currentHP * 2 <= p.stats.MaxHP
-                      && reactor.currentHP * p.stats.MaxHP > p.currentHP * reactor.stats.MaxHP);
-                if (worth) return ReactionKind.Intercept;
-                if (options.Count == 1) return ReactionKind.None;
-            }
-            // Esquiva se AGI > VIT, senão Bloqueio
-            if (options.Contains(ReactionKind.Dodge) && options.Contains(ReactionKind.Block))
-                return reactor.stats.AGI >= reactor.stats.VIT ? ReactionKind.Dodge : ReactionKind.Block;
-            return options[0];
-        }
+        /// <summary>2026-12-06: delega à BeastReactionPolicy (determinística, só estado replicado; tier 0 = regra antiga).</summary>
+        private ReactionKind AutoPickReaction(Unit reactor, List<ReactionKind> options) =>
+            BeastReactionPolicy.Pick(reactor, options, _interceptFor);
 
         /// <summary>
         /// Interrupção (2026-11-30): tira só a ação atual. O que faltava dela vira "tempo perdido" (espera marcada),
@@ -3305,8 +3480,8 @@ namespace PangeaSkirmish
                 case ReactionKind.Block:
                     reactor.blockFlat = BlockAmount(reactor);
                     reactor.PlayReactionAnim(ReactionKind.Block);
-                    BattleFeedback.Status(reactor, $"Escudo erguido (−{reactor.blockFlat})", new Color(1f, 0.86f, 0.40f));
-                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {reactor.unitName}: Bloquear! −{reactor.blockFlat} de dano; se absorver tudo, desequilibra o atacante (−{Unit.ReactionCost(kind)} Stamina)", reactor);
+                    BattleFeedback.Status(reactor, $"Escudo erguido ({reactor.blockFlat})", new Color(1f, 0.86f, 0.40f));
+                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {reactor.unitName}: Bloquear! defesa {reactor.blockFlat}; se absorver tudo, desequilibra o atacante (−{Unit.ReactionCost(kind)} Stamina)", reactor);
                     break;
                 case ReactionKind.HitAgain:
                     BattleFeedback.Status(reactor, "Hit Again!", new Color(0.33f, 0.80f, 1f));
@@ -3367,7 +3542,7 @@ namespace PangeaSkirmish
             yield return FocusCamera(u.transform.position, zoomSize, camMoveDuration);
 
             // Destaque dos tiles alcançáveis (mesma cor da seleção de movimento) + cursor losango.
-            _grid.HighlightAnchors(reachable, _grid.highlightColor, true, ((_playerUnit != null ? _playerUnit.stats.Footprint : 3) - 1) / 2);
+            _grid.HighlightAnchors(reachable, _grid.highlightColor, true, ((_playerUnit != null ? _playerUnit.stats.Footprint : AttributeStats.DefaultFootprint) - 1) / 2);
             var ghost = BuildStepGhost(fp);
             _hud.ShowPrompt("Passo extra: clique num tile  •  Esc = pular");
 
@@ -3495,6 +3670,8 @@ namespace PangeaSkirmish
             // Sandbox: sem inimigos, a partida não acaba (sai pelo Esc → Sair da sala).
             if (SandboxLauncher.Active) { Debug.Log("[Sandbox] GameOver suprimido: " + message); return; }
             _phase = RoundPhase.GameOver;
+            LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: para a busca da IA no fim da batalha
+            DraftStream.Reset();
             bool victory = message.StartsWith("Vitória") || message.Contains("venceu");
             AudioManager.I?.Play(victory ? AudioManager.I.sfxVictory : AudioManager.I.sfxDefeat);
             _hud.SetPhase("Fim de jogo");
@@ -3580,6 +3757,12 @@ namespace PangeaSkirmish
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
             _waitingLockstep = false;
             _planner?.End();   // se o jogador desfez a confirmação tarde demais, não planeja durante a ação
+            _hud.SetAiThinking(false);
+            // 2026-12-06: SetAiThinking pode ter reescrito "Faltam confirmar: …" (ainda em Planning, _submittedOnClient
+            // já zerado) no cabeçalho da barra — durante a ação não falta ninguém.
+            _hud.SetPlanProgress("");
+            _closedBeforeConfirm = false;
+            _hud.SetUndoConfirmVisible(false);
             _hud.HideWaitingForPlacement();
             BattleRng.Seed(seed);
             StartCoroutine(ActionRoutineMp());

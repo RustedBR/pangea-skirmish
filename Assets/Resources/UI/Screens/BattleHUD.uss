@@ -365,7 +365,7 @@
 .bh-act-confirm { flex-basis: 100%; height: 50px; font-size: 18px; margin-bottom: 5px; }
 
 /* CELULAR: classe .bh-mobile no root quando MobileHUD está ativo. Tudo maior, sem a faixa de dica. */
-.bh-mobile .bh-abar { width: 20%; }
+.bh-mobile .bh-abar { width: 24%; }
 .bh-mobile .bh-abtn-cap { font-size: 12px; }
 .bh-mobile .bh-abar-tip { width: 20%; font-size: 14px; }
 .bh-mobile .bh-intents { width: 20%; gap: 8px; }
@@ -373,7 +373,7 @@
 .bh-mobile .bh-actbtn { height: 48px; font-size: 16px; }
 .bh-mobile .bh-act-confirm { height: 64px; font-size: 22px; }
 .bh-mobile .bh-ticks { width: 40%; }
-.bh-mobile .bh-reaction { bottom: 25%; width: 30%; }
+.bh-mobile .bh-reaction { bottom: 4%; width: 30%; max-height: 92%; padding: 1.5%; gap: 1%; overflow: hidden; }
 .bh-mobile .bh-minilog-content .bh-log-line-text { font-size: 14px; }
 .bh-mobile .bh-mp-waiting-text { font-size: 24px; }
 
@@ -529,8 +529,33 @@
 .bh-sr-lv:hover { background-color: rgb(242, 181, 68); color: rgb(22, 24, 28); }
 .bh-mobile .bh-sr-lv { width: 36px; height: 36px; font-size: 18px; }
 .bh-mobile .bh-sr-boost { min-height: 44px; }
-.bh-sr-res { margin-top: auto; font-size: 14px; -unity-font-style: bold; -unity-text-align: middle-right; padding: 6px 10px; background-color: rgb(31, 34, 39); border-radius: 8px; }
+.bh-sr-res { margin-top: auto; font-size: 14px; color: rgb(237, 230, 214); -unity-font-style: bold; -unity-text-align: middle-right; padding: 6px 10px; background-color: rgb(31, 34, 39); border-radius: 8px; }
 .bh-mobile .bh-sr { left: 2%; width: 96%; height: 80%; bottom: 6%; }
+/* Celular (2026-12-06): fonte maior no menu de magias e na descrição */
+.pg-mobile .bh-spellmenu-res { font-size: 16px; }
+.pg-mobile .bh-spellmenu-search .unity-base-text-field__input { font-size: 16px; }
+.pg-mobile .bh-spellgroup-name { font-size: 16px; }
+.pg-mobile .bh-spellgroup-count { font-size: 14px; }
+.pg-mobile .bh-spellblock-name { font-size: 16px; }
+.pg-mobile .bh-spellblock-meta { font-size: 14px; }
+.pg-mobile .bh-spellmenu-desc { font-size: 16px; height: 20%; }
+.pg-mobile .bh-sr-head { font-size: 15px; }
+.pg-mobile .bh-sr-sub { font-size: 14px; }
+.pg-mobile .bh-sr-key, .pg-mobile .bh-sr-val { font-size: 15px; }
+.pg-mobile .bh-sr-row { min-height: 30px; }
+.pg-mobile .bh-sr-effect-text { font-size: 16px; }
+.pg-mobile .bh-sr-title { font-size: 24px; }
+.pg-mobile .bh-sr-el-name { font-size: 14px; }
+.pg-mobile .bh-sr-disk-text { font-size: 15px; }
+.pg-mobile .bh-sr-physbtn { font-size: 14px; }
+.pg-mobile .bh-sr-hint { font-size: 15px; }
+.pg-mobile .bh-sr-act { font-size: 16px; height: 40px; }
+.pg-mobile .bh-sr-boost-name { font-size: 15px; }
+.pg-mobile .bh-sr-boost-desc { font-size: 13px; }
+.pg-mobile .bh-sr-boost-empty { font-size: 15px; }
+.pg-mobile .bh-sr-boost-cost { font-size: 14px; width: 48px; }
+.pg-mobile .bh-sr-lv { font-size: 18px; }
+.pg-mobile .bh-sr-res { font-size: 16px; }
 
 /* Atacar (2026-11-30): a etiqueta do giro (Horizontal/Vertical) fica centralizada no topo e o ícone
    desce para o meio, entre ela e o nome. */
@@ -590,3 +615,83 @@
 .bh-inv-btn--descent { flex-grow: 0; flex-basis: auto; min-height: 44px; padding: 0 2.2%; margin-left: 1%; font-size: 14px; }
 .bh-mobile .bh-loot-card { width: 47%; }
 .bh-mobile .bh-inv-cell { width: 31%; }
+
+/* FILEIRAS DE RASCUNHO — Visão arcana ao vivo (2026-12-06). Coluna de nome: largura em % definida num lugar só
+   (BattleHUD.NameColPct, régua e todas as fileiras). Pulso "pensando" = troca da classe .bh-draft-pulse a cada 120 ms. */
+.bh-tick-name { min-width: 0; flex-shrink: 0; }
+.bh-draft-row > .bh-tick-track { border-radius: 4px; transition-property: opacity, background-color; transition-duration: 0.45s, 0.12s; }
+.bh-draft-thinking > .bh-tick-track { opacity: 0.7; }
+.bh-draft-thinking.bh-draft-pulse > .bh-tick-track { opacity: 0.45; }
+.bh-draft-waiting > .bh-tick-track { opacity: 0.6; }
+.bh-draft-human > .bh-tick-track { opacity: 0.85; }
+.bh-draft-locked > .bh-tick-track { opacity: 1; }
+.bh-draft-flash > .bh-tick-track { background-color: rgba(255, 230, 128, 0.35); }
+/* 2026-12-06: o brilho fica numa camada por cima dos blocos (o fundo da faixa é todo coberto por segmentos opacos). */
+.bh-draft-flash-overlay { background-color: rgba(255, 230, 128, 0); border-radius: 4px; transition-property: background-color; transition-duration: 0.12s; }
+.bh-draft-flash .bh-draft-flash-overlay { background-color: rgba(255, 230, 128, 0.45); }
+.bh-draft-ghost { border-radius: 4px; }
+.bh-draft-posture { font-size: 11px; -unity-font-style: bold; -unity-text-align: middle-center; }
+.bh-draft-badge { font-size: 9px; -unity-text-align: middle-center; padding: 0; margin: 0; }
+.bh-draft-summary { opacity: 0.9; }
+.bh-mobile .bh-draft-posture { font-size: 12px; }
+.bh-mobile .bh-draft-badge { font-size: 10px; }
+
+/* ---- CELULAR: status / inspeção / placas de unidade (fontes legíveis; classe pg-mobile) ---- */
+.pg-mobile .bh-unit-name { font-size: 15px; }
+.pg-mobile .bh-hp-text { font-size: 13px; }
+.pg-mobile .bh-ap-text { font-size: 13px; }
+.pg-mobile .bh-stats-text { font-size: 13px; }
+.pg-mobile .bh-ibar { margin-top: 3px; }
+.pg-mobile .bh-ibar-text { font-size: 13px; min-width: 40px; }
+.pg-mobile .bh-ichip-text { font-size: 13px; }
+.pg-mobile .bh-ichip-icon { width: 16px; height: 16px; }
+.pg-mobile .bh-ihint { font-size: 13px; }
+.pg-mobile .bh-itoggle { font-size: 13px; height: 24px; }
+.pg-mobile .bh-inspect { width: 24%; }
+.pg-mobile .up-plate { min-width: 230px; padding: 5px 6px 6px 6px; }
+.pg-mobile .up-plate--open { min-width: 340px; padding: 8px 9px 9px 9px; }
+.pg-mobile .up-name { font-size: 15px; }
+.pg-mobile .up-plate--open .up-name { font-size: 18px; }
+.pg-mobile .up-act { height: 22px; }
+.pg-mobile .up-plate--open .up-act { height: 26px; }
+.pg-mobile .up-acttext { font-size: 13px; }
+.pg-mobile .up-plate--open .up-acttext { font-size: 15px; }
+.pg-mobile .up-hpbg { height: 15px; }
+.pg-mobile .up-plate--open .up-hpbg { height: 26px; }
+.pg-mobile .up-hpnum { font-size: 16px; }
+.pg-mobile .up-rowname { font-size: 13px; width: 68px; }
+.pg-mobile .up-small { font-size: 13px; min-width: 38px; }
+.pg-mobile .up-chip { height: 20px; }
+.pg-mobile .up-plate--open .up-chip { height: 24px; }
+.pg-mobile .up-chipname { font-size: 14px; }
+.pg-mobile .up-chipval { font-size: 13px; }
+.pg-mobile .up-plate--open .up-chipval { font-size: 14px; }
+
+/* CELULAR (pg-mobile) — barra de ações, ticks, painel de intenções e rascunhos: fonte de piso legível (14px+).
+   Último bloco do arquivo: mesma especificidade de .bh-mobile, então vence por ordem. */
+.pg-mobile .bh-ticks-label, .pg-mobile .bh-tick, .pg-mobile .bh-qact { font-size: 14px; }
+.pg-mobile .bh-qact-n, .pg-mobile .bh-qact-cost { font-size: 13px; }
+.pg-mobile .bh-qact-n { width: 20px; height: 20px; }
+.pg-mobile .bh-ticks { width: 46%; }
+.pg-mobile .bh-ticks-track { height: 40px; }
+.pg-mobile .bh-tooltip-txt, .pg-mobile .bh-abar-tip { font-size: 14px; }
+.pg-mobile .bh-abtn-cap { font-size: 13px; }
+.pg-mobile .bh-abtn-badge, .pg-mobile .bh-abtn-key { font-size: 12px; }
+.pg-mobile .bh-abtn--stance .bh-abtn-badge { font-size: 13px; }
+.pg-mobile .bh-abtn-glyph { font-size: 22px; }
+.pg-mobile .bh-intents { max-height: 97%; gap: 4px; }
+.pg-mobile .bh-intent-btn { height: 38px; font-size: 16px; padding: 0 4px; }
+.pg-mobile .bh-actbtn { height: 38px; font-size: 16px; }
+.pg-mobile .bh-act-confirm { height: 46px; font-size: 20px; margin-bottom: 2px; }
+.pg-mobile .bh-intents-actions { margin-top: 0; }
+.pg-mobile .bh-draft-posture, .pg-mobile .bh-draft-badge { font-size: 13px; }
+.pg-mobile .bh-reaction .pg-button, .pg-mobile .bh-reaction-btn { font-size: 16px; }
+.pg-mobile .bh-prompt-text { font-size: 16px; }
+.pg-mobile .bh-bonus-timer { font-size: 18px; }
+.pg-mobile .bh-undo-confirm { font-size: 15px; }
+
+/* CELULAR (pg-mobile): barra de ações mais larga (rótulos "Horizontal"/"Concentrar" cabem sem reduzir a fonte) e menu de escolha dentro da tela, em %. */
+.pg-mobile .bh-abar { width: 24%; }
+.pg-mobile .bh-reaction { bottom: 4%; width: 30%; max-height: 92%; padding: 1.5%; gap: 1%; overflow: hidden; }
+.pg-mobile .bh-reaction-buttons { gap: 1%; }
+.pg-mobile .bh-reaction .pg-button { min-height: 0; }

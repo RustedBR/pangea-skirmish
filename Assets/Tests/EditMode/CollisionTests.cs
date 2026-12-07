@@ -201,21 +201,22 @@ public class CollisionTests
     public void UnitSize_NormalUnitIsMedium()
     {
         Assert.AreEqual(SizeCategory.Medium, UnitSize.Category(AttributeStats.DefaultFootprint));
-        Assert.AreEqual(SizeCategory.Tiny, UnitSize.Category(3));
-        Assert.AreEqual(SizeCategory.Small, UnitSize.Category(6));
-        Assert.AreEqual(SizeCategory.Large, UnitSize.Category(12));
-        Assert.AreEqual(SizeCategory.Gargantuan, UnitSize.Category(18));
+        // 2026-12-05: escala 2,3,4,5,6,7 (Tiny..Gargantuan)
+        Assert.AreEqual(SizeCategory.Tiny, UnitSize.Category(2));
+        Assert.AreEqual(SizeCategory.Small, UnitSize.Category(3));
+        Assert.AreEqual(SizeCategory.Large, UnitSize.Category(5));
+        Assert.AreEqual(SizeCategory.Gargantuan, UnitSize.Category(7));
         Assert.AreEqual(3, UnitSize.Of(AttributeStats.DefaultFootprint).reach);
     }
 
-    // ── Formas das armas na escala 9×9 (decididas em 2026-11-29) ──
+    // ── Formas das armas num alvo padrão 4×4 (recortadas pelo corpo; escala de 2026-12-05) ──
 
-    [TestCase("Hatchet", 21)]
-    [TestCase("IronAxe", 39)]
-    [TestCase("WoodenSword", 9)]
-    [TestCase("IronSword", 18)]
-    [TestCase("WoodenStaff", 25)]
-    [TestCase("ArcaneStaff", 25)]
+    [TestCase("Hatchet", 12)]
+    [TestCase("IronAxe", 16)]
+    [TestCase("WoodenSword", 4)]
+    [TestCase("IronSword", 8)]
+    [TestCase("WoodenStaff", 15)]
+    [TestCase("ArcaneStaff", 15)]
     [TestCase("Scepter", 9)]
     [TestCase("ApprenticeWand", 9)]
     [TestCase("ShortBow", 9)]
@@ -244,7 +245,7 @@ public class CollisionTests
     {
         var st = new AttributeStats { STR = 5 };
         WeaponDef.ApplyTo(st, WeaponCatalog.Get(id), Tuning.Get());
-        Assert.AreEqual(9, st.PhysicalDamage, id);   // dano 4 da arma + STR 5, forma inteira no alvo 9×9
+        Assert.AreEqual(9f, st.DamagePerTile * st.ShapeCells, 0.6f, id);   // golpe CHEIO = dano 4 da arma + STR 5 (a forma inteira)
     }
 
     /// <summary>2026-12-02 (feedback #77): arma rara/épica de corpo a corpo continua escalando com STR e contra-atacando.</summary>
@@ -257,7 +258,7 @@ public class CollisionTests
         var st = new AttributeStats { STR = 20, DEX = 1 };
         WeaponDef.ApplyTo(st, w, Tuning.Get());
         Assert.IsTrue(st.strScalesDamage, id + ": a raridade tirou a arma do corpo a corpo");
-        Assert.AreEqual(w.damage + 20, st.PhysicalDamage, id);
+        Assert.AreEqual(w.damage + 20f, st.DamagePerTile * st.ShapeCells, 0.6f, id);
         Assert.LessOrEqual(w.KindRange, 1, id + ": golpe de oportunidade precisa de arma corpo a corpo");
         Assert.Greater(w.range, WeaponCatalog.Get(WeaponCatalog.BaseId(id)).range, id + ": a raridade ainda dá alcance");
     }

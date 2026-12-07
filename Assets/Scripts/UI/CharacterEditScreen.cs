@@ -414,8 +414,8 @@ namespace PangeaSkirmish.UI
             D("dmg", "Golpe", st.PhysicalDamage.ToString());
             D("range", "Alcance", st.AttackRange.ToString());
             D("move", "Andada", st.MoveStep.ToString(), over ? Bad : (Color?)null);
-            D("def", "Defesa", "−" + st.PhysicalDefense);
-            D("mdef", "Def. mágica", "−" + st.MagicDefense);
+            D("def", "Defesa", st.PhysicalDefense.ToString());
+            D("mdef", "Def. mágica", st.MagicDefense.ToString());
             D("dodge", "Esquiva", $"{st.DodgeChance * 100:0}%");
         }
 
@@ -496,9 +496,12 @@ namespace PangeaSkirmish.UI
         private static VisualElement Row() { var e = new VisualElement(); e.style.flexDirection = FlexDirection.Row; e.style.alignItems = Align.Center; return e; }
         private static VisualElement Col() { var e = new VisualElement(); e.style.flexDirection = FlexDirection.Column; return e; }
 
+        // Celular: fontes pequenas ganham +4px, as demais +2px (legibilidade na mão; piso 14px).
+        private static int Mob(int size) => !MobileHUD.Active ? size : (size < 14 ? Mathf.Max(14, size + 4) : size + 2);
+
         private static Label L(string t, int size, Color c)
         {
-            var l = new Label(t); l.style.fontSize = size; l.style.color = c;
+            var l = new Label(t); l.style.fontSize = Mob(size); l.style.color = c;
             l.style.marginLeft = 0; l.style.marginRight = 0; l.style.marginTop = 0; l.style.marginBottom = 0;
             l.style.paddingLeft = 0; l.style.paddingRight = 0; l.style.paddingTop = 0; l.style.paddingBottom = 0;
             l.style.whiteSpace = WhiteSpace.NoWrap; l.style.textOverflow = TextOverflow.Ellipsis;
@@ -547,14 +550,14 @@ namespace PangeaSkirmish.UI
         private static Button SmallButton(string t, Action onClick)
         {
             var b = new Button(onClick) { text = t }; Strip(b);
-            b.style.height = 34; b.style.fontSize = 14; b.style.backgroundColor = Btn; b.style.color = Text; Border(b, Line2, 2);
+            b.style.height = MobileHUD.Active ? 40 : 34; b.style.fontSize = Mob(14); b.style.backgroundColor = Btn; b.style.color = Text; Border(b, Line2, 2);
             return b;
         }
 
         private static Button BigButton(string t, bool primary, Action onClick)
         {
             var b = new Button(onClick) { text = t }; Strip(b);
-            b.style.height = 50; b.style.fontSize = primary ? 20 : 18;
+            b.style.height = 50; b.style.fontSize = Mob(primary ? 20 : 18);
             b.style.backgroundColor = primary ? Gold : new Color(0, 0, 0, 0);
             b.style.color = primary ? Bg : Text;
             if (primary) b.style.unityFontStyleAndWeight = FontStyle.Bold;
@@ -565,7 +568,7 @@ namespace PangeaSkirmish.UI
         private static Button ParchButton(string t, bool primary, Action onClick)
         {
             var b = new Button(onClick) { text = t }; Strip(b);
-            b.style.height = 30; b.style.fontSize = 15;
+            b.style.height = MobileHUD.Active ? 38 : 30; b.style.fontSize = Mob(15);
             b.style.backgroundColor = primary ? Brown : new Color(0, 0, 0, 0);
             b.style.color = primary ? (Color)new Color32(246, 236, 210, 255) : Ink;
             Border(b, primary ? Ink : Brown, 2);

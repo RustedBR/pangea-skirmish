@@ -85,6 +85,13 @@ namespace PangeaSkirmish
         /// <summary>Mochila do personagem salvo (2026-12-01): ids de itens, armas e poções. Volta da descida e
         /// troca com o equipamento na tela de edição. Até Unit.BackpackSize.</summary>
         public List<string> backpack = new List<string>();
+        // IA nova das feras (2026-12-06): replicado no JSON do preset (lockstep e reconexão). Jogadores: vazio/0.
+        /// <summary>Magias que a IA conhece (vazio = todas). Copiado para Unit.grimoire no spawn.</summary>
+        public List<string> grimoire = new List<string>();
+        /// <summary>Dificuldade da IA: 0 = legado (tutorial); 1..5 = clamp(camada,1,5).</summary>
+        public int aiTier = 0;
+        /// <summary>Papel (BeastRole como int): 0 nenhum, 1 Bruto, 2 Conjurador, 3 Suporte, 4 Escaramuçador.</summary>
+        public int aiRole = 0;
     }
 
     // Personagem selecionado no menu principal para usar na batalha default.
