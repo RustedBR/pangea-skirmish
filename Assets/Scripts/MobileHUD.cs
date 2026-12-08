@@ -127,7 +127,7 @@ namespace PangeaSkirmish
             _portrait = new VisualElement { name = "mobile-portrait" };
             _portrait.style.position = Position.Absolute;
             _portrait.style.left = 0; _portrait.style.right = 0; _portrait.style.top = 0; _portrait.style.bottom = 0;
-            _portrait.style.backgroundColor = new Color(0.04f, 0.06f, 0.14f, 0.97f);
+            _portrait.style.backgroundColor = new Color(0.071f, 0.051f, 0.035f, 0.97f);
             _portrait.style.alignItems = Align.Center; _portrait.style.justifyContent = Justify.Center;
             var msg = new Label("Gire o celular para jogar\n(modo paisagem)");
             msg.AddToClassList("pg-title"); msg.style.whiteSpace = WhiteSpace.Normal; msg.style.fontSize = 28;

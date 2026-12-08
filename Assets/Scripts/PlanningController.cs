@@ -2058,7 +2058,7 @@ namespace PangeaSkirmish
             if (_controlled == null || _controlled.actionSequence.Count == 0 || _cam == null) return;
             var s = _controlled.stats;
             string txt = $"fim do plano · Mana {_controlled.ProjectedManaEnd}/{_controlled.PlanMaxMana} · Stamina {_controlled.ProjectedStaminaEnd}/{_controlled.PlanMaxStamina}";
-            _planResourceLabel = BattleLabel.CreateTag(_cam, world, txt, new Color(0.93f, 0.90f, 0.84f), new Color32(0xF2, 0xB5, 0x44, 255));
+            _planResourceLabel = BattleLabel.CreateTag(_cam, world, txt, new Color(0.965f, 0.906f, 0.761f), new Color32(0xF2, 0xB5, 0x44, 255));
         }
 
         private void RefreshModelGhosts()

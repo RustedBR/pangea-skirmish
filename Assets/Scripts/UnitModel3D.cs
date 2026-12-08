@@ -125,6 +125,15 @@ namespace PangeaSkirmish
                 _legBL = MakePivot("LegBL", 0f, 1f, 0f);
                 _legBR = MakePivot("LegBR", 0f, 1f, 0f);
             }
+            else if (SetupBoneRig(go))
+            {
+                EquipWeaponModel(weapon);
+                // O ajuste salvo inclina o cajado para a mão do boneco low-poly; no esqueleto ele fica em pé.
+                if (_weaponT != null && Style == AttackStyle.Thrust) _weaponT.parent.localRotation = Quaternion.identity;
+                // Arco: compensa o braço erguido a 90° no tiro, para ficar em pé na hora de soltar a flecha.
+                if (_weaponT != null && Style == AttackStyle.Shoot) _weaponT.parent.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                PutInHand(_weaponT, _handR);
+            }
             else
             {
                 _head = MakePivot("Head", 0f, -1f, 0f);
@@ -289,6 +298,7 @@ namespace PangeaSkirmish
             go.transform.localPosition = new Vector3(0f, -0.29f, 0.07f);
             go.transform.localRotation = Quaternion.Euler(18f, 0f, 0f);
             WrapRig(go.transform, "Offhand", model, DefaultBodyFor(model));
+            PutInHand(go.transform, _handL);
         }
 
         private void EquipShield()
@@ -430,6 +440,98 @@ namespace PangeaSkirmish
         /// <summary>Cabeça em mundo: onde mora a alma.</summary>
         public Vector3 HeadWorld3D => _head != null ? _head.position + Vector3.up * 0.15f * _scale : transform.position + Vector3.up * 0.8f * _scale;
 
+        // ---------------- esqueleto Humanoid (FBX do Tripo) com a animação por código ----------------
+        // Os pivôs de sempre (ArmR, LegL, Head...) são criados vazios nas articulações; depois de animados,
+        // a rotação deles é copiada para os ossos. Cotovelos e joelhos ficam na pose original.
+        private readonly List<(Transform pivot, Transform bone, Quaternion bind)> _bones = new List<(Transform, Transform, Quaternion)>();
+        private Vector3? _handR, _handL;   // mão em relação ao ombro, no espaço do modelo
+
+        private bool SetupBoneRig(GameObject go)
+        {
+            _bones.Clear(); _handR = _handL = null;
+            var anim = go.GetComponentInChildren<Animator>();
+            if (anim == null || anim.avatar == null || !anim.avatar.isHuman) return false;
+            StandUpright(anim);
+            Transform Pivot(HumanBodyBones id)
+            {
+                var bone = anim.GetBoneTransform(id);
+                if (bone == null) return null;
+                var p = new GameObject(id + "Pivot").transform;
+                p.SetParent(_model, false);
+                p.position = bone.position;
+                _bones.Add((p, bone, Quaternion.Inverse(_model.rotation) * bone.rotation));
+                return p;
+            }
+            Vector3? Hand(Transform arm, HumanBodyBones id)
+            {
+                var hand = anim.GetBoneTransform(id);
+                return arm == null || hand == null ? (Vector3?)null : _model.InverseTransformPoint(hand.position) - arm.localPosition;
+            }
+            _head = Pivot(HumanBodyBones.Head);
+            _armR = Pivot(HumanBodyBones.RightUpperArm);
+            _armL = Pivot(HumanBodyBones.LeftUpperArm);
+            _legL = Pivot(HumanBodyBones.LeftUpperLeg);
+            _legR = Pivot(HumanBodyBones.RightUpperLeg);
+            _handR = Hand(_armR, HumanBodyBones.RightHand);
+            _handL = Hand(_armL, HumanBodyBones.LeftHand);
+            anim.enabled = false;
+            return _armR != null && _legL != null;
+        }
+
+        /// <summary>
+        /// Põe o esqueleto na pose do boneco low-poly (tronco ereto, braços e pernas para baixo): a animação
+        /// antiga soma ângulos a partir dela, e a pose original de alguns FBX vem agachada.
+        /// </summary>
+        private void StandUpright(Animator anim)
+        {
+            Transform B(HumanBodyBones id) => anim.GetBoneTransform(id);
+            void Aim(Transform bone, Transform child, Vector3 dir)
+            {
+                if (bone != null && child != null)
+                    bone.rotation = Quaternion.FromToRotation(child.position - bone.position, _model.TransformDirection(dir)) * bone.rotation;
+            }
+            Transform footL = B(HumanBodyBones.LeftFoot), footR = B(HumanBodyBones.RightFoot), head = B(HumanBodyBones.Head);
+            if (footL == null || footR == null || head == null) return;
+            // Alturas no eixo do modelo (o pai é billboard, "para cima" do mundo não serve).
+            float Y(Transform t) => _model.InverseTransformPoint(t.position).y;
+            // Altura do tornozelo: a original, mas nunca abaixo do chão.
+            float ground = Mathf.Min(Y(footL), Y(footR));
+            ground = Mathf.Max(ground, 0.07f * (Y(head) - ground));
+            Quaternion rotL = footL.rotation, rotR = footR.rotation, rotHead = head.rotation;
+            Aim(B(HumanBodyBones.Spine), B(HumanBodyBones.Neck), Vector3.up);
+            head.rotation = rotHead;
+            foreach (float side in new[] { -1f, 1f })
+            {
+                bool left = side < 0f;
+                var arm = B(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+                var fore = B(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                var leg = B(left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg);
+                var shin = B(left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
+                Aim(arm, fore, new Vector3(side * 0.22f, -1f, 0f));
+                Aim(fore, B(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand), new Vector3(side * 0.10f, -1f, 0.12f));
+                Aim(leg, shin, new Vector3(side * 0.05f, -1f, 0f));
+                Aim(shin, left ? footL : footR, Vector3.down);
+            }
+            footL.rotation = rotL; footR.rotation = rotR;
+            // Pernas esticadas ficam mais compridas: sobe o corpo para os pés voltarem ao chão.
+            var hips = B(HumanBodyBones.Hips);   // o osso, não o objeto: no FBX direto o objeto é o próprio _model
+            hips.position += _model.TransformVector(Vector3.up * (ground - Mathf.Min(Y(footL), Y(footR))));
+        }
+
+        /// <summary>Leva a arma/escudo do braço low-poly para onde a mão deste esqueleto está.</summary>
+        private static void PutInHand(Transform item, Vector3? hand)
+        {
+            // item → nó de ajuste → pivô do ombro; o ajuste de posição salvo é do boneco low-poly, não vale aqui.
+            if (item == null || !hand.HasValue) return;
+            item.parent.localPosition = Vector3.zero;
+            item.position = item.parent.parent.TransformPoint(hand.Value);
+        }
+
+        private void ApplyBones()
+        {
+            foreach (var b in _bones) b.bone.rotation = _model.rotation * b.pivot.localRotation * b.bind;
+        }
+
         private static float Ease(float t) => t * t * (3f - 2f * t);
         private static float Tick(ref float t, float dt, float dur)
         {
@@ -552,7 +654,6 @@ namespace PangeaSkirmish
             _root.position = transform.position + leapOffset;
             _model.localPosition = new Vector3(side, lift, lunge);
             _model.localRotation = Quaternion.Euler(pitch, twist, roll);
-
             // ---------------- membros ----------------
             if (_monster)
             {
@@ -613,6 +714,7 @@ namespace PangeaSkirmish
                 if (_armR != null) _armR.localRotation = Quaternion.Euler(armR, armRy, armRz);
                 if (_weaponT != null) _weaponT.localRotation = weaponRot;
                 Rot(_head, idle * 2f + strike * 8f - hit * 18f + cast * -12f + block * 10f + death * -15f);
+                ApplyBones();
             }
 
             // A alma deixa a cabeça quando o corpo termina de cair.

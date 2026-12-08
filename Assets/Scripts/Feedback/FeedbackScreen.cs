@@ -58,10 +58,8 @@ namespace PangeaSkirmish
             if (cb != null && gameObject.scene.isLoaded) cb();   // cena descarregando: quem fechou foi a troca de cena
         }
 
-        private static readonly Color Bg = new Color32(16, 18, 30, 235), Panel = new Color32(28, 31, 51, 255),
-                                      Line = new Color32(61, 67, 112, 255), Gold = new Color32(242, 181, 68, 255),
-                                      Text = new Color32(238, 242, 255, 255), Muted = new Color32(169, 176, 207, 255),
-                                      Btn = new Color32(42, 47, 77, 255);
+        private static readonly Color Bg = new Color32(8, 7, 5, 215), Gold = new Color32(240, 217, 168, 255),
+                                      Text = new Color32(246, 231, 194, 255), Muted = new Color32(185, 169, 138, 255);
 
         private static Length Pct(float v) => new Length(v, LengthUnit.Percent);
 
@@ -72,20 +70,18 @@ namespace PangeaSkirmish
             shade.style.left = 0; shade.style.right = 0; shade.style.top = 0; shade.style.bottom = 0;
             shade.style.backgroundColor = Bg;
             shade.style.alignItems = Align.Center; shade.style.justifyContent = Justify.Center;
+            UI.PangeaKit.Popup(shade);
             root.Add(shade);
 
             var box = new VisualElement();
             box.style.width = Pct(68); box.style.maxHeight = Pct(92);
-            box.style.backgroundColor = Panel;
-            Border(box, Line, 3);
-            box.style.paddingLeft = Pct(2.5f); box.style.paddingRight = Pct(2.5f);
-            box.style.paddingTop = Pct(2f); box.style.paddingBottom = Pct(2f);
+            box.AddToClassList("kit-box");
             shade.Add(box);
 
-            var title = L("✎ Como foi a batalha?", 30, Gold); title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            var title = L("COMO FOI A BATALHA?", 24, Gold); title.AddToClassList("kit-title2");
             box.Add(title);
             var sub = L("Suas notas e o registro da partida vão direto para o desenvolvimento. Não precisa de conta.", 14, Muted);
-            sub.style.marginBottom = 12; sub.style.whiteSpace = WhiteSpace.Normal;
+            sub.AddToClassList("kit-text"); sub.style.unityTextAlign = TextAnchor.MiddleCenter; sub.style.marginBottom = 12; sub.style.whiteSpace = WhiteSpace.Normal;
             box.Add(sub);
 
             box.Add(RateRow("⚠ Dificuldade", "fácil", "difícil", () => _ratings.difficulty, v => _ratings.difficulty = v));
@@ -110,7 +106,7 @@ namespace PangeaSkirmish
             row.style.marginTop = 10;
             var skip = Button("Fechar", false, () => Destroy(gameObject));
             skip.style.width = Pct(22);
-            _send = Button("✓ Enviar feedback", true, OnSend);
+            _send = Button("Enviar feedback", true, OnSend);
             _send.style.width = Pct(32); _send.style.marginLeft = 10;
             row.Add(skip); row.Add(_send);
             box.Add(row);
@@ -127,6 +123,7 @@ namespace PangeaSkirmish
             {
                 int n = i + 1;
                 var b = new Button { text = n.ToString() };
+                b.AddToClassList("kit-rate");
                 b.style.width = Pct(7); b.style.height = 40; b.style.fontSize = 18;
                 b.clicked += () => { set(n); Paint(btns, get()); AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); };
                 btns[i] = b; row.Add(b);
@@ -138,13 +135,7 @@ namespace PangeaSkirmish
 
         private static void Paint(Button[] btns, int sel)
         {
-            for (int i = 0; i < btns.Length; i++)
-            {
-                bool on = i + 1 == sel;
-                btns[i].style.backgroundColor = on ? Gold : Btn;
-                btns[i].style.color = on ? (Color)new Color32(16, 18, 30, 255) : Text;
-                Border(btns[i], Line, 2);
-            }
+            for (int i = 0; i < btns.Length; i++) btns[i].EnableInClassList("kit-rate--on", i + 1 == sel);
         }
 
         private void OnSend()
@@ -184,17 +175,9 @@ namespace PangeaSkirmish
         private static Button Button(string t, bool primary, System.Action onClick)
         {
             var b = new Button(onClick) { text = TextIcons.Apply(t), enableRichText = true };
-            b.style.height = 48; b.style.fontSize = primary ? 20 : 18;
-            b.style.backgroundColor = primary ? Gold : new Color(0, 0, 0, 0);
-            b.style.color = primary ? (Color)new Color32(16, 18, 30, 255) : Text;
-            Border(b, primary ? (Color)new Color32(255, 210, 122, 255) : Line, 2);
+            b.AddToClassList("kit-btn2"); if (primary) b.AddToClassList("kit-btn2--primary");
+            b.style.height = 48; b.style.fontSize = primary ? 18 : 16;
             return b;
-        }
-
-        private static void Border(VisualElement e, Color c, float w)
-        {
-            e.style.borderLeftColor = c; e.style.borderRightColor = c; e.style.borderTopColor = c; e.style.borderBottomColor = c;
-            e.style.borderLeftWidth = w; e.style.borderRightWidth = w; e.style.borderTopWidth = w; e.style.borderBottomWidth = w;
         }
     }
 }

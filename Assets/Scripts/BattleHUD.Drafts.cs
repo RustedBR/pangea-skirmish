@@ -279,7 +279,7 @@ namespace PangeaSkirmish
             var txt = new Label(string.Join(", ", names)) { pickingMode = PickingMode.Ignore };
             txt.style.flexGrow = 1; txt.style.flexBasis = 0; txt.style.fontSize = Fs(10); txt.style.overflow = Overflow.Hidden;
             txt.style.whiteSpace = WhiteSpace.NoWrap; txt.style.textOverflow = TextOverflow.Ellipsis;
-            txt.style.color = new Color(0.73f, 0.69f, 0.61f);
+            txt.style.color = new Color(0.725f, 0.663f, 0.541f);
             row.Add(txt);
             MakeDraftPickable(row, $"Mais {names.Count} com Visão arcana: " + string.Join(", ", names));
             return row;

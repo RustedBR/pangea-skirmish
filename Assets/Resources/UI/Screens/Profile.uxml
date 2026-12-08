@@ -1,39 +1,61 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <Style src="../Theme/PangeaTheme.uss" />
+    <Style src="../Theme/PangeaKit.uss" />
     <Style src="Profile.uss" />
-    <ui:VisualElement name="root" class="pg-theme pf-root">
-        <ui:VisualElement name="panel" class="pg-panel pf-panel">
-            <ui:Label text="PERFIL" class="pg-title" />
-            <ui:Label name="notice" text="" class="pf-notice" />
+    <ui:VisualElement name="root" class="pg-theme kit-root">
+        <ui:VisualElement name="panel" class="kit-panel">
+            <ui:VisualElement class="kit-header">
+                <ui:Button name="btn-back" text="‹&#10;VOLTAR" class="kit-back">
+                    <ui:VisualElement class="kit-diamond" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Label text="PERFIL E PERSONAGENS" class="kit-title" />
+                <ui:Label name="net-badge" text="● ONLINE" class="kit-badge" />
+            </ui:VisualElement>
+            <ui:VisualElement class="kit-rule"><ui:VisualElement class="kit-rule-gem" /></ui:VisualElement>
 
-            <ui:VisualElement class="pf-body">
+            <ui:VisualElement class="kit-body">
                 <ui:VisualElement class="pf-left">
-                    <ui:Label text="Nome do jogador" class="pg-section" />
-                    <ui:TextField name="name-input" max-length="20" class="pg-input pf-name" />
-                    <ui:Label text="É como os outros jogadores veem você na sala." class="pf-hint" />
-
-                    <ui:Label text="Personagens" class="pg-section pf-section-gap" />
-                    <ui:ScrollView name="char-list" class="pg-list pf-list" />
-                    <ui:VisualElement class="pf-list-buttons">
-                        <ui:Button name="btn-new" text="+ Novo" class="pg-button pg-button--primary pf-list-btn" />
-                        <ui:Button name="btn-edit" text="Editar" class="pg-button pf-list-btn" />
-                        <ui:Button name="btn-delete" text="Apagar" class="pg-button pg-button--danger pf-list-btn" />
+                    <ui:VisualElement class="kit-plate pf-plate">
+                        <ui:Label text="JOGADOR" class="kit-caps" />
+                        <ui:TextField name="name-input" max-length="20" class="pf-name" />
                     </ui:VisualElement>
+                    <ui:VisualElement class="pf-me">
+                        <ui:VisualElement class="kit-portrait pf-me-frame"><ui:Label name="me-face" class="kit-face" /></ui:VisualElement>
+                        <ui:VisualElement class="pf-me-text">
+                            <ui:Label name="me-info" class="kit-serif" />
+                            <ui:Label name="me-level" class="kit-caps" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:Label text="É como os outros jogadores veem você na sala." class="kit-serif pf-hint" />
+                    <ui:Label name="char-count" text="PERSONAGENS" class="kit-caps pf-count" />
+                    <ui:ScrollView name="char-list" class="pf-list" horizontal-scroller-visibility="Hidden" />
+                    <ui:Button name="btn-new" text="NOVO PERSONAGEM" class="kit-btn" />
                 </ui:VisualElement>
 
                 <ui:VisualElement class="pf-right">
-                    <ui:Label text="Em uso" class="pg-section" />
-                    <ui:VisualElement name="preview" class="pf-preview" />
-                    <ui:Label name="sel-name" text="" class="pf-sel-name" />
-                    <ui:Label name="sel-info" text="" class="pf-sel-info" />
-                    <ui:Label name="sel-progress" text="" class="pf-sel-info" />
-                    <ui:Button name="btn-train" text="Treinar" class="pg-button pf-list-btn" />
+                    <ui:Label text="PERSONAGEM SELECIONADO" class="kit-caps" />
+                    <ui:VisualElement class="pf-top">
+                        <ui:VisualElement class="kit-portrait pf-big">
+                            <ui:VisualElement name="preview" class="kit-face" />
+                            <ui:Label name="sel-portrait" class="kit-face" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="pf-top-text">
+                            <ui:Label name="sel-name" class="pf-sel-name" />
+                            <ui:Label name="sel-info" class="kit-serif" />
+                            <ui:Label name="sel-progress" class="kit-serif pf-progress" />
+                            <ui:VisualElement class="pf-xp"><ui:VisualElement name="xp-fill" class="pf-xp-fill" /></ui:VisualElement>
+                            <ui:Button name="btn-edit" text="EDITAR PERSONAGEM" class="kit-btn" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement name="stats" class="pf-stats" />
+                    <ui:VisualElement class="pf-shop">
+                        <ui:VisualElement class="kit-row pf-coins"><ui:VisualElement class="pf-coin" /><ui:Label name="coins" class="pf-coins-value" /><ui:Label text="moedas" class="kit-serif" /></ui:VisualElement>
+                        <ui:Button name="btn-train" text="TREINAR" class="kit-btn pf-train" />
+                    </ui:VisualElement>
+                    <ui:Label name="notice" class="kit-serif pf-notice" />
+                    <ui:Button name="btn-continue" text="JOGAR" class="kit-btn kit-btn--play" />
+                    <ui:Button name="btn-delete" text="APAGAR PERSONAGEM" class="kit-btn kit-btn--danger pf-delete" />
                 </ui:VisualElement>
-            </ui:VisualElement>
-
-            <ui:VisualElement class="pf-footer">
-                <ui:Button name="btn-back" text="← Voltar" class="pg-button pf-footer-btn" />
-                <ui:Button name="btn-continue" text="Jogar" class="pg-button pg-button--primary pf-footer-btn" />
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
