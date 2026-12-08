@@ -138,6 +138,14 @@ namespace PangeaSkirmish
             _browseBtn      = r.Q<Button>("btn-browse");
             _loopbackToggle = r.Q<Toggle>("loopback-toggle");
             _lobbyStatus    = r.Q<Label>("lobby-status");
+            PangeaKit.Fit(r);
+            var swapChar = r.Q<Button>("btn-swap");
+            if (swapChar != null) swapChar.clicked += () =>
+            {
+                if (PlayerProfile.Count < 2) return;
+                PlayerProfile.Select((PlayerProfile.Data.selected + 1) % PlayerProfile.Count);
+                RefreshLobbyProfile();
+            };
             r.Q<Button>("btn-create").clicked += OnClickCreateRoom;
             _browseBtn.clicked                += OnClickBrowse;
             r.Q<Button>("btn-back").clicked   += () => { StopAutoRefresh(); HideAll(); OnBackToMenu?.Invoke(); };
@@ -270,15 +278,18 @@ namespace PangeaSkirmish
 
         private static string ProfileName() => PlayerProfile.HasName ? PlayerProfile.Name : "Jogador";
 
+        private void RefreshLobbyProfile()
+        {
+            var c = PlayerProfile.Selected;
+            var name = Root.Q<Label>("lobby-name"); if (name != null) name.text = ProfileName();
+            UI.ProfileScreen.SetPortrait(Root.Q<Label>("lobby-face"), c);
+            var lvl = Root.Q<Label>("lobby-level"); if (lvl != null) lvl.text = c != null ? "NÍVEL " + PlayerProfile.Level(c) : "";
+            if (_profileSummary != null) _profileSummary.text = c != null ? $"{c.presetName}\n{UI.ProfileScreen.Short(c)}" : "Sem personagem";
+        }
+
         public void ShowLobbyPanel()
         {
-            if (_profileSummary != null)
-            {
-                var c = PlayerProfile.Selected;
-                _profileSummary.text = c != null
-                    ? $"Jogando como <b>{ProfileName()}</b> · personagem <b>{c.presetName}</b>"
-                    : $"Jogando como <b>{ProfileName()}</b> · sem personagem";
-            }
+            RefreshLobbyProfile();
             Root.style.display = DisplayStyle.Flex;
             _lobbyView.style.display = DisplayStyle.Flex;
             _roomView.style.display = DisplayStyle.None;
@@ -548,6 +559,12 @@ namespace PangeaSkirmish
                 }
 
                 _playerList.Add(row);
+            }
+            for (int i = slots.Count; i < _maxPlayersValue; i++)
+            {
+                var free = new VisualElement(); free.AddToClassList("room__player-free");
+                var text = new Label("Vaga livre"); text.AddToClassList("room__player-free-text");
+                free.Add(text); _playerList.Add(free);
             }
 
             if (_startHint != null)

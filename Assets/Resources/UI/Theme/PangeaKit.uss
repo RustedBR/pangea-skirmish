@@ -1,0 +1,51 @@
+/* Kit comum das telas, no mesmo molde do menu (2026-12-08): palco 960x720 com a moldura de correntes.
+   Importar por último. O C# (PangeaKit.Fit) escala o palco para a tela. */
+.kit-root {
+    flex-grow: 1; align-items: center; justify-content: center;
+    -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf");
+    background-image: url("../PangeaDark/Background/bg-p01v2.jpg"); -unity-background-scale-mode: scale-and-crop;
+    -unity-background-image-tint-color: rgb(170,170,175);
+}
+.kit-root Label { margin: 0; padding: 0; color: rgb(246,231,194); }
+.kit-root .kit-panel {
+    width: 960px; height: 720px; flex-shrink: 0; position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+    padding: 76px 78px 56px 78px;
+    background-image: url("../PangeaDark/Frames/panel-clean_v2.png"); -unity-background-scale-mode: stretch-to-fill;
+}
+.kit-header { height: 62px; flex-shrink: 0; flex-direction: row; align-items: center; justify-content: space-between; }
+.kit-root .kit-back { width: 74px; height: 56px; margin: 0; padding: 0; border-width: 0; background-color: rgba(0,0,0,0); background-image: none; color: rgb(199,178,138); font-size: 12px; letter-spacing: 2px; -unity-font-style: bold; -unity-text-align: middle-center; white-space: normal; }
+.kit-root .kit-back:hover { color: rgb(255,246,214); scale: 1.05 1.05; }
+.kit-diamond { position: absolute; left: 15px; top: 6px; width: 42px; height: 42px; rotate: 45deg; border-width: 1px; border-color: rgba(201,164,92,0.45); }
+.kit-root .kit-title { flex-grow: 1; font-size: 27px; letter-spacing: 12px; color: rgb(240,217,168); -unity-font-style: bold; -unity-text-align: middle-center; }
+.kit-root .kit-badge { width: 74px; height: 22px; font-size: 10px; letter-spacing: 1px; color: rgb(143,216,196); -unity-text-align: middle-center; background-color: rgba(8,10,12,0.8); border-width: 1px; border-color: rgba(201,164,92,0.25); }
+.kit-rule { height: 1px; flex-shrink: 0; background-color: rgba(201,164,92,0.35); margin: 2px 0 12px 0; align-items: center; }
+.kit-rule-gem { position: absolute; top: -3px; width: 7px; height: 7px; rotate: 45deg; background-color: rgb(201,164,92); }
+.kit-body { flex-grow: 1; flex-shrink: 1; flex-direction: row; min-height: 0; }
+.kit-vrule { width: 1px; margin: 0 22px; background-color: rgba(201,164,92,0.3); }
+
+.kit-root .kit-caps { font-size: 11px; letter-spacing: 3px; color: rgb(201,164,92); -unity-font-style: bold; }
+.kit-root .kit-serif { -unity-font-definition: url("../PangeaDark/Fonts/EBGaramond-Variable.ttf"); font-size: 13px; color: rgb(185,169,138); white-space: normal; }
+
+/* botões desenhados: iguais aos do menu */
+.kit-root .kit-btn {
+    height: 44px; flex-shrink: 0; margin: 0; padding: 0 16px; border-width: 0; border-radius: 0;
+    background-color: rgba(0,0,0,0); background-image: url("../PangeaDark/Buttons/btn-teal-a.png"); -unity-background-scale-mode: stretch-to-fill;
+    -unity-slice-left: 0; -unity-slice-right: 0; -unity-slice-top: 0; -unity-slice-bottom: 0;
+    color: rgb(240,217,168); font-size: 14px; letter-spacing: 2px; -unity-font-style: bold; -unity-text-align: middle-center;
+    text-shadow: 1px 2px 3px rgba(0,0,0,0.85); transition-property: scale; transition-duration: 0.12s;
+}
+.kit-root .kit-btn--play { height: 52px; font-size: 18px; letter-spacing: 4px; color: rgb(255,253,242); background-image: url("../PangeaDark/Frames/ui-btn-amber-plaque.png"); -unity-slice-left: 96; -unity-slice-right: 96; -unity-slice-top: 32; -unity-slice-bottom: 32; -unity-slice-scale: 0.16px; }
+.kit-root .kit-btn--danger { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); }
+.kit-root .kit-btn:hover { background-color: rgba(0,0,0,0); color: rgb(255,246,214); -unity-background-image-tint-color: rgb(255,240,200); scale: 1.02 1.02; }
+.kit-root .kit-btn:active { scale: 0.98 0.98; }
+.kit-root .kit-btn:disabled { -unity-background-image-tint-color: rgb(110,110,110); }
+
+.kit-plate { height: 58px; flex-shrink: 0; align-items: center; justify-content: center; background-image: url("../PangeaDark/Frames/plate-player-a.png"); -unity-background-scale-mode: stretch-to-fill; }
+.kit-portrait { flex-shrink: 0; background-image: url("../PangeaDark/Frames/ui-frame-portrait.png"); -unity-background-scale-mode: stretch-to-fill; }
+.kit-root .kit-face { position: absolute; left: 11%; top: 11%; right: 11%; bottom: 11%; -unity-background-scale-mode: scale-and-crop; -unity-text-align: middle-center; font-size: 36px; color: rgb(240,217,168); }
+.kit-row { flex-shrink: 0; flex-direction: row; align-items: center; padding: 7px 16px; margin-bottom: 4px; background-image: url("../PangeaDark/Frames/ui-row-frame.png"); -unity-slice-left: 60; -unity-slice-right: 60; -unity-slice-top: 60; -unity-slice-bottom: 60; -unity-slice-scale: 0.17px; }
+.kit-row:hover { -unity-background-image-tint-color: rgb(255,224,160); }
+.kit-column { padding: 18px 16px 16px 16px; background-image: url("../PangeaDark/Frames/ui-frame-column.png"); -unity-slice-left: 100; -unity-slice-right: 100; -unity-slice-top: 100; -unity-slice-bottom: 100; -unity-slice-scale: 0.12px; }
+
+.kit-root .unity-base-text-field__input { background-color: rgb(14,12,9); color: rgb(246,231,194); border-width: 1px; border-color: rgba(201,164,92,0.3); border-radius: 0; }
+.kit-root .unity-scroll-view__content-container { flex-shrink: 0; }

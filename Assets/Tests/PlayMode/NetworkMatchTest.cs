@@ -14,7 +14,6 @@ using UnityEngine.TestTools;
 /// </summary>
 public class NetworkMatchTest
 {
-    private const string ProfileKey = "pangea.profile.v1";
 
     private static T Field<T>(object o, string name) =>
         (T)o.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(o);
@@ -26,11 +25,13 @@ public class NetworkMatchTest
         Assert.IsTrue(cond(), "esperava: " + what);
     }
 
+    [TearDown] public void RestoreProfile() => ProfileBackup.Restore();
+
     [UnityTest]
     public IEnumerator CoopMatch_PlaceLootRestDescend()
     {
         LogAssert.ignoreFailingMessages = true;
-        string backup = PlayerPrefs.GetString(ProfileKey, "");
+        ProfileBackup.Take();
         var tuning = Resources.Load<GameTuning>("GameTuning");
         RuntimeTuning.Active = tuning; AttributeStats.Formulas = tuning.statFormulas;
         PlayerProfile.ResetForTests(true);
@@ -115,9 +116,7 @@ public class NetworkMatchTest
         finally
         {
             boot.Shutdown();
-            if (string.IsNullOrEmpty(backup)) PlayerPrefs.DeleteKey(ProfileKey); else PlayerPrefs.SetString(ProfileKey, backup);
-            PlayerPrefs.Save();
-            PlayerProfile.ResetForTests(false);
+            ProfileBackup.Restore();
             DayNight.Reset();
         }
         yield return null;

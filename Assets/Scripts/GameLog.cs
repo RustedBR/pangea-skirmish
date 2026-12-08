@@ -127,7 +127,7 @@ namespace PangeaSkirmish
 
         // ---------------------------------------------------------------- painel (UI Toolkit)
 
-        private static readonly Color PanelBg = new Color(0.04f, 0.06f, 0.14f, 0.97f);
+        private static readonly Color PanelBg = new Color(0.071f, 0.051f, 0.035f, 0.97f);
         private static readonly Color Border = new Color(0.47f, 0.63f, 0.86f);
 
         private void Start() => BuildUi();
@@ -137,7 +137,7 @@ namespace PangeaSkirmish
             var b = new Button(onClick) { text = text };
             b.style.width = width; b.style.height = 24; b.style.fontSize = 12;
             b.style.marginRight = 6; b.style.marginLeft = 0; b.style.marginTop = 0; b.style.marginBottom = 0;
-            b.style.backgroundColor = new Color(0.10f, 0.15f, 0.30f);
+            b.style.backgroundColor = new Color(0.165f, 0.114f, 0.059f);
             b.style.color = new Color(0.93f, 0.95f, 1f);
             b.style.borderTopLeftRadius = b.style.borderTopRightRadius = b.style.borderBottomLeftRadius = b.style.borderBottomRightRadius = 4;
             b.style.borderTopWidth = b.style.borderBottomWidth = b.style.borderLeftWidth = b.style.borderRightWidth = 1;
@@ -238,7 +238,7 @@ namespace PangeaSkirmish
             {
                 _tab.text = errors > 0 ? $"LOG · {errors}" : "LOG";
                 _tab.style.width = errors > 0 ? 66 : 44;
-                _tab.style.backgroundColor = errors > 0 ? new Color(0.62f, 0.16f, 0.14f) : new Color(0.10f, 0.15f, 0.30f);
+                _tab.style.backgroundColor = errors > 0 ? new Color(0.62f, 0.16f, 0.14f) : new Color(0.165f, 0.114f, 0.059f);
                 _tab.style.opacity = errors > 0 ? 1f : 0.75f;
             }
             if (!_open) { _shownErrors = errors; return; }

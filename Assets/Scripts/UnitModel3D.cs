@@ -1,7 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Animations;
-using UnityEngine.Playables;
 
 namespace PangeaSkirmish
 {
@@ -113,7 +111,6 @@ namespace PangeaSkirmish
             var go = World3D.Spawn(ModelName, _root);
             if (go == null) { enabled = false; Destroy(_root.gameObject); return; }
             _model = go.transform;
-            SetupClipRig(go);
 
             // Altura na tela parecida com a do sprite antigo; o monstro é mais baixo e comprido.
             _scale = spriteHeight * (_monster ? 0.62f : 0.80f) / CharacterHeight;
@@ -128,9 +125,14 @@ namespace PangeaSkirmish
                 _legBL = MakePivot("LegBL", 0f, 1f, 0f);
                 _legBR = MakePivot("LegBR", 0f, 1f, 0f);
             }
-            else if (_clipRig)
+            else if (SetupBoneRig(go))
             {
-                _head = World3D.FindPart(_model, "Head");   // alma, mira e projéteis saem do osso da cabeça
+                EquipWeaponModel(weapon);
+                // O ajuste salvo inclina o cajado para a mão do boneco low-poly; no esqueleto ele fica em pé.
+                if (_weaponT != null && Style == AttackStyle.Thrust) _weaponT.parent.localRotation = Quaternion.identity;
+                // Arco: compensa o braço erguido a 90° no tiro, para ficar em pé na hora de soltar a flecha.
+                if (_weaponT != null && Style == AttackStyle.Shoot) _weaponT.parent.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                PutInHand(_weaponT, _handR);
             }
             else
             {
@@ -296,6 +298,7 @@ namespace PangeaSkirmish
             go.transform.localPosition = new Vector3(0f, -0.29f, 0.07f);
             go.transform.localRotation = Quaternion.Euler(18f, 0f, 0f);
             WrapRig(go.transform, "Offhand", model, DefaultBodyFor(model));
+            PutInHand(go.transform, _handL);
         }
 
         private void EquipShield()
@@ -437,63 +440,97 @@ namespace PangeaSkirmish
         /// <summary>Cabeça em mundo: onde mora a alma.</summary>
         public Vector3 HeadWorld3D => _head != null ? _head.position + Vector3.up * 0.15f * _scale : transform.position + Vector3.up * 0.8f * _scale;
 
-        // ---------------- rig por clipes (FBX do Tripo) ----------------
-        private const float ClipYaw = 0f;   // se o FBX olhar para outro lado, ajuste aqui
-        private bool _clipRig;
-        private PlayableGraph _graph;
-        private AnimationMixerPlayable _mix;
-        private AnimationClipPlayable _pRun, _pSlash, _pDive, _pFall;
-        private float _runTime;
+        // ---------------- esqueleto Humanoid (FBX do Tripo) com a animação por código ----------------
+        // Os pivôs de sempre (ArmR, LegL, Head...) são criados vazios nas articulações; depois de animados,
+        // a rotação deles é copiada para os ossos. Cotovelos e joelhos ficam na pose original.
+        private readonly List<(Transform pivot, Transform bone, Quaternion bind)> _bones = new List<(Transform, Transform, Quaternion)>();
+        private Vector3? _handR, _handL;   // mão em relação ao ombro, no espaço do modelo
 
-        private static AnimationClip FindClip(AnimationClip[] all, string prefix)
+        private bool SetupBoneRig(GameObject go)
         {
-            foreach (var c in all) if (c != null && !c.name.StartsWith("__") && c.name.StartsWith(prefix)) return c;
-            return null;
-        }
-
-        /// <summary>Modelo com Animator e clipes run/slash/dive/fall: ele é dirigido por Playables, sem animação por código.</summary>
-        private void SetupClipRig(GameObject go)
-        {
-            _clipRig = false;
-            if (_monster || go == null) return;
+            _bones.Clear(); _handR = _handL = null;
             var anim = go.GetComponentInChildren<Animator>();
-            var all = Resources.LoadAll<AnimationClip>("Models/Base/" + ModelName);
-            var run = FindClip(all, "run"); var slash = FindClip(all, "slash"); var dive = FindClip(all, "dive"); var fall = FindClip(all, "fall");
-            if (anim == null || run == null) return;
-            anim.applyRootMotion = false; anim.runtimeAnimatorController = null;
-            _graph = PlayableGraph.Create("Rig_" + name);
-            _graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-            _mix = AnimationMixerPlayable.Create(_graph, 4);
-            _pRun = AnimationClipPlayable.Create(_graph, run); _pSlash = AnimationClipPlayable.Create(_graph, slash != null ? slash : run);
-            _pDive = AnimationClipPlayable.Create(_graph, dive != null ? dive : run); _pFall = AnimationClipPlayable.Create(_graph, fall != null ? fall : run);
-            foreach (var p in new[] { _pRun, _pSlash, _pDive, _pFall }) p.SetApplyFootIK(false);
-            _graph.Connect(_pRun, 0, _mix, 0); _graph.Connect(_pSlash, 0, _mix, 1); _graph.Connect(_pDive, 0, _mix, 2); _graph.Connect(_pFall, 0, _mix, 3);
-            var output = AnimationPlayableOutput.Create(_graph, "out", anim);
-            output.SetSourcePlayable(_mix);
-            _graph.Play();
-            _clipRig = true;
+            if (anim == null || anim.avatar == null || !anim.avatar.isHuman) return false;
+            StandUpright(anim);
+            Transform Pivot(HumanBodyBones id)
+            {
+                var bone = anim.GetBoneTransform(id);
+                if (bone == null) return null;
+                var p = new GameObject(id + "Pivot").transform;
+                p.SetParent(_model, false);
+                p.position = bone.position;
+                _bones.Add((p, bone, Quaternion.Inverse(_model.rotation) * bone.rotation));
+                return p;
+            }
+            Vector3? Hand(Transform arm, HumanBodyBones id)
+            {
+                var hand = anim.GetBoneTransform(id);
+                return arm == null || hand == null ? (Vector3?)null : _model.InverseTransformPoint(hand.position) - arm.localPosition;
+            }
+            _head = Pivot(HumanBodyBones.Head);
+            _armR = Pivot(HumanBodyBones.RightUpperArm);
+            _armL = Pivot(HumanBodyBones.LeftUpperArm);
+            _legL = Pivot(HumanBodyBones.LeftUpperLeg);
+            _legR = Pivot(HumanBodyBones.RightUpperLeg);
+            _handR = Hand(_armR, HumanBodyBones.RightHand);
+            _handL = Hand(_armL, HumanBodyBones.LeftHand);
+            anim.enabled = false;
+            return _armR != null && _legL != null;
         }
 
-        private void ApplyClips(float dt, float atkT, float dgT, float leapT)
+        /// <summary>
+        /// Põe o esqueleto na pose do boneco low-poly (tronco ereto, braços e pernas para baixo): a animação
+        /// antiga soma ângulos a partir dela, e a pose original de alguns FBX vem agachada.
+        /// </summary>
+        private void StandUpright(Animator anim)
         {
-            if (!_graph.IsValid()) return;
-            bool atk = atkT >= 0f, dodge = dgT >= 0f || leapT >= 0f, dead = _deathT >= 0f;
-            float wFall = dead ? 1f : 0f;
-            float wDive = !dead && dodge ? 1f : 0f;
-            float wSlash = !dead && !dodge && atk ? 1f : 0f;
-            float wRun = 1f - Mathf.Max(wFall, Mathf.Max(wDive, wSlash));
-            _mix.SetInputWeight(0, wRun); _mix.SetInputWeight(1, wSlash); _mix.SetInputWeight(2, wDive); _mix.SetInputWeight(3, wFall);
-            // Parado = pose do começo do passo (não há clipe idle); andando = ciclo de corrida.
-            float runLen = Mathf.Max(0.1f, (float)_pRun.GetAnimationClip().length);
-            if (_walkBlend > 0.05f) _runTime = Mathf.Repeat(_runTime + dt, runLen); else _runTime = 0f;
-            _pRun.SetTime(_runTime);
-            _pSlash.SetTime(Mathf.Clamp01(atkT) * _pSlash.GetAnimationClip().length);
-            _pDive.SetTime(Mathf.Clamp01(leapT >= 0f ? leapT : dgT) * _pDive.GetAnimationClip().length);
-            _pFall.SetTime(Mathf.Clamp01(_deathT) * _pFall.GetAnimationClip().length * 0.98f);
-            _graph.Evaluate(0f);
+            Transform B(HumanBodyBones id) => anim.GetBoneTransform(id);
+            void Aim(Transform bone, Transform child, Vector3 dir)
+            {
+                if (bone != null && child != null)
+                    bone.rotation = Quaternion.FromToRotation(child.position - bone.position, _model.TransformDirection(dir)) * bone.rotation;
+            }
+            Transform footL = B(HumanBodyBones.LeftFoot), footR = B(HumanBodyBones.RightFoot), head = B(HumanBodyBones.Head);
+            if (footL == null || footR == null || head == null) return;
+            // Alturas no eixo do modelo (o pai é billboard, "para cima" do mundo não serve).
+            float Y(Transform t) => _model.InverseTransformPoint(t.position).y;
+            // Altura do tornozelo: a original, mas nunca abaixo do chão.
+            float ground = Mathf.Min(Y(footL), Y(footR));
+            ground = Mathf.Max(ground, 0.07f * (Y(head) - ground));
+            Quaternion rotL = footL.rotation, rotR = footR.rotation, rotHead = head.rotation;
+            Aim(B(HumanBodyBones.Spine), B(HumanBodyBones.Neck), Vector3.up);
+            head.rotation = rotHead;
+            foreach (float side in new[] { -1f, 1f })
+            {
+                bool left = side < 0f;
+                var arm = B(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+                var fore = B(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                var leg = B(left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg);
+                var shin = B(left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
+                Aim(arm, fore, new Vector3(side * 0.22f, -1f, 0f));
+                Aim(fore, B(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand), new Vector3(side * 0.10f, -1f, 0.12f));
+                Aim(leg, shin, new Vector3(side * 0.05f, -1f, 0f));
+                Aim(shin, left ? footL : footR, Vector3.down);
+            }
+            footL.rotation = rotL; footR.rotation = rotR;
+            // Pernas esticadas ficam mais compridas: sobe o corpo para os pés voltarem ao chão.
+            var hips = B(HumanBodyBones.Hips);   // o osso, não o objeto: no FBX direto o objeto é o próprio _model
+            hips.position += _model.TransformVector(Vector3.up * (ground - Mathf.Min(Y(footL), Y(footR))));
         }
 
-        private void OnDestroy() { if (_graph.IsValid()) _graph.Destroy(); }
+        /// <summary>Leva a arma/escudo do braço low-poly para onde a mão deste esqueleto está.</summary>
+        private static void PutInHand(Transform item, Vector3? hand)
+        {
+            // item → nó de ajuste → pivô do ombro; o ajuste de posição salvo é do boneco low-poly, não vale aqui.
+            if (item == null || !hand.HasValue) return;
+            item.parent.localPosition = Vector3.zero;
+            item.position = item.parent.parent.TransformPoint(hand.Value);
+        }
+
+        private void ApplyBones()
+        {
+            foreach (var b in _bones) b.bone.rotation = _model.rotation * b.pivot.localRotation * b.bind;
+        }
 
         private static float Ease(float t) => t * t * (3f - 2f * t);
         private static float Tick(ref float t, float dt, float dur)
@@ -617,14 +654,6 @@ namespace PangeaSkirmish
             _root.position = transform.position + leapOffset;
             _model.localPosition = new Vector3(side, lift, lunge);
             _model.localRotation = Quaternion.Euler(pitch, twist, roll);
-            if (_clipRig)
-            {
-                // Esqueleto animado por clipes: nada de pitch/twist de morte e golpe (os clipes já fazem isso).
-                _model.localRotation = Quaternion.Euler(-hit * 16f + block * 8f, ClipYaw, roll);
-                ApplyClips(dt, atkT, dgT, leapT);
-                return;
-            }
-
             // ---------------- membros ----------------
             if (_monster)
             {
@@ -685,6 +714,7 @@ namespace PangeaSkirmish
                 if (_armR != null) _armR.localRotation = Quaternion.Euler(armR, armRy, armRz);
                 if (_weaponT != null) _weaponT.localRotation = weaponRot;
                 Rot(_head, idle * 2f + strike * 8f - hit * 18f + cast * -12f + block * 10f + death * -15f);
+                ApplyBones();
             }
 
             // A alma deixa a cabeça quando o corpo termina de cair.

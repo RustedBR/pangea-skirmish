@@ -1,128 +1,163 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <Style src="../Theme/PangeaTheme.uss" />
+    <Style src="../Theme/PangeaKit.uss" />
     <Style src="Room.uss" />
-    <ui:VisualElement name="root" class="pg-theme room__root">
+    <ui:VisualElement name="root" class="pg-theme kit-root">
 
         <!-- ============ LOBBY (criar / entrar) ============ -->
-        <ui:VisualElement name="lobby-view" class="room__center">
-            <ui:VisualElement name="lobby-panel" class="pg-panel room__lobby">
-                <ui:Label text="JOGAR" class="pg-title" />
-                <ui:Label name="profile-summary" text="" class="room__profile-summary" />
-
-                <ui:Label text="Criar" class="pg-section" />
-                <ui:Button name="btn-create" text="Criar sala" class="pg-button pg-button--primary" />
-
-                <ui:Button name="btn-browse" text="Buscar salas" class="pg-button" />
-                <ui:ScrollView name="room-list" class="pg-list room__scroll room__room-list" />
-
-                <ui:Label text="Entrar com o código" class="pg-section room__section-gap" />
-                <ui:VisualElement class="room__code-join-row">
-                    <ui:TextField name="code-input" max-length="12" class="pg-input room__code-input" />
-                    <ui:Button name="btn-join-code" text="Entrar" class="pg-button pg-button--primary room__code-join-btn" />
+        <ui:VisualElement name="lobby-view" class="room__view">
+            <ui:VisualElement name="lobby-panel" class="kit-panel">
+                <ui:VisualElement class="kit-header">
+                    <ui:Button name="btn-back" text="‹&#10;VOLTAR" class="kit-back">
+                        <ui:VisualElement class="kit-diamond" picking-mode="Ignore" />
+                    </ui:Button>
+                    <ui:Label text="JOGAR" class="kit-title" />
+                    <ui:Label name="net-badge" text="● ONLINE" class="kit-badge" />
                 </ui:VisualElement>
-
-                <ui:Toggle name="loopback-toggle" label="Modo local (sem internet, só nesta máquina)" class="room__loopback" />
-                <ui:Label name="lobby-status" text="" class="room__status" />
-                <ui:Button name="btn-back" text="← Voltar" class="pg-button" />
+                <ui:VisualElement class="kit-rule"><ui:VisualElement class="kit-rule-gem" /></ui:VisualElement>
+                <ui:VisualElement class="kit-body">
+                    <ui:VisualElement class="room__half">
+                        <ui:VisualElement class="kit-plate">
+                            <ui:Label text="JOGADOR" class="kit-caps" />
+                            <ui:Label name="lobby-name" class="room__plate-name" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="room__me">
+                            <ui:VisualElement class="kit-portrait room__me-frame"><ui:Label name="lobby-face" class="kit-face" /></ui:VisualElement>
+                            <ui:VisualElement class="room__me-text">
+                                <ui:Label name="profile-summary" class="kit-serif" />
+                                <ui:Label name="lobby-level" class="kit-caps" />
+                                <ui:Button name="btn-swap" text="TROCAR PERSONAGEM" class="room__link" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:Label text="CRIAR" class="kit-caps room__gap" />
+                        <ui:Button name="btn-create" text="CRIAR SALA" class="kit-btn kit-btn--play" />
+                        <ui:VisualElement class="room__spacer" />
+                        <ui:VisualElement class="kit-row room__local">
+                            <ui:VisualElement class="room__local-text">
+                                <ui:Label text="MODO LOCAL" class="room__local-title" />
+                                <ui:Label text="Sem internet · só esta máquina" class="kit-serif" />
+                            </ui:VisualElement>
+                            <ui:Toggle name="loopback-toggle" class="room__loopback" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement class="kit-vrule" />
+                    <ui:VisualElement class="room__half">
+                        <ui:Label text="ENTRAR" class="kit-caps" />
+                        <ui:Label text="CÓDIGO DA SALA" class="kit-caps room__gap" />
+                        <ui:VisualElement class="room__code-join-row">
+                            <ui:TextField name="code-input" max-length="12" class="room__code-input" />
+                            <ui:Button name="btn-join-code" text="ENTRAR" class="kit-btn room__code-join-btn" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="room__or-line"><ui:Label text="OU" class="room__or-tag" /></ui:VisualElement>
+                        <ui:Button name="btn-browse" text="VER SALAS ABERTAS" class="kit-btn" />
+                        <ui:Label text="SALAS ABERTAS" class="kit-caps room__gap" />
+                        <ui:ScrollView name="room-list" class="room__room-list" />
+                        <ui:Label name="lobby-status" class="kit-serif room__status" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
 
         <!-- ============ SALA ATIVA ============ -->
-        <ui:VisualElement name="room-view" class="room__roomview">
-            <ui:VisualElement class="pg-panel room__header">
-                <ui:VisualElement class="room__header-left">
-                    <ui:Label text="SALA" class="room__header-title" />
-                    <ui:Label name="phase-label" text="Aguardando jogadores" class="room__phase" />
+        <ui:VisualElement name="room-view" class="room__view">
+            <ui:VisualElement class="kit-panel">
+                <ui:VisualElement class="room__header">
+                    <ui:VisualElement>
+                        <ui:Label text="SALA" class="room__header-title" />
+                        <ui:Label name="phase-label" text="Aguardando jogadores" class="kit-serif" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="room__code-row">
+                        <ui:Label text="CÓDIGO" class="kit-caps" />
+                        <ui:Label name="joincode-display" text="---" class="room__code" />
+                        <ui:Button name="btn-copy-code" text="COPIAR" class="room__flat" />
+                        <ui:Label name="copy-feedback" class="kit-serif room__copy-feedback" />
+                    </ui:VisualElement>
                 </ui:VisualElement>
-                <ui:VisualElement class="room__code-row">
-                    <ui:Label text="Código" class="pg-label--dim" />
-                    <ui:Label name="joincode-display" text="---" class="room__code" />
-                    <ui:Button name="btn-copy-code" text="Copiar" class="pg-button room__copy-btn" />
-                    <ui:Label name="copy-feedback" text="" class="room__copy-feedback" />
+                <ui:VisualElement class="room__tabs">
+                    <ui:Button name="btn-tab-chat" text="SALA" class="room__tab pg-button--primary" />
+                    <ui:Button name="btn-tab-game" text="AJUSTES AVANÇADOS" class="room__tab" />
+                    <ui:VisualElement class="room__spacer" />
+                    <ui:Button name="btn-leave" text="SAIR DA SALA" class="room__tab room__tab--leave" />
                 </ui:VisualElement>
-                <ui:VisualElement class="room__header-right">
-                    <ui:Button name="btn-tab-chat" text="Sala" class="pg-button pg-button--primary room__tab-btn" />
-                    <ui:Button name="btn-tab-game" text="Ajustes avançados" class="pg-button room__tab-btn" />
-                    <ui:Button name="btn-leave" text="Sair da sala" class="pg-button pg-button--danger room__tab-btn" />
-                </ui:VisualElement>
-            </ui:VisualElement>
 
             <!-- Aba principal: jogadores + seu personagem | chat | regras -->
             <ui:VisualElement name="tab-chat" class="room__tabpanel">
-                <ui:VisualElement class="pg-panel room__col room__col--players">
-                    <ui:Label text="Jogadores" class="pg-section" />
-                    <ui:ScrollView name="player-list" class="pg-list room__scroll" />
+                <ui:VisualElement class="kit-column room__col room__col--players">
+                    <ui:Label text="Jogadores" class="kit-caps room__heading" />
+                    <ui:ScrollView name="player-list" class="room__scroll" />
 
-                    <ui:Label text="Seu personagem" class="pg-section room__section-gap" />
-                    <ui:VisualElement class="pg-card room__char">
+                    <ui:Label text="Seu personagem" class="kit-caps room__gap" />
+                    <ui:VisualElement class="room__char">
                         <ui:VisualElement class="room__char-row">
-                            <ui:Button name="char-prev" text="&lt;" class="pg-button room__char-step" />
+                            <ui:Button name="char-prev" text="&lt;" class="room__flat room__char-step" />
                             <ui:Label name="char-label" text="—" class="room__char-name" />
-                            <ui:Button name="char-next" text="&gt;" class="pg-button room__char-step" />
+                            <ui:Button name="char-next" text="&gt;" class="room__flat room__char-step" />
                         </ui:VisualElement>
                         <ui:Label name="char-info" text="" class="room__char-info" />
                     </ui:VisualElement>
                 </ui:VisualElement>
 
-                <ui:VisualElement class="pg-panel room__col room__col--chat">
-                    <ui:Label text="Chat" class="pg-section" />
-                    <ui:ScrollView name="chat-log" class="pg-list room__scroll" />
+                <ui:VisualElement class="kit-column room__col room__col--chat">
+                    <ui:Label text="Chat" class="kit-caps room__heading" />
+                    <ui:ScrollView name="chat-log" class="room__scroll" />
                     <ui:VisualElement class="room__chat-input-row">
-                        <ui:TextField name="chat-input" class="pg-input room__chat-input" />
-                        <ui:Button name="btn-send" text="Enviar" class="pg-button" />
+                        <ui:TextField name="chat-input" class="room__chat-input" />
+                        <ui:Button name="btn-send" text="ENVIAR" class="kit-btn room__send" />
                     </ui:VisualElement>
                 </ui:VisualElement>
 
-                <ui:VisualElement name="host-controls" class="pg-panel room__col room__col--rules">
-                    <ui:Label text="Regras (anfitrião)" class="pg-section" />
-                    <ui:Label text="Modo" class="pg-label--dim room__ctrl-label" />
+                <ui:VisualElement name="host-controls" class="kit-column room__col room__col--rules">
+                    <ui:Label text="Regras (anfitrião)" class="kit-caps room__heading" />
+                    <ui:Label text="Modo" class="kit-serif room__ctrl-label" />
                     <ui:VisualElement class="room__row">
-                        <ui:Button name="btn-coop" text="Coop" class="pg-button room__mode-btn" />
-                        <ui:Button name="btn-tdm" text="Times" class="pg-button room__mode-btn" />
-                        <ui:Button name="btn-ffa" text="Todos x todos" class="pg-button room__mode-btn" />
+                        <ui:Button name="btn-coop" text="Coop" class="room__flat room__mode-btn" />
+                        <ui:Button name="btn-tdm" text="Times" class="room__flat room__mode-btn" />
+                        <ui:Button name="btn-ffa" text="Todos" class="room__flat room__mode-btn" />
                     </ui:VisualElement>
 
-                    <ui:Label text="Nome da sala (Enter confirma)" class="pg-label--dim room__ctrl-label" />
-                    <ui:TextField name="roomname-input" value="Sala" class="pg-input" />
+                    <ui:Label text="Nome da sala (Enter confirma)" class="kit-serif room__ctrl-label" />
+                    <ui:TextField name="roomname-input" value="Sala"  />
 
                     <ui:VisualElement class="opt-row">
                         <ui:Label text="Jogadores (máx.)" class="opt-label" />
                         <ui:VisualElement class="stepper">
-                            <ui:Button name="btn-max-minus" text="−" class="pg-button step-btn" />
+                            <ui:Button name="btn-max-minus" text="−" class="room__flat step-btn" />
                             <ui:Label name="max-label" text="4" class="step-value" />
-                            <ui:Button name="btn-max-plus" text="+" class="pg-button step-btn" />
+                            <ui:Button name="btn-max-plus" text="+" class="room__flat step-btn" />
                         </ui:VisualElement>
                     </ui:VisualElement>
 
                     <ui:VisualElement class="opt-row">
                         <ui:Label text="Tempo de decisão" class="opt-label" />
                         <ui:VisualElement class="stepper">
-                            <ui:Button name="btn-plan-minus" text="−" class="pg-button step-btn" />
+                            <ui:Button name="btn-plan-minus" text="−" class="room__flat step-btn" />
                             <ui:Label name="plan-label" text="15s" class="step-value" />
-                            <ui:Button name="btn-plan-plus" text="+" class="pg-button step-btn" />
+                            <ui:Button name="btn-plan-plus" text="+" class="room__flat step-btn" />
                         </ui:VisualElement>
                     </ui:VisualElement>
 
                     <ui:VisualElement class="room__spacer" />
                     <ui:Label name="start-hint" text="" class="room__start-hint" />
-                    <ui:Button name="btn-advance" text="Iniciar partida" class="pg-button pg-button--primary room__advance" />
+                    <ui:Button name="btn-advance" text="INICIAR PARTIDA" class="kit-btn kit-btn--play room__advance" />
                 </ui:VisualElement>
             </ui:VisualElement>
 
             <ui:VisualElement name="tab-game" class="room__tabpanel" style="display: none;">
-                <ui:VisualElement class="pg-panel room__host-panel">
-                    <ui:Label text="Ajustes avançados de balanceamento (só o anfitrião edita; valem ao iniciar a partida)" class="pg-section" />
+                <ui:VisualElement class="kit-column room__host-panel">
+                    <ui:Label text="Ajustes avançados de balanceamento (só o anfitrião edita; valem ao iniciar a partida)" class="kit-caps room__heading" />
                     <ui:VisualElement class="tuning__tools">
-                        <ui:TextField name="tuning-search" class="pg-input tuning__search" />
+                        <ui:TextField name="tuning-search" class="tuning__search" />
                     </ui:VisualElement>
                     <ui:VisualElement class="tuning__tools">
-                        <ui:TextField name="preset-name" class="pg-input tuning__preset-name" />
-                        <ui:Button name="btn-preset-save" text="Salvar como preset" class="pg-button pg-button--primary" />
+                        <ui:TextField name="preset-name" class="tuning__preset-name" />
+                        <ui:Button name="btn-preset-save" text="Salvar como preset" class="kit-btn" />
                     </ui:VisualElement>
                     <ui:VisualElement name="preset-list" class="tuning__presets" />
-                    <ui:ScrollView name="tuning-list" class="pg-list room__scroll room__tuning-list" />
-                    <ui:Button name="btn-reset-tuning" text="Voltar ao padrão" class="pg-button" />
+                    <ui:ScrollView name="tuning-list" class="room__scroll room__tuning-list" />
+                    <ui:Button name="btn-reset-tuning" text="VOLTAR AO PADRÃO" class="kit-btn" />
                 </ui:VisualElement>
+            </ui:VisualElement>
+
             </ui:VisualElement>
 
             <ui:VisualElement name="waiting-overlay" class="room__overlay">

@@ -161,19 +161,19 @@ namespace PangeaSkirmish
             var theme = Resources.Load<StyleSheet>("UI/Theme/PangeaTheme");
             if (theme != null) root.styleSheets.Add(theme);
             root.AddToClassList("pg-theme");
+            PangeaSkirmish.UI.PangeaKit.Popup(root);
             PangeaScreen.ApplyPlatformClasses(root);
             root.pickingMode = PickingMode.Ignore;
 
             _card = new VisualElement();
-            _card.AddToClassList("pg-panel");
+            _card.AddToClassList("pg-panel"); _card.AddToClassList("kit-box");
             var s = _card.style;
             s.position = Position.Absolute; s.right = Length.Percent(1); s.top = Length.Percent(2); s.width = Length.Percent(27);   // canto direito: a esquerda tem a ficha da unidade
-            s.paddingLeft = s.paddingRight = s.paddingTop = s.paddingBottom = Length.Percent(1);
-            root.Add(_card);
+                        root.Add(_card);
 
             _title = new Label(); _title.style.unityFontStyleAndWeight = FontStyle.Bold;
-            _title.style.color = new Color(0.95f, 0.71f, 0.27f); _title.style.fontSize = 15; _title.style.marginBottom = 4;
-            _body = new Label(); _body.style.color = Color.white; _body.style.whiteSpace = WhiteSpace.Normal; _body.enableRichText = true; _body.style.marginBottom = 6;
+            _title.style.color = new Color(0.788f, 0.643f, 0.361f); _title.style.fontSize = 15; _title.style.marginBottom = 4;
+            _body = new Label(); _body.AddToClassList("kit-text"); _body.style.color = Color.white; _body.style.whiteSpace = WhiteSpace.Normal; _body.enableRichText = true; _body.style.marginBottom = 6;
             _stepBox = new VisualElement();
             _foot = new Label(); _foot.style.whiteSpace = WhiteSpace.Normal; _foot.enableRichText = true;
             _foot.style.color = new Color(1f, 0.70f, 0.35f); _foot.style.marginTop = 4;

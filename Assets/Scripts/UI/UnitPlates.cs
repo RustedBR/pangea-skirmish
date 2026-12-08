@@ -223,7 +223,7 @@ namespace PangeaSkirmish
             if (p.iniText.text != txt) p.iniText.text = txt;
             var col = u.initiativeRank == 0 ? Gold : OtherCol;
             p.ini.style.borderTopColor = p.ini.style.borderBottomColor = p.ini.style.borderLeftColor = p.ini.style.borderRightColor = col;
-            p.ini.style.backgroundColor = new Color(0.08f, 0.10f, 0.09f, 0.9f);
+            p.ini.style.backgroundColor = new Color(0.110f, 0.078f, 0.047f, 0.9f);
             p.ini.style.opacity = u.initiativeWaiting && u.initiativeRevealed ? 0.65f : 1f;
             // Pulso na revelação: o número cresce e volta ao normal em ~0,9 s.
             float k = u.initiativeRevealed ? (Time.time - u.initiativeRevealTime) / 0.9f : 1f;
@@ -260,7 +260,7 @@ namespace PangeaSkirmish
             if (p.actText.text != txt) p.actText.text = txt;
             SetIcon(p.actIcon, icon);
             p.act.style.borderTopColor = p.act.style.borderBottomColor = p.act.style.borderLeftColor = p.act.style.borderRightColor = col;
-            p.act.style.backgroundColor = Color.Lerp(new Color(0.08f, 0.10f, 0.09f), col, 0.22f);
+            p.act.style.backgroundColor = Color.Lerp(new Color(0.110f, 0.078f, 0.047f), col, 0.22f);
             p.actFill.style.backgroundColor = new Color(col.r, col.g, col.b, 0.55f);
             // anda até o fim do tick atual (k/n) sem pular: no tempo da tela, não muda a regra
             float target = (float)k / n;
@@ -359,7 +359,7 @@ namespace PangeaSkirmish
                 if (c.val.text != v) c.val.text = v;
                 c.val.style.display = string.IsNullOrEmpty(v) ? DisplayStyle.None : DisplayStyle.Flex;
                 c.root.style.borderTopColor = c.root.style.borderBottomColor = c.root.style.borderLeftColor = c.root.style.borderRightColor = s.Col;
-                c.root.style.backgroundColor = Color.Lerp(new Color(0.08f, 0.10f, 0.09f), s.Col, 0.2f);
+                c.root.style.backgroundColor = Color.Lerp(new Color(0.110f, 0.078f, 0.047f), s.Col, 0.2f);
                 c.val.style.color = Color.Lerp(s.Col, Color.white, 0.55f);
             }
         }

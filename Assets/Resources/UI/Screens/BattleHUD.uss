@@ -15,7 +15,7 @@
   color: rgb(244, 234, 208);
   -unity-font-style: bold;
   -unity-text-align: middle-center;
-  background-color: rgb(42, 52, 48);
+  background-color: rgb(57, 43, 23);
   border-radius: 4px;
   padding: 2px 4px;
   margin-bottom: 4px;
@@ -30,9 +30,9 @@
 }
 /* Sair (2026-12-01): mora dentro da barra do topo. */
 .bh-leave-btn { margin: 2px 8px 2px 0; padding: 2px 12px; font-size: 13px; flex-shrink: 0;
-  background-color: rgba(26, 28, 43, 0.85); color: rgb(237, 242, 255);
+  background-color: rgba(32, 22, 13, 0.85); color: rgb(237, 242, 255);
   border-width: 1px; border-radius: 6px; border-color: rgb(140, 66, 61); }
-.bh-leave-btn:hover { border-color: rgb(242, 181, 68); }
+.bh-leave-btn:hover { border-color: rgb(201, 164, 92); }
 .bh-phase { font-size: 15px; color: var(--pg-text, white); -unity-font-style: bold; flex-grow: 1; -unity-text-align: middle-center; }
 .bh-timer { font-size: 17px; color: var(--pg-ok, rgb(90, 209, 138)); -unity-font-style: bold; -unity-text-align: middle-center; }
 
@@ -63,7 +63,7 @@
   background-color: var(--pg-danger, rgb(200, 40, 40));
 }
 .bh-compass-mode { flex-grow: 1; justify-content: center; align-items: center; margin-top: 2px; }
-.bh-camera-label { font-size: 10px; color: var(--pg-accent, rgb(242, 181, 68)); -unity-font-style: bold; -unity-text-align: middle-center; }
+.bh-camera-label { font-size: 10px; color: var(--pg-accent, rgb(201, 164, 92)); -unity-font-style: bold; -unity-text-align: middle-center; }
 .bh-mobile .bh-compass { width: 6%; }
 
 /* MINI-LOG TEMPORÁRIO — histórico compacto, só com unidade selecionada */
@@ -72,10 +72,10 @@
   flex-direction: column; display: none;
 }
 .bh-minilog-content { flex-direction: column; gap: 3px; overflow: hidden; }
-.bh-minilog-content .bh-log-line { background-color: var(--pg-inset, rgba(30, 37, 34, 0.5)); border-radius: 4px; padding: 2px 5px; min-width: 0; overflow: hidden; }
+.bh-minilog-content .bh-log-line { background-color: var(--pg-inset, rgba(37, 24, 12, 0.5)); border-radius: 4px; padding: 2px 5px; min-width: 0; overflow: hidden; }
 .bh-minilog-content .bh-log-line-text { font-size: 11px; -unity-text-align: middle-left; white-space: normal; flex-shrink: 1; min-width: 0; }
 .bh-minilog-content .bh-round-hdr {
-  background-color: rgb(34, 43, 40); border-radius: 4px; text-align: center;
+  background-color: rgb(44, 30, 16); border-radius: 4px; text-align: center;
   font-size: 10px; color: rgb(244, 234, 208); padding: 2px 4px; margin-top: 2px;
 }
 .bh-minilog-content .bh-round-hdr-text { font-size: 10px; color: rgb(244, 234, 208); -unity-text-align: middle-center; -unity-font-style: bold; }
@@ -85,22 +85,22 @@
    primeiro filho da raiz; ver BattleHUD.Bind). z-index não existe no USS. */
 .bh-inspect {
   position: absolute; left: 300px; top: 250px; width: 290px;
-  padding: 10px; border-radius: 10px; border-color: rgb(74, 86, 80);
+  padding: 10px; border-radius: 10px; border-color: rgb(124, 98, 54);
   box-shadow: 0 6px 18px rgba(0,0,0,0.5);
   display: none;
 }
 .bh-inspect-head { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 6px; }
 .bh-inspect-info { flex-grow: 1; }
 .bh-portrait {
-  width: 46px; height: 56px; background-color: rgb(14, 18, 17);
-  border-width: 1px; border-color: rgb(58, 69, 64); border-style: solid; border-radius: 4px;
+  width: 46px; height: 56px; background-color: rgb(20, 14, 9);
+  border-width: 1px; border-color: rgb(92, 73, 41); border-style: solid; border-radius: 4px;
   flex-shrink: 0;
 }
 .bh-portrait-img { width: 100%; height: 100%; }
 .bh-unit-name { font-size: 14px; color: var(--pg-text, white); -unity-font-style: bold; -unity-text-align: middle-center; }
-.bh-hp-bg { width: 100%; height: 10px; background-color: rgb(14, 18, 17); border-radius: 4px; margin-top: 3px; }
+.bh-hp-bg { width: 100%; height: 10px; background-color: rgb(20, 14, 9); border-radius: 4px; margin-top: 3px; }
 .bh-hp-fill { width: 100%; height: 100%; background-color: rgb(90, 220, 120); border-radius: 4px; }
-.bh-hp-text { font-size: 10px; color: var(--pg-text-dim, rgb(185, 176, 156)); -unity-text-align: middle-center; margin-top: 2px; }
+.bh-hp-text { font-size: 10px; color: var(--pg-text-dim, rgb(185, 169, 138)); -unity-text-align: middle-center; margin-top: 2px; }
 .bh-ap-text { font-size: 11px; color: var(--pg-gold, rgb(255, 204, 85)); -unity-text-align: middle-center; }
 .bh-stats-text { font-size: 10px; color: var(--pg-text, white); white-space: normal; -unity-text-align: middle-center; margin-top: 4px; line-height: 1.5; }
 
@@ -112,9 +112,9 @@
 .bh-ticks-label { font-size: 11px; color: var(--pg-text, white); -unity-font-style: bold; -unity-text-align: middle-center; margin-bottom: 4px; }
 .bh-ticks-track { flex-direction: row; gap: 3px; align-items: stretch; height: 34px; }
 .bh-tick {
-  flex-grow: 1; border-radius: 4px; background-color: var(--pg-inset, rgba(18, 26, 56, 0.85));
-  border-width: 1px; border-color: rgb(46, 56, 51); border-style: solid;
-  font-size: 11px; color: var(--pg-text-dim, rgb(185, 176, 156)); -unity-text-align: middle-center;
+  flex-grow: 1; border-radius: 4px; background-color: var(--pg-inset, rgba(31, 22, 13, 0.85));
+  border-width: 1px; border-color: rgb(66, 50, 27); border-style: solid;
+  font-size: 11px; color: var(--pg-text-dim, rgb(185, 169, 138)); -unity-text-align: middle-center;
 }
 .bh-tick.used-move { background-color: rgb(74, 144, 226); border-color: rgb(74, 144, 226); color: #1B1408; -unity-font-style: bold; }
 .bh-tick.used-atk  { background-color: rgb(226, 87, 74); border-color: rgb(226, 87, 74); color: #fff; -unity-font-style: bold; }
@@ -124,18 +124,18 @@
 .bh-qact {
   flex-direction: row; align-items: center; justify-content: center; gap: 4px;
   padding: 4px 8px; border-radius: 5px;
-  background-color: rgb(30, 37, 34); border-width: 1px; border-color: rgb(46, 56, 51); border-style: solid;
+  background-color: rgb(37, 24, 12); border-width: 1px; border-color: rgb(66, 50, 27); border-style: solid;
   font-size: 11px; -unity-font-style: bold; -unity-text-align: middle-center;
 }
 .bh-qact-n {
-  width: 15px; height: 15px; border-radius: 3px; background-color: rgb(10, 16, 40);
-  color: rgb(237, 230, 214); font-size: 10px; -unity-text-align: middle-center;
+  width: 15px; height: 15px; border-radius: 3px; background-color: rgb(20, 15, 10);
+  color: rgb(246, 231, 194); font-size: 10px; -unity-text-align: middle-center;
 }
 .bh-qact.move  { color: rgb(210, 228, 255); } .bh-qact.move .bh-qact-n  { background-color: rgb(74, 144, 226); color: #1B1408; }
 .bh-qact.atk   { color: #ffe1de; }           .bh-qact.atk .bh-qact-n   { background-color: rgb(226, 87, 74); color: #fff; }
 .bh-qact.bonus { color: #fff3cf; }           .bh-qact.bonus .bh-qact-n { background-color: rgb(255, 204, 85); color: #1B1408; }
 .bh-qact.conc  { color: #ece5ff; }           .bh-qact.conc .bh-qact-n  { background-color: rgb(150, 120, 255); color: #fff; }
-.bh-qact-cost { font-size: 10px; color: rgb(185, 176, 156); }
+.bh-qact-cost { font-size: 10px; color: rgb(185, 169, 138); }
 
 /* Tooltip */
 .bh-tooltip {
@@ -152,30 +152,30 @@
 .bh-intent-btn {
   margin: 0; padding: 0 6px; min-width: 0;
   height: 34px; border-radius: 6px; cursor: pointer;
-  background-color: rgb(30, 37, 34);
-  border-width: 1px; border-color: rgb(46, 56, 51); border-style: solid; border-top-color: rgb(74, 86, 80);
-  color: rgb(237, 230, 214); font-size: 13px;
+  background-color: rgb(37, 24, 12);
+  border-width: 1px; border-color: rgb(66, 50, 27); border-style: solid; border-top-color: rgb(124, 98, 54);
+  color: rgb(246, 231, 194); font-size: 13px;
   -unity-text-align: middle-center;
 }
-.bh-intent-btn:hover { background-color: rgb(242, 181, 68); color: #1B1408; }
-.bh-intent-btn.armed { background-color: rgb(242, 181, 68); border-color: rgb(242, 181, 68); color: #1B1408; -unity-font-style: bold; }
+.bh-intent-btn:hover { background-color: rgb(201, 164, 92); color: #1B1408; }
+.bh-intent-btn.armed { background-color: rgb(201, 164, 92); border-color: rgb(201, 164, 92); color: #1B1408; -unity-font-style: bold; }
 .bh-intent-dim { opacity: 0.45; }
 .bh-intents-actions { flex-direction: row; gap: 5px; margin-top: 2px; }
 .bh-actbtn {
   margin: 0; padding: 0 4px; min-width: 0; flex-shrink: 1; flex-basis: 0;
   flex-grow: 1; height: 32px; border-radius: 6px; border-width: 1px;
-  border-color: rgb(46, 56, 51); border-style: solid;
+  border-color: rgb(66, 50, 27); border-style: solid;
   font-size: 12px; -unity-font-style: bold; cursor: pointer; -unity-text-align: middle-center;
 }
-.bh-act-confirm { background-color: rgb(242, 181, 68); border-color: rgb(242, 181, 68); color: #1B1408; }
-.bh-act-clear   { color: rgb(255, 90, 90); border-color: rgb(255, 90, 90); background-color: rgb(30, 37, 34); }
+.bh-act-confirm { background-color: rgb(201, 164, 92); border-color: rgb(201, 164, 92); color: #1B1408; }
+.bh-act-clear   { color: rgb(255, 90, 90); border-color: rgb(255, 90, 90); background-color: rgb(37, 24, 12); }
 
 /* REACTION MENU — modal central (aprovado no mockup v4.1) */
 .bh-reaction {
   position: absolute; left: 0.6%; bottom: 40px;   /* canto inferior esquerdo, acima do LOG (2026-11-13) */
   width: 21.9%; min-height: 140px;
   flex-direction: column; align-items: stretch; gap: 6px; padding: 14px;
-   border-color: rgb(74, 86, 80);
+   border-color: rgb(124, 98, 54);
   display: none;
 }
 .bh-reaction-buttons { flex-direction: column; gap: 6px; align-self: stretch; }
@@ -213,7 +213,7 @@
 .bh-mp-waiting {
   position: absolute; bottom: 60px; left: 10%; right: 10%;
   min-height: 50px; padding: 6px 14px; align-items: center; justify-content: center;
-  background-color: rgba(10,13,20,0.88); border-radius: 6px; display: none;
+  background-color: rgba(13, 10, 7,0.88); border-radius: 6px; display: none;
 }
 .bh-mp-waiting-text { font-size: 20px; color: rgb(235, 204, 89); -unity-text-align: middle-center; white-space: normal; }
 .bh-undo-confirm { margin-top: 8px; height: 36px; font-size: 13px; background-color: rgb(120, 80, 30); border-color: rgb(200, 160, 90); display: none; }
@@ -223,25 +223,25 @@
   position: absolute; left: 50%; bottom: 120px; translate: -50% 0;
   flex-direction: row; align-items: center; padding: 5px 6px; display: none;
 }
-.bh-abar-sep { width: 1px; height: 40px; background-color: rgb(74, 86, 80); margin: 0 5px; }
+.bh-abar-sep { width: 1px; height: 40px; background-color: rgb(124, 98, 54); margin: 0 5px; }
 .bh-abtn {
   width: 54px; height: 50px; margin: 0 2px; padding: 0;
-  background-color: rgb(34, 43, 40); border-radius: 6px;
-  border-width: 1px; border-color: rgb(74, 86, 80); border-style: solid;
+  background-color: rgb(44, 30, 16); border-radius: 6px;
+  border-width: 1px; border-color: rgb(124, 98, 54); border-style: solid;
   align-items: center; justify-content: center;
 }
-.bh-abtn:hover { background-color: rgb(42, 52, 48); border-color: rgb(242, 181, 68); }
-.bh-abtn--on { background-color: rgb(242, 181, 68); border-color: rgb(255, 214, 140); }
+.bh-abtn:hover { background-color: rgb(57, 43, 23); border-color: rgb(201, 164, 92); }
+.bh-abtn--on { background-color: rgb(201, 164, 92); border-color: rgb(240, 217, 168); }
 .bh-abtn--on .bh-abtn-glyph { color: rgb(27, 20, 8); }
 .bh-abtn--on .bh-abtn-badge { color: rgb(27, 20, 8); }
-.bh-abtn--off { opacity: 1; background-color: rgb(30, 37, 34); border-color: rgb(46, 56, 51); }
+.bh-abtn--off { opacity: 1; background-color: rgb(37, 24, 12); border-color: rgb(66, 50, 27); }
 .bh-abtn--off .bh-abtn-icon, .bh-abtn--off .bh-abtn-cap, .bh-abtn--off .bh-abtn-badge { opacity: 0.55; }
-.bh-abtn-glyph { font-size: 20px; color: rgb(237, 230, 214); -unity-text-align: middle-center; -unity-font-style: bold; margin-top: -4px; }
+.bh-abtn-glyph { font-size: 20px; color: rgb(246, 231, 194); -unity-text-align: middle-center; -unity-font-style: bold; margin-top: -4px; }
 .bh-abtn-key {
-  position: absolute; top: 1px; left: 3px; font-size: 9px; color: rgb(185, 176, 156); -unity-font-style: bold;
+  position: absolute; top: 1px; left: 3px; font-size: 9px; color: rgb(185, 169, 138); -unity-font-style: bold;
 }
 .bh-abtn-badge {
-  position: absolute; bottom: 1px; left: 0; right: 0; font-size: 9px; color: rgb(255, 214, 140);
+  position: absolute; bottom: 1px; left: 0; right: 0; font-size: 9px; color: rgb(240, 217, 168);
   -unity-text-align: middle-center; white-space: nowrap; overflow: hidden;
 }
 .bh-abar-tip {
@@ -255,23 +255,23 @@
 .bh-inspect { width: 15%; min-width: 0; max-height: 92%; overflow: hidden; padding: 6px 8px; }   /* % da tela; menor (2026-11-15) */
 .bh-itoggle {
   position: absolute; top: 6px; right: 8px; height: 18px; padding: 0 6px; margin: 0;
-  font-size: 10px; color: rgb(255, 214, 140); background-color: rgb(34, 43, 40);
-  border-width: 1px; border-color: rgb(74, 86, 80); border-radius: 4px;
+  font-size: 10px; color: rgb(240, 217, 168); background-color: rgb(44, 30, 16);
+  border-width: 1px; border-color: rgb(124, 98, 54); border-radius: 4px;
 }
-.bh-itoggle:hover { border-color: rgb(242, 181, 68); }
+.bh-itoggle:hover { border-color: rgb(201, 164, 92); }
 .bh-ibar { flex-direction: row; align-items: center; margin-top: 3px; }
-.bh-ibar-bg { flex-grow: 1; height: 8px; background-color: rgb(14, 18, 17); border-radius: 3px; margin: 0 6px; overflow: hidden; }
+.bh-ibar-bg { flex-grow: 1; height: 8px; background-color: rgb(20, 14, 9); border-radius: 3px; margin: 0 6px; overflow: hidden; }
 .bh-ibar-fill { height: 100%; border-radius: 3px; }
 .bh-ibar-text { font-size: 11px; color: var(--pg-text, rgb(220, 228, 245)); min-width: 44px; -unity-text-align: middle-right; }
 .bh-igrid { flex-direction: row; flex-wrap: wrap; margin-top: 6px; }
 .bh-ichip {
   flex-direction: row; align-items: center; margin: 2px 4px 2px 0; padding: 2px 6px 2px 3px;
-  background-color: rgb(42, 52, 48); border-radius: 4px; border-width: 1px; border-color: rgb(46, 42, 60);
+  background-color: rgb(57, 43, 23); border-radius: 4px; border-width: 1px; border-color: rgb(51, 37, 19);
 }
-.bh-ichip:hover { border-color: rgb(242, 181, 68); }
+.bh-ichip:hover { border-color: rgb(201, 164, 92); }
 .bh-ichip--state { border-color: rgb(120, 100, 180); }
 .bh-ichip-icon { width: 16px; height: 16px; -unity-background-scale-mode: scale-to-fit; margin-right: 4px; }
-.bh-ichip-text { font-size: 12px; color: rgb(237, 230, 214); -unity-font-style: bold; }
+.bh-ichip-text { font-size: 12px; color: rgb(246, 231, 194); -unity-font-style: bold; }
 .bh-ihint { font-size: 11px; color: var(--pg-gold, rgb(255, 204, 85)); white-space: normal; margin-top: 4px; min-height: 0; }
 
 /* PLACAS DE VIDA NA TELA (2026-11-13; container compacto/aberto 2026-12-05) — presas acima de cada unidade.
@@ -280,12 +280,12 @@
 .up-plate {
   position: absolute; width: 11%; min-width: 190px; translate: -50% -100%; transform-origin: 50% 100%;
   padding: 4px 5px 5px 5px; border-radius: 6px;
-  background-color: rgba(20, 26, 24, 0.94); border-width: 1px; border-color: rgb(74, 86, 80);
+  background-color: rgba(28, 21, 12, 0.94); border-width: 1px; border-color: rgb(124, 98, 54);
 }
-.up-plate--open { width: 17%; min-width: 280px; padding: 7px 8px 8px 8px; border-color: rgb(242, 181, 68); }
+.up-plate--open { width: 17%; min-width: 280px; padding: 7px 8px 8px 8px; border-color: rgb(201, 164, 92); }
 .up-tip { position: absolute; left: 50%; bottom: -6px; width: 10px; height: 10px; margin-left: -5px; rotate: 45deg;
-  background-color: rgb(20, 26, 24); border-right-width: 1px; border-bottom-width: 1px; border-color: rgb(74, 86, 80); }
-.up-plate--open .up-tip { border-color: rgb(242, 181, 68); }
+  background-color: rgb(28, 21, 12); border-right-width: 1px; border-bottom-width: 1px; border-color: rgb(124, 98, 54); }
+.up-plate--open .up-tip { border-color: rgb(201, 164, 92); }
 .up-head { flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 3px; }
 .up-name { flex-shrink: 1; flex-grow: 1; font-size: 12px; -unity-font-style: bold; -unity-text-align: middle-left;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0; margin: 0; }
@@ -296,14 +296,14 @@
   border-width: 1px; border-radius: 4px; overflow: hidden; }
 .up-plate--open .up-act { height: 22px; padding: 0 8px 0 5px; border-radius: 5px; }
 .up-actfill { position: absolute; left: 0; top: 0; bottom: 0; }
-.up-acttext { font-size: 10px; color: rgb(237, 230, 214); -unity-font-style: bold; padding: 0; margin: 0; }
+.up-acttext { font-size: 10px; color: rgb(246, 231, 194); -unity-font-style: bold; padding: 0; margin: 0; }
 .up-plate--open .up-acttext { font-size: 12px; }
-.up-hpbg { height: 13px; background-color: rgb(34, 43, 40); border-radius: 4px; overflow: hidden;
-  border-width: 1px; border-color: rgb(74, 86, 80); }
+.up-hpbg { height: 13px; background-color: rgb(44, 30, 16); border-radius: 4px; overflow: hidden;
+  border-width: 1px; border-color: rgb(124, 98, 54); }
 .up-plate--open .up-hpbg { height: 22px; border-radius: 5px; }
 .up-hptrail { position: absolute; left: 0; top: 0; bottom: 0; background-color: rgb(255, 242, 204); }
 .up-hpfill { position: absolute; left: 0; top: 0; bottom: 0; }
-.up-seg { position: absolute; top: 0; bottom: 0; border-left-width: 1px; border-color: rgb(20, 26, 24); }
+.up-seg { position: absolute; top: 0; bottom: 0; border-left-width: 1px; border-color: rgb(28, 21, 12); }
 .up-prev { position: absolute; top: 0; bottom: 0; background-color: rgb(255, 120, 120); border-width: 1px; border-color: rgb(255, 255, 255); }
 .up-hptext { position: absolute; left: 0; right: 0; top: 0; bottom: 0; flex-direction: row; align-items: center; justify-content: center; display: none; }
 .up-plate--open .up-hptext { display: flex; }
@@ -315,17 +315,17 @@
 .up-row { flex-direction: row; align-items: center; margin-top: 3px; }
 .up-rowname { display: none; width: 52px; font-size: 10px; color: rgb(143, 183, 255); -unity-font-style: bold; padding: 0; margin: 0; }
 .up-plate--open .up-rowname { display: flex; }
-.up-barbg { flex-grow: 1; height: 3px; background-color: rgb(34, 43, 40); border-radius: 2px; overflow: hidden; }
+.up-barbg { flex-grow: 1; height: 3px; background-color: rgb(44, 30, 16); border-radius: 2px; overflow: hidden; }
 .up-plate--open .up-barbg { height: 6px; }
 .up-mpfill { position: absolute; left: 0; top: 0; bottom: 0; background-color: rgb(61, 139, 255); }
-.up-stfill { position: absolute; left: 0; top: 0; bottom: 0; background-color: rgb(242, 181, 68); }
-.up-small { display: none; font-size: 10px; color: rgb(185, 176, 156); min-width: 30px; -unity-text-align: middle-right; padding: 0; margin: 0; }
+.up-stfill { position: absolute; left: 0; top: 0; bottom: 0; background-color: rgb(201, 164, 92); }
+.up-small { display: none; font-size: 10px; color: rgb(185, 169, 138); min-width: 30px; -unity-text-align: middle-right; padding: 0; margin: 0; }
 .up-plate--open .up-small { display: flex; }
 .up-status { flex-direction: row; flex-wrap: wrap; margin-top: 4px; }
 .up-chip { flex-direction: row; align-items: center; height: 16px; padding: 0 5px 0 3px; margin: 0 3px 2px 0;
   border-width: 1px; border-radius: 8px; }
 .up-plate--open .up-chip { height: 20px; padding: 0 8px 0 5px; border-radius: 10px; }
-.up-chipname { display: none; font-size: 11px; color: rgb(237, 230, 214); -unity-font-style: bold; padding: 0; margin: 0 4px 0 1px; }
+.up-chipname { display: none; font-size: 11px; color: rgb(246, 231, 194); -unity-font-style: bold; padding: 0; margin: 0 4px 0 1px; }
 .up-plate--open .up-chipname { display: flex; }
 .up-chipval { font-size: 10px; -unity-font-style: bold; padding: 0; margin: 0; }
 .up-plate--open .up-chipval { font-size: 11px; }
@@ -334,7 +334,7 @@
 .bh-itoggle { flex-direction: row; align-items: center; }
 .bh-itoggle { padding: 0 6px 0 4px; height: 20px; }
 .bh-itoggle-icon { width: 10px; height: 10px; margin-right: 3px; flex-shrink: 0; -unity-background-scale-mode: scale-to-fit; }
-.bh-itoggle-text { font-size: 10px; color: rgb(255, 214, 140); padding: 0; margin: 0; -unity-text-align: middle-left; }
+.bh-itoggle-text { font-size: 10px; color: rgb(240, 217, 168); padding: 0; margin: 0; -unity-text-align: middle-left; }
 
 /* DOIS POLEGARES (2026-11-14, celular e PC): ações em grade no canto inferior esquerdo; no direito,
    Postura/Reação, atalhos recolhidos e Confirmar grande. A fila de ticks fica no meio. */
@@ -384,22 +384,22 @@
 }
 .bh-spellmenu > .unity-scroll-view { flex-grow: 1; flex-shrink: 1; }
 .bh-spellmenu-top { flex-direction: row; align-items: center; margin-bottom: 6px; }
-.bh-spellmenu-res { font-size: 12px; color: var(--pg-text-dim, rgb(185, 176, 156)); margin: 0 10px; -unity-font-style: bold; }
+.bh-spellmenu-res { font-size: 12px; color: var(--pg-text-dim, rgb(185, 169, 138)); margin: 0 10px; -unity-font-style: bold; }
 .bh-spellmenu-search { width: 34%; margin: 0; }
 .bh-spellmenu-search .unity-base-text-field__input { font-size: 13px; padding: 4px 8px; }
 .bh-spellgroup { margin-bottom: 6px; }
 .bh-spellgroup-head { flex-direction: row; align-items: center; margin-bottom: 3px; }
 .bh-spellgroup-icon { width: 18px; height: 18px; margin-right: 5px; -unity-background-scale-mode: scale-to-fit; }
 .bh-spellgroup-name { font-size: 13px; -unity-font-style: bold; }
-.bh-spellgroup-count { font-size: 11px; color: var(--pg-text-dim, rgb(185, 176, 156)); margin-left: 6px; }
+.bh-spellgroup-count { font-size: 11px; color: var(--pg-text-dim, rgb(185, 169, 138)); margin-left: 6px; }
 .bh-spellgrid { flex-direction: row; flex-wrap: wrap; }
 .bh-spellblock {
   width: 15.4%; min-height: 0; margin: 0 1.2% 1.2% 0; padding: 6px 6px 6px 28px;
-  background-color: rgb(42, 52, 48); border-radius: 5px;
-  border-width: 1px; border-left-width: 4px; border-color: rgb(46, 42, 60);
+  background-color: rgb(57, 43, 23); border-radius: 5px;
+  border-width: 1px; border-left-width: 4px; border-color: rgb(51, 37, 19);
   flex-direction: column; justify-content: center; align-items: flex-start;
 }
-.bh-spellblock:hover, .bh-spellblock:focus { background-color: rgb(58, 69, 64); }
+.bh-spellblock:hover, .bh-spellblock:focus { background-color: rgb(92, 73, 41); }
 .bh-spellblock--off { background-color: rgb(92, 98, 122); }
 .bh-spellblock--off > * { opacity: 0.6; }
 .bh-spellblock-icon { position: absolute; left: 5px; top: 6px; width: 18px; height: 18px; -unity-background-scale-mode: scale-to-fit; }
@@ -408,7 +408,7 @@
 .bh-spellblock-meta { font-size: 10px; white-space: normal; color: rgb(185, 196, 220); -unity-text-align: middle-left; }
 .bh-spellmenu-desc {
   height: 13%; flex-shrink: 0; overflow: hidden; margin-top: 6px; padding: 4px 6px;
-  font-size: 12px; white-space: normal; color: var(--pg-text, rgb(237, 230, 214));
+  font-size: 12px; white-space: normal; color: var(--pg-text, rgb(246, 231, 194));
   background-color: var(--pg-inset, rgba(0, 0, 0, 0.2)); border-radius: 4px;
 }
 .bh-mobile .bh-spellmenu { width: 64%; height: 70%; bottom: 8%; }
@@ -419,17 +419,17 @@
 /* GRADE DE AÇÕES (tema grafite, 2026-11-22 — redesign do tutorial): botão escuro, borda clara;
    ativo = âmbar no contorno com fundo quente, como no canvas do tutorial. */
 .bh-abtn {
-  background-color: rgb(34, 43, 40); border-color: rgb(74, 86, 80); border-width: 1px; border-radius: 10px;
+  background-color: rgb(44, 30, 16); border-color: rgb(124, 98, 54); border-width: 1px; border-radius: 10px;
 }
-.bh-abtn:hover { background-color: rgb(42, 52, 48); border-color: rgb(242, 181, 68); }
-.bh-abtn--on { background-color: rgb(42, 36, 24); border-color: rgb(242, 181, 68); border-width: 2px; }
-.bh-abtn--off { background-color: rgb(30, 37, 34); border-color: rgb(46, 56, 51); }
-.bh-abtn-cap { color: rgb(237, 230, 214); }
-.bh-abtn--on .bh-abtn-cap { color: rgb(242, 181, 68); }
-.bh-abtn-key { color: rgb(185, 176, 156); }
-.bh-abtn-badge { color: rgb(255, 214, 140); }
-.bh-abtn--on .bh-abtn-badge, .bh-abtn--on .bh-abtn-glyph { color: rgb(242, 181, 68); }
-.bh-abtn-glyph { color: rgb(237, 230, 214); }
+.bh-abtn:hover { background-color: rgb(57, 43, 23); border-color: rgb(201, 164, 92); }
+.bh-abtn--on { background-color: rgb(42, 36, 24); border-color: rgb(201, 164, 92); border-width: 2px; }
+.bh-abtn--off { background-color: rgb(37, 24, 12); border-color: rgb(66, 50, 27); }
+.bh-abtn-cap { color: rgb(246, 231, 194); }
+.bh-abtn--on .bh-abtn-cap { color: rgb(201, 164, 92); }
+.bh-abtn-key { color: rgb(185, 169, 138); }
+.bh-abtn-badge { color: rgb(240, 217, 168); }
+.bh-abtn--on .bh-abtn-badge, .bh-abtn--on .bh-abtn-glyph { color: rgb(201, 164, 92); }
+.bh-abtn-glyph { color: rgb(246, 231, 194); }
 .bh-abtn-icon { width: 50%; height: 50%; top: 10%; }   /* em % do botão, que segue a tela */
 
 /* Dica ao passar o mouse nos botões: respiro entre o texto e a moldura do pergaminho. */
@@ -440,11 +440,11 @@
    botão claro da grade de ações; ícones de traço grosso e caixa de marcar leem bem nele. O texto quebra
    linha em vez de sair do botão. */
 .bh-reaction .bh-reaction-btn {
-  background-color: rgb(34, 43, 40); border-color: rgb(74, 86, 80); border-width: 1px; border-radius: 10px;
-  color: rgb(237, 230, 214); white-space: normal; flex-shrink: 1; max-width: 100%; overflow: hidden;
+  background-color: rgb(44, 30, 16); border-color: rgb(124, 98, 54); border-width: 1px; border-radius: 10px;
+  color: rgb(246, 231, 194); white-space: normal; flex-shrink: 1; max-width: 100%; overflow: hidden;
   -unity-text-align: middle-left; padding: 8px 12px;
 }
-.bh-reaction .bh-reaction-btn:hover { background-color: rgb(42, 52, 48); border-color: rgb(242, 181, 68); }
+.bh-reaction .bh-reaction-btn:hover { background-color: rgb(57, 43, 23); border-color: rgb(201, 164, 92); }
 .bh-reaction .bh-reaction-btn:active { background-color: rgb(42, 36, 24); }
 
 /* INSPEÇÃO NO CELULAR (2026-11-15): faixa estreita — nome, vida, Mana/Stamina e armas; o resto na "ficha". */
@@ -470,66 +470,66 @@
 .bh-narrow .bh-inspect { width: 24%; }
 
 /* Tela de reação v3 (2026-11-29): todos veem; o hover de quem escolhe aparece para todos. */
-.bh-reaction .bh-reaction-btn.bh-reaction-btn--hover { background-color: rgb(58, 70, 50); border-color: rgb(242, 181, 68); border-left-width: 4px; }
+.bh-reaction .bh-reaction-btn.bh-reaction-btn--hover { background-color: rgb(90, 71, 40); border-color: rgb(201, 164, 92); border-left-width: 4px; }
 .bh-reaction--alert { border-color: rgb(150, 60, 56); }
 .bh-reaction--alert-on { border-color: rgb(255, 70, 60); background-color: rgba(120, 24, 22, 0.92); }
 .bh-reaction--readonly .bh-reaction-btn { opacity: 0.85; }
 .bh-reaction--readonly .bh-reaction-btn.bh-reaction-btn--hover { opacity: 1; }
 
 /* MENU DE MAGIAS RADIAL (2026-11-29): informações | círculo de elementos | incrementos. Tudo em %. */
-.bh-sr { left: 4%; translate: 0 0; width: 92%; height: 76%; bottom: 13%; background-color: rgb(22, 24, 28); border-color: rgb(58, 63, 71); border-width: 1px; border-radius: 14px; padding: 1.4% 1.6%; }
+.bh-sr { left: 4%; translate: 0 0; width: 92%; height: 76%; bottom: 13%; background-color: rgb(28, 20, 12); border-color: rgb(87, 69, 38); border-width: 1px; border-radius: 14px; padding: 1.4% 1.6%; }
 .bh-sr-body { flex-direction: row; flex-grow: 1; min-height: 0; }
 .bh-sr-col { flex-direction: column; min-height: 0; }
 .bh-sr-info { width: 27%; flex-shrink: 0; margin-right: 1.5%; }
 .bh-sr-boosts { width: 27%; flex-shrink: 0; margin-left: 1.5%; }
 .bh-sr-mid { flex-grow: 1; flex-shrink: 1; width: 0; align-items: center; }
-.bh-sr-head { font-size: 12px; -unity-font-style: bold; letter-spacing: 2px; color: rgb(185, 176, 156); margin-bottom: 6px; }
+.bh-sr-head { font-size: 12px; -unity-font-style: bold; letter-spacing: 2px; color: rgb(185, 169, 138); margin-bottom: 6px; }
 .bh-sr-sub { font-size: 11px; -unity-font-style: bold; color: rgb(154, 147, 132); margin-top: 8px; margin-bottom: 3px; }
-.bh-sr-row { flex-direction: row; height: 8%; min-height: 24px; align-items: center; margin-bottom: 4px; padding: 0 8px; background-color: rgb(31, 34, 39); border-radius: 6px; }
+.bh-sr-row { flex-direction: row; height: 8%; min-height: 24px; align-items: center; margin-bottom: 4px; padding: 0 8px; background-color: rgb(36, 23, 12); border-radius: 6px; }
 .bh-sr-row-icon { width: 20px; height: 20px; margin-right: 8px; flex-shrink: 0; -unity-background-scale-mode: scale-to-fit; }
 .bh-sr-key { width: 38%; font-size: 12px; color: rgb(154, 147, 132); }
-.bh-sr-val { flex-grow: 1; flex-shrink: 1; width: 0; font-size: 12px; color: rgb(237, 230, 214); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bh-sr-val { flex-grow: 1; flex-shrink: 1; width: 0; font-size: 12px; color: rgb(246, 231, 194); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bh-sr-effect { flex-grow: 1; flex-shrink: 1; height: 0; background-color: rgba(0, 0, 0, 0.2); border-radius: 4px; padding: 4px 6px; }
-.bh-sr-effect-text { font-size: 13px; white-space: normal; color: rgb(237, 230, 214); }
+.bh-sr-effect-text { font-size: 13px; white-space: normal; color: rgb(246, 231, 194); }
 .bh-sr-title { height: 9%; font-size: 20px; -unity-font-style: bold; -unity-text-align: middle-center; }
 .bh-sr-wheel { position: relative; flex-shrink: 0; }
 .bh-sr-ring { position: absolute; left: 12.5%; top: 12.5%; width: 75%; height: 75%; border-radius: 50%;
-  border-width: 1px; border-color: rgb(58, 63, 71); }
+  border-width: 1px; border-color: rgb(87, 69, 38); }
 .bh-sr-el { position: absolute; width: 22.5%; height: 22.5%; border-radius: 50%; border-width: 2px; margin: 0; padding: 0;
-  background-color: rgb(31, 34, 39); align-items: center; justify-content: center; }
-.bh-sr-el:hover { background-color: rgb(48, 52, 58); }
+  background-color: rgb(36, 23, 12); align-items: center; justify-content: center; }
+.bh-sr-el:hover { background-color: rgb(64, 48, 26); }
 .bh-sr-el--on { scale: 1.08 1.08; }
 .bh-sr-el-icon { width: 44%; height: 44%; -unity-background-scale-mode: scale-to-fit; }
 .bh-sr-el-name { font-size: 11px; -unity-font-style: bold; -unity-text-align: middle-center; }
 .bh-sr-el--on .bh-sr-el-name { color: rgb(255, 255, 255); }
 .bh-sr-disk { position: absolute; left: 29.7%; top: 29.7%; width: 40.6%; height: 40.6%; border-radius: 50%; border-width: 2px;
-  background-color: rgb(31, 34, 39); align-items: center; justify-content: center; padding: 4%; }
-.bh-sr-disk-text { font-size: 13px; -unity-font-style: bold; white-space: normal; -unity-text-align: middle-center; color: rgb(237, 230, 214); }
+  background-color: rgb(36, 23, 12); align-items: center; justify-content: center; padding: 4%; }
+.bh-sr-disk-text { font-size: 13px; -unity-font-style: bold; white-space: normal; -unity-text-align: middle-center; color: rgb(246, 231, 194); }
 .bh-sr-phys { flex-direction: row; flex-wrap: wrap; justify-content: center; width: 100%; }
 .bh-sr-physbtn { width: 46%; height: 40%; margin: 2%; padding: 0; font-size: 10px; white-space: normal; border-radius: 6px; }
-.bh-sr-physbtn--on { background-color: rgb(217, 201, 163); color: rgb(22, 24, 28); }
+.bh-sr-physbtn--on { background-color: rgb(217, 201, 163); color: rgb(28, 20, 12); }
 .bh-sr-hint { font-size: 12px; color: rgb(154, 147, 132); margin-top: 10px; -unity-text-align: middle-center; white-space: normal; }
 .bh-sr-actions { flex-direction: row; margin-top: 6px; }
 .bh-sr-act { height: 32px; font-size: 13px; margin: 0 6px; padding: 0 16px; }
-.bh-sr-cast { background-color: rgb(242, 181, 68); color: rgb(22, 24, 28); -unity-font-style: bold; }
+.bh-sr-cast { background-color: rgb(201, 164, 92); color: rgb(28, 20, 12); -unity-font-style: bold; }
 /* Incrementos com nível (2026-12-01, mockup aprovado) */
-.bh-sr-boost { flex-direction: row; align-items: center; min-height: 32px; margin: 2px 0; padding: 4px 6px; border-radius: 6px; background-color: rgb(31, 34, 39); border-width: 1px; border-color: rgb(58, 63, 71); }
-.bh-sr-boost--on { background-color: rgb(42, 51, 36); border-color: rgb(242, 181, 68); }
+.bh-sr-boost { flex-direction: row; align-items: center; min-height: 32px; margin: 2px 0; padding: 4px 6px; border-radius: 6px; background-color: rgb(36, 23, 12); border-width: 1px; border-color: rgb(87, 69, 38); }
+.bh-sr-boost--on { background-color: rgb(53, 39, 21); border-color: rgb(201, 164, 92); }
 .bh-sr-boost-icon { width: 22px; height: 22px; flex-shrink: 0; margin-right: 6px; -unity-background-scale-mode: scale-to-fit; }
 .bh-sr-boost-txt { flex-grow: 1; flex-shrink: 1; width: 0; }
-.bh-sr-boost-name { font-size: 12px; -unity-font-style: bold; color: rgb(237, 230, 214); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bh-sr-boost-name { font-size: 12px; -unity-font-style: bold; color: rgb(246, 231, 194); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bh-sr-boost-desc { font-size: 10px; color: rgb(154, 147, 132); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bh-sr-boost-empty { font-size: 12px; color: rgb(154, 147, 132); white-space: normal; padding: 8px; }
 .bh-sr-pips { flex-direction: row; flex-shrink: 0; margin: 0 4px; }
-.bh-sr-pip { width: 6px; height: 14px; margin-left: 2px; border-radius: 1px; background-color: rgb(58, 63, 71); }
-.bh-sr-pip--on { background-color: rgb(242, 181, 68); }
+.bh-sr-pip { width: 6px; height: 14px; margin-left: 2px; border-radius: 1px; background-color: rgb(87, 69, 38); }
+.bh-sr-pip--on { background-color: rgb(201, 164, 92); }
 .bh-sr-pip--combo.bh-sr-pip--on { background-color: rgb(255, 138, 80); }
 .bh-sr-boost-cost { width: 32px; flex-shrink: 0; font-size: 11px; color: rgb(232, 194, 90); -unity-text-align: middle-right; margin-right: 4px; }
-.bh-sr-lv { width: 24px; height: 24px; flex-shrink: 0; margin: 0 0 0 2px; padding: 0; font-size: 14px; border-radius: 4px; background-color: rgb(30, 37, 34); border-width: 1px; border-color: rgb(46, 56, 51); color: rgb(237, 230, 214); -unity-text-align: middle-center; }
-.bh-sr-lv:hover { background-color: rgb(242, 181, 68); color: rgb(22, 24, 28); }
+.bh-sr-lv { width: 24px; height: 24px; flex-shrink: 0; margin: 0 0 0 2px; padding: 0; font-size: 14px; border-radius: 4px; background-color: rgb(37, 24, 12); border-width: 1px; border-color: rgb(66, 50, 27); color: rgb(246, 231, 194); -unity-text-align: middle-center; }
+.bh-sr-lv:hover { background-color: rgb(201, 164, 92); color: rgb(28, 20, 12); }
 .bh-mobile .bh-sr-lv { width: 36px; height: 36px; font-size: 18px; }
 .bh-mobile .bh-sr-boost { min-height: 44px; }
-.bh-sr-res { margin-top: auto; font-size: 14px; color: rgb(237, 230, 214); -unity-font-style: bold; -unity-text-align: middle-right; padding: 6px 10px; background-color: rgb(31, 34, 39); border-radius: 8px; }
+.bh-sr-res { margin-top: auto; font-size: 14px; color: rgb(246, 231, 194); -unity-font-style: bold; -unity-text-align: middle-right; padding: 6px 10px; background-color: rgb(36, 23, 12); border-radius: 8px; }
 .bh-mobile .bh-sr { left: 2%; width: 96%; height: 80%; bottom: 6%; }
 /* Celular (2026-12-06): fonte maior no menu de magias e na descrição */
 .pg-mobile .bh-spellmenu-res { font-size: 16px; }
@@ -565,52 +565,52 @@
 /* Baú do grupo por votação e inventário (2026-11-30): painel grafite sólido, texto claro, âmbar no destaque.
    Tamanhos em % da tela (pedido do Marcus). */
 .bh-loot, .bh-inv { position: absolute; left: 5%; right: 5%; top: 7%; bottom: 7%; padding: 1.6% 2%;
-  background-color: rgb(15, 20, 18); border-width: 1px; border-color: rgb(74, 86, 80); border-radius: 12px;
-  flex-direction: column; color: rgb(237, 230, 214); }
+  background-color: rgb(23, 16, 10); border-width: 1px; border-color: rgb(124, 98, 54); border-radius: 12px;
+  flex-direction: column; color: rgb(246, 231, 194); }
 .bh-loot-head, .bh-inv-head, .bh-inv-foot { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 1.2%; flex-shrink: 0; }
-.bh-loot-title, .bh-inv-title { font-size: 26px; -unity-font-style: bold; color: rgb(242, 181, 68); }
-.bh-loot-sub, .bh-inv-muted { font-size: 12px; color: rgb(185, 176, 156); white-space: normal; }
+.bh-loot-title, .bh-inv-title { font-size: 26px; -unity-font-style: bold; color: rgb(201, 164, 92); }
+.bh-loot-sub, .bh-inv-muted { font-size: 12px; color: rgb(185, 169, 138); white-space: normal; }
 .bh-loot-grid { flex-direction: row; flex-wrap: wrap; flex-grow: 1; align-content: flex-start; }
-.bh-loot-card { width: 23.5%; margin: 0 1.5% 1.5% 0; padding: 1.2%; background-color: rgb(34, 43, 40);
+.bh-loot-card { width: 23.5%; margin: 0 1.5% 1.5% 0; padding: 1.2%; background-color: rgb(44, 30, 16);
   border-width: 2px; border-radius: 10px; flex-direction: column; }
 .bh-loot-row { flex-direction: row; justify-content: space-between; }
 .bh-loot-rarity, .bh-inv-rarity { font-size: 12px; -unity-font-style: bold; }
-.bh-loot-name { font-size: 18px; -unity-font-style: bold; margin: 3% 0; white-space: normal; color: rgb(237, 230, 214); }
-.bh-loot-details, .bh-inv-text { font-size: 13px; white-space: normal; flex-grow: 1; margin-bottom: 4%; color: rgb(237, 230, 214); }
+.bh-loot-name { font-size: 18px; -unity-font-style: bold; margin: 3% 0; white-space: normal; color: rgb(246, 231, 194); }
+.bh-loot-details, .bh-inv-text { font-size: 13px; white-space: normal; flex-grow: 1; margin-bottom: 4%; color: rgb(246, 231, 194); }
 .bh-loot-btns { flex-direction: row; margin-bottom: 3%; }
 .bh-loot-btn, .bh-inv-btn { min-width: 0; width: auto; flex-grow: 1; flex-basis: 0; margin: 0 1%; min-height: 40px; padding: 0 2%;
-  font-size: 13px; -unity-font-style: bold; color: rgb(237, 230, 214); background-color: rgb(26, 34, 32);
-  border-width: 1px; border-color: rgb(74, 86, 80); border-radius: 8px; white-space: normal; }
-.bh-loot-btn:hover, .bh-inv-btn:hover { border-color: rgb(242, 181, 68); }
-.bh-loot-btn--on, .bh-inv-btn--on, .bh-inv-btn--primary { background-color: rgb(242, 181, 68); color: rgb(27, 20, 8); border-color: rgb(242, 181, 68); }
+  font-size: 13px; -unity-font-style: bold; color: rgb(246, 231, 194); background-color: rgb(34, 23, 12);
+  border-width: 1px; border-color: rgb(124, 98, 54); border-radius: 8px; white-space: normal; }
+.bh-loot-btn:hover, .bh-inv-btn:hover { border-color: rgb(201, 164, 92); }
+.bh-loot-btn--on, .bh-inv-btn--on, .bh-inv-btn--primary { background-color: rgb(201, 164, 92); color: rgb(27, 20, 8); border-color: rgb(201, 164, 92); }
 .bh-loot-result { font-size: 14px; -unity-font-style: bold; margin-bottom: 3%; white-space: normal; color: rgb(127, 201, 122); }
 .bh-loot-done { flex-grow: 0; flex-basis: auto; min-height: 44px; padding: 0 2.5%; font-size: 15px; }
 .bh-inv-body { flex-direction: row; flex-grow: 1; min-height: 0; }
-.bh-inv-col { background-color: rgb(34, 43, 40); border-width: 1px; border-color: rgb(74, 86, 80); border-radius: 10px; padding: 1.2%; margin-right: 1.2%; flex-direction: column; }
+.bh-inv-col { background-color: rgb(44, 30, 16); border-width: 1px; border-color: rgb(124, 98, 54); border-radius: 10px; padding: 1.2%; margin-right: 1.2%; flex-direction: column; }
 .bh-inv-col--eq { width: 24%; }
 .bh-inv-col--grid { flex-grow: 1; flex-basis: 0; }
 .bh-inv-col--det { width: 27%; margin-right: 0; }
-.bh-inv-h2 { font-size: 20px; -unity-font-style: bold; margin-bottom: 3%; white-space: normal; color: rgb(237, 230, 214); }
-.bh-inv-slot { flex-direction: row; align-items: center; background-color: rgb(26, 34, 32); border-width: 1px; border-color: rgb(46, 56, 51);
+.bh-inv-h2 { font-size: 20px; -unity-font-style: bold; margin-bottom: 3%; white-space: normal; color: rgb(246, 231, 194); }
+.bh-inv-slot { flex-direction: row; align-items: center; background-color: rgb(34, 23, 12); border-width: 1px; border-color: rgb(66, 50, 27);
   border-radius: 8px; padding: 1.4% 3%; margin-bottom: 2%; flex-shrink: 0; }
 .bh-inv-slot--sel { border-width: 2px; background-color: rgb(42, 36, 24); }
 .bh-inv-col { min-height: 0; }
 .bh-inv-scroll { flex-grow: 1; flex-shrink: 1; min-height: 0; }
-.bh-inv-name { font-size: 14px; -unity-font-style: bold; color: rgb(237, 230, 214); }
+.bh-inv-name { font-size: 14px; -unity-font-style: bold; color: rgb(246, 231, 194); }
 .bh-inv-btn--small { flex-grow: 0; flex-basis: auto; min-height: 32px; font-size: 12px; padding: 0 4%; }
 .bh-inv-tabs { flex-direction: row; margin-bottom: 1.5%; }
 .bh-inv-tab { flex-grow: 0; flex-basis: auto; padding: 0 3%; }
 .bh-inv-grid { flex-direction: row; flex-wrap: wrap; align-content: flex-start; margin-top: 1.5%; }
-.bh-inv-cell { width: 23%; height: 86px; margin: 0 2% 2% 0; padding: 2%; background-color: rgb(26, 34, 32);
-  border-width: 1px; border-color: rgb(46, 56, 51); border-radius: 8px; align-items: center; justify-content: center; }
+.bh-inv-cell { width: 23%; height: 86px; margin: 0 2% 2% 0; padding: 2%; background-color: rgb(34, 23, 12);
+  border-width: 1px; border-color: rgb(66, 50, 27); border-radius: 8px; align-items: center; justify-content: center; }
 .bh-inv-cell--sel { border-width: 3px; background-color: rgb(42, 36, 24); }
 .bh-inv-cell--empty { opacity: 0.45; }
 .bh-inv-swatch { width: 30%; height: 34%; border-radius: 5px; margin-bottom: 6%; }
-.bh-inv-cellname { font-size: 12px; white-space: normal; -unity-text-align: middle-center; color: rgb(237, 230, 214); }
+.bh-inv-cellname { font-size: 12px; white-space: normal; -unity-text-align: middle-center; color: rgb(246, 231, 194); }
 .bh-inv-acts { flex-direction: row; flex-wrap: wrap; }
 .bh-inv-acts .bh-inv-btn { flex-basis: 45%; margin: 0 2% 3% 0; }
 .bh-inv-foot { margin: 1.2% 0 0 0; }
-.bh-inv-status { font-size: 13px; color: rgb(185, 176, 156); white-space: normal; flex-shrink: 1; max-width: 50%; }
+.bh-inv-status { font-size: 13px; color: rgb(185, 169, 138); white-space: normal; flex-shrink: 1; max-width: 50%; }
 .bh-inv-footbtns { flex-direction: row; }
 .bh-inv-btn--descent { flex-grow: 0; flex-basis: auto; min-height: 44px; padding: 0 2.2%; margin-left: 1%; font-size: 14px; }
 .bh-mobile .bh-loot-card { width: 47%; }
@@ -695,3 +695,24 @@
 .pg-mobile .bh-reaction { bottom: 4%; width: 30%; max-height: 92%; padding: 1.5%; gap: 1%; overflow: hidden; }
 .pg-mobile .bh-reaction-buttons { gap: 1%; }
 .pg-mobile .bh-reaction .pg-button { min-height: 0; }
+
+/* handoff: títulos e botões em Cinzel, cantos retos */
+.bh-title { -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); color: rgb(240, 217, 168); }
+.bh-window { border-top-left-radius: 2px; border-top-right-radius: 2px; border-bottom-left-radius: 2px; border-bottom-right-radius: 2px; border-left-color: rgba(201, 164, 92, 0.45); border-right-color: rgba(201, 164, 92, 0.45); border-top-color: rgba(201, 164, 92, 0.45); border-bottom-color: rgba(201, 164, 92, 0.45); }
+
+/* ---- arte do handoff no HUD (2026-12-08): molduras e botões desenhados (9-slice) ---- */
+.bh-root .bh-window { background-image: url("../PangeaDark/Frames/ui-frame-column.png"); background-color: rgb(30, 31, 35); border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; -unity-slice-left: 100; -unity-slice-right: 100; -unity-slice-top: 100; -unity-slice-bottom: 100; -unity-slice-scale: 0.1px; }
+.bh-root .bh-sr { background-image: url("../PangeaDark/Frames/ui-frame-column.png"); background-color: rgb(30, 31, 35); border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; -unity-slice-left: 100; -unity-slice-right: 100; -unity-slice-top: 100; -unity-slice-bottom: 100; -unity-slice-scale: 0.18px; }
+.bh-root .bh-abtn, .bh-root .bh-sr-row, .bh-root .bh-sr-effect, .bh-root .bh-ichip { background-image: url("../PangeaDark/Frames/ui-frame-column.png"); background-color: rgb(30, 31, 35); border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; -unity-slice-left: 100; -unity-slice-right: 100; -unity-slice-top: 100; -unity-slice-bottom: 100; -unity-slice-scale: 0.06px; }
+.bh-root .bh-abtn:hover { -unity-background-image-tint-color: rgb(255, 232, 170); }
+.bh-root .bh-abtn.bh-abtn--on { -unity-background-image-tint-color: rgb(255, 205, 100); }
+.bh-root .bh-intent-btn, .bh-root .bh-prompt-btn, .bh-root .bh-reaction-btn, .bh-root .bh-sr-physbtn, .bh-root .bh-sr-actions Button { background-image: url("../PangeaDark/Buttons/btn-teal-a.png"); background-color: rgb(16, 50, 52); border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; -unity-slice-left: 48; -unity-slice-right: 48; -unity-slice-top: 20; -unity-slice-bottom: 20; -unity-slice-scale: 0.3px; color: rgb(246, 231, 194); }
+.bh-root .bh-act-confirm, .bh-root .bh-confirm-btn, .bh-root .bh-sr-cast, .bh-root .bh-sr-physbtn--on, .bh-root .bh-intent-btn.armed { background-image: url("../PangeaDark/Frames/ui-btn-amber-plaque.png"); background-color: rgb(120, 76, 12); border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; -unity-slice-left: 96; -unity-slice-right: 96; -unity-slice-top: 32; -unity-slice-bottom: 32; -unity-slice-scale: 0.13px; color: rgb(255, 253, 242); text-shadow: 1px 1px 2px rgba(0,0,0,0.85); }
+.bh-root .bh-act-clear, .bh-root .bh-leave-btn, .bh-root .bh-prompt-btn.bh-nao { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); background-color: rgb(60, 20, 22); border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; -unity-slice-left: 48; -unity-slice-right: 48; -unity-slice-top: 20; -unity-slice-bottom: 20; -unity-slice-scale: 0.3px; color: rgb(246, 231, 194); }
+.bh-root .bh-intent-btn:hover, .bh-root .bh-prompt-btn:hover, .bh-root .bh-reaction-btn:hover, .bh-root .bh-confirm-btn:hover, .bh-root .bh-leave-btn:hover { -unity-background-image-tint-color: rgb(255, 240, 200); }
+/* teal e vermelho esticados inteiros, como no menu */
+.bh-root .bh-intent-btn, .bh-root .bh-prompt-btn, .bh-root .bh-reaction-btn, .bh-root .bh-sr-physbtn, .bh-root .bh-sr-actions Button, .bh-root .bh-act-clear, .bh-root .bh-leave-btn, .bh-root .bh-prompt-btn.bh-nao { -unity-slice-left: 0; -unity-slice-right: 0; -unity-slice-top: 0; -unity-slice-bottom: 0; -unity-background-scale-mode: stretch-to-fill; background-color: rgba(0, 0, 0, 0); }
+.bh-root .bh-actbtn, .bh-root .bh-undo-confirm { background-image: url("../PangeaDark/Buttons/btn-teal-a.png"); -unity-background-scale-mode: stretch-to-fill; background-color: rgba(0, 0, 0, 0); border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; color: rgb(246, 231, 194); }
+.bh-root .bh-actbtn:disabled { -unity-background-image-tint-color: rgb(120, 120, 120); background-color: rgba(0, 0, 0, 0); }
+.bh-root .bh-actbtn.bh-act-clear { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); }
+.bh-root .bh-actbtn.bh-act-confirm { background-image: url("../PangeaDark/Frames/ui-btn-amber-plaque.png"); }
