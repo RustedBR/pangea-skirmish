@@ -214,10 +214,14 @@ namespace PangeaSkirmish
             {
                 NetworkTransport      = transport,
                 EnableSceneManagement = true,
-                ConnectionApproval    = false,
+                ConnectionApproval    = true,
+                // 2026-12-07 (issue #110): o lockstep só funciona com o MESMO build dos dois lados.
+                ConnectionData        = System.Text.Encoding.UTF8.GetBytes(BuildId),
                 TickRate              = 60,
                 ForceSamePrefabs      = false,
             };
+
+            nm.ConnectionApprovalCallback = ApproveSameBuild;
 
             // Registra os prefabs de rede dos managers (spawnados em runtime pelo host).
             // SEM isto, o host spawna mas os CLIENTES não conseguem instanciar o objeto
@@ -241,6 +245,21 @@ namespace PangeaSkirmish
             var rc = go.AddComponent<ReconnectController>();  // cria antes, reusa o DontDestroyOnLoad
             DontDestroyOnLoad(rc.gameObject);
             return bootstrap;
+        }
+
+        /// <summary>Identifica o build (muda a cada publicação; no Editor não há GUID).</summary>
+        public static string BuildId => string.IsNullOrEmpty(Application.buildGUID) ? "editor" : Application.buildGUID;
+
+        private const string VersionMismatch = "Sua versão do jogo é diferente da do anfitrião. Recarreguem a página nos dois aparelhos.";
+
+        private static void ApproveSameBuild(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
+        {
+            var theirs = request.Payload != null ? System.Text.Encoding.UTF8.GetString(request.Payload) : "";
+            response.Approved = request.ClientNetworkId == NetworkManager.ServerClientId || theirs == BuildId;
+            response.CreatePlayerObject = false;
+            if (response.Approved) return;
+            response.Reason = VersionMismatch;
+            Debug.LogWarning($"[NetBootstrap] Recusado cliente {request.ClientNetworkId}: build '{theirs}' ≠ '{BuildId}'.");
         }
 
         // ---- Log de diagnostico multiplayer (abort silencioso no WebGL) ----------
@@ -292,6 +311,18 @@ namespace PangeaSkirmish
 
             // Somente no CLIENTE (não estamos mais escutando como host p/ algo próprio).
             if (_networkManager.IsServer) return;
+
+            // Recusado por versão diferente: não adianta reconectar; volta ao menu com o motivo.
+            if (_networkManager.DisconnectReason == VersionMismatch)
+            {
+                PangeaSkirmish.UI.MainMenuScreen.PendingNotice = VersionMismatch;
+                RuntimeMultiplayerSession.ClearPendingSession();
+                RuntimeMultiplayerSession.Reset();
+                _networkManager.Shutdown();
+                _ = LobbyService.LeaveAsync();
+                UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+                return;
+            }
 
             // A reconexão já desistiu e resetou a sessão (e voltou ao menu): o Shutdown que ela
             // disparou não deve recarregar o menu de novo (isso apagava o aviso da primeira carga).
