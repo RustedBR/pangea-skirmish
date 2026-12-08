@@ -1691,6 +1691,7 @@ namespace PangeaSkirmish
             RefreshTint();
             if (_barsRoot != null) _barsRoot.gameObject.SetActive(true);
             TeleportTo(spawnAnchor);
+            if (_model != null) _model.Revive();
             StartIdleAnim();
         }
 

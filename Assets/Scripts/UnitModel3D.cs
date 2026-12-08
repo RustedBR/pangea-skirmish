@@ -387,6 +387,9 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Morte: o corpo tomba; a alma sai da cabeça e desce para dentro do planeta (GDD-013).</summary>
+        /// <summary>Levanta quem volta na descida: sem isto o corpo seguia tombado e sem reagir.</summary>
+        public void Revive() { _deathT = -1f; _soulReleased = false; }
+
         public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = -1f; } }
 
         /// <summary>Solta a magia: braços para a frente. A cor é a do elemento.</summary>
