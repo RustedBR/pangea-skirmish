@@ -1,29 +1,33 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <Style src="../Theme/PangeaTheme.uss" />
     <Style src="MainMenu.uss" />
-    <ui:VisualElement name="root" class="pg-theme main-menu__root">
-        <ui:VisualElement class="main-menu__column">
-            <ui:Label text="PANGEA SKIRMISH" name="title" class="main-menu__logo" />
-            <ui:Label text="Tática de combate simultâneo" name="subtitle" class="pg-subtitle" />
-
-            <ui:VisualElement name="panel" class="pg-panel main-menu__panel">
-                <ui:Label text="Jogador" class="pg-section" />
-                <ui:VisualElement name="profile-card" class="pg-card main-menu__profile">
+    <!-- Layout do protótipo do handoff: painel com correntes, marca à esquerda, botões desenhados à direita.
+         Palco de 960x720 escalado pelo MainMenuScreen. -->
+    <ui:VisualElement name="root" class="pg-theme pg-theme--pangea main-menu__root">
+        <ui:VisualElement name="scrim" class="mm-scrim" picking-mode="Ignore" />
+        <ui:VisualElement name="panel" class="mm-panel">
+            <ui:VisualElement class="mm-brand">
+                <ui:Label text="" name="title" class="mm-logo" />
+                <ui:Label text="TÁTICA DE COMBATE SIMULTÂNEO" name="subtitle" class="mm-tagline" />
+                <ui:VisualElement name="profile-card" class="mm-plate">
+                    <ui:Label text="JOGADOR" class="mm-plate-label" />
                     <ui:Label name="profile-name" text="—" class="main-menu__profile-name" />
-                    <ui:Label name="profile-char" text="" class="main-menu__profile-char" />
                 </ui:VisualElement>
-
-                <ui:Button text="Jogar" name="btn-multiplayer" class="pg-button pg-button--primary main-menu__btn main-menu__btn--play" />
-                <ui:Button text="Sandbox" name="btn-sandbox" class="pg-button main-menu__btn" />
-                <ui:Button text="Tutorial rápido" name="btn-tutorial" class="pg-button main-menu__btn" />
-                <ui:Button text="Tutorial completo" name="btn-tutorial-full" class="pg-button main-menu__btn" />
-                <ui:Button text="Perfil e personagens" name="btn-profile" class="pg-button main-menu__btn" />
-                <ui:Button text="Opções" name="btn-options" class="pg-button main-menu__btn" />
-                <ui:Button text="Sair" name="btn-quit" class="pg-button pg-button--danger main-menu__btn" />
+                <ui:Label name="profile-char" text="" class="main-menu__profile-char" />
+            </ui:VisualElement>
+            <ui:VisualElement class="mm-divider" />
+            <ui:VisualElement class="mm-actions">
+                    <ui:Button text="JOGAR" name="btn-multiplayer" class="mm-btn mm-btn--play no-autofit" />
+                    <ui:Button text="SANDBOX" name="btn-sandbox" class="mm-btn no-autofit" />
+                    <ui:Button text="TUTORIAL RÁPIDO" name="btn-tutorial" class="mm-btn no-autofit" />
+                    <ui:Button text="TUTORIAL COMPLETO" name="btn-tutorial-full" class="mm-btn no-autofit" />
+                    <ui:Button text="PERFIL E PERSONAGENS" name="btn-profile" class="mm-btn no-autofit" />
+                    <ui:Button text="OPÇÕES" name="btn-options" class="mm-btn no-autofit" />
+                    <ui:Button text="SAIR" name="btn-quit" class="mm-btn mm-btn--danger no-autofit" />
             </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="resume-box" class="main-menu__resume-box">
-            <ui:Button text="Voltar à partida" name="btn-resume" class="pg-button pg-button--primary main-menu__resume" />
+            <ui:Button text="Voltar à partida" name="btn-resume" class="mm-btn mm-btn--play no-autofit" />
             <ui:Label name="resume-status" text="" class="main-menu__resume-status" />
         </ui:VisualElement>
     </ui:VisualElement>

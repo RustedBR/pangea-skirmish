@@ -1,32 +1,46 @@
-/* Menu principal (o visual base vem de PangeaTheme.uss, o mesmo da HUD de batalha). */
-.main-menu__root { flex-grow: 1; align-items: center; justify-content: center; }
-.main-menu__column { width: 19.8%; min-width: 30%; max-width: 94%; align-items: stretch; }
-.main-menu__logo {
-    color: var(--pg-text, rgb(237, 230, 214));
-    font-size: 34px;
-    -unity-font-style: bold;
-    -unity-text-align: middle-center;
-    letter-spacing: 4px;
-    margin-bottom: 2px;
+/* Menu principal com a arte do handoff (2026-12-08). */
+.main-menu__root {
+    flex-grow: 1; align-items: center; justify-content: center;
+    -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf");
+    background-image: url("../PangeaDark/Background/bg-p01v2.jpg"); -unity-background-scale-mode: scale-and-crop;
 }
-.main-menu__panel { align-items: stretch; margin-top: 10px; }
-.main-menu__profile { margin-bottom: 10px; }
-.main-menu__profile-name { color: var(--pg-text, rgb(237, 230, 214)); font-size: 16px; -unity-font-style: bold; }
-.main-menu__profile-char { color: var(--pg-text-dim, rgb(185, 176, 156)); font-size: 12px; white-space: normal; margin-top: 2px; }
-.main-menu__profile-char--missing { color: var(--pg-gold, rgb(255, 204, 85)); }
-.main-menu__btn { margin-top: 4px; margin-bottom: 4px; }
-.main-menu__btn--play { font-size: 17px; padding-top: 10px; padding-bottom: 10px; }
+.mm-scrim { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(4,6,9,0.42); }
+.mm-panel {
+    width: 960px; height: 720px; flex-shrink: 0; flex-direction: row; align-items: center;
+    padding: 90px 80px 60px 70px;
+    background-image: url("../PangeaDark/Frames/panel-clean_v2.png"); -unity-background-scale-mode: stretch-to-fill;
+}
+.mm-brand { width: 290px; align-items: center; flex-shrink: 0; }
+.mm-logo { width: 250px; height: 235px; margin: 0; padding: 0; background-image: url("../PangeaDark/Frames/logo-stacked.png"); -unity-background-scale-mode: scale-to-fit; }
+.mm-tagline { font-size: 12px; letter-spacing: 2px; color: rgb(199,178,138); -unity-text-align: middle-center; white-space: normal; margin: 6px 0 28px 0; padding: 0; }
+.mm-plate { width: 290px; height: 80px; justify-content: center; align-items: center; background-image: url("../PangeaDark/Frames/plate-player-a.png"); -unity-background-scale-mode: stretch-to-fill; }
+.mm-plate-label { font-size: 11px; letter-spacing: 4px; color: rgb(201,164,92); margin: 0; padding: 0; }
+.main-menu__profile-name { font-size: 19px; -unity-font-style: bold; color: rgb(246,231,194); margin: 0; padding: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.main-menu__profile-char { -unity-font-definition: url("../PangeaDark/Fonts/EBGaramond-Variable.ttf"); font-size: 14px; color: rgb(185,169,138); white-space: normal; -unity-text-align: middle-center; margin-top: 8px; max-width: 260px; }
+.main-menu__profile-char--missing { color: rgb(255,214,130); }
+.mm-divider { width: 1px; height: 440px; margin: 0 22px; background-color: rgba(201,164,92,0.4); }
+.mm-actions { flex-grow: 1; align-items: stretch; }
 
-/* "Voltar à partida" (2026-12-05): à direita do menu, em % da tela; escondido quando não há partida para retomar. */
-.main-menu__resume-box { position: absolute; right: 4%; top: 42%; width: 17%; min-width: 150px; align-items: stretch; display: none; }
+/* botões desenhados */
+.mm-btn {
+    height: 56px; margin: 0 0 8px 0; padding: 0 20px; border-width: 0; border-radius: 0;
+    background-color: rgba(0,0,0,0); background-image: url("../PangeaDark/Buttons/btn-teal-a.png"); -unity-background-scale-mode: stretch-to-fill;
+    color: rgb(240,217,168); font-size: 17px; letter-spacing: 2px; -unity-font-style: bold; -unity-text-align: middle-center;
+    text-shadow: 1px 2px 3px rgba(0,0,0,0.85);
+    transition-property: scale, -unity-background-image-tint-color; transition-duration: 0.12s;
+}
+.mm-btn--play { background-image: url("../PangeaDark/Frames/ui-btn-amber-plaque.png"); -unity-slice-left: 96; -unity-slice-right: 96; -unity-slice-top: 32; -unity-slice-bottom: 32; -unity-slice-scale: 0.16px; color: rgb(255,253,242); }
+.mm-btn--danger { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); }
+.mm-btn:hover, .mm-btn:focus { background-color: rgba(0,0,0,0); color: rgb(255,246,214); -unity-background-image-tint-color: rgb(255,240,200); scale: 1.03 1.03; }
+.mm-btn:active { scale: 0.98 0.98; }
+
+/* "Voltar à partida": à direita do painel, em % da tela; escondido quando não há partida para retomar. */
+.main-menu__resume-box { position: absolute; right: 2%; top: 44%; width: 18%; min-width: 150px; align-items: stretch; display: none; }
 .main-menu__resume-box--on { display: flex; }
-.main-menu__resume { font-size: 16px; padding-top: 12px; padding-bottom: 12px; }
-.main-menu__resume-status { color: var(--pg-text-dim, rgb(185, 176, 156)); font-size: 12px; white-space: normal; -unity-text-align: middle-center; margin-top: 6px; }
+.main-menu__resume-status { color: rgb(246,231,194); font-size: 13px; white-space: normal; -unity-text-align: middle-center; background-color: rgba(11,9,6,0.85); padding: 4px; }
 
-/* CELULAR (pg-mobile): altura da tela é curta; botões em 2 colunas, tudo em % da tela. */
-.pg-mobile .main-menu__column { width: 56%; min-width: 56%; max-width: 70%; }
-.pg-mobile .main-menu__logo { margin-bottom: 0; }
-.pg-mobile .main-menu__panel { flex-direction: row; flex-wrap: wrap; margin-top: 1%; padding: 1.5%; }
-.pg-mobile .main-menu__panel > .pg-section, .pg-mobile .main-menu__profile { width: 100%; margin-bottom: 1%; }
-.pg-mobile .main-menu__btn { width: 48%; margin: 0.6% 1%; }
-.pg-mobile .main-menu__btn--play { padding-top: 1.2%; padding-bottom: 1.2%; }
+.pg-mobile .mm-btn { font-size: 19px; }
+.pg-mobile .mm-tagline { font-size: 14px; }
+.pg-mobile .mm-plate-label { font-size: 14px; }
+.pg-mobile .main-menu__profile-char { font-size: 16px; }
+.pg-mobile .main-menu__resume-status { font-size: 15px; }

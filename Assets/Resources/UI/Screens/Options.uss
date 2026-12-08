@@ -1,0 +1,14 @@
+/* Opções no molde das outras telas. Base: Theme/PangeaKit.uss. */
+.opt-side { width: 74px; }
+.opt-col { flex-grow: 1; flex-basis: 0; margin: 0 8px; padding: 26px 28px; }
+.kit-root .opt-heading { margin: 4px 0 12px 0; }
+.kit-root .opt-label { -unity-font-definition: url("../PangeaDark/Fonts/EBGaramond-Variable.ttf"); font-size: 16px; }
+.opt-slider { margin: 4px 0 18px 0; }
+.opt-slider .unity-base-slider__tracker { background-color: rgb(14,12,9); border-color: rgba(201,164,92,0.35); }
+.opt-slider .unity-base-slider__dragger { width: 12px; height: 18px; margin-top: -7px; background-color: rgb(201,164,92); border-color: rgb(240,217,168); border-radius: 0; }
+.opt-dropdown { margin: 4px 0 14px 0; height: 36px; }
+.opt-dropdown .unity-base-popup-field__text { padding: 0; }
+.opt-dropdown .unity-base-popup-field__input { background-color: rgb(14,12,9); color: rgb(246,231,194); border-color: rgba(201,164,92,0.4); border-radius: 0; }
+.kit-root .opt-toggle .unity-label { color: rgb(246,231,194); }
+.opt-toggle .unity-toggle__checkmark { width: 20px; height: 20px; background-color: rgb(14,12,9); border-width: 1px; border-color: rgb(201,164,92); -unity-background-image-tint-color: rgb(240,217,168); }
+.opt-spacer { flex-grow: 1; }

@@ -1,30 +1,39 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <Style src="../Theme/PangeaTheme.uss" />
-    <ui:VisualElement name="root" class="pg-theme" style="flex-grow: 1; align-items: center; justify-content: center;">
-        <ui:VisualElement name="panel" class="pg-panel options__panel">
-            <ui:Label text="OPÇÕES" name="title" class="pg-title" />
-            <ui:VisualElement name="spacer" style="height: 16px;" />
-
-            <ui:Label text="Música" name="lbl-music" class="pg-label options__label" />
-            <ui:Slider name="opt-music" class="pg-slider options__slider" low-value="0" high-value="1" page-size="0.01" />
-
-            <ui:Label text="Efeitos (SFX)" name="lbl-sfx" class="pg-label options__label" />
-            <ui:Slider name="opt-sfx" class="pg-slider options__slider" low-value="0" high-value="1" page-size="0.01" />
-
-            <ui:Label text="Tamanho da interface" name="lbl-uiscale" class="pg-label options__label" />
-            <ui:Slider name="opt-uiscale" class="pg-slider options__slider" low-value="0.5" high-value="1.5" page-size="0.05" />
-
-            <ui:Label text="Tamanho das barras de vida" name="lbl-plate" class="pg-label options__label" />
-            <ui:Slider name="opt-plate" class="pg-slider options__slider" low-value="0.5" high-value="1.4" />
-
-            <ui:Label text="Resolução" name="lbl-resolution" class="pg-label options__label" />
-            <ui:DropdownField name="opt-resolution" class="pg-dropdown options__dropdown" />
-
-            <ui:Toggle label="Tela Cheia (Fullscreen)" name="opt-fullscreen" class="pg-toggle options__toggle" />
-
-            <ui:Button text="Restaurar layout da HUD" name="opt-reset-hud" tooltip="Volta todas as janelas da batalha ao lugar e ao tamanho originais (as que você moveu com Alt + arrastar ou redimensionou)." class="pg-button options__btn" />
-            <ui:VisualElement name="spacer2" style="height: 16px;" />
-            <ui:Button text="Voltar" name="opt-back" class="pg-button pg-button--primary options__btn" />
+    <Style src="../Theme/PangeaKit.uss" />
+    <Style src="Options.uss" />
+    <ui:VisualElement name="root" class="pg-theme kit-root">
+        <ui:VisualElement name="panel" class="kit-panel">
+            <ui:VisualElement class="kit-header">
+                <ui:Button name="opt-back" text="‹&#10;VOLTAR" class="kit-back">
+                    <ui:VisualElement class="kit-diamond" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Label text="OPÇÕES" name="title" class="kit-title" />
+                <ui:VisualElement class="opt-side" />
+            </ui:VisualElement>
+            <ui:VisualElement class="kit-rule"><ui:VisualElement class="kit-rule-gem" /></ui:VisualElement>
+            <ui:VisualElement class="kit-body">
+                <ui:VisualElement class="kit-column opt-col">
+                    <ui:Label text="SOM" class="kit-caps opt-heading" />
+                    <ui:Label text="Música" name="lbl-music" class="opt-label" />
+                    <ui:Slider name="opt-music" class="opt-slider" low-value="0" high-value="1" page-size="0.01" />
+                    <ui:Label text="Efeitos (SFX)" name="lbl-sfx" class="opt-label" />
+                    <ui:Slider name="opt-sfx" class="opt-slider" low-value="0" high-value="1" page-size="0.01" />
+                    <ui:Label text="TELA" class="kit-caps opt-heading" />
+                    <ui:Label text="Resolução" name="lbl-resolution" class="opt-label" />
+                    <ui:DropdownField name="opt-resolution" class="opt-dropdown" />
+                    <ui:Toggle label="Tela Cheia (Fullscreen)" name="opt-fullscreen" class="opt-toggle" />
+                </ui:VisualElement>
+                <ui:VisualElement class="kit-column opt-col">
+                    <ui:Label text="INTERFACE" class="kit-caps opt-heading" />
+                    <ui:Label text="Tamanho da interface" name="lbl-uiscale" class="opt-label" />
+                    <ui:Slider name="opt-uiscale" class="opt-slider" low-value="0.5" high-value="1.5" page-size="0.05" />
+                    <ui:Label text="Tamanho das barras de vida" name="lbl-plate" class="opt-label" />
+                    <ui:Slider name="opt-plate" class="opt-slider" low-value="0.5" high-value="1.4" />
+                    <ui:VisualElement class="opt-spacer" />
+                    <ui:Button text="RESTAURAR LAYOUT DA HUD" name="opt-reset-hud" tooltip="Volta todas as janelas da batalha ao lugar e ao tamanho originais (as que você moveu com Alt + arrastar ou redimensionou)." class="kit-btn" />
+                </ui:VisualElement>
+            </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

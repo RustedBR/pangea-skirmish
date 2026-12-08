@@ -2,13 +2,18 @@
     <Style src="../Theme/PangeaTheme.uss" />
     <Style src="CharCreation.uss" />
     <Style src="QuickPick.uss" />
-    <ui:VisualElement name="root" class="pg-theme cc-root">
+    <Style src="../Theme/PangeaDarkSkin.uss" />
+    <ui:VisualElement name="root" class="pg-theme pg-theme--pangea cc-root">
         <ui:VisualElement class="cc-dimmer">
             <ui:VisualElement class="cc-panel">
                 <ui:VisualElement class="cc-top">
-                    <ui:Label text="Escolha um herói" class="cc-title" />
-                    <ui:Button name="qp-profile" text="Perfil e personagens" class="cc-btn cc-btn--back qp-profile" />
+                    <ui:Button name="qp-back" text="‹&#10;VOLTAR" class="cc-back no-autofit">
+                        <ui:VisualElement class="cc-diamond" picking-mode="Ignore" />
+                    </ui:Button>
+                    <ui:Label text="ESCOLHA UM HERÓI" class="cc-title" />
+                    <ui:VisualElement class="cc-back" />
                 </ui:VisualElement>
+                <ui:VisualElement class="cc-rule"><ui:VisualElement class="cc-rule-gem" /></ui:VisualElement>
                 <ui:VisualElement name="qp-tabs" class="qp-tabs" />
                 <ui:ScrollView class="cc-scroll">
                 <ui:VisualElement class="cc-body">
@@ -17,9 +22,9 @@
                         <ui:TextField name="qp-name" class="cc-input" />
                         <ui:VisualElement name="qp-preview" class="cc-sprite-preview" />
                         <ui:VisualElement class="cc-pick-row">
-                            <ui:Button name="qp-prev" class="cc-step cc-step--prev no-autofit" />
+                            <ui:Button name="qp-prev" text="‹" class="cc-step cc-step--prev no-autofit" />
                             <ui:Label name="qp-hero" class="cc-pick-value" />
-                            <ui:Button name="qp-next" class="cc-step cc-step--next no-autofit" />
+                            <ui:Button name="qp-next" text="›" class="cc-step cc-step--next no-autofit" />
                         </ui:VisualElement>
                     </ui:VisualElement>
                     <ui:VisualElement class="cc-col cc-col--attrs">
@@ -120,8 +125,8 @@
                 <ui:VisualElement class="cc-footer">
                     <ui:Label name="qp-status" class="cc-status" />
                     <ui:VisualElement class="cc-footer-buttons">
-                        <ui:Button name="qp-back" text="Voltar" class="cc-btn cc-btn--back" />
-                        <ui:Button name="qp-play" text="Jogar com este" class="cc-btn cc-btn--primary" />
+                        <ui:Button name="qp-profile" text="PERFIL E PERSONAGENS" class="cc-btn cc-btn--teal" />
+                        <ui:Button name="qp-play" text="JOGAR COM ESTE" class="cc-btn cc-btn--primary" />
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
