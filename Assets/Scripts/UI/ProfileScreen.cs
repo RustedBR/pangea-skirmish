@@ -29,13 +29,13 @@ namespace PangeaSkirmish.UI
         protected override void Bind()
         {
             var r = Root;
+            PangeaKit.Fit(r);
             _nameInput   = r.Q<TextField>("name-input");
             _list        = r.Q<ScrollView>("char-list");
             _notice      = r.Q<Label>("notice");
             _selName     = r.Q<Label>("sel-name");
             _selInfo     = r.Q<Label>("sel-info");
             _preview     = r.Q<VisualElement>("preview");
-            UIHelper.KeepAspect(_preview, 1f);
             _newBtn      = r.Q<Button>("btn-new");
             _editBtn     = r.Q<Button>("btn-edit");
             _deleteBtn   = r.Q<Button>("btn-delete");
@@ -96,13 +96,18 @@ namespace PangeaSkirmish.UI
                 var c = chars[i];
                 bool sel = idx == PlayerProfile.Data.selected;
                 var row = new VisualElement { name = "char-row-" + idx };
+                row.AddToClassList("kit-row");
                 row.AddToClassList("pf-row");
                 if (sel) row.AddToClassList("pf-row--selected");
+                var dot = new VisualElement(); dot.AddToClassList("pf-dot"); row.Add(dot);
                 var text = new VisualElement(); text.AddToClassList("pf-row-text");
                 var name = new Label(c.presetName); name.AddToClassList("pf-row-name");
-                var sub = new Label(RoomHUD.DescribeCharacter(c).Split('\n')[0]); sub.AddToClassList("pf-row-sub");
+                var sub = new Label(Short(c)); sub.AddToClassList("pf-row-sub");
                 text.Add(name); text.Add(sub); row.Add(text);
-                if (sel) { var tag = new Label("EM USO"); tag.AddToClassList("pf-row-tag"); row.Add(tag); }
+                var side = new VisualElement(); side.AddToClassList("pf-row-side");
+                var lvl = new Label("Nv " + PlayerProfile.Level(c)); lvl.AddToClassList("pf-row-level"); side.Add(lvl);
+                if (sel) { var tag = new Label("EM USO"); tag.AddToClassList("pf-row-tag"); side.Add(tag); }
+                row.Add(side);
                 row.RegisterCallback<ClickEvent>(_ => { PlayerProfile.Select(idx); Rebuild(); });
                 _list.Add(row);
             }
@@ -125,14 +130,38 @@ namespace PangeaSkirmish.UI
             Rebuild();
         }
 
-        public static string ProgressText(CharacterPreset c) =>
-            c == null ? "" :
-            $"Nível {PlayerProfile.Level(c)} · XP {c.xp}/{PlayerProfile.XpToNext(PlayerProfile.Level(c))} · Moedas {PlayerProfile.Gold}" +
-            (PlayerProfile.Points(c) < PlayerProfile.BudgetFor(c) ? $"\n<color=#96600f>{PlayerProfile.BudgetFor(c) - PlayerProfile.Points(c)} pontos para distribuir (Editar)</color>" : "");
+        public static string ProgressText(CharacterPreset c)
+        {
+            if (c == null) return "";
+            int free = PlayerProfile.BudgetFor(c) - PlayerProfile.Points(c);
+            return $"NÍVEL {PlayerProfile.Level(c)} · XP {c.xp}/{PlayerProfile.XpToNext(PlayerProfile.Level(c))}" +
+                   (free > 0 ? $"\n<color=#ffd682>{free} pontos para distribuir (Editar)</color>" : "");
+        }
+
+        /// <summary>Arma e aparência, a primeira linha do resumo.</summary>
+        public static string Short(CharacterPreset c) => c == null ? "" : RoomHUD.DescribeCharacter(c).Split('\n')[0];
+
+        /// <summary>Retrato por arquétipo (handoff D8); sem arquétipo, a inicial do nome.</summary>
+        public static void SetPortrait(Label el, CharacterPreset c)
+        {
+            if (el == null) return;
+            string file = c?.modelId switch
+            {
+                "Warrior" => "portrait-marquinho", "GuerreiroFbx" => "portrait-marquinho", "Archer" => "portrait-archer_ok",
+                "Character" => "portrait-aventureiro", "AventureiroFbx" => "portrait-aventureiro", "MagoFbx" => "portrait-mago_ok",
+                "TanqueFbx" => "portrait-tank_ok", "ArqueiraFbx" => "portrait-archer_ok", "Mage" => "portrait-mago_ok", "Tank" => "portrait-tank_ok", _ => null,
+            };
+            var tex = file != null ? Resources.Load<Texture2D>("UI/PangeaDark/Portraits/" + file) : null;
+            el.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
+            el.text = tex != null || string.IsNullOrEmpty(c?.presetName) ? "" : c.presetName.Substring(0, 1).ToUpperInvariant();
+        }
 
         private void RefreshState()
         {
             var c = PlayerProfile.Selected;
+            SetPortrait(Root?.Q<Label>("sel-portrait"), c);
+            var count = Root?.Q<Label>("char-count");
+            if (count != null) count.text = $"PERSONAGENS   {PlayerProfile.Count}/{PlayerProfile.MaxCharacters}";
             _editBtn?.SetEnabled(c != null);
             _deleteBtn?.SetEnabled(c != null);
             _newBtn?.SetEnabled(PlayerProfile.Count < PlayerProfile.MaxCharacters);
@@ -141,17 +170,26 @@ namespace PangeaSkirmish.UI
             else if (_notice != null && string.IsNullOrEmpty(_notice.text)) _notice.text = PlayerProfile.MissingText;
 
             if (_selName != null) _selName.text = c != null ? c.presetName : "—";
-            if (_selInfo != null) _selInfo.text = c != null ? Sheet(c) : "Sem personagem em uso.";
+            if (_selInfo != null) _selInfo.text = c != null ? Short(c) : "Sem personagem em uso.";
+            SetPortrait(Root?.Q<Label>("me-face"), c);
+            var me = Root?.Q<Label>("me-info"); if (me != null) me.text = Short(c);
+            var lv = Root?.Q<Label>("me-level"); if (lv != null) lv.text = c != null ? "NÍVEL " + PlayerProfile.Level(c) : "";
+            var coins = Root?.Q<Label>("coins"); if (coins != null) coins.text = PlayerProfile.Gold.ToString();
+            var xp = Root?.Q<VisualElement>("xp-fill");
+            if (xp != null) xp.style.width = Length.Percent(c != null ? 100f * c.xp / Mathf.Max(1, PlayerProfile.XpToNext(PlayerProfile.Level(c))) : 0f);
+            RebuildStats(c);
             if (_progress != null) _progress.text = ProgressText(c);
             if (_trainBtn != null)
             {
                 int cost = TrainXp * PlayerProfile.GoldPerXp;
-                _trainBtn.text = $"Treinar: {cost} moedas → {TrainXp} XP";
+                _trainBtn.text = $"TREINAR · {cost} = +{TrainXp} XP";
                 _trainBtn.SetEnabled(c != null && PlayerProfile.Gold >= cost);
             }
 
             if (_preview == null) return;
-            if (c == null || !World3D.Has("Character") || !IsVisible)
+            var face = Root.Q<Label>("sel-portrait");
+            bool drawn = face != null && face.style.backgroundImage.value.texture != null;
+            if (c == null || drawn || !World3D.Has("Character") || !IsVisible)
             {
                 _preview.style.backgroundImage = StyleKeyword.None;
                 return;
@@ -163,6 +201,24 @@ namespace PangeaSkirmish.UI
             }
             string body = !string.IsNullOrEmpty(c.modelId) ? c.modelId : UnitModel3D.CharacterModelFor("", "", WeaponCatalog.Get(c.weaponId));
             _preview3D.Show(body, c.weaponId, Tuning.Get().playerTeamColor);
+        }
+
+        private void RebuildStats(CharacterPreset c)
+        {
+            var grid = Root?.Q<VisualElement>("stats");
+            if (grid == null) return;
+            grid.Clear();
+            AttributeStats st = null;
+            if (c != null) { st = c.stats.ToAttributeStats(); Equipment.ApplyTo(st, Equipment.Of(c), Tuning.Get()); }
+            void Card(string name, object value)
+            {
+                var card = new VisualElement(); card.AddToClassList("pf-stat");
+                var n = new Label(name); n.AddToClassList("pf-stat-name"); card.Add(n);
+                var v = new Label(st != null ? value.ToString() : "—"); v.AddToClassList("pf-stat-value"); card.Add(v);
+                grid.Add(card);
+            }
+            Card("VIDA", st?.MaxHP); Card("STAMINA", st?.MaxStamina); Card("MANA", st?.MaxMana);
+            Card("GOLPE", st?.PhysicalDamage); Card("ALCANCE", st?.AttackRange); Card("MOVIMENTO", st?.MoveStep);
         }
 
         private bool IsVisible => Root != null && Root.style.display != DisplayStyle.None;

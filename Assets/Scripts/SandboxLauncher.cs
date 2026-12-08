@@ -109,6 +109,7 @@ namespace PangeaSkirmish
             var theme = Resources.Load<StyleSheet>("UI/Theme/PangeaTheme");
             if (theme != null) root.styleSheets.Add(theme);
             root.AddToClassList("pg-theme");
+            UI.PangeaKit.Popup(root);
             PangeaScreen.ApplyPlatformClasses(root);
             root.pickingMode = PickingMode.Ignore;
 
@@ -119,9 +120,8 @@ namespace PangeaSkirmish
             _overlay.style.alignItems = Align.Center; _overlay.style.justifyContent = Justify.Center;
 
             _panel = new VisualElement();
-            _panel.AddToClassList("pg-panel");
+            _panel.AddToClassList("pg-panel"); _panel.AddToClassList("kit-box");
             _panel.style.width = Length.Percent(28); _panel.style.minWidth = 240;
-            _panel.style.paddingTop = _panel.style.paddingBottom = _panel.style.paddingLeft = _panel.style.paddingRight = 14;
             _overlay.Add(_panel);
             root.Add(_overlay);
             ShowMain();
@@ -144,9 +144,9 @@ namespace PangeaSkirmish
         private void Header(string title, string info)
         {
             _panel.Clear();
-            var t = new Label(title); t.AddToClassList("pg-section"); _panel.Add(t);
+            var t = new Label(title); t.AddToClassList("kit-title2"); _panel.Add(t);
             if (string.IsNullOrEmpty(info)) return;
-            var l = new Label(info); l.AddToClassList("pg-subtitle"); l.style.whiteSpace = WhiteSpace.Normal; l.style.marginBottom = 10;
+            var l = new Label(info); l.AddToClassList("kit-text"); l.style.whiteSpace = WhiteSpace.Normal; l.style.marginBottom = 10;
             _panel.Add(l);
         }
 

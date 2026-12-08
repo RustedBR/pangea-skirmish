@@ -21,6 +21,16 @@ namespace PangeaSkirmish.UI
 
         protected override void Bind()
         {
+            // O painel é um palco de 960×720 (CharCreation.uss): encolhe para caber, como na criação.
+            Root.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                var panel = Root.Q<VisualElement>(className: "cc-panel");
+                float w = Root.layout.width, h = Root.layout.height;
+                if (panel == null || !(w > 0f) || !(h > 0f)) return;
+                float k = Mathf.Min(w * 0.98f / 960f, h * 0.98f / 720f);
+                panel.style.flexShrink = 0;
+                panel.style.scale = new Scale(new Vector3(k, k, 1f));
+            });
             _name = Root.Q<TextField>("qp-name");
             _name.maxLength = PlayerProfile.MaxNameLength;
             _tabs = Root.Q<VisualElement>("qp-tabs");

@@ -1,0 +1,393 @@
+/* ============================================================================
+   PANGEA DARK THEME — starter USS
+   Baseado no protótipo HTML (ui-kit/menu-principal/lobby.css).
+   NÃO é o tema final: importar fontes/assets, validar 9-slice e ajustar
+   no Unity. Aplicar como camada (classe no root), sem substituir o tema atual
+   de uma vez.
+   ============================================================================ */
+
+.pg-theme--pangea {
+    --pg-ink: rgb(5, 6, 10);
+    --pg-surface-0: rgb(11, 9, 6);
+    --pg-surface-1: rgb(24, 17, 11);
+    --pg-surface-2: rgb(36, 23, 12);
+
+    --pg-gold-1: rgb(255, 246, 214);
+    --pg-gold-2: rgb(240, 217, 168);
+    --pg-gold-3: rgb(201, 164, 92);
+    --pg-gold-4: rgb(138, 90, 43);
+
+    --pg-cream: rgb(246, 231, 194);
+    --pg-muted: rgb(185, 169, 138);
+    --pg-teal: rgb(143, 216, 196);
+    --pg-danger: rgb(168, 61, 50);
+
+    --pg-line-soft: rgba(201, 164, 92, 0.20);
+    --pg-line: rgba(201, 164, 92, 0.38);
+    --pg-line-strong: rgba(201, 164, 92, 0.55);
+
+    color: var(--pg-cream);
+    /* -unity-font-definition: url("Fonts/EBGaramond-Regular"); ajustar depois de importar o TTF */
+}
+
+/* ---------- superfícies ---------- */
+
+.pg-dark-panel {
+    background-color: var(--pg-surface-0);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--pg-line);
+    border-right-color: var(--pg-line);
+    border-top-color: var(--pg-line);
+    border-bottom-color: var(--pg-line);
+    padding-left: 24px;
+    padding-right: 24px;
+    padding-top: 20px;
+    padding-bottom: 20px;
+}
+
+.pg-dark-card {
+    background-color: rgba(24, 17, 11, 0.62);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--pg-line-soft);
+    border-right-color: var(--pg-line-soft);
+    border-top-color: var(--pg-line-soft);
+    border-bottom-color: var(--pg-line-soft);
+    padding-left: 10px;
+    padding-right: 10px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+.pg-dark-divider {
+    height: 1px;
+    background-color: var(--pg-line);
+    margin-top: 8px;
+    margin-bottom: 8px;
+}
+
+/* ---------- tipografia ---------- */
+
+.pg-dark-title {
+    color: var(--pg-gold-2);
+    font-size: 26px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    letter-spacing: 6px;
+}
+
+.pg-dark-heading {
+    color: var(--pg-gold-2);
+    font-size: 16px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+}
+
+.pg-dark-label {
+    color: var(--pg-muted);
+    font-size: 10px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+    -unity-text-align: middle-left;
+}
+
+.pg-dark-body {
+    color: var(--pg-cream);
+    font-size: 12px;
+    white-space: normal;
+}
+
+.pg-dark-muted {
+    color: var(--pg-muted);
+    font-size: 11px;
+    white-space: normal;
+}
+
+.pg-dark-meta {
+    color: var(--pg-gold-3);
+    font-size: 10px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+}
+
+/* ---------- botões ---------- */
+
+.pg-dark-button {
+    min-height: 44px;
+    padding-left: 16px;
+    padding-right: 16px;
+    background-color: var(--pg-surface-1);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--pg-line);
+    border-right-color: var(--pg-line);
+    border-top-color: var(--pg-line);
+    border-bottom-color: var(--pg-line);
+    color: var(--pg-gold-2);
+    font-size: 12px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+    -unity-text-align: middle-center;
+}
+
+.pg-dark-button:hover {
+    background-color: var(--pg-surface-2);
+    border-left-color: var(--pg-gold-2);
+    border-right-color: var(--pg-gold-2);
+    border-top-color: var(--pg-gold-2);
+    border-bottom-color: var(--pg-gold-2);
+    color: var(--pg-gold-1);
+}
+
+.pg-dark-button:active {
+    background-color: rgb(10, 7, 4);
+}
+
+.pg-dark-button:focus {
+    border-left-color: var(--pg-gold-2);
+    border-right-color: var(--pg-gold-2);
+    border-top-color: var(--pg-gold-2);
+    border-bottom-color: var(--pg-gold-2);
+}
+
+.pg-dark-button:disabled {
+    opacity: 0.45;
+    color: var(--pg-muted);
+}
+
+.pg-dark-button--primary {
+    background-color: rgba(201, 164, 92, 0.14);
+    border-left-color: var(--pg-gold-2);
+    border-right-color: var(--pg-gold-2);
+    border-top-color: var(--pg-gold-2);
+    border-bottom-color: var(--pg-gold-2);
+    color: var(--pg-gold-1);
+}
+
+.pg-dark-button--danger {
+    background-color: rgba(168, 61, 50, 0.18);
+    border-left-color: rgba(220, 110, 95, 0.65);
+    border-right-color: rgba(220, 110, 95, 0.65);
+    border-top-color: rgba(220, 110, 95, 0.65);
+    border-bottom-color: rgba(220, 110, 95, 0.65);
+    color: rgb(255, 210, 200);
+}
+
+/* ---------- stepper ---------- */
+
+.pg-dark-stepper {
+    width: 44px;
+    height: 44px;
+    padding-left: 0;
+    padding-right: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    background-color: rgba(6, 7, 10, 0.55);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--pg-line);
+    border-right-color: var(--pg-line);
+    border-top-color: var(--pg-line);
+    border-bottom-color: var(--pg-line);
+    color: var(--pg-gold-2);
+    font-size: 18px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.pg-dark-stepper:hover {
+    border-left-color: var(--pg-gold-2);
+    border-right-color: var(--pg-gold-2);
+    border-top-color: var(--pg-gold-2);
+    border-bottom-color: var(--pg-gold-2);
+    background-color: rgba(201, 164, 92, 0.16);
+    color: var(--pg-gold-1);
+}
+
+.pg-dark-stepper:disabled {
+    opacity: 0.25;
+}
+
+/* ---------- chips / cards ---------- */
+
+.pg-dark-chip {
+    min-height: 44px;
+    padding-left: 10px;
+    padding-right: 10px;
+    background-color: rgba(24, 17, 11, 0.60);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--pg-line-soft);
+    border-right-color: var(--pg-line-soft);
+    border-top-color: var(--pg-line-soft);
+    border-bottom-color: var(--pg-line-soft);
+    color: var(--pg-muted);
+    font-size: 10px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+    -unity-text-align: middle-center;
+}
+
+.pg-dark-chip.is-selected {
+    border-left-color: var(--pg-gold-2);
+    border-right-color: var(--pg-gold-2);
+    border-top-color: var(--pg-gold-2);
+    border-bottom-color: var(--pg-gold-2);
+    background-color: rgba(201, 164, 92, 0.16);
+    color: var(--pg-gold-1);
+}
+
+.pg-dark-class-card {
+    min-height: 48px;
+    padding-left: 8px;
+    padding-right: 8px;
+    background-color: rgba(24, 17, 11, 0.62);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--pg-line-soft);
+    border-right-color: var(--pg-line-soft);
+    border-top-color: var(--pg-line-soft);
+    border-bottom-color: var(--pg-line-soft);
+    -unity-text-align: middle-left;
+}
+
+.pg-dark-class-card.is-selected {
+    border-left-width: 2px;
+    border-right-width: 2px;
+    border-top-width: 2px;
+    border-bottom-width: 2px;
+    border-left-color: var(--pg-gold-2);
+    border-right-color: var(--pg-gold-2);
+    border-top-color: var(--pg-gold-2);
+    border-bottom-color: var(--pg-gold-2);
+    background-color: rgba(201, 164, 92, 0.12);
+}
+
+/* ---------- tooltip ---------- */
+
+.pg-dark-tooltip {
+    position: absolute;
+    width: 252px;
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 9px;
+    padding-bottom: 10px;
+    background-color: rgba(6, 7, 10, 0.97);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--pg-line-strong);
+    border-right-color: var(--pg-line-strong);
+    border-top-color: var(--pg-line-strong);
+    border-bottom-color: var(--pg-line-strong);
+}
+
+.pg-dark-tooltip__title {
+    color: var(--pg-gold-1);
+    font-size: 11px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+}
+
+.pg-dark-tooltip__body {
+    color: rgb(217, 200, 164);
+    font-size: 11px;
+    white-space: normal;
+}
+
+/* ---------- modal / toast ---------- */
+
+.pg-dark-modal-scrim {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    background-color: rgba(3, 4, 7, 0.74);
+    align-items: center;
+    justify-content: center;
+}
+
+.pg-dark-modal {
+    width: 430px;
+    padding-left: 26px;
+    padding-right: 26px;
+    padding-top: 24px;
+    padding-bottom: 22px;
+    background-color: rgb(15, 11, 7);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--pg-line-strong);
+    border-right-color: var(--pg-line-strong);
+    border-top-color: var(--pg-line-strong);
+    border-bottom-color: var(--pg-line-strong);
+}
+
+.pg-dark-toast {
+    position: absolute;
+    bottom: 44px;
+    left: 50%;
+    translate: -50% 0;
+    padding-left: 18px;
+    padding-right: 18px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    background-color: rgba(5, 6, 10, 0.88);
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-color: var(--pg-line);
+    border-right-color: var(--pg-line);
+    border-top-color: var(--pg-line);
+    border-bottom-color: var(--pg-line);
+}
+
+/* ---------- retratos ---------- */
+
+.pg-dark-portrait {
+    overflow: hidden;
+    background-color: rgb(9, 7, 5);
+}
+
+.pg-dark-portrait__image {
+    -unity-background-scale-mode: scale-and-crop;
+}
+
+.pg-dark-portrait__frame {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    /* background-image: url("Frames/ui-frame-square-flow-2k_v2"); */
+    /* -unity-slice-left: 48; ... */
+}
+
+/* ---------- 9-slice (exemplo; validar na versão) ---------- */
+
+/*
+.pg-dark-row {
+    border-image-source: url("Frames/ui-row-frame");
+    border-image-slice: 48;
+    border-image-width: 10px;
+    border-image-repeat: stretch;
+}
+*/

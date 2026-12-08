@@ -1,54 +1,40 @@
-/* Perfil do jogador: nome + personagens salvos (visual base em PangeaTheme.uss). */
-.pf-root { flex-grow: 1; align-items: center; justify-content: center; }
-.pf-panel { width: 42.7%; min-width: 60%; max-width: 96%; max-height: 96%; flex-direction: column; align-items: stretch; }
-.pf-notice { color: var(--pg-gold, rgb(255, 204, 85)); font-size: 13px; -unity-text-align: middle-center; white-space: normal; min-height: 18px; margin-bottom: 6px; }
-.pf-body { flex-direction: row; flex-grow: 1; flex-shrink: 1; min-height: 200px; }
-.pf-left { flex-grow: 1; flex-basis: 0; margin-right: 14px; min-width: 0; }
-.pf-right { width: 36%; flex-shrink: 0; align-items: stretch; }
-.pf-name { margin: 0; }
-.pf-hint { color: var(--pg-text-dim, rgb(185, 176, 156)); font-size: 11px; margin-top: 3px; }
-.pf-section-gap { margin-top: 12px; }
-.pf-list { flex-grow: 1; flex-shrink: 1; min-height: 110px; }
-.pf-list-buttons { flex-direction: row; margin-top: 6px; }
-.pf-list-btn { flex-grow: 1; flex-basis: 0; }
-.pf-row {
-    flex-direction: row; align-items: center;
-    padding: 6px 8px; margin-bottom: 4px;
-    background-color: var(--pg-inset, rgb(34, 43, 40));
-    border-left-width: 1px; border-right-width: 1px; border-top-width: 1px; border-bottom-width: 1px;
-    border-left-color: var(--pg-panel-border, rgb(46, 56, 51)); border-right-color: var(--pg-panel-border, rgb(46, 56, 51));
-    border-top-color: var(--pg-panel-border, rgb(46, 56, 51)); border-bottom-color: var(--pg-panel-border, rgb(46, 56, 51));
-    border-top-left-radius: 6px; border-top-right-radius: 6px; border-bottom-left-radius: 6px; border-bottom-right-radius: 6px;
-}
-.pf-row:hover { border-left-color: var(--pg-accent, rgb(242, 181, 68)); border-right-color: var(--pg-accent, rgb(242, 181, 68)); border-top-color: var(--pg-accent, rgb(242, 181, 68)); border-bottom-color: var(--pg-accent, rgb(242, 181, 68)); }
-.pf-row--selected {
-    background-color: rgba(46, 92, 170, 0.22);
-    border-left-color: var(--pg-panel-highlight, rgb(255, 214, 140)); border-right-color: var(--pg-panel-highlight, rgb(255, 214, 140));
-    border-top-color: var(--pg-panel-highlight, rgb(255, 214, 140)); border-bottom-color: var(--pg-panel-highlight, rgb(255, 214, 140));
-}
+/* Perfil, como no print check-perfil do handoff. Base: Theme/PangeaKit.uss. */
+.pf-left { width: 260px; flex-shrink: 0; margin-right: 24px; }
+.pf-right { flex-grow: 1; min-width: 0; }
+.pf-plate { height: 62px; }
+.kit-root .pf-name { margin: 0; width: 200px; }
+.kit-root .pf-name .unity-base-text-field__input { background-color: rgba(0,0,0,0); border-width: 0; -unity-text-align: middle-center; font-size: 17px; -unity-font-style: bold; padding: 0; }
+.pf-me { flex-direction: row; margin-top: 10px; }
+.pf-me-frame { width: 108px; height: 108px; }
+.pf-me-text { flex-grow: 1; flex-shrink: 1; margin-left: 10px; min-width: 0; }
+.kit-root .pf-hint { font-size: 11px; -unity-font-style: italic; margin: 6px 0 8px 0; }
+.kit-root .pf-count { margin-bottom: 4px; }
+.pf-list { flex-grow: 1; flex-shrink: 1; min-height: 0; margin-bottom: 6px; }
+.pf-dot { width: 7px; height: 7px; border-radius: 4px; margin-right: 8px; background-color: rgb(143,216,196); flex-shrink: 0; }
+.pf-row--selected { -unity-background-image-tint-color: rgb(255,214,130); }
+.pf-row--selected .pf-dot { background-color: rgb(255,204,85); }
 .pf-row-text { flex-grow: 1; flex-shrink: 1; min-width: 0; }
-.pf-row-name { color: var(--pg-text, rgb(237, 230, 214)); font-size: 14px; -unity-font-style: bold; }
-.pf-row-sub { color: var(--pg-text-dim, rgb(185, 176, 156)); font-size: 11px; }
-.pf-row-tag { color: var(--pg-ok, rgb(90, 209, 138)); font-size: 11px; -unity-font-style: bold; flex-shrink: 0; margin-left: 8px; }
-.pf-empty { color: var(--pg-text-dim, rgb(185, 176, 156)); font-size: 12px; white-space: normal; -unity-text-align: middle-center; padding: 14px; }
-.pf-preview {
-    align-self: center; width: 75%;   /* quadrado: altura segue a largura (KeepAspect) */
-    background-color: rgb(14, 18, 17);
-    border-left-width: 1px; border-right-width: 1px; border-top-width: 1px; border-bottom-width: 1px;
-    border-left-color: var(--pg-panel-highlight, rgb(58, 69, 64)); border-right-color: var(--pg-panel-highlight, rgb(58, 69, 64));
-    border-top-color: var(--pg-panel-highlight, rgb(58, 69, 64)); border-bottom-color: var(--pg-panel-highlight, rgb(58, 69, 64));
-    border-top-left-radius: 6px; border-top-right-radius: 6px; border-bottom-left-radius: 6px; border-bottom-right-radius: 6px;
-}
-.pf-sel-name { color: var(--pg-text, rgb(237, 230, 214)); font-size: 16px; -unity-font-style: bold; -unity-text-align: middle-center; margin-top: 8px; }
-.pf-sel-info { color: var(--pg-text-dim, rgb(205, 217, 235)); font-size: 12px; white-space: normal; -unity-text-align: middle-center; margin-top: 4px; }
-.pf-footer { flex-direction: row; justify-content: center; margin-top: 12px; flex-shrink: 0; }
-.pf-footer-btn { min-width: 150px; margin-left: 8px; margin-right: 8px; }
-/* celular: fontes maiores */
-.pg-mobile .pf-notice { font-size: 16px; }
-.pg-mobile .pf-hint { font-size: 14px; }
-.pg-mobile .pf-row-name { font-size: 17px; }
-.pg-mobile .pf-row-sub { font-size: 14px; }
-.pg-mobile .pf-row-tag { font-size: 14px; }
-.pg-mobile .pf-empty { font-size: 15px; }
-.pg-mobile .pf-sel-name { font-size: 19px; }
-.pg-mobile .pf-sel-info { font-size: 15px; }
+.kit-root .pf-row-name { font-size: 13px; -unity-font-style: bold; }
+.kit-root .pf-row-sub { -unity-font-definition: url("../PangeaDark/Fonts/EBGaramond-Variable.ttf"); font-size: 11px; color: rgb(185,169,138); }
+.pf-row-side { align-items: flex-end; flex-shrink: 0; }
+.kit-root .pf-row-level { font-size: 11px; -unity-font-style: bold; }
+.kit-root .pf-row-tag { font-size: 10px; color: rgb(143,216,196); -unity-font-style: bold; }
+.kit-root .pf-empty { font-size: 13px; color: rgb(185,169,138); white-space: normal; -unity-text-align: middle-center; padding: 14px; }
+.pf-top { flex-direction: row; margin-top: 4px; }
+.pf-big { width: 178px; height: 178px; }
+.pf-top-text { flex-grow: 1; flex-shrink: 1; margin-left: 16px; min-width: 0; justify-content: flex-end; }
+.kit-root .pf-sel-name { font-size: 23px; -unity-font-style: bold; }
+.kit-root .pf-progress { margin-top: 12px; }
+.pf-xp { height: 3px; background-color: rgb(14,12,9); margin: 4px 0 20px 0; }
+.pf-xp-fill { height: 3px; background-color: rgb(240,217,168); }
+.pf-stats { flex-direction: row; flex-wrap: wrap; justify-content: space-between; margin-top: 10px; flex-shrink: 0; }
+.pf-stat { width: 32.4%; padding: 4px 10px; margin-bottom: 5px; background-color: rgba(10,9,7,0.75); border-width: 1px; border-color: rgba(201,164,92,0.18); }
+.kit-root .pf-stat-name { font-size: 10px; letter-spacing: 1px; color: rgb(185,169,138); -unity-font-style: bold; }
+.kit-root .pf-stat-value { font-size: 17px; -unity-font-style: bold; }
+.pf-shop { flex-direction: row; align-items: center; margin-top: 3px; flex-shrink: 0; }
+.pf-coins { width: 116px; height: 42px; margin: 0 8px 0 0; }
+.pf-coin { width: 13px; height: 13px; border-radius: 7px; background-color: rgb(232,184,72); margin-right: 8px; }
+.kit-root .pf-coins-value { font-size: 15px; -unity-font-style: bold; margin-right: 6px; }
+.pf-train { flex-grow: 1; }
+.kit-root .pf-notice { color: rgb(255,214,130); -unity-text-align: middle-center; flex-grow: 1; font-size: 12px; }
+.pf-delete { height: 38px; margin-top: 4px; }

@@ -205,7 +205,8 @@ namespace PangeaSkirmish
             {
                 var src = r.sharedMaterials;
                 var dst = new Material[src.Length];
-                for (int i = 0; i < src.Length; i++) dst[i] = MaterialFor(src[i]);
+                for (int i = 0; i < src.Length; i++) // Material com textura (personagens do Tripo) fica como está; os OBJ só têm cor.
+                    dst[i] = src[i] != null && src[i].mainTexture != null ? src[i] : MaterialFor(src[i]);
                 r.sharedMaterials = dst;
                 r.sortingOrder = MeshSortingOrder;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

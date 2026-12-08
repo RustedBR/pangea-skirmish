@@ -114,6 +114,7 @@ namespace PangeaSkirmish
             if (theme != null) _root.styleSheets.Add(theme);
             if (hudSheet != null) _root.styleSheets.Add(hudSheet);
             _root.AddToClassList("pg-theme");
+            PangeaSkirmish.UI.PangeaKit.Popup(_root);
             PangeaScreen.ApplyPlatformClasses(_root);
             bool mobile = UnityEngine.Device.Application.isMobilePlatform;
 
@@ -140,7 +141,7 @@ namespace PangeaSkirmish
             _card.style.top = Length.Percent(mobile ? 12f : 6f);
             _card.style.width = Length.Percent(mobile ? 40f : 30f);
             _card.style.maxHeight = Length.Percent(55);
-            _card.AddToClassList("bh-window");
+            _card.AddToClassList("bh-window"); _card.AddToClassList("kit-box");
             HudLayout.Register(_card, "tutorial.card");
             _root.Add(_card);
 
@@ -196,7 +197,7 @@ namespace PangeaSkirmish
             _fbCard.style.top = Length.Percent(28);
             _fbCard.style.maxHeight = Length.Percent(50);
             _fbCard.style.alignItems = Align.Center;
-            _fbCard.AddToClassList("bh-window");
+            _fbCard.AddToClassList("bh-window"); _fbCard.AddToClassList("kit-box");
             _fbCard.style.display = DisplayStyle.None;
             _root.Add(_fbCard);
 
@@ -235,7 +236,7 @@ namespace PangeaSkirmish
             _menu.style.position = Position.Absolute;
             _menu.style.left = _menu.style.right = Length.Percent(4);
             _menu.style.top = _menu.style.bottom = Length.Percent(5);
-            _menu.AddToClassList("pg-panel");
+            _menu.AddToClassList("pg-panel"); _menu.AddToClassList("kit-big");
             _menu.style.display = DisplayStyle.None;
             _root.Add(_menu);
 
@@ -244,7 +245,7 @@ namespace PangeaSkirmish
             _map.style.position = Position.Absolute;
             _map.style.left = _map.style.right = Length.Percent(4);
             _map.style.top = _map.style.bottom = Length.Percent(6);
-            _map.AddToClassList("pg-panel");
+            _map.AddToClassList("pg-panel"); _map.AddToClassList("kit-big");
             _map.style.display = DisplayStyle.None;
             _root.Add(_map);
         }
