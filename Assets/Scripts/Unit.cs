@@ -1557,8 +1557,22 @@ namespace PangeaSkirmish
 
         public void SnapToAnchor()
         {
+            if (_grid == null) return;   // unidade solta (testes de regra, sem grade): só a âncora conta
             transform.position = _grid.AnchorToWorldCenter(anchor, stats.Footprint);
             ApplySorting();
+        }
+
+        /// <summary>
+        /// Dash (2026-12-08): muda a âncora lógica sem mexer no corpo. O modelo anda pelo caminho
+        /// na animação (RoundManager), então a regra e a tela não ficam em lugares diferentes.
+        /// </summary>
+        public void DashTo(Vector2Int cell)
+        {
+            ++_moveToken;
+            _bodyMoving = false;
+            anchor = cell;
+            plannedAnchor = cell;
+            plannedBonusAnchor = cell;
         }
 
         /// <summary>Teleporte (magia Physical-Tile): move o caster para o tile alvo.</summary>
@@ -1859,6 +1873,33 @@ namespace PangeaSkirmish
             if (_grid == null) return;
             ApplySorting();
             PaintBody(cell, stats.Footprint);
+        }
+
+        /// <summary>
+        /// Investida de impacto do Dash (só visual): o corpo entra <paramref name="offsetWorld"/> no espaço do alvo e
+        /// volta ao anchor. Vai rápido no começo e segura o avanço enquanto o alvo é empurrado (desacelera ao voltar).
+        /// </summary>
+        public IEnumerator ImpactLunge(Vector3 offsetWorld, float seconds)
+        {
+            int token = _moveToken;
+            if (_grid == null || seconds <= 0f) yield break;
+            Vector3 rest = WorldOf(anchor), peak = rest + offsetWorld;
+            float t = 0f;
+            while (t < seconds)
+            {
+                if (token != _moveToken) yield break;
+                t += Time.deltaTime;
+                float k = Mathf.Clamp01(t / seconds);
+                // sobe até o pico em 25% do tempo (desacelerando), segura, e volta suave nos últimos 35%
+                float w;
+                if (k < 0.25f) { float r = 1f - k / 0.25f; w = 1f - r * r; }   // entra com a velocidade do avanço e desacelera ao encostar
+                else if (k < 0.65f) w = 1f;
+                else w = 1f - Mathf.SmoothStep(0f, 1f, (k - 0.65f) / 0.35f);  // volta suave
+                transform.position = Vector3.Lerp(rest, peak, Mathf.Clamp01(w));
+                yield return null;
+            }
+            if (token != _moveToken) yield break;
+            SnapToAnchor();
         }
 
         /// <summary>Fim da andada (chegou ou parou na borda): o corpo assenta no anchor.</summary>

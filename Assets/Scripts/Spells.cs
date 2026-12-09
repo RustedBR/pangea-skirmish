@@ -150,8 +150,8 @@ namespace PangeaSkirmish
             // 2026-11-29: Física vira elemento do radial. Sozinha = Salto; com outro elemento = as técnicas.
             P("Fury",      "Fúria",         Attr.STR, 1, 1, SpellEffect.PrepFury, mult: 1f, with: SpellElement.Fire,
               desc: "O próximo ataque causa +(STR+VIT) × Potência de dano, somado ao golpe. Potência 1 (sem incremento), 2 (incremento 1) ou 3 (incremento 2 ou mais)."),
-            P("Leap",      "Salto",         Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1f, range: -1,
-              desc: "Salta até {reach} células por cima de obstáculos e ameaças. Ao pousar, quem estiver encostado é empurrado 1 célula (sem dano; o dano de pouso vem do incremento Impacto). O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
+            P("Leap",      "Dash",          Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1f, range: -1,
+              desc: "Avança em linha reta até {reach} células. Para antes de obstáculos. Se um inimigo estiver no caminho, para antes dele e o empurra 2 células. Com o incremento Impacto, o inimigo sofre dano ao ser atingido. O dash não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
             P("StoneSkin", "Pele de pedra", Attr.VIT, 1, 1, SpellEffect.PrepStoneSkin, mult: 1f, with: SpellElement.Earth,
               desc: "Barreira de STR+VIT contra dano físico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
             P("Curve",     "Teleguiado",    Attr.AGI, 1, 1, SpellEffect.PrepCurve, with: SpellElement.Air,

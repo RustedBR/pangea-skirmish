@@ -373,49 +373,50 @@ namespace PangeaSkirmish
             {
                 case SpellEffect.Leap:
                 {
-                    var dest = ps.TargetTile;
-                    if (!FreeFor(caster, dest, all, grid, field, LeapRise))
+                    // Dash (2026-12-08): anda em linha reta na direção do alvo, até o alcance. Para antes de obstáculo.
+                    // Se um inimigo bloquear, para na célula antes dele e o empurra 1 célula na mesma direção (sem dano).
+                    // A âncora só muda ao fim do trajeto (DashTo, sem teleporte): o corpo anda junto com a animação.
+                    var from = caster.anchor;
+                    var dir = new Vector2Int(System.Math.Sign(ps.TargetTile.x - from.x), System.Math.Sign(ps.TargetTile.y - from.y));
+                    if (dir == Vector2Int.zero) { log.Add($"{head}: <color=#6f6a5e>sem direção</color>"); return log; }
+                    int fpD = caster.stats.Footprint, reachD = Reach(caster, s);
+                    var end = from; Unit blocker = null;
+                    for (int step = 0; step < 64; step++)
                     {
-                        // 2026-11-29: ponto ocupado → pousa no livre mais perto dele, dentro do alcance (anéis, ordem fixa).
-                        int fpL = caster.stats.Footprint, reachL = Reach(caster, s); bool found = false;
-                        for (int r = 1; r <= 24 && !found; r++)
-                        for (int dy = -r; dy <= r && !found; dy++)
-                        for (int dx = -r; dx <= r && !found; dx++)
-                        {
-                            if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue;
-                            var c = ps.TargetTile + new Vector2Int(dx, dy);
-                            if (GridManager.FootprintGap(caster.anchor, fpL, c, fpL) > reachL || !FreeFor(caster, c, all, grid, field, LeapRise)) continue;
-                            dest = c; found = true;
-                        }
-                        if (!found) { log.Add($"{head}: <color=#6f6a5e>sem espaço para pousar</color>"); return log; }
+                        var next = end + dir;
+                        if (GridManager.FootprintGap(from, fpD, next, fpD) > reachD) break;
+                        blocker = null;
+                        foreach (var e in all)
+                            if (e != caster && !e.IsDead && GridManager.FootprintsOverlap(e.anchor, e.stats.Footprint, next, fpD)) { blocker = e; break; }
+                        if (blocker != null) break;
+                        if (!FreeFor(caster, next, all, grid, field)) break;
+                        end = next;
+                        if (end == ps.TargetTile) break;
                     }
-                    if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, dest, caster.stats.Footprint) > Reach(caster, s))
+                    if (end == from && blocker == null) { log.Add($"{head}: <color=#6f6a5e>sem espaço para o dash</color>"); return log; }
+                    caster.DashTo(end);
+                    int dashed = Mathf.Max(Mathf.Abs(end.x - from.x), Mathf.Abs(end.y - from.y));
+                    log.Add($"{head}: dash de {dashed} célula(s)");
+                    // Empurrão do bloqueio: médio (2 células). A animação (RoundManager.PlayPendingPushes) faz o alvo deslizar.
+                    // Impacto: o dano e o cancelamento do passo dos encostados no pouso valem no contato (animação),
+                    // antes do empurrão. Quem já foi empurrado pelo Dash não recebe o empurrão de pouso de novo.
+                    int impactLvl = s.BoostLevel(SpellBoost.Impact);
+                    if (impactLvl > 0)
                     {
-                        // 2026-12-01 (log do feedback #71): a fera esquivou antes do Salto, saiu do ponto de onde ele foi
-                        // planejado e o pouso ficou fora do alcance — o Salto falhava e a Mana ia embora. Agora pula o
-                        // mais perto do destino que o alcance de onde ela está permite.
-                        int fpC = caster.stats.Footprint, reachC = Reach(caster, s);
-                        Vector2Int bestC = caster.anchor; int bestGapC = GridManager.FootprintGap(caster.anchor, fpC, dest, fpC);
-                        for (int dx = -reachC - fpC; dx <= reachC + fpC; dx++)
-                        for (int dy = -reachC - fpC; dy <= reachC + fpC; dy++)
+                        var landCaster = caster; var landAll = all;
+                        PendingLanding = () =>
                         {
-                            var c = new Vector2Int(caster.anchor.x + dx, caster.anchor.y + dy);
-                            if (GridManager.FootprintGap(caster.anchor, fpC, c, fpC) > reachC) continue;
-                            int g = GridManager.FootprintGap(c, fpC, dest, fpC);
-                            if (g >= bestGapC || !FreeFor(caster, c, all, grid, field, LeapRise)) continue;
-                            bestGapC = g; bestC = c;
-                        }
-                        if (bestC == caster.anchor) { log.Add($"{head}: <color=#6f6a5e>longe demais</color>"); return log; }
-                        dest = bestC;
-                        log.Add($"{head}: <color=#6f6a5e>o destino ficou longe — salta até onde alcança</color>");
+                            var l = new List<string>();
+                            LeapLanding(landCaster, landAll, grid, field, l, impactLvl);
+                            LeapImpact(landCaster, landAll, l);
+                            return l;
+                        };
                     }
-                    caster.TeleportTo(dest);
-                    log.Add($"{head}: salta por cima de tudo, sem ataque de oportunidade");
-                    // 2026-12-05 (Marcus: "pulo está dando muito dano"): o Salto puro só empurra 1 célula; o dano de pouso
-                    // (e perder o próximo passo) é da versão com o incremento Impacto. Dano único, sem somar dois cálculos.
-                    int impact = s.BoostLevel(SpellBoost.Impact);
-                    LeapLanding(caster, all, grid, field, log, impact);
-                    if (impact > 0) LeapImpact(caster, all, log);
+                    if (blocker != null && blocker.team != caster.team)
+                    {
+                        int pushedDash = Shove(blocker, dir, PushMedium, caster, all, grid, field);
+                        log.Add(pushedDash > 0 ? $"  ↳ {blocker.unitName} empurrado {pushedDash} célula(s)" : $"  ↳ {blocker.unitName} não cabe atrás e fica no lugar");
+                    }
                     return log;
                 }
             }
@@ -677,7 +678,7 @@ namespace PangeaSkirmish
                 {
                     int pushN = s.pushTiles + ((s.effect == SpellEffect.Push && potInt >= 8f) ? 1 : 0);
                     var from = s.area > 0 ? center - new Vector2Int(t.stats.Footprint / 2, t.stats.Footprint / 2) : caster.anchor;
-                    int moved = Push(t, from, pushN, all, grid, field);
+                    int moved = Push(t, from, pushN, all, grid, field, caster);
                     if (moved > 0) { extra += $" · empurrado {moved}"; BattleFeedback.Status(t, "Empurrado", new Color(0.86f, 0.95f, 0.98f)); }
                 }
                 string tileTag = left < full ? $" ({left}/{full} tiles{(dodged > 0 ? $", −{dodged} esquiva" : "")})" : "";
@@ -818,7 +819,8 @@ namespace PangeaSkirmish
                     if (taken > 0) { e.TakeDamage(taken); e.physDamageTaken += taken; }
                     if (dodged > 0) note = $" (−{dodged} tiles de esquiva)";
                 }
-                int moved = Push(e, caster.anchor, 1, all, grid, field);
+                if (PendingPushes.Exists(po => po.Unit == e)) { log.Add($"  ↳ pouso em {e.unitName}: " + (dmg > 0 ? $"{taken} de dano{note}" : "sem dano")); continue; }
+                int moved = Push(e, caster.anchor, PushWeak, all, grid, field, caster);
                 BattleFeedback.Status(e, moved > 0 ? "Empurrado!" : "Pouso!", ElementInfo.Color(SpellElement.Physical));
                 log.Add($"  ↳ pouso em {e.unitName}: " + (dmg > 0 ? $"{taken} de dano{note}" : "sem dano") + (moved > 0 ? " e empurrado" : ""));
             }
@@ -991,6 +993,45 @@ namespace PangeaSkirmish
         /// <summary>Re-lançamento do Teleguiado: o ponto escolhido não é esquivado (2026-12-07).</summary>
         public static bool NoDodge;
 
+        /// <summary>Empurrão fraco / médio / forte, em células. O Dash usa o médio.</summary>
+        public const int PushWeak = 1, PushMedium = 2, PushStrong = 3;
+        public const int DashPushCells = PushMedium;
+
+        /// <summary>
+        /// Quando true (o RoundManager liga durante a resolução de uma magia), os empurrões ficam pendentes e são
+        /// animados pelo RoundManager: o alvo desliza, e o empurrador entra um pouco nele se estiver encostado.
+        /// Quando false (testes, tutorial, simulação), o empurrão acontece na hora.
+        /// </summary>
+        public static bool DeferPushes;
+
+        /// <summary>Um empurrão já decidido: quem, de onde, até onde, na direção Dir, e se quem empurra encosta (entra no alvo).</summary>
+        public struct PushOrder
+        {
+            public Unit Unit, Pusher;
+            public Vector2Int From, To, Dir;
+            public bool Lunge;
+        }
+
+        public static readonly List<PushOrder> PendingPushes = new List<PushOrder>();
+
+        /// <summary>Efeitos de pouso do Dash (dano do Impacto), guardados até o contato. Null = nada pendente.</summary>
+        public static System.Func<List<string>> PendingLanding;
+
+        public static List<string> TakePendingLanding()
+        {
+            var f = PendingLanding;
+            PendingLanding = null;
+            return f != null ? f() : new List<string>();
+        }
+
+        /// <summary>Entrega e limpa os empurrões pendentes.</summary>
+        public static List<PushOrder> TakePendingPushes()
+        {
+            var list = new List<PushOrder>(PendingPushes);
+            PendingPushes.Clear();
+            return list;
+        }
+
         private static List<Unit> HostileTargets(Unit caster, PlannedSpell ps, List<Unit> all)
         {
             var targets = new List<Unit>();
@@ -1080,22 +1121,43 @@ namespace PangeaSkirmish
             }
         }
 
-        /// <summary>Empurra tile a tile para longe de 'from' até bater em algo. Devolve quantos tiles andou.</summary>
-        private static int Push(Unit t, Vector2Int from, int tiles, List<Unit> all, GridManager grid, SpellField field)
+        /// <summary>Empurra t para longe de 'from' até 'tiles' células, parando em obstáculo. Devolve quantas andou.</summary>
+        private static int Push(Unit t, Vector2Int from, int tiles, List<Unit> all, GridManager grid, SpellField field, Unit pusher = null)
         {
             var dir = new Vector2Int(System.Math.Sign(t.anchor.x - from.x), System.Math.Sign(t.anchor.y - from.y));
-            if (dir == Vector2Int.zero) return 0;
-            int moved = 0;
+            return Shove(t, dir, tiles, pusher, all, grid, field);
+        }
+
+        /// <summary>
+        /// O empurrão de todo mundo (Dash, magias): anda até 'cells' células na direção 'dir', parando antes de
+        /// obstáculo, unidade ou borda. Com DeferPushes só agenda (o RoundManager anima); senão teleporta.
+        /// Encostado (empurrador a 1 célula ou menos) = o empurrador entra um pouco no alvo ao empurrar.
+        /// </summary>
+        private static int Shove(Unit t, Vector2Int dir, int cells, Unit pusher, List<Unit> all, GridManager grid, SpellField field)
+        {
+            if (t == null || t.IsDead || dir == Vector2Int.zero || cells <= 0) return 0;
+            dir = new Vector2Int(System.Math.Sign(dir.x), System.Math.Sign(dir.y));
             var start = t.anchor;
-            for (int i = 0; i < tiles; i++)
+            var end = start;
+            for (int i = 0; i < cells; i++)
             {
-                var next = t.anchor + dir;
+                var next = end + dir;
                 if (!FreeFor(t, next, all, grid, field)) break;
-                if (grid != null && !grid.CanStepBetween(t.anchor, next)) break;   // o empurrão respeita altura/parede como uma andada
-                t.TeleportTo(next);
-                moved++;
+                if (grid != null && !grid.CanStepBetween(end, next)) break;   // o empurrão respeita altura/parede como uma andada
+                end = next;
             }
-            if (moved > 0) ShiftQueuedMoves(t, start, grid);
+            int moved = Mathf.Max(Mathf.Abs(end.x - start.x), Mathf.Abs(end.y - start.y));
+            if (moved == 0) return 0;
+            if (DeferPushes)
+            {
+                bool lunge = pusher != null && GridManager.FootprintGap(pusher.anchor, pusher.stats.Footprint, start, t.stats.Footprint) <= 1;
+                PendingPushes.Add(new PushOrder { Unit = t, Pusher = pusher, From = start, To = end, Dir = dir, Lunge = lunge });
+            }
+            else
+            {
+                t.TeleportTo(end);
+                ShiftQueuedMoves(t, start, grid);
+            }
             return moved;
         }
     }
