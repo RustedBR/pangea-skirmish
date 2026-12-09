@@ -22,6 +22,7 @@ namespace PangeaSkirmish
         {
             public bool AnyHit;          // alguma unidade tomou dano
             public bool AbsorbedAll;     // o bloqueio de algum alvo absorveu o golpe inteiro
+            public Unit BlockedBy;       // quem bloqueou o golpe inteiro (o atacante é empurrado por ele)
             public List<Unit> Hit;       // quem tomou dano
             public List<Unit> Missed;    // quem estava na forma e escapou (errou ou esquivou tudo)
             public bool Ranged;          // golpe à distância (mais de 1 célula até o alvo)
@@ -465,7 +466,7 @@ namespace PangeaSkirmish
                 if (useBlock > 0 || t.blockFlat > 0)
                 {
                     BattleFeedback.Block(t, useBlock);
-                    if (gross == 0) Last.AbsorbedAll = true;
+                    if (gross == 0) { Last.AbsorbedAll = true; Last.BlockedBy = t; }
                 }
                 int rolled = Mathf.Max(Tuning.Get().minDamageFloor, gross);
                 if (before == 0) rolled = 0;

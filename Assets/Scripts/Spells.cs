@@ -150,8 +150,8 @@ namespace PangeaSkirmish
             // 2026-11-29: Física vira elemento do radial. Sozinha = Salto; com outro elemento = as técnicas.
             P("Fury",      "Fúria",         Attr.STR, 1, 1, SpellEffect.PrepFury, mult: 1f, with: SpellElement.Fire,
               desc: "O próximo ataque causa +(STR+VIT) × Potência de dano, somado ao golpe. Potência 1 (sem incremento), 2 (incremento 1) ou 3 (incremento 2 ou mais)."),
-            P("Leap",      "Salto",         Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1f, range: -1,
-              desc: "Salta até {reach} células por cima de obstáculos e ameaças. Ao pousar, quem estiver encostado é empurrado 1 célula (sem dano; o dano de pouso vem do incremento Impacto). O salto não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
+            P("Leap",      "Dash",          Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1f, range: -1,
+              desc: "Avança em linha reta até {reach} células. Para antes de obstáculos. Se um inimigo estiver no caminho, para antes dele e o empurra 2 células. Com o incremento Impacto, o inimigo sofre dano no impacto (antes do empurrão). O dash não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
             P("StoneSkin", "Pele de pedra", Attr.VIT, 1, 1, SpellEffect.PrepStoneSkin, mult: 1f, with: SpellElement.Earth,
               desc: "Barreira de STR+VIT contra dano físico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
             P("Curve",     "Teleguiado",    Attr.AGI, 1, 1, SpellEffect.PrepCurve, with: SpellElement.Air,
@@ -170,13 +170,13 @@ namespace PangeaSkirmish
             E("StoneShard", "Lasca de pedra", Earth, 1, 1, 1, 0, SpellEffect.CancelMove, 1, 1f,
               desc: "~{amount} de dano de Terra. Se o alvo estiver andando, cancela o passo seguinte."),
             E("Gust",       "Rajada",         Air, 1, 1, 1, 0, SpellEffect.Push, 1, 1f, push: 1,
-              desc: "~{amount} de dano de Ar e empurra {push} tile para longe (+1 com INT 8 ou mais)."),
+              desc: "~{amount} de dano de Ar e empurra para longe: 1 tile (INT 0–7), 2 (INT 8–15) ou 3 (INT 16+)."),
             E("ArcaneSight","Visão arcana",   Magic, 1, 1, -1, 0, SpellEffect.Foresight, dur: 1,
               desc: "Por {dur}, vê a fila inimiga 2 ações além do normal. Na próxima fase de planejamento, vê as feras pensando e os rascunhos dos outros jogadores enquanto montam o plano."),
 
             // ---- Elemental pares (GDD-019 §3.2): Mana ----
-            E("Explosion",  "Explosão",            new[]{ SpellElement.Fire,  SpellElement.Air }, 1, 2, 1, 1, SpellEffect.Damage, 1, 1f, push: 1,
-              desc: "Área {area}: ~{amount} de dano de Fogo, proporcional a quanto da área cai no corpo (a área toda dentro de uma unidade grande dá o dano cheio; só a ponta dá menos). Empurra {push} tile para fora do centro."),
+            E("Explosion",  "Explosão",            new[]{ SpellElement.Fire,  SpellElement.Air }, 1, 2, 1, 1, SpellEffect.Damage, 1, 1f, push: 3,
+              desc: "Área {area}: ~{amount} de dano de Fogo, proporcional a quanto da área cai no corpo (a área toda dentro de uma unidade grande dá o dano cheio; só a ponta dá menos). Empurra 3 tiles para fora do centro."),
             E("Balm",       "Bálsamo",             new[]{ SpellElement.Water, SpellElement.Earth }, 1, 2, 1, 1, SpellEffect.Heal, 1, 1f,
               desc: "Área {area}: cura ~{amount} de vida dos aliados e tira Queimando e Encharcado. É a única área que toca aliados."),
             E("Steam",      "Vapor",               new[]{ SpellElement.Fire,  SpellElement.Water }, 1, 2, 1, 1, SpellEffect.ZoneSteam, dur: 1,
@@ -306,7 +306,7 @@ namespace PangeaSkirmish
                 case SpellBoost.Quick:  return s.ticksBase > 1 ? 1 : 0;
                 case SpellBoost.Share:  return s.IsPhysical && s.effect != SpellEffect.Leap ? 2 : 0;
                 case SpellBoost.Echo:   return s.effect == SpellEffect.PrepFury || s.effect == SpellEffect.PrepCurve ? 2 : 0;
-                case SpellBoost.Impact: return s.effect == SpellEffect.Leap ? 2 : 0;
+                case SpellBoost.Impact: return s.effect == SpellEffect.Leap ? 2 : 0;   // Dash: dano no impacto contra o bloqueador
                 case SpellBoost.Pierce: return !s.IsPhysical && s.effect == SpellEffect.Damage ? 2 : 0;
                 case SpellBoost.Element: return ElementOf(s)?.max ?? 0;
             }
@@ -372,7 +372,7 @@ namespace PangeaSkirmish
             SpellBoost.Quick  => "−1 ação de conjuração",
             SpellBoost.Share  => "aliados a 1 célula por nível recebem",
             SpellBoost.Echo   => "+1 ataque coberto por nível",
-            SpellBoost.Impact => "dano de pouso (STR+AGI) e trava o passo",
+            SpellBoost.Impact => "dano no impacto do Dash (STR+AGI) no inimigo que bloqueia",
             SpellBoost.Pierce => $"ignora +{Mathf.RoundToInt(PiercePart * 100)}% da defesa por nível",
             SpellBoost.Element => ElementOf(s)?.desc ?? "",
             _ => ""

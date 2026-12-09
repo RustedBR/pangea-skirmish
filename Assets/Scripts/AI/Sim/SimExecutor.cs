@@ -1367,56 +1367,49 @@ namespace PangeaSkirmish
             }
         }
 
-        /// <summary>SpellResolver.Resolve, caso Leap (SpellResolver.cs:373): pouso livre mais perto; empurra quem é de outro time.</summary>
+        /// <summary>
+        /// SpellResolver.Resolve, caso Leap = Dash (2026-12-08): anda em linha reta até o alcance, para antes de
+        /// obstáculo; se um inimigo bloquear, para antes dele e o empurra 1 célula. Só o Impacto causa dano de chegada.
+        /// </summary>
         private void Leap(int ci, in SimQueueItem it)
         {
             var cu = S.Units[ci]; var s = it.Def; var c = C;
             int reach = SimRules.SpellReach(c, cu, S.Field, s);
-            var dest = it.TargetTile;
-            if (!FreeFor(ci, dest, c.LeapRise) && !RingSearch(ci, it.TargetTile, reach, c.LeapRise, out dest)) return;
-            if (SimRules.Gap(cu.Anchor, cu.Fp, dest, cu.Fp) > reach)
+            var from = cu.Anchor;
+            var dir = new Vector2Int(System.Math.Sign(it.TargetTile.x - from.x), System.Math.Sign(it.TargetTile.y - from.y));
+            if (dir == Vector2Int.zero) return;
+            var end = from; int blocker = -1;
+            for (int step = 0; step < 64; step++)
             {
-                // fora do alcance: o ponto livre mais perto do destino que o alcance permite (aproximação na reta)
-                var from = cu.Anchor; int len = Cheb(from, dest); bool ok = false;
-                for (int i = len; i >= 1; i--)
-                {
-                    var p = LineCell(from, dest, i, len);
-                    if (SimRules.Gap(from, cu.Fp, p, cu.Fp) > reach || !FreeFor(ci, p, c.LeapRise)) continue;
-                    dest = p; ok = true; break;
-                }
-                if (!ok) return;
-            }
-            cu.Anchor = dest;
-            int impact = s.BoostLevel(SpellBoost.Impact);
-            int dmg = impact > 0 ? Mathf.Max(1, Mathf.RoundToInt((cu.S.STR + cu.S.AGI) * SpellResolver.LeapLandingAgiPerPoint)) : 0;
-            for (int i = 0; i < S.Count; i++)
-            {
-                var e = S.Units[i];
-                if (e.IsDead || e.Info.Team == cu.Info.Team) continue;
-                if (SimRules.Gap(cu.Anchor, cu.Fp, e.Anchor, e.Fp) > 1) continue;
-                if (dmg > 0)
-                {
-                    int tiles = e.Fp * e.Fp, dodged = 0;
-                    if (e.PerfectDodges > 0) { e.PerfectDodges--; dodged = SimRules.PerfectDodgeTiles(e.S.AGI, e.S.DEX, tiles); QueueAutoDodge(i, ci); }
-                    else if (e.DodgeReactTiles > 0) dodged = Mathf.Clamp(Mathf.RoundToInt(tiles * e.S.DodgeFrac), 1, tiles);
-                    e.DodgeReactTiles = 0;
-                    int left = tiles - Mathf.Min(dodged, tiles);
-                    if (left <= 0) continue;
-                    int taken = Mathf.Max(c.MinDamageFloor, Mathf.RoundToInt(dmg * left / (float)tiles) - e.S.PhysDef);
-                    int held = Mathf.Min(e.PhysBarrier, taken); e.PhysBarrier -= held; taken -= held;
-                    if (taken > 0) TakeDamage(i, taken * 100, 0, ci);
-                }
-                Push(i, cu.Anchor, 1);
-            }
-            if (impact > 0)
+                var next = end + dir;
+                if (SimRules.Gap(from, cu.Fp, next, cu.Fp) > reach) break;
+                blocker = -1;
                 for (int i = 0; i < S.Count; i++)
                 {
                     var e = S.Units[i];
-                    if (e.IsDead || e.Info.Team == cu.Info.Team) continue;
-                    if (SimRules.Gap(cu.Anchor, cu.Fp, e.Anchor, e.Fp) > 1) continue;
-                    e.MoveCancelled = true;
-                    if (e.QCount > 0 && e.Q[0].Type == ActionType.Move) e.QRemoveAt(0);
+                    if (i != ci && !e.IsDead && GridManager.FootprintsOverlap(e.Anchor, e.Fp, next, cu.Fp)) { blocker = i; break; }
                 }
+                if (blocker >= 0) break;
+                if (!FreeFor(ci, next, int.MaxValue)) break;
+                end = next;
+                if (end == it.TargetTile) break;
+            }
+            if (end == from && blocker < 0) return;
+            cu.Anchor = end;
+            if (blocker >= 0 && S.Units[blocker].Info.Team != cu.Info.Team)
+            {
+                // Impacto: dano no bloqueador no contato, antes do empurrão (mesma conta do jogo, sem esquiva)
+                if (s.BoostLevel(SpellBoost.Impact) > 0)
+                {
+                    var e = S.Units[blocker];
+                    int dmgI = Mathf.Max(1, Mathf.RoundToInt((cu.S.STR + cu.S.AGI) * SpellResolver.DashImpactAgiPerPoint));
+                    int tilesI = e.Fp * e.Fp;
+                    int takenI = Mathf.Max(c.MinDamageFloor, dmgI - e.S.PhysDef);
+                    int heldI = Mathf.Min(e.PhysBarrier, takenI); e.PhysBarrier -= heldI; takenI -= heldI;
+                    if (takenI > 0) TakeDamage(blocker, takenI * 100, 0, ci);
+                }
+                Push(blocker, end, SpellResolver.DashPushCells);
+            }
         }
 
         /// <summary>SpellResolver.FreeFor (SpellResolver.cs:1027).</summary>
