@@ -73,7 +73,8 @@ namespace PangeaSkirmish
             u.stats = (preset.stats ?? new UnitStatBlock()).ToAttributeStats();
 #if UNITY_EDITOR
             bool leap = LeapScenario.Pending;
-            var heroAt = LeapScenario.HeroStart(new Vector2Int(16, 15));
+            bool defense = DefenseScenario.Pending;
+            var heroAt = DefenseScenario.Pending ? DefenseScenario.HeroStart(new Vector2Int(16, 15)) : LeapScenario.HeroStart(new Vector2Int(16, 15));
 #else
             const bool leap = false;
             var heroAt = new Vector2Int(16, 15);
@@ -90,6 +91,8 @@ namespace PangeaSkirmish
             gb.gameObject.AddComponent<SandboxController>().Init(planner);
 #if UNITY_EDITOR
             if (leap) LeapScenario.Setup(grid, tuning, units, u);
+            if (DefenseScenario.Pending) DefenseScenario.Setup(grid, tuning, units, u);
+            if (leap || defense) LeapScenario.GrantArcaneSight(units);   // cenários de depuração: todo mundo com Visão arcana
 #endif
             round.Begin();
             Debug.Log("[Sandbox] sala sandbox iniciada.");

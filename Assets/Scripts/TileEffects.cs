@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace PangeaSkirmish
 {
-    public enum TileEffectKind { Fire, Water, Wind, ManaOrb }
+    public enum TileEffectKind { Fire, Water, ManaOrb }
 
     [Serializable]
     public class TileEffect
@@ -74,7 +74,6 @@ namespace PangeaSkirmish
                 Potency = potency,
                 Direction = direction,
                 RoundsLeft = kind == TileEffectKind.Fire ? Tuning.Get().fireTileDurationRounds
-                          : kind == TileEffectKind.Wind ? Tuning.Get().windTileDurationRounds
                           : kind == TileEffectKind.ManaOrb ? -1 : 1,
                 PreviousTerrainName = _grid != null && cell.x >= 0 && cell.x < _grid.width && cell.y >= 0 && cell.y < _grid.height
                     ? _grid.GetTerrainName(cell.x, cell.y) : "",
@@ -116,19 +115,17 @@ namespace PangeaSkirmish
             fx.Overlay = sr;
         }
 
-        private static Sprite _sharedFireOverlay, _sharedWaterOverlay, _sharedWindOverlay, _sharedOrbOverlay;
+        private static Sprite _sharedFireOverlay, _sharedWaterOverlay, _sharedOrbOverlay;
 
         private static Sprite BuildFallbackTileSprite(TileEffectKind kind)
         {
             if (_sharedFireOverlay == null) _sharedFireOverlay = MakeColoredCircle(new Color(1f, 0.3f, 0f));
             if (_sharedWaterOverlay == null) _sharedWaterOverlay = MakeColoredCircle(new Color(0.1f, 0.4f, 1f));
-            if (_sharedWindOverlay == null) _sharedWindOverlay = MakeColoredCircle(new Color(0.7f, 0.9f, 1f));
             if (_sharedOrbOverlay == null) _sharedOrbOverlay = MakeColoredCircle(new Color(0.5f, 0f, 1f));
             switch (kind)
             {
                 case TileEffectKind.Fire: return _sharedFireOverlay;
                 case TileEffectKind.Water: return _sharedWaterOverlay;
-                case TileEffectKind.Wind: return _sharedWindOverlay;
                 case TileEffectKind.ManaOrb: return _sharedOrbOverlay;
                 default: return _sharedFireOverlay;
             }
@@ -188,20 +185,6 @@ namespace PangeaSkirmish
                     u.currentMana = Mathf.Min(u.currentMana + fx.Potency, u.stats.MaxMana);
                     if (log != null) log.Add($"{u.unitName} pegou orbe de mana +{fx.Potency}");
                     RemoveAt(cell);
-                }
-            }
-
-            var finalFx = GetAt(u.anchor);
-            if (finalFx != null && finalFx.Kind == TileEffectKind.Wind)
-            {
-                int pushTiles = Tuning.Get().windPushTiles;
-                Vector2Int pushDest = u.anchor + finalFx.Direction * pushTiles;
-                var footprint = u.stats.Footprint;
-                if (_grid.IsAnchorInBounds(pushDest, footprint) && !_grid.IsVoid(pushDest.x, pushDest.y))
-                {
-                    u.anchor = pushDest;
-                    u.SnapToAnchor();
-                    if (log != null) log.Add($"{u.unitName} empurrado pelo vento para {pushDest}");
                 }
             }
 

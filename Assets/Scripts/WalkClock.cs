@@ -104,7 +104,7 @@ namespace PangeaSkirmish
             foreach (var w in ws) { if (w.AnchorOnly || w.Pushed) continue; cand++; if (w.ChainedIn) inCount++; if (w.ChainedOut) outCount++; }
             bool easeIn = !(cand > 0 && inCount == cand), easeOut = !(cand > 0 && outCount == cand);
             foreach (var w in ws) w.HoldPose = !easeOut && !w.AnchorOnly && !w.Pushed;
-            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn); }
+            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn, w.Pushed); }
             total = Mathf.Max(0.05f, total);
 
             float t = 0f;
