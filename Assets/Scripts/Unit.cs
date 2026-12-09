@@ -442,7 +442,6 @@ namespace PangeaSkirmish
             queue.Insert(0, q);
         }
         /// <summary>O bloqueio do alvo absorveu o golpe inteiro: perde o resto da fila no fim do tick.</summary>
-        public bool staggered;
         /// <summary>Iniciativa do round (2026-12-05): rolagem, posição na ordem (0 = age primeiro) e se ainda espera a vez. −1 = fora do round.</summary>
         public int initiativeRoll = -1, initiativeRank = -1;
         public bool initiativeWaiting, initiativeRevealed; public float initiativeRevealTime;   // revealed = a rolagem parou e mostra a posição
@@ -1826,14 +1825,15 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Começa a andar para <paramref name="dest"/>; devolve o token desta andada.</summary>
-        public int BeginWalk(Vector2Int dest, bool anchorOnly, bool chained = false)
+        public int BeginWalk(Vector2Int dest, bool anchorOnly, bool chained = false, bool keepFacing = false)
         {
             int token = ++_moveToken;
             if (anchorOnly) return token;   // Salto: o modelo voa por conta própria
             StopIdleAnim();
             _bodyMoving = true;
             _holdWalkUntil = 0f;
-            SetDirectionFromDelta(WorldOf(dest) - WorldOf(anchor));
+            // Empurrado (2026-12-09): não vira para a direção do empurrão; continua olhando para onde estava atacando.
+            if (!keepFacing) SetDirectionFromDelta(WorldOf(dest) - WorldOf(anchor));
             ApplySorting();
             // Andada ligada à do tick anterior: a caminhada segue no mesmo passo, sem voltar ao primeiro quadro.
             if (!chained) { _walkFrame = 0; _walkFrameT = 0f; ShowFrame("walking", 0); }

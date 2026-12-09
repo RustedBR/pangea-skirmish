@@ -398,19 +398,12 @@ namespace PangeaSkirmish
                     int dashed = Mathf.Max(Mathf.Abs(end.x - from.x), Mathf.Abs(end.y - from.y));
                     log.Add($"{head}: dash de {dashed} célula(s)");
                     // Empurrão do bloqueio: médio (2 células). A animação (RoundManager.PlayPendingPushes) faz o alvo deslizar.
-                    // Impacto: o dano e o cancelamento do passo dos encostados no pouso valem no contato (animação),
-                    // antes do empurrão. Quem já foi empurrado pelo Dash não recebe o empurrão de pouso de novo.
+                    // Impacto: dano no inimigo que bloqueia, no contato (a animação chama isto antes do empurrão).
                     int impactLvl = s.BoostLevel(SpellBoost.Impact);
-                    if (impactLvl > 0)
+                    if (impactLvl > 0 && blocker != null && blocker.team != caster.team)
                     {
-                        var landCaster = caster; var landAll = all;
-                        PendingLanding = () =>
-                        {
-                            var l = new List<string>();
-                            LeapLanding(landCaster, landAll, grid, field, l, impactLvl);
-                            LeapImpact(landCaster, landAll, l);
-                            return l;
-                        };
+                        var hit = blocker;
+                        PendingImpact = () => { var l = new List<string>(); DashImpact(caster, hit, l); return l; };
                     }
                     if (blocker != null && blocker.team != caster.team)
                     {
@@ -676,7 +669,10 @@ namespace PangeaSkirmish
                 }
                 if (!t.IsDead && s.pushTiles > 0)
                 {
-                    int pushN = s.pushTiles + ((s.effect == SpellEffect.Push && potInt >= 8f) ? 1 : 0);
+                    // Rajada: força 1 com INT 0–7, 2 com INT 8–15, 3 com INT 16+. Demais magias: o pushTiles delas.
+                    int pushN = s.effect == SpellEffect.Push
+                        ? (potInt >= 16f ? PushStrong : potInt >= 8f ? PushMedium : PushWeak)
+                        : s.pushTiles;
                     var from = s.area > 0 ? center - new Vector2Int(t.stats.Footprint / 2, t.stats.Footprint / 2) : caster.anchor;
                     int moved = Push(t, from, pushN, all, grid, field, caster);
                     if (moved > 0) { extra += $" · empurrado {moved}"; BattleFeedback.Status(t, "Empurrado", new Color(0.86f, 0.95f, 0.98f)); }
@@ -790,54 +786,6 @@ namespace PangeaSkirmish
 
         /// <summary>Incremento Impacto no Salto (2026-12-01): inimigos colados no pouso levam metade da STR e perdem o passo seguinte.</summary>
         /// <summary>Dano do pouso do Salto por ponto de STR+AGI (2026-12-04, buff do Salto: "empurra quando aterrissa"). Ajustar aqui.</summary>
-        public const float LeapLandingAgiPerPoint = 1f;
-
-        /// <summary>
-        /// Pouso do Salto (2026-12-04): quem está encostado no ponto de chegada leva dano físico que escala com AGI e
-        /// é empurrado 1 célula para longe do pouso. Se o empurrão bater em algo, fica onde está.
-        /// </summary>
-        private static void LeapLanding(Unit caster, List<Unit> all, GridManager grid, SpellField field, List<string> log, int impactLevel)
-        {
-            int dmg = impactLevel > 0 ? Mathf.Max(1, Mathf.RoundToInt((caster.stats.STR + caster.stats.AGI) * LeapLandingAgiPerPoint)) : 0;
-            foreach (var e in all.ToArray())
-            {
-                if (e == null || e.IsDead || e.team == caster.team) continue;
-                if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, e.anchor, e.stats.Footprint) > 1) continue;
-                // 2026-12-07 (Marcus): o que dá dano vale como magia de dano comum: esquiva, defesa e barreira.
-                int taken = 0; string note = "";
-                if (dmg > 0)
-                {
-                    int tiles = e.stats.Footprint * e.stats.Footprint, dodged = 0;
-                    if (e.perfectDodges > 0) { e.perfectDodges--; dodged = AttackResolver.PerfectDodgeTilesFor(e, tiles); AttackResolver.PendingAutoDodges.Add((e, caster)); }
-                    else if (e.dodgeReactTiles > 0) dodged = AttackResolver.DodgeTilesFor(e, tiles);
-                    e.dodgeReactTiles = 0;
-                    int left = tiles - Mathf.Min(dodged, tiles);
-                    if (left <= 0) { BattleFeedback.Dodge(e); log.Add($"  ↳ pouso em {e.unitName}: <color=#2456a8>esquivou</color>"); continue; }
-                    taken = Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(dmg * left / (float)tiles) - e.stats.PhysicalDefense);
-                    taken = StoneSkin(e, taken, physical: true);
-                    if (e.physBarrier > 0) taken = e.AbsorbPhysBarrier(taken);
-                    if (taken > 0) { e.TakeDamage(taken); e.physDamageTaken += taken; }
-                    if (dodged > 0) note = $" (−{dodged} tiles de esquiva)";
-                }
-                if (PendingPushes.Exists(po => po.Unit == e)) { log.Add($"  ↳ pouso em {e.unitName}: " + (dmg > 0 ? $"{taken} de dano{note}" : "sem dano")); continue; }
-                int moved = Push(e, caster.anchor, PushWeak, all, grid, field, caster);
-                BattleFeedback.Status(e, moved > 0 ? "Empurrado!" : "Pouso!", ElementInfo.Color(SpellElement.Physical));
-                log.Add($"  ↳ pouso em {e.unitName}: " + (dmg > 0 ? $"{taken} de dano{note}" : "sem dano") + (moved > 0 ? " e empurrado" : ""));
-            }
-        }
-
-        private static void LeapImpact(Unit caster, List<Unit> all, List<string> log)
-        {
-            foreach (var e in all)
-            {
-                if (e == null || e.IsDead || e.team == caster.team) continue;
-                if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, e.anchor, e.stats.Footprint) > 1) continue;
-                e.moveCancelledThisTick = true;
-                if (e.queue.Count > 0 && e.queue[0].Type == ActionType.Move) e.queue.RemoveAt(0);
-                BattleFeedback.Status(e, "Impacto!", new Color(0.86f, 0.62f, 0.35f));
-                log.Add($"  ↳ impacto em {e.unitName}: perde o próximo passo");
-            }
-        }
 
         // ---------------------------------------------------------------- Física no ataque
 
@@ -1014,15 +962,44 @@ namespace PangeaSkirmish
 
         public static readonly List<PushOrder> PendingPushes = new List<PushOrder>();
 
-        /// <summary>Efeitos de pouso do Dash (dano do Impacto), guardados até o contato. Null = nada pendente.</summary>
-        public static System.Func<List<string>> PendingLanding;
-
-        public static List<string> TakePendingLanding()
+        /// <summary>Empurra 'victim' para longe de 'from' (bloqueio, golpe). Usa o mesmo empurrão das magias.</summary>
+        public static int PushAway(Unit victim, Unit from, int cells, Unit pusher, List<Unit> all, GridManager grid, SpellField field)
         {
-            var f = PendingLanding;
-            PendingLanding = null;
+            if (victim == null || from == null) return 0;
+            var dir = new Vector2Int(System.Math.Sign(victim.anchor.x - from.anchor.x), System.Math.Sign(victim.anchor.y - from.anchor.y));
+            return Shove(victim, dir, cells, pusher, all, grid, field);
+        }
+
+        /// <summary>Dano do Impacto do Dash, guardado até o contato. Null = nada pendente.</summary>
+        public static System.Func<List<string>> PendingImpact;
+
+        public static List<string> TakePendingImpact()
+        {
+            var f = PendingImpact;
+            PendingImpact = null;
             return f != null ? f() : new List<string>();
         }
+
+        /// <summary>Dano do Impacto do Dash = (STR + AGI) × este fator, contra o bloqueador. Mesma defesa de um golpe.</summary>
+        public const float DashImpactAgiPerPoint = 1f;
+
+        private static void DashImpact(Unit caster, Unit target, List<string> log)
+        {
+            if (target == null || target.IsDead) return;
+            int dmg = Mathf.Max(1, Mathf.RoundToInt((caster.stats.STR + caster.stats.AGI) * DashImpactAgiPerPoint));
+            int tiles = target.stats.Footprint * target.stats.Footprint, dodged = 0;
+            if (target.perfectDodges > 0) { target.perfectDodges--; dodged = AttackResolver.PerfectDodgeTilesFor(target, tiles); AttackResolver.PendingAutoDodges.Add((target, caster)); }
+            else if (target.dodgeReactTiles > 0) dodged = AttackResolver.DodgeTilesFor(target, tiles);
+            target.dodgeReactTiles = 0;
+            int left = tiles - Mathf.Min(dodged, tiles);
+            if (left <= 0) { BattleFeedback.Dodge(target); log.Add($"  ↳ impacto em {target.unitName}: <color=#2456a8>esquivou</color>"); return; }
+            int taken = Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(dmg * left / (float)tiles) - target.stats.PhysicalDefense);
+            taken = StoneSkin(target, taken, physical: true);
+            if (target.physBarrier > 0) taken = target.AbsorbPhysBarrier(taken);
+            if (taken > 0) { target.TakeDamage(taken); target.physDamageTaken += taken; }
+            log.Add($"  ↳ impacto em {target.unitName}: {taken} de dano" + (dodged > 0 ? $" (−{dodged} tiles de esquiva)" : ""));
+        }
+
 
         /// <summary>Entrega e limpa os empurrões pendentes.</summary>
         public static List<PushOrder> TakePendingPushes()
@@ -1064,9 +1041,6 @@ namespace PangeaSkirmish
         public static List<Unit> DamageTargets(Unit caster, PlannedSpell ps, List<Unit> all)
         {
             var s = ps.Def;
-            if (s != null && s.effect == SpellEffect.Leap && s.BoostLevel(SpellBoost.Impact) > 0 && caster != null && !caster.IsDead)
-                return all.FindAll(e => e != null && !e.IsDead && e.team != caster.team
-                    && GridManager.FootprintGap(ps.TargetTile, caster.stats.Footprint, e.anchor, e.stats.Footprint) <= 1);
             if (s == null || s.IsPhysical || caster == null || caster.IsDead) return new List<Unit>();
             switch (s.effect)
             {

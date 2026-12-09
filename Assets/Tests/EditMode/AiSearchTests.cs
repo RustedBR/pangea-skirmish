@@ -333,7 +333,7 @@ public class AiSearchTests
     [Test]
     public void Leap_GeneratesRangeAndImpactCombo_ToLandOnFarTarget()
     {
-        // 2026-12-08: o Salto virou Dash (avanço reto que empurra). O Impacto continua valendo (dano no contato).
+        // 2026-12-08: o Salto virou Dash (avanço reto que empurra). O Impacto dá dano no bloqueador.
         Beast("B1", new Vector2Int(5, 5), 1, BeastRole.Brute, 5, "Leap");
         Human("H1", new Vector2Int(30, 5), 2);
         var s = SimState.Capture(new List<Unit>(_made), null, 1, 6);
@@ -344,7 +344,7 @@ public class AiSearchTests
         planner.Gen.Generate(p0, 0, cands, 128);
         var leaps = cands.FindAll(c => c.Kind == CandKind.Spell && c.SpellId == "Leap");
         Assert.IsNotEmpty(leaps, "dash gerado");
-        Assert.IsTrue(leaps.Exists(c => SpellBoosts.Level(c.Boosts, SpellBoost.Impact) > 0), "Salto com Impacto gerado");
+        Assert.IsTrue(leaps.Exists(c => SpellBoosts.Level(c.Boosts, SpellBoost.Impact) > 0), "Dash com Impacto gerado");
     }
 
     [Test]

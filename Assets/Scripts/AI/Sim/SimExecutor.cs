@@ -1396,32 +1396,19 @@ namespace PangeaSkirmish
             }
             if (end == from && blocker < 0) return;
             cu.Anchor = end;
-            if (blocker >= 0 && S.Units[blocker].Info.Team != cu.Info.Team) Push(blocker, end, SpellResolver.DashPushCells);
-            int impact = s.BoostLevel(SpellBoost.Impact);   // Dash: Impacto dá dano no contato, como no jogo
-            if (impact <= 0) return;
-            int dmg = Mathf.Max(1, Mathf.RoundToInt((cu.S.STR + cu.S.AGI) * SpellResolver.LeapLandingAgiPerPoint));
-            for (int i = 0; i < S.Count; i++)
+            if (blocker >= 0 && S.Units[blocker].Info.Team != cu.Info.Team)
             {
-                var e = S.Units[i];
-                if (e.IsDead || e.Info.Team == cu.Info.Team) continue;
-                if (SimRules.Gap(cu.Anchor, cu.Fp, e.Anchor, e.Fp) > 1) continue;
-                int tiles = e.Fp * e.Fp, dodged = 0;
-                if (e.PerfectDodges > 0) { e.PerfectDodges--; dodged = SimRules.PerfectDodgeTiles(e.S.AGI, e.S.DEX, tiles); QueueAutoDodge(i, ci); }
-                else if (e.DodgeReactTiles > 0) dodged = Mathf.Clamp(Mathf.RoundToInt(tiles * e.S.DodgeFrac), 1, tiles);
-                e.DodgeReactTiles = 0;
-                int left = tiles - Mathf.Min(dodged, tiles);
-                if (left <= 0) continue;
-                int taken = Mathf.Max(c.MinDamageFloor, Mathf.RoundToInt(dmg * left / (float)tiles) - e.S.PhysDef);
-                int held = Mathf.Min(e.PhysBarrier, taken); e.PhysBarrier -= held; taken -= held;
-                if (taken > 0) TakeDamage(i, taken * 100, 0, ci);
-            }
-            for (int i = 0; i < S.Count; i++)
-            {
-                var e = S.Units[i];
-                if (e.IsDead || e.Info.Team == cu.Info.Team) continue;
-                if (SimRules.Gap(cu.Anchor, cu.Fp, e.Anchor, e.Fp) > 1) continue;
-                e.MoveCancelled = true;
-                if (e.QCount > 0 && e.Q[0].Type == ActionType.Move) e.QRemoveAt(0);
+                // Impacto: dano no bloqueador no contato, antes do empurrão (mesma conta do jogo, sem esquiva)
+                if (s.BoostLevel(SpellBoost.Impact) > 0)
+                {
+                    var e = S.Units[blocker];
+                    int dmgI = Mathf.Max(1, Mathf.RoundToInt((cu.S.STR + cu.S.AGI) * SpellResolver.DashImpactAgiPerPoint));
+                    int tilesI = e.Fp * e.Fp;
+                    int takenI = Mathf.Max(c.MinDamageFloor, dmgI - e.S.PhysDef);
+                    int heldI = Mathf.Min(e.PhysBarrier, takenI); e.PhysBarrier -= heldI; takenI -= heldI;
+                    if (takenI > 0) TakeDamage(blocker, takenI * 100, 0, ci);
+                }
+                Push(blocker, end, SpellResolver.DashPushCells);
             }
         }
 

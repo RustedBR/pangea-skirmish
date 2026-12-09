@@ -45,6 +45,17 @@ namespace PangeaSkirmish
         static Unit _beast;
         static bool _armed;
 
+        /// <summary>Visão arcana ativa em todas as unidades do cenário (mesmos campos que SpellResolver define ao lançar ArcaneSight).</summary>
+        public static void GrantArcaneSight(List<Unit> units)
+        {
+            foreach (var u in units)
+            {
+                if (u == null || u.IsDead) continue;
+                u.foresightTicks = Mathf.Max(u.foresightTicks, 3);
+                u.foresightPlans = Mathf.Max(u.foresightPlans, 1);
+            }
+        }
+
         /// <summary>Posição do herói no cenário, ou a posição padrão do Sandbox.</summary>
         public static Vector2Int HeroStart(Vector2Int normal) => Pending ? HeroAt : normal;
 
