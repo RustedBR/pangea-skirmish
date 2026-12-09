@@ -71,7 +71,14 @@ namespace PangeaSkirmish
             if (Equipment.IsTwoHanded(u.weaponId)) u.offhandId = "";
             u.modelId = preset.modelId ?? "";
             u.stats = (preset.stats ?? new UnitStatBlock()).ToAttributeStats();
-            u.Init(grid, new Vector2Int(16, 15), tuning.playerTeamColor,
+#if UNITY_EDITOR
+            bool leap = LeapScenario.Pending;
+            var heroAt = LeapScenario.HeroStart(new Vector2Int(16, 15));
+#else
+            const bool leap = false;
+            var heroAt = new Vector2Int(16, 15);
+#endif
+            u.Init(grid, heroAt, tuning.playerTeamColor,
                 !string.IsNullOrEmpty(preset.spritePath) ? preset.spritePath : CharacterSpriteCatalog.Default);
             UnitRegistry.Register(1, u);
 
@@ -81,6 +88,9 @@ namespace PangeaSkirmish
             round.Setup(grid, planner, hud, Camera.main, Object.FindAnyObjectByType<CameraController>(), units, u,
                 Object.FindAnyObjectByType<TileEffectManager>());
             gb.gameObject.AddComponent<SandboxController>().Init(planner);
+#if UNITY_EDITOR
+            if (leap) LeapScenario.Setup(grid, tuning, units, u);
+#endif
             round.Begin();
             Debug.Log("[Sandbox] sala sandbox iniciada.");
         }
