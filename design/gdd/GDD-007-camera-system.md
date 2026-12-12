@@ -76,7 +76,7 @@ The camera is an orthographic 2D camera with two modes: **Auto** (follows battle
 | camInitialSize | 12 | Initial zoom |
 | zoomSize | 5 | Planning phase zoom |
 | zoomSpeed | 2 | Scroll zoom speed |
-| zoomMin | 5 | Minimum zoom |
+| zoomMin | 3 | Minimum zoom (2026-12-12: corrected from 5 to match GameTuning.cs) |
 | zoomMax | 20 | Maximum zoom |
 | edgeMargin | 15 | Edge-pan activation margin |
 | — | — | Q/E rotate the camera; pinch zooms on touch (CameraController) |

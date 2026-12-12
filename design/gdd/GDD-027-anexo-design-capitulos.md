@@ -50,7 +50,7 @@ Com as fusões, as lições ficam numeradas assim. Referências antigas em outro
 
 - Cap. 0: zoom e giro fundidos → inspecionar = **0.3**, barra = **0.4**, linhas = **0.5**.
 - Cap. 3: a lição de chance de acerto vira passo da 3.1 → Mira firme = **3.5**.
-- Cap. 4: Desequilibrar entra como **4.1b**.
+- Cap. 4: o empurrão do Bloquear total entra como **4.1b** (2026-12-12; antes era "Desequilibrar", que não existe mais; o id `react-unbalance` ficou por compatibilidade).
 - Cap. 6: a antiga 6.1 (Brasa/Queimando) sai → Encharcado = **6.1**.
 - Cap. 8: a lição "xp" sai → salvar = **8.5**.
 
@@ -363,7 +363,7 @@ Legenda da tabela: **status** = existe / ajustar / nova. Gate e teste resumidos;
 
 ### Cap. 4 — Reações (~10 min)
 
-**Objetivo.** Responder no tempo da fera: Bloquear, Desequilibrar, Esquivar, 1 reação por round, Contra-atacar (inclusive o risco), Interpor, Reação padrão (9), Postura (8) e, opcional, Olho certeiro. Exercita `AskReaction / ApplyReaction / Provoke` reais.
+**Objetivo.** Responder no tempo da fera: Bloquear (inclusive o empurrão ao absorver tudo), Esquivar, 1 reação por round, Contra-atacar (inclusive o risco), Interpor, Reação padrão (9), Postura (8) e, opcional, Olho certeiro. Exercita `AskReaction / ApplyReaction / Provoke` reais.
 
 **Intro.** "A fera cansou de apanhar. Até agora você agiu no seu tempo. Agora vai responder no tempo dela: quando um golpe vier, o round pausa e abre a janela <b>REAGIR</b>."
 **Outro.** "Você bloqueou, esquivou, contra-atacou, protegeu um aliado, marcou uma defesa no plano e trocou de postura. Reagir gasta Stamina e 1 tick, então guarde fôlego para o golpe que importa. Próximo capítulo: Magia, que gasta Mana em vez de Stamina."
@@ -372,8 +372,8 @@ Legenda da tabela: **status** = existe / ajustar / nova. Gate e teste resumidos;
 
 | # | id | Título | Status | Gate | Teste |
 |---|---|---|---|---|---|
-| 4.1 | react-block | Bloquear | ajustar | MenuShown + Applied(Block) + Blocked | depois = antes − 6; Stamina −1; 1 abertura |
-| 4.1b | react-unbalance | Desequilibrar | nova | Blocked(→0) && Fera.staggered | fila da fera vazia, 0 de dano |
+| 4.1 | react-block | Bloquear | ajustar | MenuShown + Applied(Block) + Blocked | depois = antes − 7; Stamina −1; 1 abertura |
+| 4.1b | react-unbalance | Bloqueio total empurra | nova | Blocked(→0) && fera empurrada | fera recuou 3 células; fila da fera segue; 0 de dano |
 | 4.2 | react-dodge | Esquivar | nova | Applied(Dodge) + round resolvido | HP igual, ≤ 2 tiles, Stamina −2 |
 | 4.3 | react-once | Uma reação por round | nova | 1 janela, 1 reação, 2 golpes | d2 > d1 |
 | 4.4 | react-counter | Contra-atacar | nova | Applied(CounterAttack) && fera ferida | Atacar da fera não resolveu; Stamina −3 |
@@ -385,14 +385,14 @@ Legenda da tabela: **status** = existe / ajustar / nova. Gate e teste resumidos;
 **4.1 Bloquear**
 - Instrução: "A fera vai te atacar. <b>Confirmar</b> (Enter ou toque). Quando abrir a janela REAGIR, toque em <b>Bloquear</b>."
 - Realce: `btn-confirm` → bloco "Garras ataca você" → `react-Block`. Card vai para card-dir com REAGIR aberta.
-- Feedback: "<b>Bloquear</b> segurou 6 de dano (4 da VIT 5 + 2 do Machado): a garra de {antes} virou {depois}. Custou 1 Stamina e 1 tick."
+- Feedback: "<b>Bloquear</b> segurou 7 de dano (VIT 5 × 1 = 5, mais 2 do Machado): a garra de {antes} virou {depois}. Custou 1 Stamina e 1 tick."
 - Falha: não reagiu → laranja "A garra entrou inteira: {dano}".
 - Impl.: sai o `ConsumeReaction` direto. `ShowReactionMenu` dispara `ReactionMenuShown`, dá `name "react-"+kind` e aplica `--off` fora do Allow.
 
-**4.1b Desequilibrar**
+**4.1b Bloqueio total empurra** (2026-12-12: substitui o antigo Desequilibrar)
 - Instrução: "A fera está fraca agora. <b>Confirmar</b> (Enter ou toque) e toque em <b>Bloquear</b>."
-- Feedback: "Golpe de {antes} contra Bloquear 6: absorveu tudo. A fera ficou <b>Desequilibrada</b> e perdeu o 2º ataque, então você tomou 0 de dano."
-- Impl.: só aqui a fera fica com STR 3 e sem Garras; Script [Atacar, Atacar].
+- Feedback: "Golpe de {antes} contra Bloquear 7: absorveu tudo. A fera foi <b>empurrada 3 células</b> para longe de você (empurrão forte) e não perdeu a ação nem o resto da fila: a ação em andamento recomeça do zero, então você tomou 0 de dano."
+- Impl.: só aqui a fera fica com STR 3 e sem Garras; Script [Atacar, Atacar]; o 2º ataque segue depois do empurrão (2026-12-12; antes a fera o perdia).
 
 **4.2 Esquivar**
 - Instrução: "Outra garra vindo. <b>Confirmar</b> (Enter ou toque) e, na janela REAGIR, toque em <b>Esquivar</b>."
@@ -400,7 +400,7 @@ Legenda da tabela: **status** = existe / ajustar / nova. Gate e teste resumidos;
 
 **4.3 Uma reação por round**
 - Instrução: "A fera ataca duas vezes no mesmo round. <b>Confirmar</b> (Enter ou toque) e toque em <b>Bloquear</b> no 1º golpe."
-- Feedback: "1º golpe: Bloquear segurou 6 e você tomou {d1}. 2º golpe: sem janela, você tomou {d2}. Só cabe <b>1 reação por round</b>, e ela volta a cada 4 ticks."
+- Feedback: "1º golpe: Bloquear segurou 7 e você tomou {d1}. 2º golpe: sem janela, você tomou {d2}. Só cabe <b>1 reação por round</b>, e ela volta a cada 4 ticks."
 - Falha: janela abriu 2× → FALHOU (bug do limite).
 
 **4.4 Contra-atacar**
@@ -410,7 +410,7 @@ Legenda da tabela: **status** = existe / ajustar / nova. Gate e teste resumidos;
 
 **4.5 Interpor**
 - Instrução: "A fera vai atacar seu aliado. <b>Confirmar</b> (Enter ou toque) e toque em <b>Interpor</b>."
-- Feedback: "<b>Interpor</b>: você andou {n} tiles e entrou na frente. O Aliado tomou 0 e você tomou {dano}. Custou 2 Stamina."
+- Feedback: "<b>Interpor</b>: você andou {n} tiles e entrou na frente. O Aliado tomou 0 e você tomou {dano}; depois do golpe ele recuou 3 células (forte) e, se o golpe foi corpo a corpo, a fera recuou 1 (fraco). Custou 2 Stamina."
 - Impl.: criar o aliado (Team.Player, Stamina 0, Idle) e registrar no RoundManager/PlanningController; tile de guarda calculado em runtime.
 
 **4.6 Reação padrão (opcional)**
@@ -473,7 +473,7 @@ Legenda da tabela: **status** = existe / ajustar / nova. Gate e teste resumidos;
 | # | id | Título | Status | Gate | Teste |
 |---|---|---|---|---|---|
 | 6.1 | soaked | Status: Encharcado | ajustar | `SpellResolved(WaterJet)` && soaked | burning 0; andada −1; 9 de dano |
-| 6.2 | area | Área: Explosão | ajustar | 2 feras feridas | aliado intacto; empurrão 1 |
+| 6.2 | area | Área: Explosão | ajustar | 2 feras feridas | aliado intacto; empurrão 3 (forte) |
 | 6.3 | zones | Zonas: Magma e Lama | ajustar (funde zone+mud) | 2 passos: lava fere / fera na lama | lava 25 células × 4, herói ileso; andada 1 |
 | 6.4 | barrier | Barreira: Muralha | ajustar | Muralha na linha herói–fera | 9 células, HP = Amount |
 | 6.5 | windstep | Teleporte: Passo do vento | nova | herói do outro lado da Muralha | anchor = alvo; HP igual; Mana −3 |
@@ -517,7 +517,7 @@ Fichas (instrução → feedback; falha padrão = laranja "Tentar de novo — �
 
 - **7.1** "Abra <b>Magia</b> (tecla 4 ou toque) e escolha <b>Fúria</b>. Depois use <b>Atacar</b> (tecla 2 ou toque) na fera e confirme o round com <b>Confirmar</b> (Enter ou toque)." → "A Fúria pagou 1 Stamina + 1 Mana. O <b>Atacar</b> saiu ×2,5 e tirou {dano} de vida da fera." Não soma com o Golpe poderoso (vale o maior). Falha: Atacar antes → nota "A Fúria vale para o PRÓXIMO ataque".
 - **7.2** "A fera está colada em você e vai atacar neste round. Abra <b>Magia</b> (tecla 4 ou toque), escolha <b>Pele de pedra</b> e confirme com <b>Confirmar</b> (Enter ou toque)." → "A Pele de pedra (1 Stamina + 1 Mana) levou sua defesa física de {def} para {def×5} durante 4 ticks. A garra da fera tirou só {dano}." Variante de erro da fera: "A fera errou; a pele segue ativa por {n} ticks."
-- **7.3** "Você está colado na fera, e ela ainda tem fôlego para um Contra-atacar. Andar provocaria esse golpe. Abra <b>Magia</b> (tecla 4 ou toque), escolha <b>Salto</b>, toque no tile marcado e confirme com <b>Confirmar</b> (Enter ou toque)." → "O Salto te levou {n} células para longe da fera, sem provocar o Contra-atacar dela. Andar colado teria provocado. Custou 1 Stamina + 2 Mana." Andar --off. Falha: fera contra-atacou → FALHOU (bug do Provoke).
+- **7.3** "Você está colado na fera, e ela ainda tem fôlego para um Contra-atacar. Andar provocaria esse golpe. Abra <b>Magia</b> (tecla 4 ou toque), escolha <b>Salto</b>, toque no tile marcado e confirme com <b>Confirmar</b> (Enter ou toque)." → "O Salto te levou {n} células para longe da fera, sem provocar o Contra-atacar dela. Andar colado teria provocado. Custou 1 Stamina + 2 Mana." Andar --off. Falha: fera contra-atacou → FALHOU (bug do Provoke). (2026-12-12) O Salto (Dash) anda em linha reta até 1,5 × MoveStep, para antes de obstáculo ou unidade e nunca pousa em tile ocupado; se um inimigo bloquear, ele é empurrado 2 células (médio), sem dano.
 - **7.4** "A fera está atrás da Muralha. Em <b>Magia</b> (tecla 4 ou toque), escolha <b>Curva</b>. Abra <b>Magia</b> de novo, escolha <b>Brasa</b> e toque NA fera para travar nela. Confirme com <b>Confirmar</b> (Enter ou toque)." → "A Curva contornou a Muralha: a Brasa acertou a fera, com {dano} de dano + Queimando. A Muralha ficou intacta ({hp} HP)." [ABERTO] Brasa como ataque à distância.
 - **7.5** "Seu fôlego acabou: Stamina 0, Mana 14. Use <b>Respirar</b> (tecla 6 ou toque), depois enfileire <b>Fúria</b> em <b>Magia</b> (tecla 4 ou toque) e confirme com <b>Confirmar</b> (Enter ou toque)." → "Magia física = metade em Stamina + o resto em Mana. Com 0 Stamina nenhuma física cabia, nem com 14 de Mana. O Respirar deu +3 Stamina, e a Fúria pagou 1 Stamina + 1 Mana." Falha: Fúria antes do Respirar → "Respire ANTES: a magia paga no tick em que começa".
 
@@ -590,7 +590,7 @@ Sem teclas nas janelas do Cap. 9 até decidir o atalho global 1..n.
 | Olho certeiro sem dono | 4.8 opcional, erro forçado por seed |
 | Carry-over (↷) citado e nunca praticado | 3.3 começa no tick 4, assere `carriedTicks == 1`; sai da 0.4 |
 | Terreno/pathfinding do Cap. 2 | 2.4 com degrau real; 2.5 oculta até o BFS; **BFS é pré-requisito da fase 3** |
-| Limpar, Desequilibrar, Efeito/Alcance | Limpar no feedback da 1.2; 4.1b; asserções via `SpellBoosts.Apply` na 6.7 |
+| Limpar, Efeito/Alcance | Limpar no feedback da 1.2; 4.1b (empurrão do Bloquear total); asserções via `SpellBoosts.Apply` na 6.7 |
 | "A fera não mata o jogador" (§5) | `HeroHpFloor = 1` global |
 | Pausa entre lições (§2) | hold-tick global do RoundManager, nunca `Time.timeScale` |
 | Ritmo (~60 min, sem retomada) | checkpoint por capítulo; caminho curto ~45 min com opcionais |
@@ -652,7 +652,7 @@ Sem teclas nas janelas do Cap. 9 até decidir o atalho global 1..n.
 **Alinhar GDDs ao código** — FEITO 2026-11-22 em 007/016/017/019/020 (Brasa e GDD-023 já batiam; o dano da Brasa depende dos atributos e do spellValueMult 0,75). Itens originais: (tarefa única, antes do texto final; os textos já leem runtime)
 - GDD-007: zoom 3–20 (GDD) × 5–20; edgeMargin 18 × 15; faltam Q/E, bússola e pinça.
 - GDD-016 §13: andada 5 × 7; Golpe poderoso +4 × ×1,5; §1 "três atributos do Corpo" lista quatro.
-- GDD-017: custos, Esquivar, Interpor, VIT × 0,75.
+- GDD-017: custos, Esquivar, Interpor, VIT × 1 (atualizado em 2026-12-12; antes 0,75).
 - GDD-019: Brasa 9 × 11; custos físicos; Passo do vento (aliado × só quem conjura).
 - GDD-020: Arco Curto 9 / 1 tick × 25 / 2 ticks.
 - GDD-023: Efeito em ticks × rounds.

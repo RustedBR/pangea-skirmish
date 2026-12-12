@@ -15,6 +15,8 @@ namespace PangeaSkirmish
         public bool AnchorOnly;          // Salto: o modelo voa sozinho; o relógio só anda o anchor e o chão
         public bool Pushed;              // empurrado: não provoca
         public bool Incr;                // a andada era o passo bônus
+        /// <summary>Deslocamento de pose (só visual) em função do progresso 0..1 da andada: a entrada num alvo ao empurrar.</summary>
+        public System.Func<float, Vector3> Bump;
         public bool ChainedIn;           // já vinha andando no tick anterior: não acelera do zero
         public bool ChainedOut;          // anda de novo no tick seguinte: não freia até parar
         internal bool HoldPose;          // terminou sem frear (o relógio decidiu): segura a pose da caminhada
@@ -102,7 +104,7 @@ namespace PangeaSkirmish
             foreach (var w in ws) { if (w.AnchorOnly || w.Pushed) continue; cand++; if (w.ChainedIn) inCount++; if (w.ChainedOut) outCount++; }
             bool easeIn = !(cand > 0 && inCount == cand), easeOut = !(cand > 0 && outCount == cand);
             foreach (var w in ws) w.HoldPose = !easeOut && !w.AnchorOnly && !w.Pushed;
-            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn); }
+            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn, w.Pushed); }
             total = Mathf.Max(0.05f, total);
 
             float t = 0f;
@@ -116,7 +118,7 @@ namespace PangeaSkirmish
                 float q = Ease(k, easeIn, easeOut);
                 foreach (var w in ws)
                     if (!w.Ended && !w.AnchorOnly && w.U.WalkToken == w.Token)
-                        w.U.WalkPose(PoseOnPath(w, q));
+                        w.U.WalkPose(PoseOnPath(w, q) + (w.Bump != null ? w.Bump(k) : Vector3.zero));
 
                 // Sub-passos que o desenho já alcançou. Vários num quadro lento, sempre na mesma ordem.
                 // O sub-passo s dispara quando o desenho passa da METADE do caminho até ele: o anchor fica a no

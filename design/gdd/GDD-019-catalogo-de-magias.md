@@ -26,6 +26,8 @@
 
 **Potência mágica (Elemental):** `POT = INT`. Dano/cura das magias é `base + POT × fator`.
 
+**Empurrão genérico (2026-12-12):** fraco 1, médio 2, forte 3 células; para antes de obstáculo, unidade ou borda. O efeito de terreno Vento foi removido (Ar não cria tile).
+
 **Alcance:** em tiles, a partir do conjurador. Área em raio de tiles (0 = tile único).
 
 ---
@@ -37,7 +39,7 @@ O corpo fazendo o "triplo". Complementa as reações do GDD-017 (que continuam c
 | Magia | Atributo | Stamina | Ticks base | Efeito |
 |---|---|---|---|---|
 | **Fúria** | STR | 2 | 1 (preparo) | O próximo ataque desta fila causa **dano × 2,5** (não acumula com Golpe poderoso: vale o maior). |
-| **Salto** | AGI | 3 | 1 | Move até **2 × MoveStep** tiles em linha reta, **ignorando** obstáculos e ameaças (sem ataque de oportunidade). Não termina em tile ocupado. |
+| **Salto** | AGI | 3 | 1 | Anda em linha reta até **1,5 × MoveStep** (código ainda em 1×; decisão do Marcus). **Para antes** de obstáculo ou unidade (não ignora) e nunca pousa em tile ocupado. Se um inimigo bloquear, ele é **empurrado 2 células** (médio), sem dano. Não provoca ataque de oportunidade. Incremento **Impacto** (só Dash, custo 2): dano (STR+AGI) no bloqueador no contato, com a defesa normal de um golpe, antes do empurrão. (2026-12-12) |
 | **Pele de pedra** | VIT | 2 | 1 (preparo) | Até o fim do próximo ponto de decisão, redução de dano físico **×5** (armadura % e flat triplicadas, teto 90%). Ataques à distância são os mais afetados. |
 | **Olho certeiro** | DEX | 2 | 1 (preparo) | O próximo ataque **não pode errar** e tem chance de crítico **+30%**. |
 
@@ -56,16 +58,16 @@ Cada magia mostra **de que foi montada** (os elementos), para abrir combinação
 | # | Nome | Montagem | Mana | Ticks | Alc. | Área | Efeito |
 |---|---|---|---|---|---|---|---|
 | 1 | **Brasa** | Fogo | 2 | 2 | 4 | 0 | Dano `4 + POT×1,0` de Fogo. Aplica **Queimando**: 2 de dano por tick por 3 ticks. |
-| 2 | **Jato d'água** | Água | 2 | 2 | 4 | 0 | Dano `3 + POT×0,8`. Aplica **Encharcado**: −1 tile de MoveStep por 4 ticks. Apaga Queimando. |
+| 2 | **Jato d'água** | Água | 2 | 2 | 4 | 0 | Dano `3 + POT×0,8`. Aplica **Encharcado**: −1 tile de MoveStep por 4 ticks. Apaga Queimando. Só ganha empurrão com o incremento **Onda**. |
 | 3 | **Lasca de pedra** | Terra | 2 | 2 | 3 | 0 | Dano `3 + POT×0,8`. Se o alvo estava se movendo neste tick, **cancela** o movimento restante. |
-| 4 | **Rajada** | Ar | 2 | 1 | 3 | 0 | Dano `2 + POT×0,5`. **Empurra** o alvo 1 tile para longe (2 se POT ≥ 8). |
+| 4 | **Rajada** | Ar | 2 | 1 | 3 | 0 | Dano `2 + POT×0,5`. **Empurra** o alvo por INT: 1 tile com INT 0-7, 2 com INT 8-15, 3 com INT 16+. (2026-12-12) |
 | 5 | **Visão arcana** | Mágico | 1 | 1 | — | — | Por 6 ticks: vê as filas dos inimigos **até +2 ticks** à frente na barra (quebra a informação incompleta) e enxerga unidades em tiles ocultos. |
 
 ### 3.2 Pares (10)
 
 | # | Nome | Montagem | Mana | Ticks | Alc. | Área | Efeito |
 |---|---|---|---|---|---|---|---|
-| 6 | **Explosão** | Fogo + Ar | 5 | 3 | 5 | 1 | Dano `6 + POT×1,2` em área. Empurra 1 tile para fora do centro. |
+| 6 | **Explosão** | Fogo + Ar | 5 | 3 | 5 | 1 | Dano `6 + POT×1,2` em área. Empurra força 3 (3 tiles) para fora do centro. (2026-12-12) |
 | 7 | **Bálsamo** | Água + Terra | 4 | 2 | 3 | 1 | **Cura** `5 + POT×1,0` em aliados na área (único caso em que área toca aliado). Remove Queimando e Encharcado. |
 | 8 | **Vapor** | Fogo + Água | 3 | 2 | 4 | 1 | Nuvem por 3 ticks: quem termina o tick dentro recebe −20% de acerto e não pode ser alvo de Olho certeiro. |
 | 9 | **Magma** | Fogo + Terra | 4 | 3 | 3 | 1 | Tiles viram **lava** por 4 ticks: 3 de dano por tick a quem está em cima. Não afeta o conjurador. |
@@ -163,12 +165,12 @@ Cada fileira da barra já tem o texto do que aconteceu (GDD-018). Entradas padro
 - `Orc ataca Ana (8). Ana bloqueia (−5) → 3.`
 - `Orc ataca Ana (12). Ana estava conjurando Explosão → interrompida (12 ≥ 9). Mana gasta.`
 - `Ana reage: Golpe reativo (−2 Stamina) → 6 de dano no Orc.`
-- `Ana pula (Salto) por cima do Orc. Sem ataque de oportunidade.`
+- `Ana avança (Dash), para diante do Orc e o empurra 2 células. Sem ataque de oportunidade.`
 
 ### 9.5 Tela de ajuda rápida
 
 Um botão **"?"** na barra de ticks abre um painel de uma página com as três regras, cada uma com o ícone e uma frase:
-1. **Defender** reduz dano (Bloquear: flat por VIT + arma) ou desvia (Esquivar: % por AGI).
+1. **Defender** reduz dano (Bloquear: defesa fixa = dureza da arma/escudo + VIT × 1; não bloqueia magia; se absorver tudo, o atacante é empurrado forte, 3 células, sem perder a ação nem a fila) ou desvia (Esquivar: % por AGI).
 2. **Reações** custam Stamina e respondem a uma ameaça ⚠ no tick em que ela chega.
 3. **Interrupção**: conjuração Elemental (borda tracejada) é cancelada se o conjurador tomar ≥ 25% do HP antes de terminar. Magia Física (borda sólida) nunca é interrompida.
 

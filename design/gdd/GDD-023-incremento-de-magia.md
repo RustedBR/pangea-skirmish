@@ -16,9 +16,10 @@ Frente 2 do backlog (2026-11-14).
 |---|---|---|---|
 | Potência | 2 | dano/cura e dano por tick ×1,5; +1 tick de conjuração | magias com valor (dano, cura, muralha) |
 | Efeito | 1 | +2 ticks de duração (Queimando, Encharcado, zonas, muralha…) | magias com duração |
-| Alcance | 1 | +2 células de alcance de conjuração | magias com alvo à distância (não o Salto) |
+| Alcance | 1 | +2 células de alcance de conjuração | magias com alvo à distância; no Dash ("Salto") vira +1 andada por nível (2026-12-12) |
 | Área | 2 | +1 de raio na área | magias de área |
 | Rápida | 2 | −1 tick de conjuração (mínimo 1) | magias de 2+ ticks |
+| Impacto | 1 por nível (até 2 níveis) | dano (STR+AGI) no bloqueador no contato, com a defesa normal de um golpe, antes do empurrão de 2 células (2026-12-12) | só o Dash ("Salto") |
 
 ## Implementação
 

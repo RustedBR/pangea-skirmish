@@ -12,13 +12,14 @@ Tile effects are terrain modifications caused by spells. They persist for multip
 
 ## Core Mechanics
 
+> (2026-12-12) O efeito de terreno Vento foi REMOVIDO: `TileEffectKind` só tem Fire, Water e ManaOrb. As chaves `windTileDurationRounds`, `windPushTiles`, `airProjectilePushTiles` e `wallImpactDamage` não têm mais efeito (as duas últimas ainda existem no asset, sem uso no código). Air agora é Rajada/Explosão/Passo do vento etc., sem tile; empurrões são genéricos (ver GDD de combate/magia).
+
 ### Effect Types
 
 | Effect | Visual | Behavior | Duration |
 |--------|--------|----------|----------|
 | Fire | Orange circle overlay | Damages units on tile each round | 3 rounds |
 | Water | Blue circle overlay | Changes tile to water terrain | Until replaced |
-| Wind | Light blue circle overlay | Pushes units in direction when stepped on | 3 rounds |
 | ManaOrb | Purple circle overlay | Restores mana to unit that picks it up | Until consumed |
 
 ### Effect Lifecycle
@@ -37,8 +38,6 @@ End of Round
 ├── For each Fire effect:
 │   ├── Damage units standing on tile
 │   └── Decrement rounds left
-├── For each Wind effect:
-│   └── Decrement rounds left
 ├── For each Water effect:
 │   └── Decrement rounds left (restore original tile on expiry)
 └── Remove expired effects
@@ -46,9 +45,7 @@ End of Round
 Unit Movement
 ├── Check each cell along path:
 │   ├── Fire → Take damage (once per move)
-│   ├── ManaOrb → Restore mana, remove orb
-│   └── Wind at destination → Push unit N tiles
-└── Check final position for wind push
+│   └── ManaOrb → Restore mana, remove orb
 ```
 
 ### Interaction Rules
@@ -58,7 +55,6 @@ Unit Movement
 | Fire + Fire | Potency stacks, duration = max(current, default) |
 | Fire + Water | Both removed |
 | Water + Fire | Fire removed |
-| Wind + Unit (on step) | Unit pushed N tiles in wind direction |
 | ManaOrb + Unit (on step) | Mana restored, orb consumed |
 | Earth + Stone tile | Elevation +1 (permanent) |
 
@@ -94,8 +90,6 @@ Unit Movement
 |-----------|---------|-------------|
 | fireTileDamageFactor | 0.4 | Fire damage per tick |
 | fireTileDurationRounds | 3 | Fire duration |
-| windTileDurationRounds | 3 | Wind duration |
-| windPushTiles | 1 | Tiles wind pushes |
 | waterTileIndex | 16 | Water tile atlas index |
 | earthStoneTileIndex | 8 | Stone tile atlas index |
 | earthRaiseAmount | 1 | Elevation increase per Earth spell |

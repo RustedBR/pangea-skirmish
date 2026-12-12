@@ -14,6 +14,12 @@ namespace PangeaSkirmish
     /// </summary>
     public class RoundManager : MonoBehaviour
     {
+        /// <summary>Atraso para a fera chegar ao destino do Dash, somado ao tempo do avanço (segundos).</summary>
+        const float DashArriveDelay = 0.15f;
+        /// <summary>Duração do deslize de qualquer empurrão (segundos): a distância é a da magia, o tempo é o mesmo.</summary>
+        const float PushDuration = 0.12f;
+
+
         public float planningTime = 60f;
         public float zoomSize = 5.0f;      // tamanho ortográfico durante o "pequeno zoom"
         // Zoom do enquadramento automático e demais ritmos extras: GameTuning (Tuning.Get()).
@@ -714,6 +720,10 @@ namespace PangeaSkirmish
             // Visão arcana no planejamento (2026-12-06): uma fase de planejamento a menos, em toda máquina, uma vez.
             foreach (var u in _units) if (u.foresightPlans > 0) u.foresightPlans--;
 
+#if UNITY_EDITOR
+            LeapScenario.BeforeCommit(_units);   // cenário de depuração do Salto (só editor)
+            DefenseScenario.BeforeCommit(_units);   // cenário de depuração de Interpor/Bloquear/Esquiva (só editor)
+#endif
             // 1) Unidades livres comprometem o plano na fila (plano vazio = Esperar).
             //    Ordem por unitId: mesma em todas as máquinas (lockstep).
             //    As feras (Coop) planejam aqui, em toda máquina, com o mesmo estado (GDD-015 §4).
@@ -930,6 +940,7 @@ namespace PangeaSkirmish
                             yield return React(tgt, new List<ReactionKind> { ReactionKind.Dodge }, su, spellCells);
                         }
                     List<string> spellLines;
+                    SpellResolver.DeferPushes = true;   // os empurrões desta magia são animados abaixo
                     try { spellLines = SpellResolver.Resolve(su, sp, _units, _grid, _spellField); }
                     catch (System.Exception ex)
                     {
@@ -976,19 +987,27 @@ namespace PangeaSkirmish
                     su.teleguiadoOrigin = null;   // o Teleguiado vale só para esta magia
                     var sdef = sp.Def;
                     if (sdef != null && (sdef.effect == SpellEffect.Leap || sdef.effect == SpellEffect.Teleport) && su.Model3D != null
-                        && su.transform.position != castFrom && sdef.effect == SpellEffect.Leap)
+                        && su.anchor != castFromCell && sdef.effect == SpellEffect.Leap)
                     {
                         // 2026-12-01: o voo dura mais quanto mais longe (antes 0,5 s para qualquer distância: 20+ tiles
                         // pareciam teleporte) e o chão pintado acompanha o modelo.
                         int leapCells = Mathf.Max(Mathf.Abs(su.anchor.x - castFromCell.x), Mathf.Abs(su.anchor.y - castFromCell.y));
                         float leapDur = Mathf.Clamp(0.5f + 0.012f * leapCells, 0.5f, 0.9f);
-                        su.Model3D.PlayLeap(castFrom, leapDur);
-                        // 2026-12-03: o anchor e o chão pintado acompanham o voo célula a célula, e nada mais
-                        // resolve até o pouso (antes a regra já estava no destino com o modelo no ar).
+                        // Dash (2026-12-08): avanço de carga no chão, como um touro: o corpo anda célula a célula
+                        // de onde estava até o fim do trajeto. Se houve empurrão, o inimigo desliza 1 célula junto.
                         var landing = su.anchor;
-                        var leapWalk = WalkClock.Make(su, castFromCell, landing); leapWalk.AnchorOnly = true;
-                        yield return WalkClock.Run(new List<Walker> { leapWalk }, leapDur);
+                        su.DashTo(castFromCell);   // a regra já está no destino; a âncora volta à origem para a animação andar
+                        float chargeDur = Mathf.Clamp(0.25f + 0.08f * leapCells, 0.3f, 0.9f);
+                        var chargeWalk = WalkClock.Make(su, castFromCell, landing);
+                        chargeWalk.ChainedOut = true;   // não freia antes do contato: a desaceleração fica para depois de encostar
+                        var charge = new List<Walker> { chargeWalk };
+                        // A fera chega ao alvo com DashArriveDelay de atraso; o empurrão sai logo depois (PlayPendingPushes).
+                        yield return WalkClock.Run(charge, chargeDur + DashArriveDelay);
+                        foreach (var line in SpellResolver.TakePendingImpact()) _hud.LogAction(line, su);   // Impacto: dano no contato
+                        yield return PlayPendingPushes();
                     }
+                    SpellResolver.DeferPushes = false;
+                    if (SpellResolver.PendingPushes.Count > 0) yield return PlayPendingPushes();   // empurrões de magias (o Dash já animou o seu)
                     anySpellFx = true;
                 }
                 if (anySpellFx) yield return new WaitForSeconds(Tuning.Get().spellFxPause);
@@ -1050,20 +1069,6 @@ namespace PangeaSkirmish
                 bool interrupted = false;
                 foreach (var u in _units)
                 {
-                    // Golpe de oportunidade que acertou ou bloqueio que absorveu tudo: perde a ação atual.
-                    if (u.staggered)
-                    {
-                        if (!u.IsDead && u.queue.Count > 0)
-                        {
-                            _hud.LogAction($"<color=#a82c2c>✕</color> {u.unitName}: desequilibrado pelo bloqueio — perde a ação atual", u);
-                            BattleFeedback.Status(u, "Desequilibrado", new Color(1f, 0.48f, 0.42f));
-                            CutCurrentAction(u);
-                            interrupted = true;
-                        }
-                        _waitingAttacks.RemoveAll(w => w.u == u);   // ataque à espera também se perde
-                        u.counterInterrupted = false; u.staggered = false;
-                        continue;
-                    }
                     if (u.counterInterrupted)
                     {
                         // 2026-12-01 (Marcus): golpe de oportunidade que acertou (andando) não corta mais nada:
@@ -1958,6 +1963,33 @@ namespace PangeaSkirmish
             StartCoroutine(NextRoundAfterPause());
         }
 
+        /// <summary>
+        /// Anima os empurrões pendentes (Dash e magias), todos com o mesmo deslize: o alvo sai do lugar e desliza
+        /// a distância da magia (fraco 1, médio 2, forte 3 células). Se quem empurra estava encostado, ele entra
+        /// ~3/4 de célula no alvo ao empurrar, como na colisão da fase de ação.
+        /// </summary>
+        private IEnumerator PlayPendingPushes()
+        {
+            var orders = SpellResolver.TakePendingPushes();
+            var walkers = new List<Walker>();
+            var lunges = new List<Coroutine>();
+            foreach (var o in orders)
+            {
+                if (o.Unit == null || o.Unit.IsDead) continue;
+                o.Unit.DashTo(o.From);
+                var w = WalkClock.Make(o.Unit, o.From, o.To);
+                w.Pushed = true;
+                walkers.Add(w);
+                if (o.Lunge && o.Pusher != null && !o.Pusher.IsDead)
+                {
+                    Vector3 dirWorld = o.Pusher.WorldOf(o.Pusher.anchor + o.Dir) - o.Pusher.WorldOf(o.Pusher.anchor);
+                    lunges.Add(StartCoroutine(o.Pusher.ImpactLunge(dirWorld * 0.75f, PushDuration)));
+                }
+            }
+            if (walkers.Count > 0) yield return WalkClock.Run(walkers, PushDuration);
+            foreach (var c in lunges) yield return c;
+        }
+
         private IEnumerator SlidePushed(Unit u, Vector2Int from, System.Action onDone)
         {
             if (u != null) yield return u.AnimateMoveFrom(from, 2f);
@@ -2050,6 +2082,7 @@ namespace PangeaSkirmish
                         var rest = new List<(Unit u, Vector2Int a)>(others); rest[k] = (o, to); rest.Add((u, p));
                         if (!Fits(o, to, oa, rest)) continue;
                         others[k] = (o, to); pushes[o] = to;
+                        if (!_bumps.ContainsKey(u)) _bumps[u] = (i, dir);   // primeiro contato: a entrada da fera acontece aqui
                     }
                 if (!Fits(u, p, from, others)) break;
                 best = p;
@@ -2057,6 +2090,16 @@ namespace PangeaSkirmish
             return best;
         }
         private readonly HashSet<Unit> _pushable = new HashSet<Unit>();
+        /// <summary>Contato da colisão por unidade que empurra: passo em que empurrou e direção (para o Bump da andada).</summary>
+        private readonly Dictionary<Unit, (int step, Vector2Int dir)> _bumps = new Dictionary<Unit, (int step, Vector2Int dir)>();
+
+        /// <summary>0..1..0 em volta do contato (d = progresso − contato): sobe em 0,12 do caminho, desce em 0,12.</summary>
+        private static float EntryEnvelope(float d)
+        {
+            const float span = 0.12f;
+            if (d <= -span || d >= span) return 0f;
+            return d < 0f ? 1f - Mathf.Abs(d) / span : 1f - d / span;
+        }
 
         private IEnumerator ResolveMovementSlot(List<(Unit u, Vector2Int dest, bool incr)> moves)
         {
@@ -2169,6 +2212,7 @@ namespace PangeaSkirmish
                 _pushable.Clear();
                 foreach (var (o, _) in placed) _pushable.Add(o);
                 var pushes = new Dictionary<Unit, Vector2Int>();
+                _bumps.Clear();
                 for (int i = 0; i < toMove.Count; i++)
                 {
                     var (u, dest, bonus) = toMove[i];
@@ -2200,6 +2244,18 @@ namespace PangeaSkirmish
             {
                 if (u.IsDead || dest == u.anchor) continue;
                 var w = WalkClock.Make(u, u.anchor, dest); w.Incr = incr;
+                // Entrada no contato (colisão, como na fase de ação): o corpo de quem empurra entra ~3/4 de célula
+                // no alvo no passo em que empurrou, e volta logo depois. Só pose: a âncora anda como sempre.
+                if (_bumps.TryGetValue(u, out var bump))
+                {
+                    int cells = Mathf.Max(Mathf.Abs(dest.x - u.anchor.x), Mathf.Abs(dest.y - u.anchor.y));
+                    if (cells > 0 && bump.step <= cells)
+                    {
+                        float c = bump.step / (float)cells;
+                        Vector3 push = u.WorldOf(u.anchor + bump.dir) - u.WorldOf(u.anchor);
+                        w.Bump = k => push * 0.75f * EntryEnvelope(k - c);
+                    }
+                }
                 walkers.Add(w);
                 walkDur = Mathf.Max(walkDur, u.StepDuration());
             }
@@ -2522,7 +2578,30 @@ namespace PangeaSkirmish
                 AttackResolver.AimLock = null;
                 AttackResolver.GuardedFrom = null;
                 foreach (var o in _units) o.perfectDodged = false;
-                if (AttackResolver.Last.AbsorbedAll && !u.IsDead) u.staggered = true;
+                // Interpor no golpe que conecta (2026-12-09, Marcus): o protetor continua entre os dois. O protegido é
+                // empurrado MUITO (3 células) para longe do atacante, e o atacante, se o golpe for corpo a corpo, leva
+                // um pouco (1 célula) para longe do protetor: direções opostas. O empurrão para nas unidades.
+                if (guardUnit != null && guarded != null && !guardUnit.IsDead && !guarded.IsDead && !u.IsDead
+                    && AttackResolver.Last.Hit.Contains(guardUnit))
+                {
+                    SpellResolver.DeferPushes = true;
+                    SpellResolver.PushAway(guarded, u, SpellResolver.PushStrong, guardUnit, _units, _grid, _spellField);
+                    if (!AttackResolver.Last.Ranged) SpellResolver.PushAway(u, guardUnit, SpellResolver.PushWeak, guardUnit, _units, _grid, _spellField);
+                    SpellResolver.DeferPushes = false;
+                    yield return PlayPendingPushes();
+                }
+                // Bloqueio que segurou o golpe inteiro (2026-12-09, Marcus): o atacante é empurrado 3 células pelo
+                // bloqueador e NÃO perde a ação; a fila dele anda 1 ação para frente, como uma reação.
+                var blockedBy = AttackResolver.Last.BlockedBy;
+                if (blockedBy != null && !blockedBy.IsDead && !u.IsDead)
+                {
+                    SpellResolver.DeferPushes = true;
+                    SpellResolver.PushAway(u, blockedBy, SpellResolver.PushStrong, blockedBy, _units, _grid, _spellField);
+                    SpellResolver.DeferPushes = false;
+                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {blockedBy.unitName} segurou o golpe: {u.unitName} é empurrado e a fila anda 1 ação", u);
+                    u.ReactionPushQueue();
+                    yield return PlayPendingPushes();
+                }
 
                 // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
                 // você mira de novo, tile a tile, e o golpe sai com bônus de mira livre e sem errar.
@@ -3356,41 +3435,24 @@ namespace PangeaSkirmish
         private (Vector2Int guardAt, Vector2Int targetTo)? GuardPlan(Unit g, Unit target, Unit attacker)
         {
             int fp = g.stats.Footprint, tfp = target.stats.Footprint;
-            int budget = Mathf.Max(1, g.EffectiveMoveStep * 2);   // duas andadas
-
-            // 1) Já encostado no protegido: não precisa se mover (corpo encostado conta).
-            if (GridManager.FootprintGap(g.anchor, fp, target.anchor, tfp) <= 1)
-                return (g.anchor, target.anchor);
+            int budget = Mathf.Max(1, Mathf.RoundToInt(g.EffectiveMoveStep + g.stats.VIT));   // 2026-12-09: 1 andada + VIT de alcance
 
             var blockers = new List<Unit>();
             foreach (var o in _units) if (o != g && o != target && !o.IsDead) blockers.Add(o);
-            var reachable = _grid.GetReachableAnchors(g.anchor, budget, fp, blockers);
+            var reachable = new List<Vector2Int>(_grid.GetReachableAnchors(g.anchor, budget, fp, blockers));
+            if (!reachable.Contains(g.anchor)) reachable.Add(g.anchor);
 
-            // 2) O lugar exato do protegido, se alcançar: o protegido recua atrás do protetor.
-            var guardAt = new Vector2Int(target.anchor.x + (tfp - fp) / 2, target.anchor.y + (tfp - fp) / 2);
-            bool canExact = guardAt == g.anchor;
-            if (!canExact)
-                foreach (var c in reachable)
-                    if (c == guardAt) { canExact = true; break; }
-            if (canExact)
-            {
-                var dir = attacker != null
-                    ? AttackShape.Direction(AttackShape.Center(attacker.anchor, attacker.stats.Footprint), AttackShape.Center(target.anchor, tfp))
-                    : Vector2Int.zero;
-                int r = Mathf.Max(0, (fp + tfp) / 2 - 1);
-                var to = target.anchor + dir * r;
-                while (r > 0 && !_grid.IsAnchorInBounds(to, tfp)) { r--; to = target.anchor + dir * r; }
-                return (guardAt, to);
-            }
-
-            // 3) Qualquer célula alcançável em que o corpo fique ENCOSTADO no protegido. Escolhe a
-            //    mais próxima do atacante (fica do lado de onde vem o golpe). O protegido não recua.
-            Vector2Int best = g.anchor; int bestDist = int.MaxValue;
+            // 2026-12-09 (Marcus): o protetor fica ENTRE o atacante e o protegido, antes do golpe. Escolhe a célula
+            // encostada no protegido e a mais perto do atacante (com a própria posição como opção).
+            // Desempate: entre células igualmente perto (corpos encostados), a alinhada na linha entre atacante e
+            // protegido (distância Manhattan entre âncoras) fica na frente.
+            Vector2Int best = g.anchor; int bestDist = int.MaxValue, bestTie = int.MaxValue;
             foreach (var c in reachable)
             {
                 if (GridManager.FootprintGap(c, fp, target.anchor, tfp) > 1) continue;
                 int d = GridManager.FootprintGap(c, fp, attacker.anchor, attacker.stats.Footprint);
-                if (d < bestDist) { bestDist = d; best = c; }
+                int tie = Mathf.Abs(c.x - attacker.anchor.x) + Mathf.Abs(c.y - attacker.anchor.y);
+                if (d < bestDist || (d == bestDist && tie < bestTie)) { bestDist = d; bestTie = tie; best = c; }
             }
             if (bestDist != int.MaxValue) return (best, target.anchor);
             return null;
@@ -3400,14 +3462,10 @@ namespace PangeaSkirmish
         {
             var plan = GuardPlan(g, target, attacker);
             if (!plan.HasValue) yield break;
-            var (guardAt, to) = plan.Value;
-            // O protegido é empurrado para trás enquanto o protetor entra na frente (ao mesmo tempo).
-            // 2026-12-03: no mesmo relógio, com o anchor junto do corpo; a rodada espera os dois.
-            var ws = new List<Walker>();
-            if (to != target.anchor && !target.IsDead) { var tw = WalkClock.Make(target, target.anchor, to); tw.Pushed = true; ws.Add(tw); }
-            if (guardAt != g.anchor) ws.Add(WalkClock.Make(g, g.anchor, guardAt));
-            ws.Sort((a, b) => UnitRegistry.GetId(a.U).CompareTo(UnitRegistry.GetId(b.U)));
-            yield return WalkClock.Run(ws, g.StepDuration());
+            var (guardAt, _) = plan.Value;
+            // 2026-12-09: o protetor fica encostado do lado do golpe; o protegido só é empurrado quando o golpe conecta.
+            if (guardAt != g.anchor)
+                yield return WalkClock.Run(new List<Walker> { WalkClock.Make(g, g.anchor, guardAt) }, g.StepDuration());
         }
 
         /// <summary>Quem seria protegido no pedido de Interpor em andamento (decisão da IA).</summary>
