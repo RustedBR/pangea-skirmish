@@ -30,7 +30,7 @@ Quatro atributos do **Corpo** (STR, VIT, AGI, DEX), que alimentam a **Stamina**,
 | **STR** | Dano físico: +2 por ponto | como hoje |
 | **STR** | Stamina máxima: +0,5 por ponto | **[PROPOSTA]** |
 | **VIT** | Vida: +3 por ponto. Armadura: −1 de dano por ponto | como hoje |
-| **VIT** | Força do Bloqueio: 3% por ponto, até 60% | como hoje |
+| **VIT** | Defesa do Bloquear: dureza da arma/escudo + VIT × 1 (fixa, não bloqueia magia) *(2026-12-12; antes era % por ponto)* | **[CANON]** |
 | **VIT** | Stamina máxima: +0,5 por ponto | **[PROPOSTA]** |
 | **AGI** | Esquiva: +2% por ponto. Força da reação de Esquivar: +3% por ponto | **[CANON]** fica com a AGI |
 | **AGI** | Tiles por andada: `4 + 0,67·AGI`, até 8 *(alinhado ao código 2026-11-22)* | **[CANON]** fica com a AGI; fórmula é **[PROPOSTA]** |
@@ -81,7 +81,7 @@ Arma leve bate mais vezes, pesada bate mais forte, e a DEX aproxima as pesadas d
 | Golpe poderoso | 2 |
 | Mirar | 1 |
 | Passo rápido | 1 |
-| Reação (Esquivar, Bloquear, Afastar-se, Contra-atacar, Interpor) | 2 |
+| Reação (Esquivar, Bloquear, Contra-atacar, Interpor) | 2 |
 
 - A unidade começa a batalha com a Stamina cheia.
 - No Coop, descer uma camada **não recupera Stamina** (o peso de descer, GDD-015 §3.2).
@@ -101,15 +101,14 @@ Em vez de montar a fila ação por ação em menus, o jogador dá uma **intenç�
 | 1 | **Investir** | Vai até o alvo e gasta todo o tempo restante atacando |
 | 2 | **Golpear e recuar** | Vai até o alvo, ataca uma vez e volta gastando o movimento que sobrar |
 | 3 | **Recuar** | Gasta todo o movimento se afastando dos inimigos, ou até um ponto clicado |
-| 4 | **Manter distância** | Fica onde está; se um inimigo tentar atacá-la, afasta-se antes do golpe |
-| 5 | **Proteger** | Com um aliado clicado: fica entre ele e o inimigo mais próximo dele. Sem alvo: fica entre o grupo aliado e o grupo inimigo |
+| 4 | **Proteger** | Com um aliado clicado: fica entre ele e o inimigo mais próximo dele. Sem alvo: fica entre o grupo aliado e o grupo inimigo |
 
 ## 6. Gestos **[CANON + PROPOSTA]**
 
 **[CANON]** O jogo usa as quatro variações juntas, mais modificadores de teclado como atalhos extras:
 
 - **A. Contexto decide** — o que foi clicado define a intenção.
-- **B. Intenção primeiro** — teclas 1 a 5 (ou botões) armam a intenção; o próximo clique aplica.
+- **B. Intenção primeiro** — teclas 1 a 4 (ou botões) armam a intenção; o próximo clique aplica.
 - **C. Clicar e arrastar** — arrastar a partir do inimigo escolhe o tile onde a unidade termina.
 - **E. Fila por cliques** — cada clique acrescenta um passo; duplo clique preenche o resto.
 
@@ -119,12 +118,12 @@ Em vez de montar a fila ação por ação em menus, o jogador dá uma **intenç�
 
 Um clique monta a fila inteira e **substitui** a prévia anterior.
 
-| Clique em | Sem intenção armada | Com intenção armada (teclas 1–5) |
+| Clique em | Sem intenção armada | Com intenção armada (teclas 1–4) |
 |---|---|---|
 | Inimigo | Investir | A intenção armada contra esse inimigo |
 | Chão | Andar até lá | Recuar até lá, se a armada for Recuar |
 | Aliado | Proteger esse aliado | Proteger esse aliado |
-| A própria unidade | Manter distância | A intenção armada sem alvo (ex.: Proteger = segurar a linha) |
+| A própria unidade | Nada | A intenção armada sem alvo (ex.: Proteger = segurar a linha) |
 
 ### Modo Livre
 
@@ -159,14 +158,13 @@ Cada clique **acrescenta** um passo à fila.
 | Postura | Gatilho | Efeito |
 |---|---|---|
 | **Esquivar** | Vai ser atacada | Bônus de esquiva naquele ataque |
-| **Bloquear** | Vai ser atacada | Reduz o dano daquele ataque |
-| **Afastar-se** | Um inimigo termina uma andada no alcance dela, ou vai atacá-la | Anda uma vez para longe antes do golpe; se sair do alcance, o ataque erra |
+| **Bloquear** | Vai ser atacada | Defesa fixa = dureza da arma/escudo + VIT × 1; não bloqueia magia. Se absorver TUDO, o atacante é empurrado forte (3 células) para longe e não perde a ação nem o resto da fila (a ação em andamento recomeça ou a fila anda 1 tick) *(2026-12-12)* |
 | **Contra-atacar** | Um inimigo que entrou andando no alcance sai sem atacá-la | Golpe de oportunidade (regra atual) |
-| **Interpor** | Um aliado protegido vai ser atacado e ela está adjacente | Recebe o golpe no lugar do aliado |
+| **Interpor** | Um aliado protegido vai ser atacado e ela alcança a posição (1 andada + VIT) | Fica entre o atacante e o protegido, encostada nele, e leva todos os tiles do golpe que pegariam o protegido (ele fica com 0 e não defende nem esquiva). Depois do golpe, o protegido recua 3 (forte) e, se o golpe for corpo a corpo, o atacante recua 1 (fraco) para longe dela *(2026-12-12)* |
 
 - Toda reação custa **2 de Stamina** e **1 tick** na fila de quem reage. Sem Stamina, não reage.
 - Uma reação por unidade a cada 4 ticks, como hoje.
-- **Manter distância** = ficar parada com a postura Afastar-se. **Proteger** = posicionar-se e usar a postura Interpor.
+- **Proteger** = posicionar-se e usar a postura Interpor. *(2026-12-12: Afastar-se e Manter distância saíram do jogo, ver GDD-020.)*
 - As feras do Coop usam a postura pelo atributo, como hoje (AGI ≥ VIT esquiva, senão bloqueia).
 
 ## 9. Ordem de implementação **[PROPOSTA]**
@@ -175,8 +173,8 @@ Cada clique **acrescenta** um passo à fila.
 2. **Stamina:** reserva, regeneração e custos; remover os PAB.
 3. **Montador de intenções:** funções que geram a fila para Investir, Golpear e recuar e Recuar (as feras passam a usar o mesmo montador).
 4. **Modo Intenção:** clique por contexto, intenção armada, prévia com barra de ticks e confirmação.
-5. **Posturas:** reação automática com opção de confirmar; Afastar-se e Interpor.
-6. **Proteger e Manter distância.**
+5. **Posturas:** reação automática com opção de confirmar; Interpor.
+6. **Proteger.**
 7. **Modo Livre, arrastar e atalhos de teclado.**
 
 ## 10. Fora do escopo
@@ -195,7 +193,7 @@ Feito (passos 1 a 4 da seção 9):
 - **Botão direito:** não virou atalho de recuar, porque já é o arrasto da câmera.
 - Os menus antigos (Ações > Mover/Atacar) continuam funcionando como controle manual até o Modo Livre existir.
 
-Ainda não feito (passos 5 a 7): posturas automáticas com opção de confirmar, Afastar-se e Interpor, Proteger e Manter distância, Modo Livre, arrastar a partir do inimigo, e os botões de intenção na tela (hoje só teclado e uma linha de dica).
+Ainda não feito (passos 5 a 7): posturas automáticas com opção de confirmar, Interpor, Proteger, Modo Livre, arrastar a partir do inimigo, e os botões de intenção na tela (hoje só teclado e uma linha de dica).
 
 ## 12. Incrementar durante os ticks e planejamento mais longo (2026-11-11)
 

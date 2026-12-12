@@ -374,7 +374,7 @@ namespace PangeaSkirmish
                 case SpellEffect.Leap:
                 {
                     // Dash (2026-12-08): anda em linha reta na direção do alvo, até o alcance. Para antes de obstáculo.
-                    // Se um inimigo bloquear, para na célula antes dele e o empurra 1 célula na mesma direção (sem dano).
+                    // Se um inimigo bloquear, para na célula antes dele e o empurra 2 células (médio) na mesma direção (sem dano).
                     // A âncora só muda ao fim do trajeto (DashTo, sem teleporte): o corpo anda junto com a animação.
                     var from = caster.anchor;
                     var dir = new Vector2Int(System.Math.Sign(ps.TargetTile.x - from.x), System.Math.Sign(ps.TargetTile.y - from.y));

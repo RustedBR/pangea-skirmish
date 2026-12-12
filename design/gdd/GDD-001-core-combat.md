@@ -8,7 +8,7 @@
 
 ## Overview
 
-Pangea Skirmish uses a **semi-action turn-based combat** system inspired by Final Fantasy Tactics and Into the Breach. Each round has structured phases: Initiative → Planning (timed, 15s + 2s grace) → Action (Move → Attack → Spell → Resolving → GameOver). Units act simultaneously during the action phase, resolving in initiative order.
+Pangea Skirmish uses a **semi-action turn-based combat** system inspired by Final Fantasy Tactics and Into the Breach. Each round has structured phases: Initiative → Planning (timed, 60s + 2s grace) → Action (Move → Attack → Spell → Resolving → GameOver). Units act simultaneously during the action phase, resolving in initiative order.
 
 ## Core Mechanics
 
@@ -17,7 +17,7 @@ Pangea Skirmish uses a **semi-action turn-based combat** system inspired by Fina
 ```
 Round N
 ├── Initiative Phase: Roll 1d20 + AGI + DEX for each unit
-├── Planning Phase: 15s timer (+ 2s grace) — player assigns actions to units
+├── Planning Phase: 60s timer (+ 2s grace) — player assigns actions to units
 │   ├── Pick actions per unit: Move, Attack, Spell, Bonus Actions
 │   └── Confirm all plans
 ├── Action Phase: Actions execute in initiative order
@@ -37,7 +37,7 @@ Round N
 
 ### Planning Phase
 
-- **Duration**: 15 seconds + 2 seconds grace period
+- **Duration**: 60 seconds + 2 seconds grace period (2026-12-12: era 15s; `planningTime = 60` em GameTuning)
 - **Timer**: Visual countdown on HUD, warning color at <5s
 - **Actions per unit**: Each unit gets a sequence of actions:
   - **Move**: Pick destination tile (costs MoveBudget based on Footprint + AGI)
@@ -103,10 +103,10 @@ Critical hits: Roll 1d20 + DEX vs target's defense. On critical: ×2 damage, scr
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| planningTime | 15s | Planning phase duration |
+| planningTime | 60s | Planning phase duration |
 | planningGraceSeconds | 2s | Extra time after timer expires |
 | minActionPoints | 1 | Floor for AP per round |
 | minDamageFloor | 1 | Minimum damage after mitigation |
 | tileAttackStrMultiplier | 1.0 | STR fraction added to tile attack |
 | unarmedDamage | 1 | Damage without weapon |
-| unarmedRange | 1 | Range without weapon |
+| unarmedRange | 0 | Range without weapon (2026-12-12: era 1) |

@@ -61,8 +61,9 @@ Pangea Skirmish uses an **isometric 2D grid** with per-cell elevation, a footpri
 |--------|----------|----------|
 | Fire | Damages units on tile each round | 3 rounds |
 | Water | Changes tile to water terrain | Until replaced |
-| Wind | Pushes units that step on it | 3 rounds |
 | ManaOrb | Restores mana to unit that picks it up | Until consumed |
+
+(2026-12-12) The Wind tile effect was removed: `TileEffectKind` only has Fire, Water and ManaOrb. Air magic (Rajada, Explosão, etc.) no longer creates tiles.
 
 ### Map Data Structure
 

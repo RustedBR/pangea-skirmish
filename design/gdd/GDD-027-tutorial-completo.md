@@ -74,7 +74,7 @@ Cada capítulo = uma mecânica central; cada lição dentro = um passo. O jogado
 | **4** | Reações | defender (Bloquear por VIT / Esquivar por AGI); contra-ataque; interpor; o grupo único de reação (1/round); menu de reação | RoundManager.AskReaction, ConsumeReaction, GDD-017 |
 | **5** | Magia — básico | Mana vs Stamina; conjurar Brasa (Fogo); custo; ticks de conjuração; interrupção por dano | SpellResolver, Mana, interrupção GDD-019 |
 | **6** | Magia — avançado | área (Explosão); status (Queimando/Encharcado); zona (Magma/Lama); barreira (Muralha); cura (Bálsamo, toca aliado); teleporte (Passo do vento); incrementos (Potência/Área/etc.); Concentrar; embotamento | todos os verbos SpellEffect, SpellBoosts, regen Mana, IsDulled |
-| **7** | Magia Física | Fúria (STR); Salto (AGI); Pele de pedra (VIT); Curva; metade Stamina | SpellEffect.Prep*, custo híbrido |
+| **7** | Magia Física | Fúria (STR); Salto/Dash (AGI: anda em linha reta até 1,5 × MoveStep, para antes de obstáculo/unidade; se um inimigo bloquear, ele é empurrado 2 células, sem dano; Impacto = dano no bloqueador) *(2026-12-12)*; Pele de pedra (VIT); Curva; metade Stamina | SpellEffect.Prep*, custo híbrido |
 | **8** | Atributos & progressão | os 6 atributos (Corpo/Mente); XP → nível → pontos; editar personagem; orçamento 15+5×(nível−1) | PlayerProfile, CharCreationHUD, BudgetFor |
 | **9** | Coop | camadas de descida; descanso (recuperar); loot (baú); descer | RoundManager.BeginNextLayer/ShowRestMenu, Loot |
 | **10** | Forja (futuro) | criar uma magia simples e uma par; custo derivado; grimório | SpellForge (quando GDD-026 existir) |
