@@ -324,7 +324,7 @@ namespace PangeaSkirmish
                 else flags = SpellBoosts.Clamp(baseDef, flags);
                 var cur = baseDef != null ? SpellBoosts.Apply(baseDef, flags) : null;
 
-                var dcol = sel.Count > 0 ? ElementInfo.Color(sel[0]) : new Color(0.23f, 0.25f, 0.28f);
+                var dcol = sel.Count > 0 ? ElementInfo.Color(sel[0]) : new Color(0.345f, 0.275f, 0.153f);
                 disk.style.borderTopColor = disk.style.borderBottomColor = disk.style.borderLeftColor = disk.style.borderRightColor = dcol;
                 title.text = baseDef != null ? baseDef.displayName : (isPhys ? "Escolha a técnica física" : "Escolha os elementos");
                 title.style.color = baseDef != null ? Color.Lerp(dcol, Color.white, 0.2f) : new Color(0.6f, 0.58f, 0.52f);
@@ -336,7 +336,7 @@ namespace PangeaSkirmish
                     ok = u.CanFitSpell(cur, out why);
                     int ticks = TickRules.Duration(u, ActionType.Spell, false, cur);
                     int nBoost = 0; foreach (var bo in SpellBoosts.All) nBoost += SpellBoosts.Level(flags, bo);
-                    var white = new Color(0.93f, 0.90f, 0.84f);
+                    var white = new Color(0.965f, 0.906f, 0.761f);
                     rows["Dano"].text = SpellDamageText(u, cur); rows["Dano"].style.color = white;
                     rows["Custo"].text = cur.CostText;
                     rows["Custo"].style.color = nBoost == 0 ? new Color(0.50f, 0.83f, 0.50f) : nBoost == 1 ? new Color(0.95f, 0.79f, 0.30f) : new Color(0.91f, 0.42f, 0.37f);
@@ -1430,7 +1430,7 @@ namespace PangeaSkirmish
         private static Color TlBonus  => new Color(1.00f, 0.80f, 0.33f);
         private static Color TlConc   => new Color(0.59f, 0.47f, 1.00f);
         private static Color TlWait   => new Color(0.36f, 0.38f, 0.46f);
-        private static Color TlEmpty  => new Color(0.13f, 0.17f, 0.16f);   // v2: trilho grafite
+        private static Color TlEmpty  => new Color(0.173f, 0.118f, 0.063f);   // v2: trilho grafite
         private static readonly System.Text.RegularExpressions.Regex RichTag =
             new System.Text.RegularExpressions.Regex("<[^>]+>");
 
@@ -1444,7 +1444,7 @@ namespace PangeaSkirmish
             if (note) t += "\n" + _planNote;
             if (!string.IsNullOrEmpty(_planProgress)) t += "\n" + _planProgress;
             if (_ticksRowsHeader.text != t) _ticksRowsHeader.text = t;
-            var wantColor = note ? new Color(0.95f, 0.71f, 0.27f) : new Color(0.73f, 0.69f, 0.61f);
+            var wantColor = note ? new Color(0.788f, 0.643f, 0.361f) : new Color(0.725f, 0.663f, 0.541f);
             if (_ticksRowsHeader.style.color.value != wantColor) _ticksRowsHeader.style.color = wantColor;
         }
 
@@ -1461,9 +1461,9 @@ namespace PangeaSkirmish
             var st = box.style;
             st.position = Position.Absolute; st.left = Length.Percent(35); st.width = Length.Percent(30); st.top = Length.Percent(12);
             st.paddingLeft = st.paddingRight = st.paddingTop = st.paddingBottom = Length.Percent(1);
-            st.backgroundColor = new Color(0.08f, 0.1f, 0.09f, 0.95f);
+            st.backgroundColor = new Color(0.110f, 0.078f, 0.047f, 0.95f);
             st.borderTopWidth = st.borderBottomWidth = st.borderLeftWidth = st.borderRightWidth = 1;
-            var bc = new Color(0.95f, 0.71f, 0.27f);
+            var bc = new Color(0.788f, 0.643f, 0.361f);
             st.borderTopColor = st.borderBottomColor = st.borderLeftColor = st.borderRightColor = bc;
             var title = new Label($"{playerName} caiu da partida");
             title.style.color = bc; title.style.unityFontStyleAndWeight = FontStyle.Bold;
@@ -1630,7 +1630,7 @@ namespace PangeaSkirmish
             if (_hints == null) return;
             _hints.Clear();
             if (me == null || _tlUnits == null) return;
-            var danger = new Color(1f, 0.36f, 0.36f); var gold = new Color(0.95f, 0.71f, 0.27f); var water = new Color(0.35f, 0.62f, 0.95f);
+            var danger = new Color(1f, 0.36f, 0.36f); var gold = new Color(0.788f, 0.643f, 0.361f); var water = new Color(0.35f, 0.62f, 0.95f);
 
             // O primeiro uso de Stamina/Mana em magia no plano (é o que uma reação ou um golpe pode derrubar).
             SpellDef spell = null; int spellTick = me.carriedTicks, at = me.carriedTicks;
@@ -1683,8 +1683,8 @@ namespace PangeaSkirmish
         private void AddHint(string text, Color bar)
         {
             var l = new Label(text) { pickingMode = PickingMode.Ignore, name = "plan-hint" };
-            l.style.fontSize = Fs(11); l.style.color = new Color(0.93f, 0.90f, 0.84f); l.style.whiteSpace = WhiteSpace.Normal;
-            l.style.backgroundColor = new Color(0.13f, 0.17f, 0.16f, 0.95f);
+            l.style.fontSize = Fs(11); l.style.color = new Color(0.965f, 0.906f, 0.761f); l.style.whiteSpace = WhiteSpace.Normal;
+            l.style.backgroundColor = new Color(0.173f, 0.118f, 0.063f, 0.95f);
             l.style.borderLeftWidth = 3; l.style.borderLeftColor = bar;
             l.style.marginTop = 3; l.style.paddingLeft = 6; l.style.paddingTop = 2; l.style.paddingBottom = 2;
             _hints.Add(l);
@@ -1715,7 +1715,7 @@ namespace PangeaSkirmish
             if (_ticksRows == null)
             {
                 _ticksRowsHeader = new Label { pickingMode = PickingMode.Ignore };
-                _ticksRowsHeader.style.fontSize = Fs(11); _ticksRowsHeader.style.color = new Color(0.73f, 0.69f, 0.61f);
+                _ticksRowsHeader.style.fontSize = Fs(11); _ticksRowsHeader.style.color = new Color(0.725f, 0.663f, 0.541f);
                 _ticksRowsHeader.style.unityFontStyleAndWeight = FontStyle.Bold;
                 _ticksRowsHeader.style.unityTextAlign = TextAnchor.UpperLeft;
                 _ticksRowsHeader.style.flexGrow = 1; _ticksRowsHeader.style.whiteSpace = WhiteSpace.Normal;
@@ -1729,7 +1729,7 @@ namespace PangeaSkirmish
                 // do canto inferior, sem área com rolagem. Quem fica de fora da fila fora do planejamento já não ocupa linha.
                 _ticksRows = new VisualElement { name = "ticks-rows" };
                 _previewLine = new Label { pickingMode = PickingMode.Ignore };
-                _previewLine.style.fontSize = Fs(11); _previewLine.style.color = new Color(0.73f, 0.69f, 0.61f);
+                _previewLine.style.fontSize = Fs(11); _previewLine.style.color = new Color(0.725f, 0.663f, 0.541f);
                 _previewLine.style.marginTop = 4; _previewLine.style.whiteSpace = WhiteSpace.Normal;
                 _ticksBar.Add(_headerRow);
                 _ticksBar.Add(_ticksRows);
@@ -1804,12 +1804,12 @@ namespace PangeaSkirmish
             var rpad = new Label("") { pickingMode = PickingMode.Ignore };
             NameColumn(rpad);   // 2026-12-06: mesma coluna de nome (em %) da régua e de todas as fileiras
             rpad.style.fontSize = Fs(9); rpad.style.unityTextAlign = TextAnchor.MiddleLeft;
-            rpad.style.color = new Color(0.73f, 0.69f, 0.61f);
+            rpad.style.color = new Color(0.725f, 0.663f, 0.541f);
             ruler.Add(rpad);
             var rtrack = new VisualElement { pickingMode = PickingMode.Ignore, name = "ticks-ruler-track" };
             rtrack.style.flexDirection = FlexDirection.Row; rtrack.style.flexGrow = 1; rtrack.style.position = Position.Relative;
             // Faixa clara atrás dos números (2026-11-15): sobre o pergaminho eles ficavam pequenos e apagados.
-            rtrack.style.backgroundColor = new Color(0.13f, 0.17f, 0.16f, 0.95f);   // tema grafite
+            rtrack.style.backgroundColor = new Color(0.173f, 0.118f, 0.063f, 0.95f);   // tema grafite
             rtrack.style.borderTopLeftRadius = rtrack.style.borderTopRightRadius = rtrack.style.borderBottomLeftRadius = rtrack.style.borderBottomRightRadius = 3;
             for (int k = 0; k < cols; k++)
             {
@@ -1817,11 +1817,11 @@ namespace PangeaSkirmish
                 var rl = new Label((casc ? k + 1 : _tlTick - inRound + k + 1).ToString()) { pickingMode = PickingMode.Ignore };   // tick global (sem "próx")
                 rl.style.flexGrow = 1; rl.style.flexBasis = 0; rl.style.fontSize = Fs(14); rl.style.height = MobileHUD.Active ? 24 : 20;
                 rl.style.unityTextAlign = TextAnchor.MiddleCenter; rl.style.marginRight = 0;
-                rl.style.color = now ? new Color(0.11f, 0.08f, 0.03f) : next ? new Color(0.73f, 0.69f, 0.61f) : past ? new Color(0.45f, 0.48f, 0.46f) : new Color(0.93f, 0.90f, 0.84f);
+                rl.style.color = now ? new Color(0.11f, 0.08f, 0.03f) : next ? new Color(0.725f, 0.663f, 0.541f) : past ? new Color(0.45f, 0.48f, 0.46f) : new Color(0.965f, 0.906f, 0.761f);
                 rl.style.unityFontStyleAndWeight = FontStyle.Bold;
-                if (now) { rl.style.backgroundColor = new Color(0.95f, 0.71f, 0.27f, 1f); rl.style.borderTopLeftRadius = rl.style.borderTopRightRadius = 3; }
+                if (now) { rl.style.backgroundColor = new Color(0.788f, 0.643f, 0.361f, 1f); rl.style.borderTopLeftRadius = rl.style.borderTopRightRadius = 3; }
                 rl.style.borderBottomWidth = now ? 2 : 1;
-                rl.style.borderBottomColor = next ? new Color(0.29f, 0.34f, 0.31f) : new Color(0.23f, 0.27f, 0.25f);
+                rl.style.borderBottomColor = next ? new Color(0.490f, 0.388f, 0.216f) : new Color(0.365f, 0.286f, 0.161f);
                 rtrack.Add(rl);
             }
             ruler.Add(rtrack);
@@ -2011,7 +2011,7 @@ namespace PangeaSkirmish
             name.style.whiteSpace = WhiteSpace.NoWrap; name.style.textOverflow = TextOverflow.Ellipsis;
             name.style.unityTextAlign = TextAnchor.MiddleLeft;
             // v2 (tema grafite): você em dourado, aliado em verde-água, inimigo em vermelho claro.
-            name.style.color = enemy ? new Color(1f, 0.45f, 0.42f) : (mine || isPlanRow) ? new Color(0.95f, 0.71f, 0.27f) : new Color(0.37f, 0.78f, 0.69f);
+            name.style.color = enemy ? new Color(1f, 0.45f, 0.42f) : (mine || isPlanRow) ? new Color(0.788f, 0.643f, 0.361f) : new Color(0.37f, 0.78f, 0.69f);
             name.style.unityFontStyleAndWeight = mine ? FontStyle.Bold : FontStyle.Normal;
             if (casc && u.initiativeWaiting) name.style.opacity = 0.55f;   // ainda espera a vez
             if (draftRow) DecorateDraftName(u, draft, nameCol, enemy);
@@ -2132,7 +2132,7 @@ namespace PangeaSkirmish
                             IconFor(_planSeq[i], planSpell), bonus, _planSeq[i] == ActionType.Attack || _planSeq[i] == ActionType.Spell);
                     if (carriedIn)
                     {
-                        Outline(seg, new Color(0.95f, 0.71f, 0.27f), 2);
+                        Outline(seg, new Color(0.788f, 0.643f, 0.361f), 2);
                         var cin = IconImage("round_next", 12); cin.style.position = Position.Absolute; cin.style.left = 2; cin.style.top = 2;
                         seg.Add(cin);
                     }
@@ -2209,7 +2209,7 @@ namespace PangeaSkirmish
                     else if (q.IsLost) { Iconize(seg, d, "Tempo perdido: o resto da ação interrompida.", "x"); Stripes(seg, new Color(1f, 0.35f, 0.35f, 0.40f)); }
                     else Iconize(seg, d, label + $" ({q.Remaining} {(q.Remaining == 1 ? "ação" : "ações")})", IconFor(q.Type, qSpell), q.IsBonus,
                                  full && (q.Type == ActionType.Attack || q.Type == ActionType.Spell));
-                    if (!planPhase && qi == 0) Outline(seg, new Color(0.95f, 0.71f, 0.27f), 2);   // ação acontecendo agora
+                    if (!planPhase && qi == 0) Outline(seg, new Color(0.788f, 0.643f, 0.361f), 2);   // ação acontecendo agora
                     else if (enemy && visionAll && qi > 0) Outline(seg, new Color(0.60f, 0.52f, 1f), 1);   // revelada pela Visão
                     bool isInserted = qi == 0 && inserted;
                     if (pushT0 >= 0f && !isInserted && q.PushedAtTick == headQ.PushedAtTick && !(qi == 0 && q.LostTicks > 0))
@@ -2245,7 +2245,7 @@ namespace PangeaSkirmish
                     int left = 0; int k2 = 0;
                     foreach (var q in u.queue) { if (k2++ >= qi) left += q.Remaining; }
                     int d = Mathf.Min(Mathf.Max(1, left), cols - used);
-                    var hid = MakeSegment(d, new Color(0.16f, 0.20f, 0.19f), "?", false);
+                    var hid = MakeSegment(d, new Color(0.220f, 0.161f, 0.086f), "?", false);
                     hid.style.opacity = 0.6f;
                     hid.tooltip = "Fila escondida. Com Visão arcana você vê as ações de todas as unidades.";
                     Put(hid, d, uid + ":hidden", false);
@@ -2278,7 +2278,7 @@ namespace PangeaSkirmish
                 var gh = new VisualElement { pickingMode = PickingMode.Ignore };
                 gh.style.position = Position.Absolute; gh.style.top = 2; gh.style.bottom = 2;
                 gh.style.left = Length.Percent(g.col * 100f / cols); gh.style.width = Length.Percent(Mathf.Min(g.d, cols - g.col) * 100f / cols);
-                Outline(gh, new Color(0.95f, 0.71f, 0.27f, 0.55f), 1);
+                Outline(gh, new Color(0.788f, 0.643f, 0.361f, 0.55f), 1);
                 gh.style.borderTopLeftRadius = gh.style.borderTopRightRadius = gh.style.borderBottomLeftRadius = gh.style.borderBottomRightRadius = 4;
                 gh.style.alignItems = Align.Center; gh.style.justifyContent = Justify.Center;
                 var gi = IconImage(g.icon, 16); gi.style.opacity = 0.3f; gh.Add(gi);
@@ -2377,7 +2377,7 @@ namespace PangeaSkirmish
             card.style.position = Position.Absolute; card.style.flexGrow = 0;
             card.style.left = Length.Percent(col * 100f / cols); card.style.width = Length.Percent(100f / cols);
             card.style.height = Length.Percent(100f);
-            Outline(card, new Color(0.95f, 0.71f, 0.27f), 2);
+            Outline(card, new Color(0.788f, 0.643f, 0.361f), 2);
             var spacer = new VisualElement { pickingMode = PickingMode.Ignore, name = "react-spacer" };
             spacer.style.flexBasis = 0; spacer.style.flexShrink = 1;
             const float lift = 38f;   // altura da fileira + vão: o bloco fica logo acima dela
@@ -2486,7 +2486,7 @@ namespace PangeaSkirmish
             _pipsRow.Clear();
             if (u == null) return;
             var lab = new Label("Stamina") { pickingMode = PickingMode.Ignore };
-            lab.style.fontSize = Fs(10); lab.style.color = new Color(0.37f, 0.38f, 0.45f); lab.style.marginRight = 5;
+            lab.style.fontSize = Fs(10); lab.style.color = new Color(0.561f, 0.447f, 0.247f); lab.style.marginRight = 5;
             _pipsRow.Add(lab);
             int max = u.stats.MaxStamina, free = Mathf.Clamp(u.remainingBAP, 0, max), have = Mathf.Clamp(u.currentStamina, 0, max);
             for (int i = 0; i < max; i++)
@@ -2637,7 +2637,7 @@ namespace PangeaSkirmish
         private static void CarryStripe(VisualElement seg, float fromFrac)
         {
             var o = Overlay(Mathf.Clamp01(fromFrac) * 100f, 0f);
-            Stripes(o, new Color(0.95f, 0.71f, 0.27f, 0.55f));
+            Stripes(o, new Color(0.788f, 0.643f, 0.361f, 0.55f));
             var nx = IconImage("round_next", 12); nx.style.position = Position.Absolute; nx.style.right = 2; nx.style.bottom = 2;
             o.Add(nx);
             seg.Add(o);
@@ -2650,7 +2650,7 @@ namespace PangeaSkirmish
         }
 
         private static readonly Color TlReact = new Color(0.18f, 0.49f, 0.45f);
-        private static readonly Color TlLost  = new Color(0.17f, 0.20f, 0.19f);
+        private static readonly Color TlLost  = new Color(0.224f, 0.165f, 0.090f);
 
         /// <summary>Bloco de ação: largura proporcional aos ticks, texto dentro.</summary>
         private static VisualElement MakeSegment(int ticks, Color color, string text, bool strong)
@@ -2675,7 +2675,7 @@ namespace PangeaSkirmish
             l.style.fontSize = Fs(12); l.style.whiteSpace = WhiteSpace.NoWrap; l.style.overflow = Overflow.Hidden;
             l.style.unityTextAlign = TextAnchor.MiddleCenter; l.style.textOverflow = TextOverflow.Ellipsis;
             l.style.unityFontStyleAndWeight = strong ? FontStyle.Bold : FontStyle.Normal;
-            l.style.color = (color.r + color.g + color.b) > 1.9f ? new Color(0.06f, 0.08f, 0.16f) : Color.white;
+            l.style.color = (color.r + color.g + color.b) > 1.9f ? new Color(0.102f, 0.071f, 0.047f) : Color.white;
             seg.Add(l);
             // Vão entre blocos desenhado por dentro (não conta na largura).
             var gap = new VisualElement { pickingMode = PickingMode.Ignore, name = "seg-gap" };
@@ -3337,24 +3337,24 @@ namespace PangeaSkirmish
             _leaveConfirm = new VisualElement { name = "leave-confirm" };
             var s = _leaveConfirm.style;
             s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0;
-            s.backgroundColor = new Color(0.03f, 0.04f, 0.08f, 0.75f); s.alignItems = Align.Center; s.justifyContent = Justify.Center;
-            var box = new VisualElement();
-            box.style.width = Length.Percent(34); box.style.backgroundColor = new Color(0.11f, 0.12f, 0.20f);
-            box.style.paddingLeft = box.style.paddingRight = Length.Percent(1.5f); box.style.paddingTop = box.style.paddingBottom = Length.Percent(1.5f);
-            var t = new Label("Sair da partida?"); t.style.fontSize = 22; t.style.color = new Color(0.95f, 0.71f, 0.27f); t.style.unityFontStyleAndWeight = FontStyle.Bold;
+            s.backgroundColor = new Color(0.039f, 0.031f, 0.024f, 0.75f); s.alignItems = Align.Center; s.justifyContent = Justify.Center;
+            UI.PangeaKit.Popup(_leaveConfirm);
+            var box = new VisualElement(); box.AddToClassList("kit-box");
+            box.style.width = Length.Percent(34); box.style.minWidth = 340;
+            var t = new Label("SAIR DA PARTIDA?"); t.AddToClassList("kit-title2");
             var sub = new Label("A partida não continua para você. Conte o que achou antes de sair — o registro da partida vai junto.");
-            sub.style.whiteSpace = WhiteSpace.Normal; sub.style.fontSize = 13; sub.style.color = new Color(0.66f, 0.69f, 0.81f); sub.style.marginBottom = 10;
+            sub.AddToClassList("kit-text"); sub.style.marginBottom = 12; sub.style.unityTextAlign = TextAnchor.MiddleCenter;
             box.Add(t); box.Add(sub);
-            Button B(string text, bool primary, Action act)
+            Button B(string text, string kind, Action act)
             {
                 var b = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); act(); }) { text = text };
-                b.AddToClassList("bh-confirm-btn"); b.style.marginBottom = 6; b.style.height = 44;
-                if (!primary) { b.style.backgroundColor = new Color(0, 0, 0, 0); b.style.color = new Color(0.93f, 0.95f, 1f); }
+                b.AddToClassList("kit-btn2"); if (kind != null) b.AddToClassList("kit-btn2--" + kind);
+                b.style.marginBottom = 6; b.style.height = 46;
                 box.Add(b); return b;
             }
-            B("✎ Enviar feedback e sair", true, () => { CloseLeaveConfirm(); OnLeaveEarly?.Invoke(true); });
-            B("Sair sem feedback", false, () => { CloseLeaveConfirm(); OnLeaveEarly?.Invoke(false); });
-            B("Continuar jogando", false, CloseLeaveConfirm);
+            B("Enviar feedback e sair", "primary", () => { CloseLeaveConfirm(); OnLeaveEarly?.Invoke(true); });
+            B("Sair sem feedback", "danger", () => { CloseLeaveConfirm(); OnLeaveEarly?.Invoke(false); });
+            B("Continuar jogando", null, CloseLeaveConfirm);
             _leaveConfirm.Add(box);
             host.Add(_leaveConfirm);
         }

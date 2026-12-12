@@ -32,16 +32,17 @@ namespace PangeaSkirmish.UI
         private CharacterPreview3D _preview3D;
 
         // Paleta do mockup (mesma da criação).
-        private static readonly Color Bg = new Color32(16, 18, 30, 255), Panel = new Color32(28, 31, 51, 255), PanelSel = new Color32(38, 43, 72, 255),
-            Line = new Color32(46, 51, 84, 255), Line2 = new Color32(61, 67, 112, 255), Gold = new Color32(242, 181, 68, 255), Text = new Color32(238, 242, 255, 255),
-            Muted = new Color32(169, 176, 207, 255), Dim = new Color32(109, 116, 153, 255), Btn = new Color32(42, 47, 77, 255), Good = new Color32(128, 212, 128, 255),
-            Bad = new Color32(232, 107, 94, 255), Parch = new Color32(233, 217, 180, 255), Ink = new Color32(59, 42, 20, 255), Brown = new Color32(107, 74, 30, 255),
-            InkGood = new Color32(47, 122, 47, 255), InkBad = new Color32(163, 50, 42, 255), Empty = new Color32(20, 22, 42, 255);
+        private static readonly Color Bg = new Color32(11, 9, 6, 255), Panel = new Color32(24, 17, 11, 255), PanelSel = new Color32(58, 44, 22, 255),
+            Line = new Color32(92, 74, 44, 255), Line2 = new Color32(138, 112, 66, 255), Gold = new Color32(240, 217, 168, 255), Text = new Color32(246, 231, 194, 255),
+            Muted = new Color32(185, 169, 138, 255), Dim = new Color32(150, 136, 110, 255), Btn = new Color32(30, 22, 13, 255), Good = new Color32(128, 212, 128, 255),
+            Bad = new Color32(232, 107, 94, 255), Hair = new Color32(201, 164, 92, 80), Caps = new Color32(201, 164, 92, 255), Parch = new Color32(24, 17, 11, 255), Ink = new Color32(246, 231, 194, 255), Brown = new Color32(138, 112, 66, 255),
+            InkGood = new Color32(128, 212, 128, 255), InkBad = new Color32(232, 107, 94, 255), Empty = new Color32(16, 12, 8, 255);
 
         private static readonly (ItemSlot s, string name)[] Slots =
         {
             (ItemSlot.RightHand, "Mão direita"), (ItemSlot.LeftHand, "Mão esquerda"), (ItemSlot.Head, "Cabeça"), (ItemSlot.Torso, "Torso"), (ItemSlot.Legs, "Pernas"),
         };
+        private static readonly string[] AttrNames = { "Força", "Vitalidade", "Destreza", "Agilidade", "Inteligência", "Sabedoria" };
         private static readonly string[] AttrCodes = { "STR", "VIT", "DEX", "AGI", "INT", "WIS" };
 
         /// <summary>Abre a edição do personagem <paramref name="index"/> do perfil.</summary>
@@ -82,90 +83,95 @@ namespace PangeaSkirmish.UI
 
         private void Build(VisualElement doc)
         {
+            // mesmo palco 960×720 das outras telas (Theme/PangeaKit.uss), como no print check-atributo-editor
             _root = new VisualElement();
             _root.style.position = Position.Absolute;
             _root.style.left = 0; _root.style.right = 0; _root.style.top = 0; _root.style.bottom = 0;
-            _root.style.backgroundColor = Bg;
-            _root.style.paddingLeft = Pct(2.5f); _root.style.paddingRight = Pct(2.5f);
-            _root.style.paddingTop = Pct(1.8f); _root.style.paddingBottom = Pct(1.8f);
+            foreach (var sheet in new[] { "UI/Theme/PangeaTheme", "UI/Theme/PangeaKit" })
+            {
+                var uss = Resources.Load<StyleSheet>(sheet);
+                if (uss != null) _root.styleSheets.Add(uss);
+            }
+            _root.AddToClassList("pg-theme"); _root.AddToClassList("kit-root");
+            PangeaScreen.ApplyPlatformClasses(_root);
             doc.Add(_root);
+            var panel = Cls(new VisualElement(), "kit-panel"); _root.Add(panel);
 
-            // topo
-            var top = Row(); top.style.justifyContent = Justify.SpaceBetween; top.style.height = Pct(8);
-            var titleRow = Row();
-            titleRow.Add(Icon("pencil", 32));
-            var title = L(_edit.presetName, 30, Gold); title.style.unityFontStyleAndWeight = FontStyle.Bold; title.style.marginLeft = 12;
-            titleRow.Add(title);
-            top.Add(titleRow);
-            var chips = Row();
-            var lvChip = Chip(); lvChip.Add(Icon("star", 22)); lvChip.Add(L($"Nível {PlayerProfile.Level(_edit)}", 18, Text));
-            var ptChip = Chip(); ptChip.Add(Icon("geq", 22)); _pointsLbl = L("", 18, Text); ptChip.Add(_pointsLbl);
-            Border(ptChip, Gold, 2); ptChip.style.backgroundColor = PanelSel; ptChip.style.marginLeft = 10;
-            chips.Add(lvChip); chips.Add(ptChip);
-            top.Add(chips);
-            _root.Add(top);
+            // cabeçalho
+            var header = Cls(new VisualElement(), "kit-header");
+            var back = Cls(new Button(Close) { text = "‹\nVOLTAR" }, "kit-back");
+            var diamond = Cls(new VisualElement { pickingMode = PickingMode.Ignore }, "kit-diamond"); back.Add(diamond);
+            header.Add(back);
+            header.Add(Cls(new Label("EDITAR PERSONAGEM"), "kit-title"));
+            var side = new VisualElement(); side.style.width = 74; header.Add(side);
+            panel.Add(header);
+            var rule = Cls(new VisualElement(), "kit-rule"); rule.Add(Cls(new VisualElement(), "kit-rule-gem")); panel.Add(rule);
+            var body = Cls(new VisualElement(), "kit-body"); panel.Add(body);
 
-            var body = Row(); body.style.flexGrow = 1; body.style.alignItems = Align.Stretch; body.style.marginTop = 10;
-            _root.Add(body);
-
-            // ── coluna 1: retrato, XP, atributos ──
-            var c1 = Col(); c1.style.width = Pct(20); c1.style.marginRight = Pct(1.3f);
-            var card = Col(); card.style.backgroundColor = Panel; Border(card, Line, 2); Pad(card, 8);
-            _preview = new VisualElement(); _preview.style.height = 150; _preview.style.backgroundColor = (Color)new Color32(11, 13, 22, 255); Border(_preview, Line, 2);
+            // ── esquerda: placa, prévia, XP, números ──
+            var left = Col(); left.style.width = 270; left.style.flexShrink = 0; left.style.marginRight = 18;
+            var plate = Cls(new VisualElement(), "kit-plate");
+            var nm = L(_edit.presetName, 17, Text); nm.style.unityFontStyleAndWeight = FontStyle.Bold; nm.style.maxWidth = 200;
+            plate.Add(L($"NÍVEL {PlayerProfile.Level(_edit)}", 10, Caps)); plate.Add(nm);
+            left.Add(plate);
+            _preview = new VisualElement(); _preview.style.flexGrow = 1; _preview.style.minHeight = 120; _preview.style.marginTop = 4;
+            _preview.style.backgroundColor = Empty; Border(_preview, Hair, 1);
             _preview.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
-            card.Add(_preview);
-            var xpRow = Row(); xpRow.style.justifyContent = Justify.SpaceBetween; xpRow.style.marginTop = 6;
+            left.Add(_preview);
+            var xpRow = Row(); xpRow.style.justifyContent = Justify.SpaceBetween; xpRow.style.marginTop = 4;
             xpRow.Add(L("Experiência", 11, Muted)); _xpLbl = L("", 11, Muted); xpRow.Add(_xpLbl);
-            card.Add(xpRow);
-            var xpBar = new VisualElement(); xpBar.style.height = 8; xpBar.style.backgroundColor = (Color)new Color32(11, 13, 22, 255); Border(xpBar, Line, 1);
-            _xpFill = new VisualElement(); _xpFill.style.height = Pct(100); _xpFill.style.backgroundColor = Gold; xpBar.Add(_xpFill);
-            card.Add(xpBar);
-            c1.Add(card);
-            _attrList = Col(); _attrList.style.marginTop = 8; c1.Add(_attrList);
-            var hint = L("Na edição só entram os pontos novos do nível. Verde = bônus do equipamento.", 11, Dim);
-            hint.style.whiteSpace = WhiteSpace.Normal; hint.style.marginTop = 6; c1.Add(hint);
+            left.Add(xpRow);
+            var xpBar = new VisualElement(); xpBar.style.height = 3; xpBar.style.backgroundColor = Empty; xpBar.style.marginBottom = 6;
+            _xpFill = new VisualElement(); _xpFill.style.height = 3; _xpFill.style.backgroundColor = Gold; xpBar.Add(_xpFill);
+            left.Add(xpBar);
+            _derived = Wrapping(); left.Add(_derived);
             if (!PlayerProfile.IsLocked(_source))
             {
-                var full = SmallButton("Nome e aparência", () => { OnFullEditor?.Invoke(); });
-                full.style.marginTop = 8; c1.Add(full);
+                var full = SmallButton("NOME E APARÊNCIA", () => { OnFullEditor?.Invoke(); });
+                full.style.marginBottom = 0; left.Add(full);
             }
-            body.Add(c1);
+            body.Add(left);
 
-            // ── coluna 2: equipado + pergaminho ──
-            var c2 = Col(); c2.style.flexGrow = 1; c2.style.flexShrink = 1; c2.style.marginRight = Pct(1.3f);
-            c2.Add(H("Equipado"));
-            c2.Add(L("Clique num item para ver o efeito que ele dá.", 11, Dim));
-            _slotList = Col(); c2.Add(_slotList);
-            _cmp = Col(); _cmp.style.flexGrow = 1; _cmp.style.marginTop = 8; _cmp.style.backgroundColor = Parch; Border(_cmp, Brown, 3);
-            _cmp.style.paddingLeft = 12; _cmp.style.paddingRight = 12; _cmp.style.paddingTop = 8; _cmp.style.paddingBottom = 8; _cmp.style.overflow = Overflow.Hidden;
-            c2.Add(_cmp);
-            body.Add(c2);
+            // ── direita: atributos, equipamento e mochila, item, botões ──
+            var right = Col(); right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.minWidth = 0;
+            var attrHead = Row(); attrHead.style.justifyContent = Justify.SpaceBetween; attrHead.style.marginBottom = 4;
+            attrHead.Add(H("ATRIBUTOS"));
+            var chip = Row(); Border(chip, Hair, 1); chip.style.backgroundColor = Empty; chip.style.paddingLeft = 8; chip.style.paddingRight = 8;
+            _pointsLbl = L("", 11, Text); chip.Add(_pointsLbl); attrHead.Add(chip);
+            right.Add(attrHead);
+            _attrList = Wrapping(); right.Add(_attrList);
 
-            // ── coluna 3: mochila, peso, derivados, botões ──
-            var c3 = Col(); c3.style.width = Pct(30);
+            var gear = Row(); gear.style.alignItems = Align.FlexStart; gear.style.marginTop = 4;
+            var eq = Col(); eq.style.flexGrow = 1; eq.style.flexShrink = 1; eq.style.minWidth = 0; eq.style.marginRight = 10;
+            eq.Add(H("EQUIPADO"));
+            _slotList = Col(); eq.Add(_slotList);
+            gear.Add(eq);
+            var bag = Col(); bag.style.width = 212; bag.style.flexShrink = 0;
             var bagHead = Row(); bagHead.style.justifyContent = Justify.SpaceBetween;
-            bagHead.Add(H("Mochila")); _bagCountLbl = L("", 12, Muted); bagHead.Add(_bagCountLbl);
-            c3.Add(bagHead);
-            _bagGrid = new VisualElement(); _bagGrid.style.flexDirection = FlexDirection.Row; _bagGrid.style.flexWrap = Wrap.Wrap;
-            c3.Add(_bagGrid);
-            var wRow = Row(); wRow.style.justifyContent = Justify.SpaceBetween; wRow.style.marginTop = 8;
-            wRow.Add(L("Peso no corpo", 12, Muted)); _weightLbl = L("", 12, Text); _weightLbl.style.unityFontStyleAndWeight = FontStyle.Bold; wRow.Add(_weightLbl);
-            c3.Add(wRow);
-            var wBar = new VisualElement(); wBar.style.height = 8; wBar.style.backgroundColor = (Color)new Color32(11, 13, 22, 255); Border(wBar, Line, 1);
-            _weightFill = new VisualElement(); _weightFill.style.height = Pct(100); wBar.Add(_weightFill);
-            c3.Add(wBar);
-            _overLbl = L("⚠ Acima do limite: a andada cai.", 11, Bad); c3.Add(_overLbl);
-            _derived = new VisualElement(); _derived.style.flexDirection = FlexDirection.Row; _derived.style.flexWrap = Wrap.Wrap;
-            _derived.style.backgroundColor = Panel; Border(_derived, Line, 2); Pad(_derived, 8); _derived.style.marginTop = 8;
-            c3.Add(_derived);
-            _notice = L("", 12, Bad); _notice.style.whiteSpace = WhiteSpace.Normal; _notice.style.marginTop = 6; c3.Add(_notice);
-            var spacer = new VisualElement(); spacer.style.flexGrow = 1; c3.Add(spacer);
-            var btns = Row();
-            var back = BigButton("Voltar", false, Close); back.style.flexGrow = 1;
-            _saveBtn = BigButton("✔ Salvar", true, Save); _saveBtn.style.flexGrow = 2; _saveBtn.style.marginLeft = 10;
-            btns.Add(back); btns.Add(_saveBtn);
-            c3.Add(btns);
-            body.Add(c3);
+            bagHead.Add(H("MOCHILA")); _bagCountLbl = L("", 11, Muted); bagHead.Add(_bagCountLbl);
+            bag.Add(bagHead);
+            _bagGrid = Wrapping(); bag.Add(_bagGrid);
+            var wRow = Row(); wRow.style.justifyContent = Justify.SpaceBetween; wRow.style.marginTop = 4;
+            wRow.Add(L("Peso no corpo", 11, Muted)); _weightLbl = L("", 11, Text); _weightLbl.style.unityFontStyleAndWeight = FontStyle.Bold; wRow.Add(_weightLbl);
+            bag.Add(wRow);
+            var wBar = new VisualElement(); wBar.style.height = 3; wBar.style.backgroundColor = Empty;
+            _weightFill = new VisualElement(); _weightFill.style.height = 3; wBar.Add(_weightFill);
+            bag.Add(wBar);
+            _overLbl = L("Acima do limite: a andada cai.", 11, Bad); bag.Add(_overLbl);
+            gear.Add(bag);
+            right.Add(gear);
+
+            _cmp = Col(); _cmp.style.flexGrow = 1; _cmp.style.flexShrink = 1; _cmp.style.minHeight = 0; _cmp.style.marginTop = 6;
+            _cmp.style.backgroundColor = Parch; Border(_cmp, Hair, 1);
+            _cmp.style.paddingLeft = 10; _cmp.style.paddingRight = 10; _cmp.style.paddingTop = 6; _cmp.style.paddingBottom = 6; _cmp.style.overflow = Overflow.Hidden;
+            right.Add(_cmp);
+            _notice = L("", 11, Bad); _notice.style.whiteSpace = WhiteSpace.Normal; right.Add(_notice);
+            _saveBtn = Cls(new Button(Save) { text = "SALVAR ALTERAÇÕES" }, "kit-btn"); _saveBtn.style.marginTop = 4;
+            var cancel = Cls(new Button(Close) { text = "CANCELAR" }, "kit-btn"); cancel.AddToClassList("kit-btn--danger");
+            cancel.style.height = 36; cancel.style.marginTop = 4;
+            right.Add(_saveBtn); right.Add(cancel);
+            body.Add(right);
+            PangeaKit.Fit(_root);
         }
 
         // =========================================================================
@@ -186,7 +192,7 @@ namespace PangeaSkirmish.UI
             int lv = PlayerProfile.Level(_edit), need = PlayerProfile.XpToNext(lv);
             _xpLbl.text = $"{_edit.xp} / {need}";
             _xpFill.style.width = Pct(Mathf.Clamp01(_edit.xp / (float)Mathf.Max(1, need)) * 100f);
-            _pointsLbl.text = $"Pontos novos  <color=#f2b544><b>{FreePoints}</b></color>";
+            _pointsLbl.text = $"PONTOS LIVRES  <b>{FreePoints}</b>";
             RefreshAttrs(st);
             RefreshSlots();
             RefreshCompare();
@@ -204,19 +210,21 @@ namespace PangeaSkirmish.UI
             _attrList.Clear();
             var raw = new[] { _edit.stats.STR, _edit.stats.VIT, _edit.stats.DEX, _edit.stats.AGI, _edit.stats.INT, _edit.stats.WIS };
             var shown = new[] { st.STR, st.VIT, st.DEX, st.AGI, st.INT, st.WIS };
-            for (int i = 0; i < 6; i++)
+            foreach (int i in new[] { 0, 2, 4, 1, 3, 5 })
             {
                 int idx = i;
                 int bonus = Mathf.RoundToInt(shown[i] - raw[i]);
-                var row = Row(); row.style.backgroundColor = Panel; Border(row, bonus > 0 ? (Color)new Color32(62, 107, 69, 255) : Line, 2);
-                row.style.paddingLeft = 6; row.style.paddingRight = 6; row.style.paddingTop = 2; row.style.paddingBottom = 2; row.style.marginBottom = 4;
-                row.Add(Icon(AttrCodes[i].ToLowerInvariant(), 24));
-                var code = L(AttrCodes[i], 16, Text); code.style.flexGrow = 1; code.style.marginLeft = 8; row.Add(code);
-                if (bonus > 0) row.Add(L("+" + bonus, 11, Good));
-                var val = L(Mathf.RoundToInt(shown[i]).ToString(), 19, Gold); val.style.width = 30; val.style.unityTextAlign = TextAnchor.MiddleCenter; row.Add(val);
+                var row = Row(); row.style.width = Pct(32.5f); row.style.height = 44; row.style.backgroundColor = Panel;
+                Border(row, bonus > 0 ? (Color)new Color32(62, 107, 69, 255) : Hair, 1);
+                row.style.paddingLeft = 8; row.style.paddingRight = 4; row.style.marginBottom = 4;
+                var code = Col(); code.style.flexGrow = 1; code.style.flexShrink = 1; code.style.minWidth = 0;
+                var cn = L(AttrCodes[i], 13, Text); cn.style.unityFontStyleAndWeight = FontStyle.Bold; code.Add(cn);
+                code.Add(L(bonus > 0 ? "+" + bonus + " item" : AttrNames[i], 9, bonus > 0 ? Good : Muted));
+                row.Add(code);
+                var val = L(Mathf.RoundToInt(shown[i]).ToString(), 17, Text); val.style.width = 26; val.style.unityTextAlign = TextAnchor.MiddleCenter;
                 float max = idx == 3 ? CharacterConfig.AgiMax : CharacterConfig.AttrMax;
-                var minus = IconButton("minus", () => Step(idx, -1)); minus.SetEnabled(raw[i] > _floor[i]); row.Add(minus);
-                var plus = IconButton("num_plus", () => Step(idx, +1)); plus.SetEnabled(FreePoints > 0 && raw[i] < max); plus.style.marginLeft = 4; row.Add(plus);
+                var minus = IconButton("−", () => Step(idx, -1)); minus.SetEnabled(raw[i] > _floor[i]); row.Add(minus); row.Add(val);
+                var plus = IconButton("+", () => Step(idx, +1)); plus.SetEnabled(FreePoints > 0 && raw[i] < max); row.Add(plus);
                 _attrList.Add(row);
             }
         }
@@ -249,15 +257,13 @@ namespace PangeaSkirmish.UI
                 if (has) b.tooltip = "Clique para ver o que este item faz e trocar o slot selecionado.";
                 Strip(b); b.AddToClassList(UIHelper.NoFitClass);
                 b.style.flexDirection = FlexDirection.Row; b.style.alignItems = Align.Center;
-                b.style.backgroundColor = sel ? PanelSel : Panel; Border(b, sel ? Gold : Line, 2);
-                b.style.paddingLeft = 8; b.style.paddingRight = 8; b.style.paddingTop = 4; b.style.paddingBottom = 4; b.style.marginBottom = 5;
-                var ic = Icon(has ? IconOf(id) : EmptyIcon(s), 30); ic.style.opacity = has ? 1f : 0.3f; b.Add(ic);
-                var sl = L(name.ToUpperInvariant(), 10, Muted); sl.style.width = Pct(22); sl.style.marginLeft = 10; b.Add(sl);
-                var txt = Col(); txt.style.flexGrow = 1; txt.style.flexShrink = 1; txt.style.overflow = Overflow.Hidden;
-                var nm = L(has ? Loot.NameOf(id) : blocked ? "ocupada pela arma de 2 mãos" : "vazio", 16, has ? RarityColor(id) : Dim);
-                nm.style.unityTextAlign = TextAnchor.MiddleLeft; txt.Add(nm);
-                var sm = L(has ? Summary(id) : "", 11, Muted); sm.style.unityTextAlign = TextAnchor.MiddleLeft; txt.Add(sm);
-                b.Add(txt);
+                b.style.height = MobileHUD.Active ? 38 : 33; b.style.marginBottom = 2; b.style.paddingLeft = 10; b.style.paddingRight = 8;
+                b.style.backgroundColor = Color.clear; Border(b, Color.clear, 0);
+                RowArt(b, sel);
+                var ic = Icon(has ? IconOf(id) : EmptyIcon(s), 18); ic.style.opacity = has ? 1f : 0.3f; b.Add(ic);
+                var nm = L(has ? Loot.NameOf(id) : blocked ? "arma de 2 mãos" : "vazio", 12, has ? RarityColor(id) : Dim);
+                nm.style.flexGrow = 1; nm.style.flexShrink = 1; nm.style.marginLeft = 8; nm.style.unityTextAlign = TextAnchor.MiddleLeft; b.Add(nm);
+                b.Add(L(name.ToUpperInvariant(), 9, Muted));
                 _slotList.Add(b);
             }
         }
@@ -374,9 +380,9 @@ namespace PangeaSkirmish.UI
                 bool sel = _fromBag && _bagSel == i && has;
                 var b = new Button(() => { if (has) { _fromBag = true; _bagSel = idx; _msg = ""; Click(); Refresh(); } });
                 Strip(b); b.AddToClassList(UIHelper.NoFitClass);
-                b.style.width = Pct(23.5f); b.style.height = 62; b.style.marginRight = Pct(1.5f); b.style.marginBottom = 6;
+                b.style.width = 50; b.style.height = 46; b.style.marginRight = 3; b.style.marginBottom = 3;
                 b.style.alignItems = Align.Center; b.style.justifyContent = Justify.Center;
-                b.style.backgroundColor = sel ? PanelSel : has ? Panel : Empty; Border(b, sel ? Gold : Line, 2);
+                b.style.backgroundColor = sel ? PanelSel : has ? Panel : Empty; Border(b, sel ? Gold : Hair, 1);
                 if (has)
                 {
                     b.Add(Icon(IconOf(id), 28));
@@ -401,11 +407,10 @@ namespace PangeaSkirmish.UI
             _derived.Clear();
             void D(string icon, string label, string val, Color? c = null)
             {
-                var cell = Row(); cell.style.width = Pct(33.3f); cell.style.marginBottom = 6;
-                cell.Add(Icon(icon, 20));
-                var col = Col(); col.style.marginLeft = 6;
-                col.Add(L(label, 10, Muted)); col.Add(L(val, 16, c ?? Text));
-                cell.Add(col);
+                var cell = Col(); cell.style.width = Pct(32.5f); cell.style.marginBottom = 4; cell.style.backgroundColor = Parch; Border(cell, Hair, 1);
+                cell.style.paddingLeft = 6; cell.style.paddingTop = 1; cell.style.paddingBottom = 1;
+                cell.Add(L(label.ToUpperInvariant(), 9, Muted));
+                var v = L(val, 14, c ?? Text); v.style.unityFontStyleAndWeight = FontStyle.Bold; cell.Add(v);
                 _derived.Add(cell);
             }
             D("hp", "Vida", st.MaxHP.ToString());
@@ -508,7 +513,25 @@ namespace PangeaSkirmish.UI
             return l;
         }
 
-        private static Label H(string t) { var l = L(t, 20, Gold); l.style.unityFontStyleAndWeight = FontStyle.Bold; l.style.marginBottom = 6; return l; }
+        private static Label H(string t) { var l = L(t, 11, Caps); l.style.unityFontStyleAndWeight = FontStyle.Bold; l.style.letterSpacing = 3; l.style.marginBottom = 4; return l; }
+
+        private static T Cls<T>(T e, string cls) where T : VisualElement { e.AddToClassList(cls); return e; }
+
+        private static VisualElement Wrapping()
+        {
+            var e = new VisualElement(); e.style.flexDirection = FlexDirection.Row; e.style.flexWrap = Wrap.Wrap;
+            e.style.justifyContent = Justify.SpaceBetween; e.style.flexShrink = 0; return e;
+        }
+
+        private static void RowArt(VisualElement e, bool selected)
+        {
+            var tex = Resources.Load<Texture2D>("UI/PangeaDark/Frames/ui-row-frame");
+            if (tex == null) return;
+            e.style.backgroundImage = new StyleBackground(tex);
+            e.style.unitySliceLeft = 60; e.style.unitySliceRight = 60; e.style.unitySliceTop = 60; e.style.unitySliceBottom = 60;
+            e.style.unitySliceScale = 0.14f;
+            if (selected) e.style.unityBackgroundImageTintColor = (Color)new Color32(255, 196, 90, 255);
+        }
 
         private static VisualElement Icon(string name, float size)
         {
@@ -517,13 +540,6 @@ namespace PangeaSkirmish.UI
             var tex = Resources.Load<Texture2D>("UI/Icons/" + name);
             if (tex != null) { e.style.backgroundImage = new StyleBackground(tex); e.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain); }
             return e;
-        }
-
-        private static VisualElement Chip()
-        {
-            var c = Row(); c.style.backgroundColor = Panel; Border(c, Line, 2);
-            c.style.paddingLeft = 14; c.style.paddingRight = 14; c.style.paddingTop = 6; c.style.paddingBottom = 6;
-            return c;
         }
 
         private static VisualElement Pill(string t, Color c)
@@ -537,13 +553,12 @@ namespace PangeaSkirmish.UI
             b.style.borderTopLeftRadius = 0; b.style.borderTopRightRadius = 0; b.style.borderBottomLeftRadius = 0; b.style.borderBottomRightRadius = 0;
         }
 
-        private static Button IconButton(string icon, Action onClick)
+        private static Button IconButton(string text, Action onClick)
         {
-            var b = new Button(onClick); Strip(b);
-            b.style.width = 28; b.style.height = 28; b.style.backgroundColor = Btn; Border(b, Line2, 2);
+            var b = new Button(onClick) { text = text }; Strip(b);
+            b.style.width = 26; b.style.height = 26; b.style.marginBottom = 0; b.style.backgroundColor = Btn; b.style.color = Text; Border(b, Line2, 1);
             b.style.paddingLeft = 0; b.style.paddingRight = 0; b.style.paddingTop = 0; b.style.paddingBottom = 0;
-            b.style.alignItems = Align.Center; b.style.justifyContent = Justify.Center;
-            b.Add(Icon(icon, 16));
+            b.style.fontSize = 16; b.style.unityTextAlign = TextAnchor.MiddleCenter;
             return b;
         }
 
@@ -551,17 +566,6 @@ namespace PangeaSkirmish.UI
         {
             var b = new Button(onClick) { text = t }; Strip(b);
             b.style.height = MobileHUD.Active ? 40 : 34; b.style.fontSize = Mob(14); b.style.backgroundColor = Btn; b.style.color = Text; Border(b, Line2, 2);
-            return b;
-        }
-
-        private static Button BigButton(string t, bool primary, Action onClick)
-        {
-            var b = new Button(onClick) { text = t }; Strip(b);
-            b.style.height = 50; b.style.fontSize = Mob(primary ? 20 : 18);
-            b.style.backgroundColor = primary ? Gold : new Color(0, 0, 0, 0);
-            b.style.color = primary ? Bg : Text;
-            if (primary) b.style.unityFontStyleAndWeight = FontStyle.Bold;
-            Border(b, primary ? (Color)new Color32(255, 210, 122, 255) : Line2, 2);
             return b;
         }
 

@@ -21,6 +21,7 @@ namespace PangeaSkirmish.UI
 
         protected override void Bind()
         {
+            PangeaKit.Fit(Root);
             _musicSlider = Root.Q<Slider>("opt-music");
             _sfxSlider   = Root.Q<Slider>("opt-sfx");
             _resolutionDropdown = Root.Q<DropdownField>("opt-resolution");
@@ -107,11 +108,11 @@ namespace PangeaSkirmish.UI
             var resetHud = Root.Q<Button>("opt-reset-hud");
             if (resetHud != null)
             {
-                const string label = "Restaurar layout da HUD";
+                const string label = "RESTAURAR LAYOUT DA HUD";
                 resetHud.clicked += () =>
                 {
                     HudLayout.ResetAll();
-                    resetHud.text = "Layout restaurado";
+                    resetHud.text = "LAYOUT RESTAURADO";
                     resetHud.schedule.Execute(() => resetHud.text = label).StartingIn(2000);
                 };
             }

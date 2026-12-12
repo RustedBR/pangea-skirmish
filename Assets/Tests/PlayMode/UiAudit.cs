@@ -58,7 +58,8 @@ public static class UiAudit
             if (te.resolvedStyle.whiteSpace == WhiteSpace.NoWrap && te.style.overflow.value != Overflow.Hidden)
             {
                 var need = te.MeasureTextSize(te.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
-                if (need.x > r.width + 2f) bad.Add($"[{screen}] texto maior que a caixa: {Name(e)} precisa {need.x:0} e tem {r.width:0}");
+                float have = te.layout.width;   // mesmo espaco da medida: worldBound inclui style.scale de um ancestral
+                if (need.x > have + 2f) bad.Add($"[{screen}] texto maior que a caixa: {Name(e)} precisa {need.x:0} e tem {have:0}");
             }
 
             // Contraste: cor do texto contra o primeiro fundo opaco atrás dele.
@@ -99,7 +100,9 @@ public static class UiAudit
             var s = a.resolvedStyle;
             if (s.backgroundImage.texture != null || s.backgroundImage.sprite != null)
             {
-                if (a.ClassListContains("bh-window") || a.ClassListContains("pg-panel")) return Parchment;
+                // molduras do handoff são escuras: a cor por baixo da arte é a referência
+                bool handoffArt = s.backgroundImage.texture != null && s.backgroundImage.texture.name.StartsWith("ui-frame");
+                if ((a.ClassListContains("bh-window") || a.ClassListContains("pg-panel")) && !handoffArt) return Parchment;
                 continue;   // ícones e prévias: não são fundo de texto
             }
             if (s.backgroundColor.a > 0.6f) return s.backgroundColor;
