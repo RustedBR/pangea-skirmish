@@ -90,7 +90,7 @@ Tudo ligado enquanto o jogador planeja:
 |---|---|---|---|
 | Fúria | 3 | 2 | 1 |
 | Pele de pedra | 3 | 2 | 1 |
-| Salto | 2 | 1 | 1 |
+| Salto (Dash) | 2 | 1 | 1 |
 | Olho certeiro | 2 | 1 | 1 |
 
 Magia Elemental continua só com Mana.
@@ -122,16 +122,17 @@ Magia Elemental continua só com Mana.
 | Reação | Gatilho | Efeito | Stamina | Ticks |
 |---|---|---|---|---|
 | **Esquivar** | vai ser atacada (arma ou magia) | esquiva **garantida**, sem rolagem: tira tiles do golpe pela AGI (1 a cada 3, mínimo 1). Golpe de 1 tile vira erro | 1 | 1 |
-| **Bloquear** | vai ser atacada **por arma** | soma dureza da arma/escudo **+ metade da VIT** à defesa fixa daquele golpe. Se absorver tudo, o atacante **perde o resto da fila daquele golpe**. **Não bloqueia magia** | 1 | 1 |
+| **Bloquear** | vai ser atacada **por arma** | soma dureza da arma/escudo **+ VIT × 1** à defesa fixa daquele golpe (`blockFlatPerVIT = 1`; 2026-12-12). Se absorver tudo, o atacante é **empurrado forte (3 células)** para longe do bloqueador e **não perde a ação nem o resto da fila**: a ação em andamento recomeça do zero ou a fila anda 1 tick (`Unit.ReactionPushQueue`). **Não bloqueia magia** | 1 | 1 |
 | **Contra-atacar** | golpe de oportunidade (anda, reage ou conjura no alcance; um por provocador por tick; só o de maior DEX) | golpe comum da arma, centralizado no provocador; se acertar, **interrompe a ação que provocou** (o passo ou a magia não acontece) | 3 | 1 |
-| **Interpor** | **qualquer aliado adjacente** vai ser atacado | entra na frente e os **tiles do golpe se dividem** entre os dois pela posição real; cada um aplica a própria defesa | 2 | 1 |
+| **Interpor** | **aliado ao alcance do protetor** vai ser atacado | o protetor (alcance: 1 andada + VIT) fica **entre** o atacante e o protegido, encostado no protegido, e leva **todos os tiles do golpe** que pegariam no protegido (o protegido fica com 0 e não defende nem esquiva). Após o golpe conectar, o protegido recua 3 (forte) e, se o golpe for corpo a corpo, o atacante recua 1 (fraco) para longe do protetor (2026-12-12) | 2 | 1 |
 
 ### Removidos
 - **Afastar-se** sai do jogo: a Esquivar já faz esse papel (tirar tiles do golpe).
+- **Desequilibrar** (bloqueio que absorve tudo e faz o atacante perder o resto da fila) sai do jogo; ver Bloquear (2026-12-12).
 - A ideia de postura = reação automática (Manter distância, Proteger etc.) sai; ver §8.1.
 
 ### Interpor: quando dispara
-Sempre que um **aliado colado** é atacado e o protetor tem Stamina (antes: só aliado "em risco" e protetor com mais vida).
+Sempre que um **aliado ao alcance do protetor (1 andada + VIT)** é atacado e o protetor tem Stamina (antes: só aliado "em risco" e protetor com mais vida).
 
 ## 8.1 Posturas **[CANON]**
 
@@ -206,13 +207,13 @@ Feito:
   centralizado num alvo 3×3. A tabela aprovada está no `GameTuning.asset`.
 - **AttackResolver** reescrito: um caminho só por forma; acerto por alvo; esquiva tira tiles (reação garante, AGI rola);
   mira livre +25% de dano e +15% de acerto; aliados fora; defesa da VIT uma vez no total; bloqueio que absorve tudo
-  desequilibra o atacante (perde o resto da fila no fim do tick).
+  desequilibrava o atacante (perdia o resto da fila); **substituído em 2026-12-12**: empurra o atacante 3 células e ele não perde a fila.
 - **Magias por tile:** área conta os tiles da unidade no quadrado; alvo único pega os 9. Esquivar vale contra magia.
 - **Custo misto** (`SpellDef.StaminaPart/ManaPart/CostText`) e **VIT fixa** (`armorPerVIT 1`, `armorPctPerVIT 0`).
   Pele de pedra passou a multiplicar a defesa fixa.
 - **Reações:** custos por reação, sem limite de frequência, menu de 18 s com reação padrão do plano, Afastar-se
   removido, golpe de oportunidade ao andar/reagir/começar a conjurar no alcance (um por provocador por tick, só o de
-  maior DEX, interrompe se acertar), Interpor de qualquer aliado colado dividindo os tiles.
+  maior DEX, interrompe se acertar), Interpor (depois, 2026-12-12: protetor leva todos os tiles do golpe; ver §8).
 - **Posturas:** `Posture`/`PostureRules`, escolhidas no plano (`plannedPosture`, vão no `PlanWire` com a reação
   padrão) e aplicadas ao comprometer a fila; máximos com a regra de §8.1.
 - **Respirar** (`ActionType.Breathe`, fim do enum para não renumerar a rede).
@@ -227,3 +228,10 @@ Limites conhecidos:
 - A prévia de dano não conta crítico, variação, esquiva nem bloqueio (mostra o dano esperado sem sorte).
 - O fantasma é só o corpo, sem a arma na mão.
 - A forma do golpe de oportunidade e da IA das feras é a centralizada (as feras não usam mira livre).
+
+## 13. Empurrão e Dash (2026-12-12)
+
+- **Empurrão genérico:** fraco 1, médio 2, forte 3 células; para antes de obstáculo, unidade ou borda.
+- **Rajada:** empurra por INT: 1 com INT 0-7, 2 com INT 8-15, 3 com INT 16+. **Explosão:** empurra 3 células para fora do centro. **Jato d'água:** só empurra com o boost Onda.
+- **Salto (Dash):** anda em linha reta até 1,5 × MoveStep; **para antes** de obstáculo ou unidade e nunca pousa em tile ocupado. Se um inimigo bloquear, ele é empurrado 2 células (médio), sem dano; não provoca golpe de oportunidade. Incremento **Impacto** (só Dash, custo 2): dano (STR+AGI) no bloqueador no contato, com a defesa normal de um golpe, antes do empurrão. (O código ainda usa 1 × MoveStep; a decisão é 1,5×.)
+- **Efeito de terreno Vento removido:** `TileEffectKind` tem só Fire, Water e ManaOrb. `windTileDurationRounds`, `windPushTiles`, `airProjectilePushTiles` e `wallImpactDamage` não têm mais efeito.

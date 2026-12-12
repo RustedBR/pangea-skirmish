@@ -61,18 +61,18 @@ Cada montagem tem uma **receita canônica** (nome + efeito padrão). Na Forja o 
 
 | Elemento | Receita canônica | Efeito | Origem |
 |---|---|---|---|
-| Físico | **Fúria** (STR), **Salto** (AGI), **Pele de pedra** (VIT), **Curva** (AGI) | Preparo do corpo | GDD-019 §2 (já existem; Físico tem 4 simples) |
+| Físico | **Fúria** (STR), **Salto** (AGI; no código/UI "Dash": anda em linha reta, para antes de obstáculo/unidade e empurra o bloqueador 2 células; alcance 1,5× MoveStep) (2026-12-12), **Pele de pedra** (VIT), **Curva** (AGI) | Preparo do corpo | GDD-019 §2 (já existem; Físico tem 4 simples) |
 | Mágico | **Visão arcana** | Foresight (percepção) | GDD-019 #5 |
 | Fogo | **Brasa** | Damage + Queimando | GDD-019 #1 |
-| Água | **Jato d'água** | Damage + Encharcado | GDD-019 #2 |
+| Água | **Jato d'água** | Damage + Encharcado (só empurra com o boost Onda) (2026-12-12) | GDD-019 #2 |
 | Terra | **Lasca de pedra** | Damage + CancelMove | GDD-019 #3 |
-| Ar | **Rajada** | Damage + Push | GDD-019 #4 |
+| Ar | **Rajada** | Damage + Push (empurra por INT: 1 com INT 0-7, 2 com 8-15, 3 com 16+) (2026-12-12) | GDD-019 #4 |
 
 ### 3.2 Pares mentais (10) — já existem (GDD-019 §3.2)
 
 | Par | Receita | Efeito |
 |---|---|---|
-| Fogo + Ar | **Explosão** | Damage em área + Push |
+| Fogo + Ar | **Explosão** | Damage em área + Push forte (3 células para fora do centro) (2026-12-12) |
 | Água + Terra | **Bálsamo** | Heal em área (toca aliado) |
 | Fogo + Água | **Vapor** | ZoneSteam (−acerto) |
 | Fogo + Terra | **Magma** | ZoneLava (dano por tick) |
@@ -93,7 +93,7 @@ Híbridos Corpo/Mente: metade Stamina, metade Mana; 1 tick de preparo quando o e
 | Físico + Fogo | **Lâmina flamejante** | PrepImbueFire: próximo ataque aplica Queimando + dano de Fogo extra | Corpo em chamas |
 | Físico + Água | **Fluxo marcial** | PrepSiphon: próximo ataque cura o conjurador em % do dano causado | O golpe flui de volta |
 | Físico + Terra | **Guarda pétrea** | PrepCounter: até o fim do próximo ponto, reduz dano físico e contra-ataca quem bater | Corpo como rocha |
-| Físico + Ar | **Investida eólica** | Leap + Push ao chegar (salto que empurra quem estiver no destino) | Vento que carrega o corpo |
+| Físico + Ar | **Investida eólica** | Leap + Push ao chegar (o Dash já para antes de quem bloqueia e o empurra 2 células, sem dano; esta variante adiciona o empurrão do Ar) (2026-12-12) | Vento que carrega o corpo |
 
 > Estes 5 efeitos novos (`PrepImbue`, `PrepImbueFire`, `PrepSiphon`, `PrepCounter`, `LeapPush`) são **verbos novos** no `SpellEffect` + `SpellResolver`. Os 10 pares mentais e 6 simples reusam verbos que já existem.
 

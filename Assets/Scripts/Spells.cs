@@ -31,7 +31,7 @@ namespace PangeaSkirmish
         Foresight,       // vê filas inimigas +N ticks e unidades ocultas
         // ---- Física (preparo de 1 tick; o efeito se consome depois) ----
         PrepFury,        // próximo ataque: dano ×2 (não acumula com Golpe poderoso)
-        Leap,            // move até leapMult × MoveStep em linha reta, ignorando obstáculos e ameaças
+        Leap,            // Dash: anda até 1,5 × MoveStep em linha reta, parando antes de obstáculo/unidade; empurra o bloqueador 2 células
         PrepStoneSkin,   // até o fim do próximo ponto de decisão: redução ×3 (teto 90%)
         PrepTrueAim,     // LEGADO: virou reação (ReactionKind.HitAgain, 2026-11-13)
         PrepCurve,       // Curva: o próximo ataque à distância segue o alvo e contorna obstáculos
@@ -150,7 +150,7 @@ namespace PangeaSkirmish
             // 2026-11-29: Física vira elemento do radial. Sozinha = Salto; com outro elemento = as técnicas.
             P("Fury",      "Fúria",         Attr.STR, 1, 1, SpellEffect.PrepFury, mult: 1f, with: SpellElement.Fire,
               desc: "O próximo ataque causa +(STR+VIT) × Potência de dano, somado ao golpe. Potência 1 (sem incremento), 2 (incremento 1) ou 3 (incremento 2 ou mais)."),
-            P("Leap",      "Dash",          Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1f, range: -1,
+            P("Leap",      "Dash",          Attr.AGI, 1, 1, SpellEffect.Leap, mult: 1.5f, range: -1,
               desc: "Avança em linha reta até {reach} células. Para antes de obstáculos. Se um inimigo estiver no caminho, para antes dele e o empurra 2 células. Com o incremento Impacto, o inimigo sofre dano no impacto (antes do empurrão). O dash não provoca oportunidade (começar a conjurar no alcance de alguém provoca)."),
             P("StoneSkin", "Pele de pedra", Attr.VIT, 1, 1, SpellEffect.PrepStoneSkin, mult: 1f, with: SpellElement.Earth,
               desc: "Barreira de STR+VIT contra dano físico: absorve antes da vida. Dura 2 rounds ou até quebrar."),

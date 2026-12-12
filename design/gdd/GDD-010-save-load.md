@@ -44,7 +44,7 @@ SaveData {
 
 ### What's NOT Saved (TODO)
 
-- ❌ Tile effects (fire, water, wind)
+- ❌ Tile effects (fire, water, mana orb) (2026-12-12: efeito de terreno Vento removido)
 - ❌ Status effects (buffs, shields)
 - ❌ Spell cooldowns
 - ❌ Initiative order

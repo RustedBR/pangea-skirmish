@@ -20,7 +20,7 @@ Pangea Skirmish features a **6-element magic system** where spells interact with
 | Magic | INT + WIS | Purple | Self-shield (absorbs damage) |
 | Fire | INT + VIT | Orange | Tile: Burns units standing on it |
 | Water | VIT + INT | Blue | Tile: Creates water terrain |
-| Air | AGI + INT | Light Blue | Tile: Pushes units; Projectile: knockback |
+| Air | AGI + INT | Light Blue | Sem tile (efeito de terreno Vento removido, 2026-12-12); Projectile: Rajada empurra por INT (1 com INT 0-7, 2 com 8-15, 3 com 16+). A Explosão é Fogo+Ar (GDD-019 §3.2) e empurra força 3 |
 | Earth | VIT + STR | Brown | Tile: Raises terrain elevation |
 
 ### Spell Types
@@ -67,7 +67,7 @@ The player chooses how much mana to inject into a spell via a stepper UI:
 | Fire + Water | Both extinguish (fire removed) |
 | Water + Fire | Fire tile extinguished |
 | Fire on Fire | Potency stacks, duration refreshed |
-| Wind + Unit | Pushes unit N tiles in wind direction |
+| Empurrão (não é interação de pares) | Fraco 1, médio 2, forte 3 células; para antes de obstáculo, unidade ou borda. Quem empurra: Rajada (INT), Explosão (3), Onda (boost do Jato d'água), Dash (bloqueador, 2), Bloqueio total (atacante, 3), Interpor (protegido 3, atacante 1). O antigo tile Vento foi removido (2026-12-12) |
 | Earth on Stone | Raises tile elevation by 1 |
 | Mana Orb + Unit | Unit recovers mana, orb consumed |
 
@@ -94,9 +94,10 @@ The player chooses how much mana to inject into a spell via a stepper UI:
 - Extinguishes existing fire on that tile
 - Duration: Until replaced
 
-#### Air (Tile/Projectile)
-- **Tile**: Creates wind effect that pushes units N tiles when they step on it
-- **Projectile**: Deals damage + knockback (1 tile) on hit
+#### Air (Projectile)
+- **Tile**: removido (2026-12-12). `TileEffectKind` só tem Fire, Water e ManaOrb; Air não cria tile.
+- **Rajada**: dano + empurrão por INT: 1 célula com INT 0-7, 2 com INT 8-15, 3 com INT 16+ (2026-12-12)
+- **Explosão** (Fogo+Ar, ver GDD-019): empurra força 3 (3 células) para fora do centro (2026-12-12)
 
 #### Earth (Tile)
 - Raises terrain elevation by 1
@@ -143,9 +144,9 @@ Weapons act as spell conduits:
 | shieldCapacityFactor | 1.0 | Shield absorption multiplier |
 | fireTileDamageFactor | 0.4 | Fire damage per tick |
 | fireTileDurationRounds | 3 | Fire duration |
-| windTileDurationRounds | 3 | Wind duration |
-| windPushTiles | 1 | Tiles wind pushes |
-| airProjectilePushTiles | 1 | Projectile knockback |
+| windTileDurationRounds | 3 | Sem efeito (tile Vento removido, 2026-12-12) |
+| windPushTiles | 1 | Sem efeito (tile Vento removido, 2026-12-12) |
+| airProjectilePushTiles | 1 | Sem uso no código (empurrão agora por INT, 2026-12-12) |
 | spellProjectileSpeed | 14 | Projectile velocity |
-| wallImpactDamage | 2 | Damage when pushed into wall |
+| wallImpactDamage | 2 | Sem uso no código (2026-12-12) |
 | spellProjectileArc | 0.6 | Parabolic arc height |
