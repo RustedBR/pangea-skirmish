@@ -31,7 +31,7 @@ namespace PangeaSkirmish
         public Unit SpawnUnit(GridManager grid, Vector2Int anchor, Team team)
         {
             var go = new GameObject(unitId);
-            go.transform.position = grid.CellToWorld(anchor);
+            go.transform.position = grid.CellToWorld(anchor) + grid.positionOffset;
 
             var unit = go.AddComponent<Unit>();
             unit.unitName = displayName;

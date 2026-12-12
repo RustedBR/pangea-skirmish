@@ -337,7 +337,7 @@ namespace PangeaSkirmish
                 {
                     Debug.LogWarning($"[SaveSystem] UnitDefinition '{unitState.unitId}' não encontrada — criando unit básica.");
                     var go = new GameObject(unitState.unitName);
-                    go.transform.position = grid.CellToWorld(unitState.anchor);
+                    go.transform.position = grid.CellToWorld(unitState.anchor) + grid.positionOffset;
                     unit = go.AddComponent<Unit>();
                     unit.unitName = unitState.unitName;
                     unit.team = unitState.team;

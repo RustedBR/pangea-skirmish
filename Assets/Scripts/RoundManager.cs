@@ -2678,7 +2678,7 @@ namespace PangeaSkirmish
         private Vector3 AttackAimPos(Unit u, PlannedAttack atk)
         {
             if (atk.Mode == AttackMode.Tile)
-                return _grid.CellToWorld(atk.TargetTile);
+                return _grid.CellToWorld(atk.TargetTile) + _grid.positionOffset;
             if (atk.TargetUnit != null && !atk.TargetUnit.IsDead)
                 return atk.TargetUnit.transform.position;
             var nearest = AttackResolver.FindTargetInRange(u, _units);
