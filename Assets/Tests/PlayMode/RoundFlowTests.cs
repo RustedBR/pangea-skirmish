@@ -318,29 +318,6 @@ public class RoundFlowTests
         Assert.Greater(big.anchor.x, 4, "a grande parou do lado de fora da pequena (no contato)");
     }
 
-    /// <summary>2026-12-04 (buff do Salto, Marcus: "empurra quando aterrissa"): ao pousar, quem está encostado leva
-    /// dano de AGI e é empurrado 1 célula para longe do pouso.</summary>
-    [UnityTest]
-    public IEnumerator LeapLanding_DamagesAndPushesAdjacentEnemy()
-    {
-        var caster = _b.Add("Saltador", Team.Player, new Vector2Int(4, 4), "IronSword", 0, agi: 6);
-        caster.stats.Footprint = 2; caster.SnapToAnchor();
-        var foe = _b.Add("Vizinho", Team.Enemy, new Vector2Int(6, 4), "Claws", 1);   // 2026-12-06: corpo 2 (era 3) — colado ao do saltador (4..5), folga 0
-        foe.stats.Footprint = 2; foe.SnapToAnchor();
-        yield return null;
-        int hp = foe.currentHP, x0 = foe.anchor.x;
-        var log = new System.Collections.Generic.List<string>();
-        var m = typeof(SpellResolver).GetMethod("LeapLanding", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-        // 2026-12-05: sem o incremento Impacto o Salto só empurra (sem dano).
-        m.Invoke(null, new object[] { caster, _b.Units, _b.Grid, null, log, 0 });
-        Assert.AreEqual(hp, foe.currentHP, "sem Impacto o pouso não dá dano");
-        Assert.AreEqual(x0 + 1, foe.anchor.x, "o vizinho foi empurrado 1 célula para longe do pouso");
-        // Com Impacto (nível 1) o pouso dá o dano.
-        foe.anchor = new Vector2Int(x0, 4); foe.SnapToAnchor();
-        m.Invoke(null, new object[] { caster, _b.Units, _b.Grid, null, log, 1 });
-        Assert.Less(foe.currentHP, hp, "com Impacto o vizinho leva dano do pouso");
-    }
-
     /// <summary>2026-12-04 (Escudo mágico): a barreira absorve dano mágico antes da vida e some ao quebrar.</summary>
     [UnityTest]
     public IEnumerator MagicBarrier_AbsorbsBeforeLife_AndBreaks()

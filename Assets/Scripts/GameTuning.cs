@@ -643,10 +643,6 @@ namespace PangeaSkirmish
         public float fireTileDamageFactor = 1.0f;
         [Tooltip("Duração (rounds) do fogo em tile antes de apagar.")]
         public int fireTileDurationRounds = 3;
-        [Tooltip("Duração (rounds) do vento em tile.")]
-        public int windTileDurationRounds = 3;
-        [Tooltip("Nº de tiles que o vento empurra uma unidade ao pisar.")]
-        public int windPushTiles = 1;
         [Tooltip("Nome do sprite de Água no atlas (TilePalette).")]
         public string waterTileName = "water_full";
         [Tooltip("Nome do sprite de Pedra no atlas (elevável por Terra).")]
