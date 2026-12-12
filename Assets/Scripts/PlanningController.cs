@@ -1021,7 +1021,7 @@ namespace PangeaSkirmish
 
             // marcador invisível para o número da ordem (a forma aparece em RefreshPlannedShapes)
             var tileMarker = new GameObject("TileAttackMarker");
-            tileMarker.transform.position = _grid.CellToWorld(anchor) + Vector3.up * 0.4f;
+            tileMarker.transform.position = _grid.CellToWorld(anchor) + _grid.positionOffset + Vector3.up * 0.4f;
             _pathGhosts.Add(tileMarker);
             ClearCursorShape();
 
