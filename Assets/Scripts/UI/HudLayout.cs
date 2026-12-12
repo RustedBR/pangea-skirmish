@@ -80,7 +80,7 @@ namespace PangeaSkirmish.UI
             grip.style.right = 2; grip.style.bottom = 2;
             grip.style.width = 14; grip.style.height = 14;
             grip.style.borderRightWidth = 3; grip.style.borderBottomWidth = 3;
-            grip.style.borderRightColor = grip.style.borderBottomColor = new Color(0.95f, 0.71f, 0.27f, 1f);
+            grip.style.borderRightColor = grip.style.borderBottomColor = new Color(0.788f, 0.643f, 0.361f, 1f);
             grip.style.opacity = 0f;
             st.Grip = grip;
             st.El.Add(grip);
@@ -260,10 +260,10 @@ namespace PangeaSkirmish.UI
             {
                 st.Ghost = new VisualElement { pickingMode = PickingMode.Ignore };
                 st.Ghost.style.position = Position.Absolute;
-                var c = new Color(0.95f, 0.71f, 0.27f, 1f);
+                var c = new Color(0.788f, 0.643f, 0.361f, 1f);
                 st.Ghost.style.borderTopWidth = st.Ghost.style.borderBottomWidth = st.Ghost.style.borderLeftWidth = st.Ghost.style.borderRightWidth = 2;
                 st.Ghost.style.borderTopColor = st.Ghost.style.borderBottomColor = st.Ghost.style.borderLeftColor = st.Ghost.style.borderRightColor = c;
-                st.Ghost.style.backgroundColor = new Color(0.95f, 0.71f, 0.27f, 0.12f);
+                st.Ghost.style.backgroundColor = new Color(0.788f, 0.643f, 0.361f, 0.12f);
                 st.Ghost.style.borderTopLeftRadius = st.Ghost.style.borderTopRightRadius = st.Ghost.style.borderBottomLeftRadius = st.Ghost.style.borderBottomRightRadius = 10;
                 parent.Add(st.Ghost);
             }

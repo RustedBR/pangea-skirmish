@@ -1,0 +1,33 @@
+/* Janelas por cima do jogo (tutorial, sair, feedback, menu da sandbox) com a arte das outras telas (2026-12-08). */
+.kit-popup { -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); }
+.kit-popup .kit-box.kit-box {
+    background-color: rgb(30,31,35); border-width: 0; border-radius: 0; padding: 20px 22px 18px 22px;
+    background-image: url("../PangeaDark/Frames/ui-frame-column.png");
+    -unity-slice-left: 100; -unity-slice-right: 100; -unity-slice-top: 100; -unity-slice-bottom: 100; -unity-slice-scale: 0.14px;
+}
+/* tela cheia: moldura de correntes (miolo escuro) */
+.kit-popup .kit-big.kit-big {
+    background-color: rgba(0,0,0,0); border-width: 0; border-radius: 0; padding: 6% 5% 3% 5%;
+    background-image: url("../PangeaDark/Frames/panel-clean_v2.png"); -unity-background-scale-mode: stretch-to-fill;
+}
+.kit-popup .pg-card.pg-card { background-color: rgba(10,9,7,0.8); border-width: 1px; border-color: rgba(201,164,92,0.3); border-radius: 0; }
+.kit-popup .kit-title2 { color: rgb(240,217,168); font-size: 22px; letter-spacing: 3px; -unity-font-style: bold; -unity-text-align: middle-center; white-space: normal; margin-bottom: 8px; }
+.kit-popup .kit-text { -unity-font-definition: url("../PangeaDark/Fonts/EBGaramond-Variable.ttf"); color: rgb(205,191,160); font-size: 15px; white-space: normal; }
+.kit-popup .pg-button.pg-button, .kit-popup .kit-btn2.kit-btn2 {
+    background-color: rgba(0,0,0,0); border-width: 0; border-radius: 0; padding: 6px 14px;
+    background-image: url("../PangeaDark/Buttons/btn-teal-a.png"); -unity-background-scale-mode: stretch-to-fill;
+    -unity-slice-left: 0; -unity-slice-right: 0; -unity-slice-top: 0; -unity-slice-bottom: 0;
+    color: rgb(240,217,168); -unity-font-style: bold; letter-spacing: 1px; white-space: normal; text-shadow: 1px 1px 2px rgba(0,0,0,0.85);
+}
+.kit-popup .pg-button.pg-button--primary, .kit-popup .kit-btn2.kit-btn2--primary {
+    background-image: url("../PangeaDark/Frames/ui-btn-amber-plaque.png"); color: rgb(255,253,242);
+    -unity-slice-left: 96; -unity-slice-right: 96; -unity-slice-top: 32; -unity-slice-bottom: 32; -unity-slice-scale: 0.13px;
+}
+.kit-popup .pg-button.pg-button--danger, .kit-popup .kit-btn2.kit-btn2--danger { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); }
+.kit-popup .pg-button.pg-button:hover, .kit-popup .kit-btn2.kit-btn2:hover { -unity-background-image-tint-color: rgb(255,240,200); color: rgb(255,246,214); background-color: rgba(0,0,0,0); }
+.kit-popup .pg-button.pg-button:disabled, .kit-popup .kit-btn2.kit-btn2:disabled { -unity-background-image-tint-color: rgb(120,120,120); }
+.kit-popup .kit-rate.kit-rate { margin: 0 3px; padding: 0; border-width: 1px; border-radius: 0; border-color: rgba(201,164,92,0.4); background-color: rgb(14,12,9); color: rgb(246,231,194); }
+.kit-popup .kit-rate.kit-rate--on { background-color: rgb(120,76,12); border-color: rgb(240,217,168); color: rgb(255,253,242); }
+.kit-popup .unity-base-text-field__input { background-color: rgb(14,12,9); color: rgb(246,231,194); border-width: 1px; border-color: rgba(201,164,92,0.35); border-radius: 0; }
+.kit-popup .unity-toggle__checkmark { background-color: rgb(14,12,9); border-width: 1px; border-color: rgb(201,164,92); -unity-background-image-tint-color: rgb(240,217,168); }
+.kit-popup .unity-toggle__text { color: rgb(246,231,194); }

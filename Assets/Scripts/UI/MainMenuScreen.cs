@@ -34,6 +34,7 @@ namespace PangeaSkirmish.UI
             // Título diminui até caber: em telas mais quadradas (tablet 4:3, janela pequena) ele saía da caixa.
             UIHelper.FitText(Root.Q<Label>("title"), 18f);
             ShowPendingNotice();
+            Root.RegisterCallback<GeometryChangedEvent>(_ => FitStage());
             _name = Root.Q<Label>("profile-name");
             _char = Root.Q<Label>("profile-char");
 
@@ -54,6 +55,16 @@ namespace PangeaSkirmish.UI
             if (quit != null) quit.clicked += () => OnQuit?.Invoke();
             RefreshProfile();
             BindResume();
+        }
+
+        /// <summary>Painel de 960×720 escalado para caber na tela (proporção, não px fixos).</summary>
+        private void FitStage()
+        {
+            var panel = Root?.Q<VisualElement>("panel");
+            float w = Root?.layout.width ?? 0f, h = Root?.layout.height ?? 0f;
+            if (panel == null || !(w > 0f) || !(h > 0f)) return;
+            float s = Mathf.Min(w * 0.98f / 960f, h * 0.98f / 720f);
+            panel.style.scale = new Scale(new Vector3(s, s, 1f));
         }
 
         // ---- "Voltar à partida" (2026-12-05) --------------------------------

@@ -1,6 +1,7 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
     <Style src="../Theme/PangeaTheme.uss" />
-    <ui:VisualElement name="root" class="pg-theme" style="flex-grow: 1; flex-direction: row; background-color: rgb(20, 28, 54); padding: 14px;">
+    <Style src="../Theme/PangeaDarkSkin.uss" />
+    <ui:VisualElement name="root" class="pg-theme pg-theme--pangea" style="flex-grow: 1; flex-direction: row; padding: 14px;">
         <ui:VisualElement name="left" class="pg-panel" style="width: 18%; margin-right: 1%;">
             <ui:Label text="ANIMAÇÕES" class="pg-title" />
             <ui:Label text="Ator" class="pg-section" />
@@ -14,7 +15,7 @@
             <ui:Button name="btn-back" text="← Voltar" class="pg-button" style="margin-top: 8px;" />
         </ui:VisualElement>
         <ui:VisualElement name="center" class="pg-panel" style="flex-grow: 1; align-items: center;">
-            <ui:VisualElement name="view" style="width: 62%; border-width: 2px; border-color: rgb(46, 42, 60);" />
+            <ui:VisualElement name="view" style="width: 62%; border-width: 2px; border-color: rgb(51, 37, 19);" />
             <ui:Label name="time-label" text="" class="pg-label" style="margin-top: 6px; -unity-font-style: bold;" />
             <ui:VisualElement name="views" style="flex-direction: row; margin-top: 6px;" />
             <ui:VisualElement name="speeds" style="flex-direction: row; margin-top: 6px;" />
