@@ -2586,7 +2586,10 @@ namespace PangeaSkirmish
                 {
                     SpellResolver.DeferPushes = true;
                     SpellResolver.PushAway(guarded, u, SpellResolver.PushStrong, guardUnit, _units, _grid, _spellField);
-                    if (!AttackResolver.Last.Ranged) SpellResolver.PushAway(u, guardUnit, SpellResolver.PushWeak, guardUnit, _units, _grid, _spellField);
+                    // Recuo do atacante (1 célula) só quando o golpe encosta no protetor (corpo a corpo). Usa o contato real
+                    // com o protetor, não AttackResolver.Last.Ranged (que mede a distância até o alvo mirado, o protegido).
+                    bool contactWithGuard = GridManager.FootprintGap(u.anchor, u.stats.Footprint, guardUnit.anchor, guardUnit.stats.Footprint) <= 1;
+                    if (contactWithGuard) SpellResolver.PushAway(u, guardUnit, SpellResolver.PushWeak, guardUnit, _units, _grid, _spellField);
                     SpellResolver.DeferPushes = false;
                     yield return PlayPendingPushes();
                 }
