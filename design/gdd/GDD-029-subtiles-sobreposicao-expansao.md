@@ -5,8 +5,8 @@ Decidido com o Marcus em 2026-11-28. Constrói sobre o GDD-028 e substitui três
 
 ## 1. O que já vinha do GDD-028 (mantido)
 
-- Unidade normal = footprint 9×9; mapa inicial 90×90.
-- Armas com dano 1; magias 1:1; multiplicadores de status/equipamento/dano = 1.
+- Unidade normal = footprint 9×9 *(2026-12-12: não é o código; `AttributeStats.DefaultFootprint` = 4 em `BattleTypes.cs:103`; Médio 4×4, escala 2 a 7 em `UnitSize.cs:34-40`)*; mapa inicial 90×90 (`GameBootstrap.DefaultMapSize`, `GameBootstrap.cs:21`, confere).
+- Armas com dano 4 *(2026-12-12: não é 1; todas as armas do `GameTuning.asset` e o padrão de `GameTuning.cs:206-215` têm dano 4)*; magias 1:1; multiplicadores de status/equipamento/dano = 1.
 - `CollisionGrid` com terreno, muralhas e ocupação de unidades.
 
 ## 2. O que muda
@@ -16,7 +16,7 @@ Decidido com o Marcus em 2026-11-28. Constrói sobre o GDD-028 e substitui três
 | Mapa | 90×90 fixo | 90×90 + expansão nas bordas |
 | Colisão de unidades | bloqueia movimento | sobrepõe na ação, empurra no planejamento |
 | Degrau | Δ≤1 | Δ≤2 (`maxStepClimb = 2`) |
-| Duração de magia | Visão arcana durava 2 rounds | todas duram 1 round |
+| Duração de magia | Visão arcana durava 2 rounds | todas duram 1 round *(2026-12-12: não é o código. Pele de pedra, Escudo mágico e Esquiva perfeita duram 2 rounds, `SpellResolver.cs:759-779`)* |
 
 ## 3. Sobreposição e empurrão (`OverlapResolver`)
 
@@ -37,13 +37,13 @@ Decidido com o Marcus em 2026-11-28. Constrói sobre o GDD-028 e substitui três
 ## 5. Expansão do mapa (`MapExpansion`)
 
 - Na entrada do planejamento, se o footprint de alguma unidade viva está a menos de `mapExpandTrigger`
-  (9) tiles de uma borda, aquele lado ganha uma faixa de `mapExpandWidth` (9) tiles.
+  (9) tiles de uma borda, aquele lado ganha uma faixa de `mapExpandWidth` (9) tiles. *(2026-12-12: só uma unidade expande o mapa por round, a primeira da lista perto da borda; `MapExpansion.cs:21-34`; a mesma unidade pode abrir mais de um lado.)*
 - A faixa repete terreno e altura da borda vizinha (sem parede artificial) e não tem objetos.
 - Ao crescer para a esquerda/baixo, anchors, caminhos planejados, zonas de magia e efeitos de tile são deslocados.
 
 ## 6. Em aberto
 
-- Magia de terra que muda o nível dos sub-tiles de forma permanente (decidido no design, ainda não implementado).
+- Magia de terra que muda o nível dos sub-tiles de forma geral (decidido no design). *(2026-12-12: parcialmente implementado. A Muralha já sobe blocos 3×3 de forma permanente, guardando a altura original e com Hp que bloqueia tiros: `SpellResolver.cs:177-191` e `514-551`. Ainda não existe magia de terra que mude o nível dos sub-tiles além da Muralha.)*
 - Faixa procedural com variação de terreno/altura (hoje é cópia da borda).
 - Visual do empurrão é um snap; animar o deslize.
 - Ações em fila atravessando rounds guardam alvos além do `plannedPath`; conferir após expansão para a esquerda/baixo.

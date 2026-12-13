@@ -15,41 +15,48 @@
 
 | Regra | Valor | Origem |
 |---|---|---|
-| Magia **Física** gasta **Stamina**; magia **Elemental** gasta **Mana**. Nunca os dois. | — | [CANON] GDD-018 |
-| Duração em ticks de qualquer magia: `max(1, round(base × 10 / (10 + DEX)))` | igual às outras ações | [CANON] |
+| Magia **Física** gasta **Stamina**; magia **Elemental** gasta **Mana**. Nunca os dois. *(2026-12-12, não implementado como escrito: no código a Física custa metade Stamina (arredondada para baixo) e o resto em Mana. O custo base 1 dá 0 Stamina e 1 Mana; a Stamina entra pelos incrementos. `Spells.cs:90-91`. **Diverge do CANON** e do comentário de `Spells.cs:7` ("Física gasta Stamina... nunca os dois"); o código foi mantido e a decisão fica com o Marcus.)* | — | [CANON] GDD-018 |
+| Ticks de magia: `max(1, base − floor(DEX / 10))` (`TickRules.DexShortened`). *(2026-12-12: a fórmula `base × 10 / (10 + DEX)` não existe no código.)* | igual às outras ações | código |
 | O efeito acontece **no fim** da duração. | — | [CANON] GDD-014 |
 | Conjuração Elemental é **interrompida** se o conjurador tomar dano ≥ 25% do HP máximo durante a duração. A Mana é gasta mesmo assim. | 25% | [PROPOSTA] |
 | Magia Física **não** é interrompida (é o próprio corpo). | — | [PROPOSTA] |
 | Área **não acerta aliados**, exceto **cura**. | — | [CANON] |
-| Mana regenera por tick; **Concentrar** aumenta a regeneração. | ver §4 | [CANON] |
-| Mágico puro ignora **metade** da redução de armadura. | 50% | [PROPOSTA] |
+| Mana regenera por tick; **Concentrar** aumenta a regeneração. *(2026-12-12: não é o que o código faz: `passiveRegen = false` (`GameTuning.cs:52`) e a regen só roda dentro de `if (passiveRegen)` (`RoundManager.cs:1897-1900`). Hoje a Mana volta por **Concentrar** (`Unit.cs:264`, `RoundManager.cs:837`).)* | ver §4 | [CANON] |
+| Mágico puro ignora **metade da defesa mágica** (WIS). *(2026-12-12: `SpellCatalog.ArmorPierce`, `Spells.cs:221`, existe, mas a única magia pura de Mágico, Visão arcana, não causa dano: sem efeito atual. A Chama arcana (Fogo + Mágico) ignora a metade por ter `armorPierce` próprio, não por ser pura.)* | 50% | código |
 
 **Potência mágica (Elemental):** `POT = INT`. Dano/cura das magias é `base + POT × fator`.
 
 **Empurrão genérico (2026-12-12):** fraco 1, médio 2, forte 3 células; para antes de obstáculo, unidade ou borda. O efeito de terreno Vento foi removido (Ar não cria tile).
 
-**Alcance:** em tiles, a partir do conjurador. Área em raio de tiles (0 = tile único).
+**Alcance:** em tiles, a partir do conjurador. Área em raio de tiles (0 = tile único). Código (2026-12-12): `range × spellRangeMult (6) + INT × spellRangePerINT (1)`, mais o bônus da arma (`SpellResolver.Reach`). Área: `area × spellAreaMult` (1).
 
 ---
 
-## 2. Magia Física (Stamina) **[CANON: 4, uma por atributo]**
+## 2. Magia Física (Stamina) **[CANON: 4, uma por atributo; código: 6]**
+
+*(2026-12-12: no código são 6 magias Físicas (`Spells.cs:147-163`), e a AGI aparece em 3 delas (Dash, Teleguiado, Esquiva perfeita), então não é uma por atributo. A Física sem elemento é o Dash; as outras 5 são a Física com um elemento. Números abaixo = `Spells.cs` (`SpellCatalog._defaults`).)*
 
 O corpo fazendo o "triplo". Complementa as reações do GDD-017 (que continuam como estão).
 
 | Magia | Atributo | Stamina | Ticks base | Efeito |
 |---|---|---|---|---|
-| **Fúria** | STR | 2 | 1 (preparo) | O próximo ataque desta fila causa **dano × 2,5** (não acumula com Golpe poderoso: vale o maior). |
-| **Salto** | AGI | 3 | 1 | Anda em linha reta até **1,5 × MoveStep** (código ainda em 1×; decisão do Marcus). **Para antes** de obstáculo ou unidade (não ignora) e nunca pousa em tile ocupado. Se um inimigo bloquear, ele é **empurrado 2 células** (médio), sem dano. Não provoca ataque de oportunidade. Incremento **Impacto** (só Dash, custo 2): dano (STR+AGI) no bloqueador no contato, com a defesa normal de um golpe, antes do empurrão. (2026-12-12) |
-| **Pele de pedra** | VIT | 2 | 1 (preparo) | Até o fim do próximo ponto de decisão, redução de dano físico **×5** (armadura % e flat triplicadas, teto 90%). Ataques à distância são os mais afetados. |
-| **Olho certeiro** | DEX | 2 | 1 (preparo) | O próximo ataque **não pode errar** e tem chance de crítico **+30%**. |
+| **Fúria** (Física + Fogo) | STR | 1 (0 Stamina + 1 Mana) | 1 (preparo) | O próximo ataque soma **(STR+VIT) × Potência** ao golpe. Potência 1 (sem incremento), 2 (Potência 1), 3 (Potência 2 ou mais). Incremento Eco: vale para os próximos ataques. Soma ao Golpe poderoso (não vale o maior). *(2026-12-12: o golpe ao vivo soma: `raw += (STR+VIT) × fury`, em `AttackResolver.cs:454`, com `fury = furyReady` lido em `AttackResolver.cs:325`. `SpellResolver.ApplyFury` (`SpellResolver.cs:793-799`), que usa `Math.Max`, não tem chamadores: é código morto.)* |
+| **Dash** (`Leap`, Física pura; o texto antigo diz "Salto") | AGI | 1 (0 Stamina + 1 Mana) | 1 | Anda em linha reta até **1,5 × andada** (`EffectiveMoveStep`, `SpellResolver.cs:325`). **Para antes** de obstáculo ou unidade (não ignora) e nunca pousa em tile ocupado. Se um inimigo bloquear, ele é **empurrado 2 células** (médio, `PushMedium`), sem dano. Não provoca ataque de oportunidade. Incremento **Impacto** (1 Stamina por nível, até nível 2; `Spells.cs:290, 309`): dano (STR+AGI) no bloqueador no contato, com a defesa normal de um golpe, antes do empurrão (`SpellResolver.cs:986-989`). *(2026-12-12: o custo antigo "2 Stamina" era o teto de níveis, não o custo.)* No planejamento, não sobe mais que `maxStepClimb × 2` de altura (`PlanningController.cs:1426`). |
+| **Pele de pedra** (Física + Terra) | VIT | 1 (0 Stamina + 1 Mana) | 1 (preparo) | Barreira de **(STR+VIT)** contra dano físico, absorvida antes da vida; dura 2 rounds ou até quebrar. Incremento Espinhos: quem bate leva 1 de dano por nível. |
+| **Teleguiado** (Física + Ar) | AGI | 1 (0 Stamina + 1 Mana) | 1 (preparo) | O próximo ataque à distância (arma ou magia) segue o alvo. Se errar, pode refazer o tiro sem custo, saindo do ponto do erro com alcance DEX+INT. Incremento Ricochete: metade do golpe pula para outro inimigo a 2 células. |
+| **Escudo mágico** (Física + Mágico) | WIS | 1 (0 Stamina + 1 Mana) | 1 (preparo) | Barreira de **(VIT+WIS)** contra dano mágico, absorvida antes da vida; dura 2 rounds ou até quebrar. Incremento Absorver: metade do dano mágico segurado vira Mana. |
+| **Esquiva perfeita** (Física + Água) | AGI | 1 (0 Stamina + 1 Mana) | 1 (preparo) | Esquiva automática nos próximos 2 golpes de arma ou magia de dano que acertarem: tira **AGI+DEX** tiles (mínimo 1, até o golpe todo). Dura 2 rounds. *(2026-12-12: **divergência entre caminhos**, sem lado escolhido. Contra magia, Teleguiado faz `dodged = tiles`, esquiva total (`SpellResolver.cs:613-617`). Contra arma, Teleguiado (Curva) e `forceHit` zeram a esquiva (`AttackResolver.cs:424`), e o Olho certeiro pula a esquiva automática (`AttackResolver.cs:425`). A descrição do jogo (`Spells.cs`) diz "não vale contra Olho certeiro nem Curva".)* Incremento Correnteza: +1 tile de esquiva por nível. |
+| **Olho certeiro** (não é magia) | DEX | — | — | Não há magia no catálogo. `PrepTrueAim` é legado; o efeito de não errar virou a reação **Hit Again** (GDD-017). |
 
 Notas:
 - "Preparo" = a magia ocupa 1 tick e marca a unidade com o efeito, que se consome no próximo ataque/ponto. Assim ela entra na fila como qualquer ação.
-- Stamina atual: base `1 + 0,25 × (STR + VIT)`, regen a cada 3 ticks. Com esses custos, uma unidade com STR+VIT = 12 (4 pontos) usa uma magia Física por ~2 pontos de decisão. **[PROPOSTA]** subir a base para `2 + 0,25 × (STR + VIT)` quando a magia Física entrar.
+- Stamina atual (código, 2026-12-12): `1 + (STR + VIT + DEX)` (`AttributeStats.MaxStamina`); o regen de 1 a cada 3 ticks (`staminaRegenTicks`) só roda com `passiveRegen` ligado, e está desligado (`GameTuning.cs:52`); a Stamina volta por Respirar. *(A nota de proposta antiga, `2 + 0,25 × (STR + VIT)`, não se aplica: a magia Física já existe.)*
 
 ---
 
 ## 3. Magia Elemental (Mana) — catálogo fixo de 15 **[CANON: 15, nomeadas]**
+
+*(2026-12-12: os números desta seção são os do código (`Spells.cs`, `SpellCatalog._defaults`). Todas custam 1 Mana de base. Dano/cura = `base + INT × 1` (POT = INT). Duração: 1 round = 4 ticks. Os textos antigos de "POT×" e "2 de dano por tick" não batem com o código.)*
 
 Cada magia mostra **de que foi montada** (os elementos), para abrir combinação livre no futuro. Papel de cada elemento (GDD-018 §2): Fogo = dano/área, Água = controle/cura, Terra = barreira/defesa, Ar = posição/velocidade, Mágico = direto/percepção.
 
@@ -57,26 +64,26 @@ Cada magia mostra **de que foi montada** (os elementos), para abrir combinação
 
 | # | Nome | Montagem | Mana | Ticks | Alc. | Área | Efeito |
 |---|---|---|---|---|---|---|---|
-| 1 | **Brasa** | Fogo | 2 | 2 | 4 | 0 | Dano `4 + POT×1,0` de Fogo. Aplica **Queimando**: 2 de dano por tick por 3 ticks. |
-| 2 | **Jato d'água** | Água | 2 | 2 | 4 | 0 | Dano `3 + POT×0,8`. Aplica **Encharcado**: −1 tile de MoveStep por 4 ticks. Apaga Queimando. Só ganha empurrão com o incremento **Onda**. |
-| 3 | **Lasca de pedra** | Terra | 2 | 2 | 3 | 0 | Dano `3 + POT×0,8`. Se o alvo estava se movendo neste tick, **cancela** o movimento restante. |
-| 4 | **Rajada** | Ar | 2 | 1 | 3 | 0 | Dano `2 + POT×0,5`. **Empurra** o alvo por INT: 1 tile com INT 0-7, 2 com INT 8-15, 3 com INT 16+. (2026-12-12) |
-| 5 | **Visão arcana** | Mágico | 1 | 1 | — | — | Por 6 ticks: vê as filas dos inimigos **até +2 ticks** à frente na barra (quebra a informação incompleta) e enxerga unidades em tiles ocultos. |
+| 1 | **Brasa** | Fogo | 1 | 1 | 6 + INT | 0 | Dano `1 + INT` de Fogo. Aplica **Queimando**: 1 de dano por ação, por 1 round (4 ticks). |
+| 2 | **Jato d'água** | Água | 1 | 1 | 6 + INT | 0 | Dano `1 + INT`. Aplica **Encharcado**: −1 tile de andada por 1 round. Apaga Queimando. Empurra 1 tile só com o incremento **Onda** (+1 por nível). |
+| 3 | **Lasca de pedra** | Terra | 1 | 1 | 6 + INT | 0 | Dano `1 + INT`. Se o alvo estava se movendo neste tick, **cancela** o movimento restante. Incremento Estilhaços: também acerta quem está colado no alvo. |
+| 4 | **Rajada** | Ar | 1 | 1 | 6 + INT | 0 | Dano `1 + INT`. **Empurra** o alvo por INT: 1 tile com INT 0-7, 2 com INT 8-15, 3 com INT 16+ (`SpellResolver.cs:673`). |
+| 5 | **Visão arcana** | Mágico | 1 | 1 | — | — | Por 1 round (4 ticks): vê as filas inimigas **2 ações** à frente e, na próxima fase de planejamento, os rascunhos dos outros jogadores e as feras. |
 
 ### 3.2 Pares (10)
 
 | # | Nome | Montagem | Mana | Ticks | Alc. | Área | Efeito |
 |---|---|---|---|---|---|---|---|
-| 6 | **Explosão** | Fogo + Ar | 5 | 3 | 5 | 1 | Dano `6 + POT×1,2` em área. Empurra força 3 (3 tiles) para fora do centro. (2026-12-12) |
-| 7 | **Bálsamo** | Água + Terra | 4 | 2 | 3 | 1 | **Cura** `5 + POT×1,0` em aliados na área (único caso em que área toca aliado). Remove Queimando e Encharcado. |
-| 8 | **Vapor** | Fogo + Água | 3 | 2 | 4 | 1 | Nuvem por 3 ticks: quem termina o tick dentro recebe −20% de acerto e não pode ser alvo de Olho certeiro. |
-| 9 | **Magma** | Fogo + Terra | 4 | 3 | 3 | 1 | Tiles viram **lava** por 4 ticks: 3 de dano por tick a quem está em cima. Não afeta o conjurador. |
-| 10 | **Lama** | Água + Ar | 3 | 2 | 4 | 1 | Tiles de **lama** por 4 ticks: MoveStep = 1 dentro da área. |
-| 11 | **Tempestade de areia** | Terra + Ar | 3 | 2 | 4 | 2 | Por 3 ticks, ataques à distância **através** da área erram 50%. |
-| 12 | **Chama arcana** | Fogo + Mágico | 4 | 2 | 5 | 0 | Dano `5 + POT×1,3` de Fogo que ignora metade da armadura. Sem Queimando. |
-| 13 | **Maré mental** | Água + Mágico | 3 | 2 | 4 | 0 | **Drena** `2 + POT×0,5` de Mana do alvo e devolve metade ao conjurador. |
-| 14 | **Muralha** | Terra + Mágico | 4 | 2 | 3 | linha de 3 | Cria **barreira** de 3 tiles por 4 ticks: bloqueia movimento e projéteis. HP da barreira `8 + POT×2`. |
-| 15 | **Passo do vento** | Ar + Mágico | 3 | 1 | 5 | 0 | **Teleporta quem conjura** (não um aliado) até 5 tiles para um tile livre visível. Sem ataque de oportunidade. |
+| 6 | **Explosão** | Fogo + Ar | 1 | 2 | 6 + INT | 1 (3×3) | Dano `1 + INT` em área, proporcional ao que cai no corpo. Empurra 3 tiles para fora do centro. Incremento Rastro de fogo: lava no centro por 1 round. |
+| 7 | **Bálsamo** | Água + Terra | 1 | 2 | 6 + INT | 1 (3×3) | **Cura** `1 + INT` em aliados na área (único caso em que área toca aliado). Remove Queimando e Encharcado. |
+| 8 | **Vapor** | Fogo + Água | 1 | 2 | 6 + INT | 1 (3×3) | Nuvem por 1 round: quem está dentro tem −10% de acerto (`Unit.cs:661`) e não pode ser alvo de Olho certeiro (cancelamento em `SpellResolver.cs:808`; o Olho certeiro hoje é legado, ver §2). |
+| 9 | **Magma** | Fogo + Terra | 1 | 2 | 6 + INT | 1 (3×3) | Zona de **lava** por 1 round: 1 de dano por ação a quem pisa nela. Não afeta o conjurador. |
+| 10 | **Lama** | Água + Ar | 1 | 2 | 6 + INT | 1 (3×3) | Zona de **lama** por 1 round: andada = 1 tile dentro da área. |
+| 11 | **Tempestade de areia** | Terra + Ar | 1 | 4 | 18 + INT | 4 (9×9) | Por 1 round, ataques à distância que cruzam a área erram: 10% das magias (`SpellResolver.cs:590`) e 50% dos golpes de arma (`AttackResolver.cs:380`). *(2026-12-12: **divergência**, sem lado escolhido: a magia usa 10% (`SpellResolver.cs:590`), o golpe de arma usa 50% (`AttackResolver.cs:380`) e a descrição do jogo (`Spells.cs:189`) diz 10%.)* |
+| 12 | **Chama arcana** | Fogo + Mágico | 1 | 2 | 6 + INT | 0 | Dano `1 + INT` de Fogo que ignora metade da defesa mágica (WIS). Sem Queimando. |
+| 13 | **Maré mental** | Água + Mágico | 1 | 2 | 6 + INT | 0 | **Drena** até `1 + INT` de Mana do alvo e devolve metade ao conjurador. |
+| 14 | **Muralha** | Terra + Mágico | 1 | 3 | 18 + INT | `3 + INT` blocos 3×3 em linha (4 a 20) | Ergue blocos 3×3 de **terreno permanente** (até quebrarem), com altura 5 + INT/8 (5 a 9). Ninguém passa por cima; tiros e magias não atravessam. Cada bloco tem `20 + 4 × INT` HP. Quem está em cima é empurrado e leva `2 + INT` de dano de pedra. |
+| 15 | **Passo do vento** | Ar + Mágico | 1 | 2 | 6 + INT | 0 | **Teleporta quem conjura** (não um aliado) para um tile livre até `6 + INT` células. Sem limite de altura. Sem ataque de oportunidade ao chegar. |
 
 ---
 
@@ -84,9 +91,9 @@ Cada magia mostra **de que foi montada** (os elementos), para abrir combinação
 
 | Item | Valor atual no código | Proposta |
 |---|---|---|
-| Mana máxima | `5 + WIS × 1` | `6 + WIS × 1,5` |
-| Regen por tick | `manaRegenBase + WIS × manaRegenPerWIS` (por round) | **1 a cada 2 ticks**, +1 tick mais cedo a cada 4 WIS — **implementado** (`manaRegenTicks`, `wisRegenStep`) |
-| Concentrar | existe (2 ticks) | 2 ticks, regenera **+3 Mana** imediatos, além da regen normal — **implementado** (`concentrateMana`) |
+| Mana máxima | `manaBase (1) + WIS × manaPerWIS (1) × manaPerInt` do tamanho (Médio ×2; `BattleTypes.cs:120`, `UnitSize.cs:40`) | `6 + WIS × 1,5` (proposta, não implementada) |
+| Regen por tick | Sem regen passiva: `passiveRegen = false` (`GameTuning.cs:52`); `manaRegenTicks` (2) e `wisRegenStep` (4) só entram em `ManaPerRound`, usado apenas se `passiveRegen` ligar (`RoundManager.cs:1897-1900`) (2026-12-12) | 1 a cada 2 ticks, +1 tick mais cedo a cada 4 WIS — **não implementado como regen ativa** (existe o cálculo, desligado) |
+| Concentrar | existe (2 ticks) | 2 ticks, regenera **+3 Mana** imediatos (sem regen passiva: `passiveRegen = false`, `GameTuning.cs:52`) — **implementado** (`concentrateMana`, `GameTuning.cs:114`) |
 
 **Embotamento dos sentidos (GDD-013):** com Mana abaixo de **25%** do máximo, a unidade recebe **−1 tile de alcance** em ataques à distância e magias e **−10% de acerto**, até voltar acima de 25%. Só afeta a unidade, não a tela do jogador. **Implementado:** `Unit.IsDulled`, `EffectiveAttackRange` (corpo a corpo nunca cai abaixo de 1), `EffectiveHitChance`; tuning `dullManaFraction`, `dullRangePenalty`, `dullHitPenalty`. A HUD marca "embotado" na linha de status.
 
@@ -96,7 +103,7 @@ Cada magia mostra **de que foi montada** (os elementos), para abrir combinação
 
 Todas as unidades conhecem as 15 magias (inatas, [CANON]). A diferença vem de:
 1. **INT/WIS** da unidade (potência e reserva).
-2. **Conduítes** equipados: cada um ressoa com 1 ou 2 elementos e dá **−1 de Mana** e **+POT×0,25** nas magias que usam esses elementos. Sem conduíte, tudo custa o valor da tabela.
+2. **Conduítes** equipados: cada um ressoa com 1 ou 2 elementos e dá **−1 de Mana** e **+POT×0,25** nas magias que usam esses elementos. *(Não implementado: no código a arma dá só `spellPowerMult` e `spellRangeBonus`.)* Sem conduíte, tudo custa o valor da tabela.
 3. **Camada de descida:** conduítes mais fundos ressoam com mais força (GDD-013 §7).
 
 ---

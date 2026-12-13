@@ -27,20 +27,20 @@ Quatro atributos do **Corpo** (STR, VIT, AGI, DEX), que alimentam a **Stamina**,
 
 | Atributo | Efeito | Origem |
 |---|---|---|
-| **STR** | Dano físico: +2 por ponto | como hoje |
-| **STR** | Stamina máxima: +0,5 por ponto | **[PROPOSTA]** |
-| **VIT** | Vida: +3 por ponto. Armadura: −1 de dano por ponto | como hoje |
+| **STR** | Dano físico: +1 por ponto, somado ao dano da arma (1:1). O golpe cheio é repartido pelas células da forma (`AttributeStats.DamagePerTile`) | código 2026-12-12 |
+| **STR** | Stamina máxima: +1 por ponto (`staminaPerBodyPoint` = 1) | código 2026-12-12 |
+| **VIT** | Vida: 1 + VIT × 3 no tamanho Médio (×1 a ×6 pelo tamanho, `UnitSize.Table`). Armadura: −1 de dano por ponto (`armorPerVIT` = 1; a % está desligada, `armorPctPerVIT` = 0) | código 2026-12-12 |
 | **VIT** | Defesa do Bloquear: dureza da arma/escudo + VIT × 1 (fixa, não bloqueia magia) *(2026-12-12; antes era % por ponto)* | **[CANON]** |
-| **VIT** | Stamina máxima: +0,5 por ponto | **[PROPOSTA]** |
-| **AGI** | Esquiva: +2% por ponto. Força da reação de Esquivar: +3% por ponto | **[CANON]** fica com a AGI |
-| **AGI** | Tiles por andada: `4 + 0,67·AGI`, até 8 *(alinhado ao código 2026-11-22)* | **[CANON]** fica com a AGI; fórmula é **[PROPOSTA]** |
+| **VIT** | Stamina máxima: +1 por ponto (igual ao STR) | código 2026-12-12 |
+| **AGI** | Esquiva: 1% por ponto × multiplicador de tamanho (Médio ×1), menos peso. Quando a esquiva natural sai, tira AGI × 5% dos tiles do golpe, teto 80% (`dodgeFracPerAGI`, `dodgeFracCap`, `GameTuning.cs:73-74`; `AttackResolver.cs:242-254`). Reação Esquivar contra arma: a unidade anda (1 + AGI/`dodgeAgiPerMoveTile`) × 3 sub-tiles para fora da forma (`RoundManager.cs:2983-2986`; `dodgeReactTiles` zera quando há forma, `RoundManager.cs:2868`). Contra magia de alvo único, o Esquivar tira AGI × 5% dos tiles (`SpellResolver.cs:620`) *(2026-12-12: antes dizia que a reação sempre tirava a fração)* | código 2026-12-12 |
+| **AGI** | Tiles por andada: `moveTilesBase` (12) + AGI × 1, teto `maxTilesPerMove` (24), menos peso; Encharcado −1 | código 2026-12-12 (`BattleTypes.cs`, MoveStep) |
 | **AGI** | Iniciativa: d20 + AGI + DEX | **[CANON]** como hoje |
-| **DEX** | Acerto: +3% por ponto. Crítico: +2% por ponto. Dano extra do Mirar | como hoje |
-| **DEX** | **Rapidez das ações:** quanto mais DEX, menos ticks cada ação leva (ataque, conjuração, concentrar) | **[CANON]** |
+| **DEX** | Acerto: base 90% + 1% por ponto. Crítico: +2% por ponto. Dano extra do Mirar: DEX × 1 (`aimDexMultiplier`) | código 2026-12-12 |
+| **DEX** | **Rapidez:** −1 tick a cada 10 de DEX (mínimo 1) em magias, Concentrar e Respirar (`TickRules.DexShortened`). Ataque e andar não mudam: o ataque tem ticks fixos pela arma (§2.1) | código 2026-12-12 |
 | **DEX** | Iniciativa (junto com a AGI) | **[CANON]** como hoje |
 | **DEX** | Stamina máxima: mesmo ganho por ponto de STR e VIT (é atributo do Corpo) | **[CANON]** 2026-11-12 |
-| **INT** | Potência da magia | **[CANON]** espera a magia nova |
-| **WIS** | Mana máxima, regeneração de Mana, resistência mágica | **[CANON]** espera a magia nova |
+| **INT** | Potência da magia: POT = INT × `spellPotPerINT` (`SpellResolver.cs:253`) | código 2026-12-12 (antes: "espera a magia nova") |
+| **WIS** | Mana máxima: 1 + WIS × `manaPerWIS` × fator de tamanho (Médio ×2) (`BattleTypes.cs:120`); resistência mágica: `magicResistBase` + WIS × `magicResistPerWIS` (`BattleTypes.cs:227`). A Mana não regenera sozinha (ver §3) | código 2026-12-12 (antes: "espera a magia nova") |
 
 **O que muda em relação a hoje:**
 
@@ -50,7 +50,7 @@ Quatro atributos do **Corpo** (STR, VIT, AGI, DEX), que alimentam a **Stamina**,
 
 ### 2.1 Duração das ações **[CANON + PROPOSTA]**
 
-**[CANON]** A DEX encurta as ações: `ticks = max(1, arredonda(base × 10 / (10 + DEX)))`. É a fórmula que já existe, trocando a AGI pela DEX. Andar e Esperar não mudam com a DEX (o alcance da andada é da AGI).
+**[CANON]** A DEX encurta magias, Concentrar e Respirar: `ticks = max(1, base − floor(DEX / dexPointsPerTick))`, com `dexPointsPerTick` = 10 (`TickRules.DexShortened`). *(2026-12-12: a fórmula `base × 10 / (10 + DEX)` não existe no código.)* Ataque: ticks fixos pela arma (1 mão = 1; 2 mãos = mínimo 2; Arco Longo 3); golpe poderoso +1 (`ticksPowerStrikeExtra`); desarmado 2 (`ticksUnarmed`). Andar e Esperar não mudam com a DEX (o alcance da andada é da AGI).
 
 **[PROPOSTA]** O **peso da arma** define a base do ataque:
 
@@ -66,14 +66,16 @@ Quatro atributos do **Corpo** (STR, VIT, AGI, DEX), que alimentam a **Stamina**,
 
 Arma leve bate mais vezes, pesada bate mais forte, e a DEX aproxima as pesadas das leves.
 
+*(2026-12-12: a tabela acima não é o que roda. No código, a DEX não encurta o ataque e o ataque é 1 tick com arma de 1 mão, ou no mínimo 2 com arma de 2 mãos.)*
+
 ## 3. Stamina **[CANON + PROPOSTA]**
 
 **[CANON]** A Stamina é a reserva do Corpo, como a Mana é a da Mente. Ele **substitui os pontos de ação bônus (PAB)** e paga ações bônus e reações.
 
 **[PROPOSTA]** Números:
 
-- **Máximo:** `3 + (STR + VIT) / 2`.
-- **Regeneração:** 1 a cada 2 ticks.
+- **Máximo:** `1 + (STR + VIT + DEX)` (`staminaBase` 1 + 1 por ponto de Corpo). *(2026-12-12: é o que o código faz; a fórmula de §13 também não bate.)*
+- **Regeneração:** não há regeneração passiva. `passiveRegen` = false (`GameTuning.cs:52`; `GameTuning.asset`), e a reposição automática no fim do round fica atrás dessa chave (`RoundManager.cs:1897`). A Stamina volta por **Respirar** (`breatheStamina` = 3, `RoundManager.cs:844-845`) e a Mana por **Concentrar** (`concentrateMana` = 3). O HUD mostra "Não volta sozinha" (`BattleHUD.cs:937-939`). *(2026-12-12: antes dizia "1 a cada 3 ticks, AGI acima de 6 acelera"; `staminaRegenTicks`, `agiRegenFrom` e `agiRegenStep` só valem com `passiveRegen` ligado.)*
 - **Custos:**
 
 | Uso | Stamina |
@@ -81,7 +83,7 @@ Arma leve bate mais vezes, pesada bate mais forte, e a DEX aproxima as pesadas d
 | Golpe poderoso | 2 |
 | Mirar | 1 |
 | Passo rápido | 1 |
-| Reação (Esquivar, Bloquear, Contra-atacar, Interpor) | 2 |
+| Reação (por tipo, `reactCost*`) | Esquivar 2, Bloquear 1, Contra-atacar 3, Interpor 2, Hit Again 1 |
 
 - A unidade começa a batalha com a Stamina cheia.
 - No Coop, descer uma camada **não recupera Stamina** (o peso de descer, GDD-015 §3.2).
@@ -151,7 +153,7 @@ Cada clique **acrescenta** um passo à fila.
 
 ## 8. Posturas (intenções condicionais) **[CANON + PROPOSTA]**
 
-**[CANON]** Reações disparam **sozinhas por padrão**, com uma opção por unidade para **pedir confirmação** (o sim/não de 3 segundos).
+**[CANON]** Reações disparam **sozinhas por padrão**, com uma opção por unidade para **pedir confirmação** (o sim/não de 3 segundos). *(2026-12-12, não implementado como escrito: no código o jogador escolhe no menu de reação, com 8 s; sem escolha, não reage. Ver GDD-020 §8.)*
 
 **[PROPOSTA]** Cada unidade tem uma **postura**, escolhida no planejamento e mantida até ser trocada:
 
@@ -162,10 +164,11 @@ Cada clique **acrescenta** um passo à fila.
 | **Contra-atacar** | Um inimigo que entrou andando no alcance sai sem atacá-la | Golpe de oportunidade (regra atual) |
 | **Interpor** | Um aliado protegido vai ser atacado e ela alcança a posição (1 andada + VIT) | Fica entre o atacante e o protegido, encostada nele, e leva todos os tiles do golpe que pegariam o protegido (ele fica com 0 e não defende nem esquiva). Depois do golpe, o protegido recua 3 (forte) e, se o golpe for corpo a corpo, o atacante recua 1 (fraco) para longe dela *(2026-12-12)* |
 
-- Toda reação custa **2 de Stamina** e **1 tick** na fila de quem reage. Sem Stamina, não reage.
-- Uma reação por unidade a cada 4 ticks, como hoje.
-- **Proteger** = posicionar-se e usar a postura Interpor. *(2026-12-12: Afastar-se e Manter distância saíram do jogo, ver GDD-020.)*
-- As feras do Coop usam a postura pelo atributo, como hoje (AGI ≥ VIT esquiva, senão bloqueia).
+- Toda reação custa **1 tick** na fila de quem reage e Stamina conforme o tipo (ver §3). Sem Stamina, não reage.
+- Uma reação por unidade por round (4 ticks), renovada a cada round (`ResetReactionsForRound`). *(2026-12-12: a Stamina também limita, mas o teto por round continua no código.)*
+- **Proteger** = posicionar-se e usar a reação Interpor. *(2026-12-12: Afastar-se e Manter distância saíram do jogo, ver GDD-020.)*
+- As feras do Coop escolhem a reação pelo `BeastReactionPolicy` (`RoundManager.cs:3477-3479`), que com `aiTier` > 0 usa `SimReactions.PickBeast` (`BeastReactionPolicy.cs:26-36`; `SimReactions.cs:40-70`): HP, Stamina e reserva, modo e `defaultReaction`; AGI ≥ VIT só desempata no fim (`SimReactions.cs:68`). Com `aiTier` 0 vale a regra antiga (`BeastReactionPolicy.cs:92-108`): escolhe Contra-atacar e Interpor antes e, entre Esquivar e Bloquear, AGI ≥ VIT esquiva, senão bloqueia. *(2026-12-12: antes dizia que a escolha era só pelo atributo e citava `RoundManager.cs:2694`.)*
+- *(2026-12-12, não implementado: a postura como reação automática. No código, `Posture` é um bônus de atributo com troca, ver GDD-020 §8.1.)*
 
 ## 9. Ordem de implementação **[PROPOSTA]**
 
@@ -193,16 +196,18 @@ Feito (passos 1 a 4 da seção 9):
 - **Botão direito:** não virou atalho de recuar, porque já é o arrasto da câmera.
 - Os menus antigos (Ações > Mover/Atacar) continuam funcionando como controle manual até o Modo Livre existir.
 
-Ainda não feito (passos 5 a 7): posturas automáticas com opção de confirmar, Interpor, Proteger, Modo Livre, arrastar a partir do inimigo, e os botões de intenção na tela (hoje só teclado e uma linha de dica).
+Ainda não feito (passos 5 a 7, situação de 2026-11-10; *2026-12-12: Interpor já existe como reação, `RoundManager.cs:2528-2599`, `FindInterceptors` em `RoundManager.cs:3418-3430`*): posturas automáticas com opção de confirmar, Proteger, Modo Livre, arrastar a partir do inimigo, e os botões de intenção na tela (hoje só teclado e uma linha de dica).
 
 ## 12. Incrementar durante os ticks e planejamento mais longo (2026-11-11)
 
-- **Planejamento:** o padrão sobe de 8s para **15s** (na sala, de 5 a 60s). O relógio **pausa** enquanto há intenção armada ou prévia na tela, por no máximo `planningPauseBudget` (12s) por ponto de decisão. O host espera esse teto a mais antes de fechar a coleta.
-- **Janela de incremento:** entre dois ticks, se algum jogador tem a **próxima ação** (que ainda não começou) como ataque e Stamina suficiente, abre uma janela de `incrementWindowSeconds` (1,8s). Teclas `1` Golpe poderoso (−2 Stamina, +1 tick) e `2` Mirar (−1 Stamina).
+- **Planejamento:** o padrão sobe de 8s para **15s** (na sala, de 5 a 60s). *(2026-12-12: hoje `planningTime` = 60 s no GameTuning.asset, mais 2 s de tolerância; ver GDD-001.)* O relógio **pausa** enquanto há intenção armada ou prévia na tela, por no máximo `planningPauseBudget` (12s) por ponto de decisão. O host espera esse teto a mais antes de fechar a coleta.
+- **Janela de incremento:** entre dois ticks, se algum jogador tem a **próxima ação** (que ainda não começou) como ataque e Stamina suficiente, abre uma janela de `incrementWindowSeconds` (1,8 s) *(2026-12-12: o código usa 5 s, `GameTuning.cs:26`)*. Teclas `1` Golpe poderoso (−2 Stamina, +1 tick) e `2` Mirar (−1 Stamina).
 - **Rede:** o host abre e fecha a janela para todos. Os pedidos viajam como RPC e ficam em buffer; só são aplicados, na mesma ordem, quando a janela fecha. Nenhuma máquina muda a fila no meio de um tick. Pedido fora da janela, ou de quem não é dono da unidade, é ignorado.
 - **Fora desta etapa:** passo rápido durante os ticks (precisa de destino) e botões clicáveis na janela (hoje só teclado).
 
 ## 13. Revisão do Corpo após testes (2026-11-11)
+
+> **Estado atual (código, 2026-12-12):** os valores "Agora" desta seção, de §13.1 e de §13.2 não são os que o jogo usa. Em uso: vida 1 + VIT × 3 (Médio); dano de STR 1 por ponto; bloqueio = VIT × 1 fixo + dureza; armadura 1 por VIT, sem %; esquiva 1% por AGI (Médio); andada 12 + AGI (teto 24); Stamina 1 + (STR+VIT+DEX); golpe poderoso sem bônus de dano (`powerStrikeMult` = 1 no asset). Os valores de §2 e §3 são os atuais.
 
 Queixas jogando com intenções e ticks: STR quase não muda o dano; VIT quase não defende no bloqueio; AGI acima de 6 não serve para nada; Stamina sobrava.
 
@@ -222,13 +227,13 @@ Queixas jogando com intenções e ticks: STR quase não muda o dano; VIT quase n
 
 **Resultado na simulação:** os quatro arquétipos principais ficam entre 45% e 57%, o Ágil extremo (AGI 14) cai para 16% e a duração média da luta sobe para ~11 ticks. A Stamina cai de 10 para 5 no mesmo build, ou seja, cerca de 4 buffs ou reações por luta.
 
-**Limites da simulação:** não considera andar, alcance, fuga nem intenções. AGI e DEX valem mais no jogo real do que ali, então vale reavaliar depois de jogar.
+**Limites da simulação (2026-12-12):** `scripts/balance_sim.py` não roda hoje (KeyError 'Semicircle' em `scripts/balance_sim.py:113`), então não se afirma que ele modela Bloquear e Interpor. O requisito de que as simulações de IA de balanceamento simulem Bloquear e Interpor fica. O simulador do jogo (`Assets/Scripts/AI/Sim/`) simula Bloquear e Interpor quando acontecem no combate; a IA de planejamento (`AI/Search`: `TeamPlanner`, `CandidateGen`, `Evaluator`) não escolhe Interpor, pois não há referência a Intercept ali; quando o Interpor é oferecido no combate, a reação da fera o escolhe pelo `BeastReactionPolicy`/`SimReactions` (`BeastReactionPolicy.cs:95-103`; `SimReactions.cs:52-60`), e o `SimExecutor` simula Interpor (`SimExecutor.cs:830-838, 912`) e Bloquear (`SimExecutor.cs:472`). (Antes: não considerava andar, alcance, fuga nem intenções.) AGI e DEX valem mais no jogo real do que ali, então vale reavaliar depois de jogar.
 
 ### 13.1 Correção (2026-11-11): AGI acima de 6 e simulador
 
 - **AGI acima de 6 não é mais limitada.** A andada mantém o teto de 6 tiles, e o excedente vira **fôlego**: a cada 3 pontos de AGI acima de 6, a Stamina volta 1 tick mais cedo (AGI 6 = a cada 3 ticks, AGI 9 = a cada 2, AGI 12 = a cada tick). A esquiva continua crescendo.
 - **Erro no simulador:** a regeneração de Stamina estava sob um `if` extra e rendia metade do que dizia, então os números da seção 13 foram calibrados com Stamina mais escasso que o jogo. Corrigido em `scripts/balance_sim.py` e a busca foi refeita.
-- **Valores finais** (substituem a tabela da seção 13 onde diferem): dano de STR **4** por ponto (era 2,5), bloqueio **4%** por ponto de VIT, reação de esquiva **4%** por ponto de AGI. Vida 20 + 4·VIT, esquiva 5%/AGI, golpe poderoso +4 e Stamina 1 + 0,25·(STR+VIT) não mudam.
+- **Valores finais** *(2026-12-12: superados, histórico; não são os do código)*: dano de STR **4** por ponto (era 2,5), bloqueio **4%** por ponto de VIT, reação de esquiva **4%** por ponto de AGI. Vida 20 + 4·VIT, esquiva 5%/AGI, golpe poderoso +4 e Stamina 1 + 0,25·(STR+VIT) não mudam. No código, o bloqueio é fixo: dureza + VIT × `blockFlatPerVIT` (`RoundManager.cs:3404-3411`); `dodgeReactionPerAGI` (`GameTuning.cs:766`) não é lido por nenhum código.
 - **Simulação (corrigida):** os cinco arquétipos principais, incluindo um Ágil com AGI 12, ficam entre 44% e 56%; os extremos (14/3/3, 3/14/3, 3/3/14) entre 41% e 43%. Lutas de cerca de 8,6 ticks.
 
 ### 13.2 Armadura percentual e cadência das feras (2026-11-11)
@@ -237,4 +242,4 @@ Queixas: o personagem tomava mais dano do que devia, principalmente defendendo, 
 
 - **Armadura:** era um desconto **fixo** de 1 por ponto de VIT. Depois que o dano de STR subiu, ela ficou irrelevante (STR 4 e VIT 4: reduzia 31% do dano antes, 19% depois). Passa a ser **percentual**: 8% por ponto de VIT, teto de 60%. O desconto fixo foi zerado.
 - **Feras atacavam o dobro:** a arma "Claws" não existe no catálogo e caía no ataque desarmado de **1 tick**, contra 2 de uma espada. O padrão desarmado (e das feras) passou a **2 ticks**.
-- **Números refeitos** com o simulador (que agora tem armadura percentual): vida 30 + 3·VIT, dano de STR 3,5 por ponto, bloqueio 2% por ponto de VIT (a defesa passiva agora vem da armadura), reação de esquiva 3% por ponto de AGI. Cinco arquétipos entre 50% e 56%, extremos entre 31% e 50%, lutas de ~13 ticks.
+- **Números refeitos** *(2026-12-12: superados, histórico; ver o aviso do início da §13 para o que o código usa)* com o simulador (que agora tem armadura percentual): vida 30 + 3·VIT, dano de STR 3,5 por ponto, bloqueio 2% por ponto de VIT (a defesa passiva agora vem da armadura), reação de esquiva 3% por ponto de AGI. Cinco arquétipos entre 50% e 56%, extremos entre 31% e 50%, lutas de ~13 ticks.
