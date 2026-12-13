@@ -146,7 +146,7 @@ namespace PangeaSkirmish
             if (cam != null && grid != null)
             {
                 cam.SetAuto();
-                cam.SnapTo(grid.CellToWorld(c), 9f);
+                cam.SnapTo(grid.CellToWorld(c) + grid.positionOffset, 9f);
             }
         }
 

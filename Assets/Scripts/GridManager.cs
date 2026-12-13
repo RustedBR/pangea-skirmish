@@ -601,6 +601,9 @@ namespace PangeaSkirmish
         public void RebuildFromMap(MapData map)
         {
             Debug.Log($"[GridManager] RebuildFromMap: {map.width}x{map.height}");
+            // Qualquer animação de expansão em curso fica obsoleta: cancela e limpa o progresso (senão reaplica sobre o mapa novo).
+            _expansionRun++;
+            _expansionProgress = null;
 
             // Destruir tiles existentes.
             // Fix (2026-07-30): usava transform.Find("Tiles"), mas o root dos tiles é

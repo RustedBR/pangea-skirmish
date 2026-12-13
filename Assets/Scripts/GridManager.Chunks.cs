@@ -112,11 +112,21 @@ namespace PangeaSkirmish
             for (int y = y0; y < y1; y++)
             {
                 if (_voidCells[x, y]) continue;
+                // Faixa nova da expansão ainda escondida: não tem topo nem parede (aparece quando o anel dela começa).
+                if (IsExpansionHidden(x, y)) continue;
                 var c = World3D.TerrainColors(_terrainNames[x, y]);
                 Color top = c.TryGetValue("top", out var t) ? t : Color.green;
                 Color side = c.TryGetValue("side", out var s) ? s : Color.gray;
                 Color sideDark = c.TryGetValue("side_dark", out var sd) ? sd : side * 0.8f;
-                float topY = _heights[x, y] * _heightStep - World3D.BlockSink;
+                // Célula subindo na expansão: surge da cor do fundo conforme sobe (fora da animação, progresso = 1).
+                float fade = ExpansionVisibleProgress(x, y);
+                if (fade < 1f)
+                {
+                    top = Color.Lerp(ExpansionFadeColor, top, fade);
+                    side = Color.Lerp(ExpansionFadeColor, side, fade);
+                    sideDark = Color.Lerp(ExpansionFadeColor, sideDark, fade);
+                }
+                float topY = TopYOf(x, y);
 
                 // Topo: cantos lógicos (x,y)…(x+1,y+1) — uv0 = coordenada lógica (grade e destaque no shader).
                 AddQuad(verts, norms, cols, uv0, uv1, tris,
@@ -141,13 +151,22 @@ namespace PangeaSkirmish
             mesh.RecalculateBounds();
         }
 
+        /// <summary>Altura do topo da célula no mundo, já com a subida da animação de expansão (0 fora dela).</summary>
+        private float TopYOf(int x, int y)
+        {
+            float lift = -ExpansionRiseFrom * (1f - ExpansionVisibleProgress(x, y));
+            return _heights[x, y] * _heightStep - World3D.BlockSink + lift;
+        }
+
         private void AddSide(List<Vector3> v, List<Vector3> n, List<Color32> c, List<Vector2> u0, List<Vector2> u1, List<int> t,
                              int x, int y, float topY, float baseY, int dx, int dy, Color top, Color side)
         {
             int nx = x + dx, ny = y + dy;
+            // Parede contra célula da faixa ainda escondida: só aparece quando o vizinho começa a subir.
+            if (nx >= 0 && ny >= 0 && nx < width && ny < height && IsExpansionHidden(nx, ny)) return;
             float bottom = (nx < 0 || ny < 0 || nx >= width || ny >= height || _voidCells[nx, ny])
                 ? baseY
-                : _heights[nx, ny] * _heightStep - World3D.BlockSink;
+                : TopYOf(nx, ny);   // com a subida da animação de expansão, a parede de costura acompanha a faixa
             if (bottom >= topY - 1e-4f) return;
 
             // Aresta compartilhada com o vizinho, em coordenada lógica de canto.
