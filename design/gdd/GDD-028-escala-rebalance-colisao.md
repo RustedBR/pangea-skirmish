@@ -13,6 +13,8 @@
 
 ## 1. Diagnóstico (estado atual, medido) **[CANON: código]**
 
+> *(2026-12-12: snapshot de 2026-11-24. Valores atuais no código: `DefaultFootprint` = 4 (escala 2 a 7, `UnitSize.cs`); andada = `moveTilesBase` 12 + AGI, teto 24 (asset); mapa de batalha 90×90 (`GameBootstrap.DefaultMapSize`); dano 1:1, arma + atributo ÷ células da forma.)*
+
 | Item | Valor atual | Onde |
 |---|---|---|
 | Footprint de unidade normal | `DefaultFootprint = 3` → 3×3 = **9 células** | `BattleTypes.cs:103` |
@@ -27,6 +29,8 @@
 ---
 
 ## 2. Mudança 1 — Escala ×3 (3×3 → 9×9) **[PROPOSTA: multiplicar por 3]**
+
+> *(2026-12-12: (não implementado) a escala ×3 não foi adotada. O código usa footprint 4 e a escala 2 a 7 de 2026-12-05.)*
 
 **Intenção do Marcus:** "uma unidade normal, em vez de 3×3, agora é 9×9" — footprint **×3**. Para manter as **proporções relativas** (quantas unidades cabem no mapa, alcance vs. tamanho), **tudo que é medido em tiles também ×3**.
 
@@ -87,6 +91,8 @@ Isso elimina os multiplicadores ocultos (0.06/0.02/0.67/1.5…) e torna o balanc
 ---
 
 ## 4. Mudança 3 — Colisão de unidades e terreno **[PROPOSTA: ligar CollisionGrid ao jogo]**
+
+> *(2026-12-12: (não implementado) unidades bloqueando movimento. O código usa `unitsOverlapInAction` = true: sobrepõem na ação e se separam no planejamento, ver GDD-029 §3.)*
 
 Hoje a colisão é **data-only** — existe mas nada a usa de verdade. A nova mecânica torna ela **real e visível**:
 
