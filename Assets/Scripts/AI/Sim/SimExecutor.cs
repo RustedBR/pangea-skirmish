@@ -1364,7 +1364,7 @@ namespace PangeaSkirmish
                 }
                 if (!t.IsDead && s.pushTiles > 0)
                 {
-                    int pushN = s.pushTiles + ((s.effect == SpellEffect.Push && cu.S.INT >= 8f) ? 1 : 0);
+                    int pushN = SpellResolver.PushTilesFor(s, cu.S.INT);
                     var from = s.area > 0 ? center - new Vector2Int(t.Fp / 2, t.Fp / 2) : cu.Anchor;
                     Push(i, from, pushN);
                 }

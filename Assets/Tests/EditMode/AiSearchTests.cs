@@ -331,6 +331,33 @@ public class AiSearchTests
     }
 
     [Test]
+    public void Guard_BruteInFront_MovesToCellBetweenHurtSupportAndEnemy()
+    {
+        // Interpor no planejamento (2026-12-13): Bruto inteiro ao lado de uma Suporte ferida. A célula entre ela e o
+        // inimigo (encostada na Suporte, mais perto do humano) entra nas andadas geradas.
+        // A Suporte é a alvo mais perto do humano (ele ataca ela); o Bruto está atrás, com alcance até a frente dela.
+        var bruto = Beast("B1", new Vector2Int(1, 5), 1, BeastRole.Brute, 5);
+        var supp = Beast("B2", new Vector2Int(6, 5), 2, BeastRole.Support, 5);
+        supp.currentHP = supp.stats.MaxHP / 2;
+        Human("H1", new Vector2Int(12, 5), 3, str: 10);   // perto o bastante para atacar a Suporte nesta rodada
+        var s = SimState.Capture(new List<Unit>(_made), null, 1, 6);
+        // célula de guarda: encostada na Suporte (coluna 9, de frente para ela; a diagonal também conta) e do lado do humano
+        static bool IsGuard(Vector2Int d) => d.x == 9 && d.y >= 2 && d.y <= 8;
+        var planner = new TeamPlanner(s, Cfg(5, 200));
+        planner.SeedBaselines();
+        var cands = new List<Cand>();
+        var p0 = new SimPlan().Begin(s, 0, Posture.Aggressive);
+        planner.Gen.Generate(p0, 0, cands, 64);
+        Assert.IsTrue(cands.Exists(c => c.Kind == CandKind.Move && IsGuard(c.Dest)),
+            "a célula de guarda (encostada na Suporte, do lado do inimigo) entra nas andadas");
+        // e a busca leva o Bruto até ela em algum plano do time
+        var res = Solve(s, Cfg(5, 200));
+        bool guarded = false;
+        foreach (var p in res) guarded |= Has(p, a => a.Type == ActionType.Move && IsGuard(a.Dest));
+        Assert.IsTrue(guarded, "a busca escolhe a célula de guarda em algum plano");
+    }
+
+    [Test]
     public void Leap_GeneratesRangeAndImpactCombo_ToLandOnFarTarget()
     {
         // 2026-12-08: o Salto virou Dash (avanço reto que empurra). O Impacto dá dano no bloqueador.
