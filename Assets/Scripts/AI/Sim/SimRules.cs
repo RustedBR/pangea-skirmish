@@ -32,10 +32,12 @@ namespace PangeaSkirmish
         public double VarCenti2;          // variância do dano (centi²)
         public int PDamage;               // ‰ de causar dano > 0 (Last.Hit)
         public int PAbsorbAll;            // ‰ de Last.AbsorbedAll (bloqueio/barreira seguraram tudo)
+        public int PAbsBlock;             // ‰ de Last.BlockedBy (só o Bloquear segurou tudo; a barreira não conta: RoundManager.cs:2598)
         public int PEscape;               // ‰ de Last.Missed (errou ou esquivou todos os tiles)
         public int PNonMiss;              // ‰ de o golpe não errar (gasta a carga de Esquiva perfeita)
         public long ExpBarrierCenti;      // barreira física consumida esperada
         public long ExpFixUsedCenti;      // defesa fixa consumida esperada (2ª arma usa o resto)
+        public long ExpBlockUsedCenti;    // bloqueio consumido esperado (DefensePool.block: a 2ª arma usa o resto)
     }
 
     public static class SimRules
@@ -216,7 +218,7 @@ namespace PangeaSkirmish
             long pMiss = (10000 - pCrit) * (10000 - P10k(s.HitChance));
             if (s.ForceHit) { pHit += pMiss; pMiss = 0; }
             const double Den = 1e12;   // res(1e8) × esquiva(1e4)
-            double sumD = 0, sumD2 = 0, wDmg = 0, wAbs = 0, wEsc = pMiss * 1e4, wBar = 0, wFix = 0;
+            double sumD = 0, sumD2 = 0, wDmg = 0, wAbs = 0, wAbsB = 0, wEsc = pMiss * 1e4, wBar = 0, wFix = 0, wBlk = 0;
             int frac10k = P10k(s.DodgeFrac);
             for (int r = 0; r < 2; r++)
             {
@@ -253,6 +255,9 @@ namespace PangeaSkirmish
                         int useFix = Mathf.Min(gross, s.Fix); gross -= useFix;
                         int useBlock = Mathf.Min(gross, s.Block); gross -= useBlock;
                         bool abs = (useBlock > 0 || s.BlockFlatOn) && gross == 0;
+                        // RoundManager/AttackResolver.cs:466-469: só o bloqueio (antes da barreira) marca BlockedBy.
+                        if (abs) wAbsB += wv;
+                        wBlk += wv * useBlock;
                         int rolled = Mathf.Max(s.Floor, gross);
                         if (before == 0) rolled = 0;
                         if (gross == 0 && before > 0 && (useBlock > 0 || s.BlockFlatOn)) rolled = 0;
@@ -271,6 +276,8 @@ namespace PangeaSkirmish
             o.VarCenti2 = var > 0 ? var * 10000.0 : 0;
             o.PDamage = (int)System.Math.Round(wDmg / Den * 1000.0);
             o.PAbsorbAll = (int)System.Math.Round(wAbs / Den * 1000.0);
+            o.PAbsBlock = (int)System.Math.Round(wAbsB / Den * 1000.0);
+            o.ExpBlockUsedCenti = (long)System.Math.Round(wBlk / Den * 100.0);
             o.PEscape = (int)System.Math.Round(wEsc / Den * 1000.0);
             o.PNonMiss = (int)System.Math.Round((1e12 - pMiss * 1e4) / Den * 1000.0);
             o.ExpBarrierCenti = (long)System.Math.Round(wBar / Den * 100.0);

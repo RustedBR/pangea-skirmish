@@ -170,7 +170,7 @@ namespace PangeaSkirmish
         public int ForesightTicks, ForesightPlans;
         // Reações/tick (RoundManager)
         public int DodgeReactTiles, BlockFlat;
-        public bool CounterInterrupted, Staggered, PendingMove, MoveCancelled;
+        public bool CounterInterrupted, PendingMove, MoveCancelled;
         public int ProvokeImmuneTick;
         public int AutoDodgeExtra;
         public bool PerfectDodged;       // Unit.perfectDodged
@@ -206,7 +206,7 @@ namespace PangeaSkirmish
             BurnTicks = o.BurnTicks; BurnDmg = o.BurnDmg; SoakTicks = o.SoakTicks;
             ForesightTicks = o.ForesightTicks; ForesightPlans = o.ForesightPlans;
             DodgeReactTiles = o.DodgeReactTiles; BlockFlat = o.BlockFlat;
-            CounterInterrupted = o.CounterInterrupted; Staggered = o.Staggered; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled;
+            CounterInterrupted = o.CounterInterrupted; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled;
             ProvokeImmuneTick = o.ProvokeImmuneTick; AutoDodgeExtra = o.AutoDodgeExtra; PerfectDodged = o.PerfectDodged; PendingAutoDodgeFrom = o.PendingAutoDodgeFrom;
             OwnTicks = o.OwnTicks; Released = o.Released; InitRank = o.InitRank; ProvokedTick = o.ProvokedTick;
             HpStart = o.HpStart; AccTaken = o.AccTaken; AccDealt = o.AccDealt; AccHeal = o.AccHeal; AccAooTaken = o.AccAooTaken;
