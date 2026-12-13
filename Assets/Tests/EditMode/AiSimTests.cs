@@ -423,4 +423,64 @@ public class AiSimTests
         Assert.Greater(SimRules.InitBeforePermille(8, 3, false), 500);
         Assert.AreEqual(1000, SimRules.InitBeforePermille(30, 0, false));
     }
+
+    // ------------------------------------------------------------------ Bloquear e Interpor (RoundManager.cs:2585/2598)
+
+    [Test]
+    public void Block_AbsorbsAll_PushesAttackerThreeCellsAndDoesNotInterrupt()
+    {
+        // Bloqueio que segura o golpe inteiro: o atacante é empurrado 3 células e NÃO perde a ação (só anda a fila 1 ação).
+        var beast = Make("Beast", new Vector2Int(5, 5), Team.Enemy, 1, beast: true);
+        beast.stats.DEX = 30;   // acerto por cima de 50% (o simulador decide o golpe em P ≥ 50%)
+        var human = Make("Human", new Vector2Int(8, 5), Team.Player, 2, agi: 1);   // encostado: garra de alcance 0
+        human.stats.VIT = 60;   // Bloquear (VIT × blockFlatPerVIT) absorve o golpe inteiro
+        var s = SimState.Capture(new List<Unit> { beast, human }, null, 1, 1);
+        var pa = new SimPlan().Begin(s, 0, Posture.Aggressive);
+        Assume.That(pa.CanAddAttack(AttackMode.Unit, 1, false, false), "ataque legal");
+        pa.AddAttack(AttackMode.Unit, 1, default, false, false, false);
+        var ph = new SimPlan().Begin(s, 1, s.Units[1].Posture);
+        ph.DefaultReaction = ReactionKind.Block;
+        ph.AddWait(s.Consts.TicksPerRound);
+        var opp = OpponentPolicySet.Default(s);
+        opp.ByIndex[1] = OpponentArchetype.Holder;   // o humano só defende: sem política de ataque
+        var run = SimExecutor.Start(s, new[] { pa, ph }, opp);
+        run.RunToEnd();
+        Assert.AreEqual(new Vector2Int(2, 5), s.Units[0].Anchor, "atacante empurrado 3 células para longe do bloqueador");
+        Assert.AreEqual(0, s.Units[0].AccInterrupts, "a ação do atacante não é interrompida");
+    }
+
+    [Test]
+    public void Interpose_HitPushesProtectedThreeCells_AttackerRecoilsOneOnContact()
+    {
+        // Interpor que conecta: o protegido vai 3 células para longe do atacante; o atacante recua 1 se encostar no protetor.
+        // Com unitsOverlapInAction ligado (padrão), o protetor pode parar em cima do atacante (GridManager.cs:1315) e o recuo
+        // deixa de ser "1 célula de contato". O teste fixa a flag desligada, para medir só o recuo de contato.
+        var tuning = Tuning.Get();
+        bool prevOverlap = tuning.unitsOverlapInAction;
+        tuning.unitsOverlapInAction = false;
+        try {
+        var beast = Make("Beast", new Vector2Int(2, 5), Team.Enemy, 1, beast: true);
+        beast.stats.DEX = 30;   // acerto por cima de 50%
+        var prot = Make("Prot", new Vector2Int(5, 5), Team.Player, 2, agi: 1);   // encostado no atacante
+        var guard = Make("Guard", new Vector2Int(5, 10), Team.Player, 3, agi: 1); // precisa andar até o protegido
+        prot.currentHP = prot.stats.MaxHP / 3;   // Interpor só protege aliado ferido (SimReactions.PickHuman)
+        var s = SimState.Capture(new List<Unit> { beast, prot, guard }, null, 1, 1);
+        var pa = new SimPlan().Begin(s, 0, Posture.Aggressive);
+        Assume.That(pa.CanAddAttack(AttackMode.Unit, 1, false, false), "ataque legal");
+        pa.AddAttack(AttackMode.Unit, 1, default, false, false, false);
+        var pp = new SimPlan().Begin(s, 1, s.Units[1].Posture);
+        pp.AddWait(s.Consts.TicksPerRound);
+        var pg = new SimPlan().Begin(s, 2, s.Units[2].Posture);
+        pg.AddWait(s.Consts.TicksPerRound);
+        var opp = OpponentPolicySet.Default(s);
+        opp.ByIndex[1] = OpponentArchetype.Holder;   // protegido e protetor só esperam
+        opp.ByIndex[2] = OpponentArchetype.Holder;
+        var run = SimExecutor.Start(s, new[] { pa, pp, pg }, opp);
+        run.RunToEnd();
+        Assert.Less(s.Units[2].Hp, s.Units[2].HpStart, "o protetor leva o golpe no lugar do protegido");
+        Assert.AreEqual(new Vector2Int(8, 5), s.Units[1].Anchor, "protegido empurrado 3 células para longe do atacante");
+        int recoil = System.Math.Max(System.Math.Abs(s.Units[0].Anchor.x - 2), System.Math.Abs(s.Units[0].Anchor.y - 5));
+        Assert.AreEqual(1, recoil, "atacante recua 1 célula ao encostar no protetor");
+        } finally { tuning.unitsOverlapInAction = prevOverlap; }
+    }
 }
