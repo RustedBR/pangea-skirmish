@@ -3,7 +3,7 @@
 // tick a tick, na MESMA ordem: paga magias (704) → golpe de oportunidade no começo da conjuração (722) → avança as
 // cabeças (744) → Muralha barra andadas (793) → fuga por AGI (826) → magias com Esquivar (837) → ataques (921,
 // ResolveAttackSlot 2227) → andadas (925, ResolveMovementSlot 1961) → esquivas perfeitas (950) → efeitos de tick (959) →
-// desequilíbrio/atraso/interrupção (965). Cascata de iniciativa: RoundManager.cs:1683-1791.
+// atraso/interrupção (965). Cascata de iniciativa: RoundManager.cs:1683-1791.
 // Valor esperado: o golpe sai por SimRules.ExpectHit; ramos binários (acertou → atrasa, gastou a carga, bloqueou tudo)
 // são decididos em P ≥ 50% e o risco fica no resultado. Determinístico, sem RNG e sem alocação no laço quente.
 
@@ -33,7 +33,9 @@ namespace PangeaSkirmish
         private bool[] _escaped = new bool[8];
         private int[] _order = new int[8];
         private Vector2Int[] _wFrom = new Vector2Int[8]; private bool[] _wStop = new bool[8];
-        private int _missed0; private bool _anyHit, _absorbedAll, _emptyMiss; private int _missedN; private Vector2Int _emptyMissAim;
+        private int _missed0; private bool _anyHit, _emptyMiss; private int _missedN; private Vector2Int _emptyMissAim;
+        private int _blockedBy = -1;      // AttackResolver.Last.BlockedBy: quem segurou o golpe inteiro (-1 = ninguém)
+        private bool[] _hitT = new bool[8];  // AttackResolver.Last.Hit: quem levou dano no último Strike
         private bool _vertical;           // swingVertical do ataque em resolução
         private bool[] _pendingMove = new bool[8];
 
@@ -49,6 +51,7 @@ namespace PangeaSkirmish
             _atIdx = new int[m]; _atItem = new SimQueueItem[m]; _spIdx = new int[m]; _spItem = new SimQueueItem[m];
             _tick = new int[m]; _adT = new int[m * 4]; _adA = new int[m * 4]; _tiles = new int[m]; _defFix = new int[m]; _defBlock = new int[m];
             _only = new bool[m]; _escaped = new bool[m]; _order = new int[m]; _wFrom = new Vector2Int[m]; _wStop = new bool[m]; _pendingMove = new bool[m];
+            _hitT = new bool[m];
         }
 
         // ================================================================ início do round
@@ -349,15 +352,10 @@ namespace PangeaSkirmish
             S.GlobalTick++;
             // 10) Efeitos de tick (RoundManager.cs:959): cheios até o fim do round; depois só de quem ainda age, sem zonas.
             if (t < seg) TickEffects(false, true); else TickEffects(true, false);
-            // 11) Desequilíbrio / atraso / interrupção (RoundManager.cs:965).
+            // 11) Atraso / interrupção (RoundManager.cs:965). Bloqueio que segura o golpe inteiro não interrompe (ver o golpe).
             for (int i = 0; i < n; i++)
             {
                 var u = S.Units[i];
-                if (u.Staggered)
-                {
-                    if (!u.IsDead && u.QCount > 0) { u.AccLostTicks += u.Q[0].Remaining; u.CutCurrentAction(); u.AccInterrupts++; }
-                    u.CounterInterrupted = false; u.Staggered = false; continue;
-                }
                 if (u.CounterInterrupted)
                 {
                     if (!u.IsDead && u.QCount > 0) { u.DelayOneTick(); u.AccDelays++; }
@@ -451,13 +449,14 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Reage (Esquivar/Bloquear) a um golpe de <paramref name="from"/> com forma em <paramref name="aim"/> (shape = null: sem forma).</summary>
-        private void DefendAgainst(int idx, int from, Vector2Int[] shape, Vector2Int aim, int areaR, Vector2Int areaCenter, int expectedCenti)
+        private void DefendAgainst(int idx, int from, Vector2Int[] shape, Vector2Int aim, int areaR, Vector2Int areaCenter, int expectedCenti, bool preDodge = true)
         {
             var u = S.Units[idx];
             if (u.IsDead) return;
-            // RoundManager.PerfectPreDodge: sai antes do golpe; só defende quem continuou na forma.
+            // RoundManager.PerfectPreDodge (RoundManager.cs:2555): sai antes do golpe; só defende quem continuou na forma.
+            // O protegido e o protetor de um Interpor não pré-esquivam (preDodge = false).
             var fu = S.Units[from];
-            if (shape != null && u.PerfectDodges > 0 && Sh.Hostile(idx, from))
+            if (preDodge && shape != null && u.PerfectDodges > 0 && Sh.Hostile(idx, from))
             {
                 u.PerfectDodges--; u.PerfectDodged = true;
                 u.AutoDodgeExtra = Mathf.Max(0, Mathf.FloorToInt(u.S.AGI + u.S.DEX) - u.DodgeMoveTiles());
@@ -518,6 +517,17 @@ namespace PangeaSkirmish
             }
             if (cells) u.DodgeReactTiles = 0;
             u.Anchor = best;
+        }
+
+        /// <summary>Corpo de 'fp' na célula 'c' encosta em alguma unidade viva que não seja 'g' nem 'target'.</summary>
+        private bool OverlapsOthers(Vector2Int c, int fp, int g, int target)
+        {
+            for (int j = 0; j < S.Count; j++)
+            {
+                if (j == g || j == target || S.Units[j].IsDead) continue;
+                if (SimRules.Overlap(c, fp, S.Units[j].Anchor, S.Units[j].Fp)) return true;
+            }
+            return false;
         }
 
         private bool BlockedByUnit(int idx, Vector2Int a)
@@ -604,12 +614,14 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
-        /// AttackResolver.Strike (AttackResolver.cs:277) em valor esperado. Resultado em _anyHit/_absorbedAll/_missed*/_emptyMiss.
+        /// AttackResolver.Strike (AttackResolver.cs:277) em valor esperado. Resultado em _anyHit/_blockedBy/_hitT/_missed*/_emptyMiss.
         /// </summary>
         private void Strike(int a, Vector2Int aim, bool freeAim, int primary, float dmgMult, int interceptor, int guarded, Vector2Int guardedFrom,
                             bool forceHit, bool opportunity, bool power, bool aimed, bool offhand)
         {
-            _anyHit = false; _absorbedAll = false; _emptyMiss = false; _missedN = 0; _missed0 = -1;
+            _anyHit = false; _blockedBy = -1; _emptyMiss = false; _missedN = 0; _missed0 = -1;
+            // A 2ª arma soma os acertos ao golpe (AttackResolver.cs:136-139: main.Hit.AddRange(second.Hit)); não zera.
+            if (!offhand) System.Array.Clear(_hitT, 0, _hitT.Length);
             var au = S.Units[a];
             var c = C;
             bool curve = !opportunity && au.CurveReady;
@@ -705,16 +717,19 @@ namespace PangeaSkirmish
                 var o = SimRules.ExpectHit(si);
                 long exp = o.ExpCenti * scale / 1000;
                 double var = o.VarCenti2 * scale / 1000.0;
-                int pDmg = o.PDamage * scale / 1000, pEsc = 1000 - (1000 - o.PEscape) * scale / 1000, pAbs = o.PAbsorbAll * scale / 1000;
+                int pDmg = o.PDamage * scale / 1000, pEsc = 1000 - (1000 - o.PEscape) * scale / 1000;
                 if (si.Perfect && !si.NoRemoval && o.PNonMiss * scale / 1000 >= 500) { t.PerfectDodges--; QueueAutoDodge(i, a); }
                 if (pEsc >= 500) { if (_missedN == 0) _missed0 = i; _missedN++; _escaped[i] = true; }
                 t.PhysBarrier = Mathf.Max(0, t.PhysBarrier - (int)((o.ExpBarrierCenti * scale / 1000 + 50) / 100));
                 _defFix[i] = Mathf.Max(0, _defFix[i] - (int)((o.ExpFixUsedCenti + 50) / 100));
-                if (pAbs >= 500) _absorbedAll = true;
+                // DefensePool: o bloqueio gasto aqui sai do pool; a 2ª arma recebe o resto (AttackResolver.cs:463).
+                _defBlock[i] = Mathf.Max(0, _defBlock[i] - (int)((o.ExpBlockUsedCenti + 50) / 100));
+                // Last.BlockedBy = t só pelo Bloquear que segurou tudo (AttackResolver.cs:469); a barreira não empurra o atacante.
+                if (o.PAbsBlock * scale / 1000 >= 500) _blockedBy = i;
                 TakeDamage(i, exp, var, a);
                 if (pDmg >= 500)
                 {
-                    _anyHit = true;
+                    _anyHit = true; _hitT[i] = true;
                     if (furyBurn && !t.IsDead)
                     {
                         int bt = c.TicksPerRound;
@@ -817,30 +832,49 @@ namespace PangeaSkirmish
                 for (int h = 0; h < S.Count && guardUnit < 0; h++)
                 {
                     if (!_only[h]) continue;
-                    int g = FindInterceptor(h, a, out var guardAt, out var to);
+                    int g = FindInterceptor(h, a, out var guardAt);
                     if (g < 0) continue;
                     guardedFrom = S.Units[h].Anchor;
                     ApplyReaction(g, ReactionKind.Intercept);
-                    S.Units[h].Anchor = to; S.Units[g].Anchor = guardAt;
+                    // Só o protetor anda (MoveToGuard); o protegido fica onde está e só recua se o golpe conectar.
+                    S.Units[g].Anchor = guardAt;
                     guardUnit = g; guarded = h;
                 }
                 // Defesas de quem está na forma (o protegido não defende).
+                // (RoundManager.cs:2555-2561: o protetor não pré-esquiva, mas reage na lista e de novo logo depois.)
                 for (int h = 0; h < S.Count; h++)
-                    if (_only[h] && h != guarded && !S.Units[h].IsDead) DefendAgainst(h, a, offs, aim, -1, default, 0);
-                if (guardUnit >= 0 && !S.Units[guardUnit].IsDead) DefendAgainst(guardUnit, a, offs, aim, -1, default, 0);
+                    if (_only[h] && h != guarded && !S.Units[h].IsDead) DefendAgainst(h, a, offs, aim, -1, default, 0, preDodge: h != guardUnit);
+                if (guardUnit >= 0 && !S.Units[guardUnit].IsDead) DefendAgainst(guardUnit, a, offs, aim, -1, default, 0, preDodge: false);
                 // Golpe (mira travada no ponto planejado): mão principal + 2ª arma com a mesma defesa.
                 ResetDefense();
                 Strike(a, aim, freeAim, target, 1f, guardUnit, guarded, guardedFrom, false, false, power, it.Aimed, false);
-                bool anyMain = _anyHit || _missedN > 0 || _emptyMiss, absorbed = _absorbedAll, emptyMiss = _emptyMiss;
+                bool anyMain = _anyHit || _missedN > 0 || _emptyMiss, emptyMiss = _emptyMiss;
+                // AttackResolver.Last é o golpe principal: quem segurou tudo (BlockedBy) é só o da mão principal (a 2ª arma não o troca).
+                int blockedBy = _blockedBy;
                 int missedN = _missedN, missed0 = _missed0; var emptyAim = _emptyMissAim;
                 if (u.Info.Offhand != null && !u.IsDead && anyMain && (_anyHit || _missedN > 0)
                     && SimRules.Gap(u.Anchor, u.Fp, aim, 1) <= u.Info.OffReach)
                 {
                     Strike(a, aim, freeAim && !it.Clamped, -1, c.OffhandDamageMult, -1, -1, default, false, false, false, false, true);
-                    absorbed |= _absorbedAll;
                 }
+                // Quem levou dano no golpe inteiro, 2ª arma inclusa (AttackResolver.cs:136-139 mescla Hit em Last).
+                bool guardHit = guardUnit >= 0 && _hitT[guardUnit];
                 for (int i = 0; i < S.Count; i++) S.Units[i].PerfectDodged = false;
-                if (absorbed && !u.IsDead) u.Staggered = true;
+                // Interpor que conecta (RoundManager.cs:2585): o protegido vai 3 células para longe do atacante; se o golpe
+                // encostar no protetor, o atacante recua 1 célula dele. Os empurrões valem depois dos dois golpes.
+                if (guardUnit >= 0 && guardHit && !S.Units[guardUnit].IsDead && !S.Units[guarded].IsDead && !u.IsDead)
+                {
+                    Push(guarded, u.Anchor, SpellResolver.PushStrong);
+                    if (SimRules.Gap(u.Anchor, u.Fp, S.Units[guardUnit].Anchor, S.Units[guardUnit].Fp) <= 1)
+                        Push(a, S.Units[guardUnit].Anchor, SpellResolver.PushWeak);
+                }
+                // Bloqueio que segurou o golpe inteiro (RoundManager.cs:2598): o atacante é empurrado 3 células pelo bloqueador
+                // e NÃO perde a ação; a fila dele anda 1 ação para frente, como uma reação.
+                if (blockedBy >= 0 && !S.Units[blockedBy].IsDead && !u.IsDead)
+                {
+                    Push(a, S.Units[blockedBy].Anchor, SpellResolver.PushStrong);
+                    u.ReactionPush();
+                }
                 // Hit Again (RoundManager.cs:2433): quem escapou anda primeiro; depois re-mira sem errar.
                 if (missedN > 0) FlushAutoDodges(true);
                 if ((missedN > 0 || emptyMiss) && !u.IsDead && u.CanReact(c, ReactionKind.HitAgain)
@@ -872,12 +906,12 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
-        /// RoundManager.FindInterceptors + GuardPlan (RoundManager.cs:3199/3219): aliado com reação que chega colado ao
-        /// atingido com até duas andadas; mais vida primeiro. Devolve o 1º que a política aceita.
+        /// RoundManager.FindInterceptors + GuardPlan (RoundManager.cs:3199/3438): aliado com reação que alcança uma célula
+        /// colada ao atingido; mais vida primeiro. Devolve o 1º que a política aceita.
         /// </summary>
-        private int FindInterceptor(int target, int attacker, out Vector2Int guardAt, out Vector2Int targetTo)
+        private int FindInterceptor(int target, int attacker, out Vector2Int guardAt)
         {
-            guardAt = default; targetTo = default;
+            guardAt = default;
             int lastHp = int.MaxValue, lastIdx = -1;
             for (int pass = 0; pass < S.Count; pass++)
             {
@@ -892,41 +926,37 @@ namespace PangeaSkirmish
                 }
                 if (cand < 0) return -1;
                 lastHp = S.Units[cand].Hp; lastIdx = cand;
-                if (!GuardPlan(cand, target, attacker, out guardAt, out targetTo)) continue;
+                if (!GuardPlan(cand, target, attacker, out guardAt)) continue;
                 if (SimReactions.Pick(S, cand, SimReactions.Bit(ReactionKind.Intercept), target, 0) == ReactionKind.Intercept) return cand;
             }
             return -1;
         }
 
-        private bool GuardPlan(int g, int target, int attacker, out Vector2Int guardAt, out Vector2Int to)
+        /// <summary>
+        /// GuardPlan (RoundManager.cs:3438, 2026-12-09): o protetor anda até 1 andada + VIT (budget) e fica na célula
+        /// encostada no protegido mais perto do atacante; empate: a alinhada na linha atacante-protegido (Manhattan).
+        /// O protegido não se mexe aqui: só recua depois, se o golpe conectar.
+        /// </summary>
+        private bool GuardPlan(int g, int target, int attacker, out Vector2Int guardAt)
         {
             var gu = S.Units[g]; var tu = S.Units[target]; var au = S.Units[attacker];
             int fp = gu.Fp, tfp = tu.Fp;
-            int budget = Mathf.Max(1, gu.MoveStep(S.Field) * 2);
-            guardAt = gu.Anchor; to = tu.Anchor;
-            if (SimRules.Gap(gu.Anchor, fp, tu.Anchor, tfp) <= 1) return true;
+            int budget = Mathf.Max(1, Mathf.RoundToInt(gu.MoveStep(S.Field) + gu.S.VIT));
             var reach = Sh.Terrain.Reachable(gu.Anchor, budget, fp);
-            var exact = new Vector2Int(tu.Anchor.x + (tfp - fp) / 2, tu.Anchor.y + (tfp - fp) / 2);
-            bool can = exact == gu.Anchor;
-            for (int i = 0; i < reach.Length && !can; i++) if (reach[i] == exact) can = true;
-            if (can)
+            guardAt = default;
+            int bestDist = int.MaxValue, bestTie = int.MaxValue;
+            // A própria posição do protetor também conta (já pode estar encostado no protegido).
+            for (int i = -1; i < reach.Length; i++)
             {
-                var dir = AttackShape.Direction(SimRules.Center(au.Anchor, au.Fp), SimRules.Center(tu.Anchor, tfp));
-                int r = Mathf.Max(0, (fp + tfp) / 2 - 1);
-                var t2 = tu.Anchor + dir * r;
-                while (r > 0 && !Sh.Terrain.InBounds(t2, tfp)) { r--; t2 = tu.Anchor + dir * r; }
-                guardAt = exact; to = t2;
-                return true;
-            }
-            int bestDist = int.MaxValue;
-            for (int i = 0; i < reach.Length; i++)
-            {
-                var cc = reach[i];
+                var cc = i < 0 ? gu.Anchor : reach[i];
                 if (SimRules.Gap(cc, fp, tu.Anchor, tfp) > 1) continue;
+                // GuardPlan (RoundManager.cs:3438) passa as outras unidades como bloqueios, mas o GridManager só as usa com
+                // unitsOverlapInAction desligado (GridManager.cs:1315). Com a flag ligada (padrão), pode terminar em cima de alguém.
+                if (i >= 0 && !C.UnitsOverlapInAction && OverlapsOthers(cc, fp, g, target)) continue;
                 int d = SimRules.Gap(cc, fp, au.Anchor, au.Fp);
-                if (d < bestDist) { bestDist = d; guardAt = cc; }
+                int tie = Mathf.Abs(cc.x - au.Anchor.x) + Mathf.Abs(cc.y - au.Anchor.y);
+                if (d < bestDist || (d == bestDist && tie < bestTie)) { bestDist = d; bestTie = tie; guardAt = cc; }
             }
-            to = tu.Anchor;
             return bestDist != int.MaxValue;
         }
 
@@ -1334,7 +1364,7 @@ namespace PangeaSkirmish
                 }
                 if (!t.IsDead && s.pushTiles > 0)
                 {
-                    int pushN = s.pushTiles + ((s.effect == SpellEffect.Push && cu.S.INT >= 8f) ? 1 : 0);
+                    int pushN = SpellResolver.PushTilesFor(s, cu.S.INT);
                     var from = s.area > 0 ? center - new Vector2Int(t.Fp / 2, t.Fp / 2) : cu.Anchor;
                     Push(i, from, pushN);
                 }
@@ -1367,56 +1397,49 @@ namespace PangeaSkirmish
             }
         }
 
-        /// <summary>SpellResolver.Resolve, caso Leap (SpellResolver.cs:373): pouso livre mais perto; empurra quem é de outro time.</summary>
+        /// <summary>
+        /// SpellResolver.Resolve, caso Leap = Dash (2026-12-08): anda em linha reta até o alcance, para antes de
+        /// obstáculo; se um inimigo bloquear, para antes dele e o empurra 1 célula. Só o Impacto causa dano de chegada.
+        /// </summary>
         private void Leap(int ci, in SimQueueItem it)
         {
             var cu = S.Units[ci]; var s = it.Def; var c = C;
             int reach = SimRules.SpellReach(c, cu, S.Field, s);
-            var dest = it.TargetTile;
-            if (!FreeFor(ci, dest, c.LeapRise) && !RingSearch(ci, it.TargetTile, reach, c.LeapRise, out dest)) return;
-            if (SimRules.Gap(cu.Anchor, cu.Fp, dest, cu.Fp) > reach)
+            var from = cu.Anchor;
+            var dir = new Vector2Int(System.Math.Sign(it.TargetTile.x - from.x), System.Math.Sign(it.TargetTile.y - from.y));
+            if (dir == Vector2Int.zero) return;
+            var end = from; int blocker = -1;
+            for (int step = 0; step < 64; step++)
             {
-                // fora do alcance: o ponto livre mais perto do destino que o alcance permite (aproximação na reta)
-                var from = cu.Anchor; int len = Cheb(from, dest); bool ok = false;
-                for (int i = len; i >= 1; i--)
-                {
-                    var p = LineCell(from, dest, i, len);
-                    if (SimRules.Gap(from, cu.Fp, p, cu.Fp) > reach || !FreeFor(ci, p, c.LeapRise)) continue;
-                    dest = p; ok = true; break;
-                }
-                if (!ok) return;
-            }
-            cu.Anchor = dest;
-            int impact = s.BoostLevel(SpellBoost.Impact);
-            int dmg = impact > 0 ? Mathf.Max(1, Mathf.RoundToInt((cu.S.STR + cu.S.AGI) * SpellResolver.LeapLandingAgiPerPoint)) : 0;
-            for (int i = 0; i < S.Count; i++)
-            {
-                var e = S.Units[i];
-                if (e.IsDead || e.Info.Team == cu.Info.Team) continue;
-                if (SimRules.Gap(cu.Anchor, cu.Fp, e.Anchor, e.Fp) > 1) continue;
-                if (dmg > 0)
-                {
-                    int tiles = e.Fp * e.Fp, dodged = 0;
-                    if (e.PerfectDodges > 0) { e.PerfectDodges--; dodged = SimRules.PerfectDodgeTiles(e.S.AGI, e.S.DEX, tiles); QueueAutoDodge(i, ci); }
-                    else if (e.DodgeReactTiles > 0) dodged = Mathf.Clamp(Mathf.RoundToInt(tiles * e.S.DodgeFrac), 1, tiles);
-                    e.DodgeReactTiles = 0;
-                    int left = tiles - Mathf.Min(dodged, tiles);
-                    if (left <= 0) continue;
-                    int taken = Mathf.Max(c.MinDamageFloor, Mathf.RoundToInt(dmg * left / (float)tiles) - e.S.PhysDef);
-                    int held = Mathf.Min(e.PhysBarrier, taken); e.PhysBarrier -= held; taken -= held;
-                    if (taken > 0) TakeDamage(i, taken * 100, 0, ci);
-                }
-                Push(i, cu.Anchor, 1);
-            }
-            if (impact > 0)
+                var next = end + dir;
+                if (SimRules.Gap(from, cu.Fp, next, cu.Fp) > reach) break;
+                blocker = -1;
                 for (int i = 0; i < S.Count; i++)
                 {
                     var e = S.Units[i];
-                    if (e.IsDead || e.Info.Team == cu.Info.Team) continue;
-                    if (SimRules.Gap(cu.Anchor, cu.Fp, e.Anchor, e.Fp) > 1) continue;
-                    e.MoveCancelled = true;
-                    if (e.QCount > 0 && e.Q[0].Type == ActionType.Move) e.QRemoveAt(0);
+                    if (i != ci && !e.IsDead && GridManager.FootprintsOverlap(e.Anchor, e.Fp, next, cu.Fp)) { blocker = i; break; }
                 }
+                if (blocker >= 0) break;
+                if (!FreeFor(ci, next, int.MaxValue)) break;
+                end = next;
+                if (end == it.TargetTile) break;
+            }
+            if (end == from && blocker < 0) return;
+            cu.Anchor = end;
+            if (blocker >= 0 && S.Units[blocker].Info.Team != cu.Info.Team)
+            {
+                // Impacto: dano no bloqueador no contato, antes do empurrão (mesma conta do jogo, sem esquiva)
+                if (s.BoostLevel(SpellBoost.Impact) > 0)
+                {
+                    var e = S.Units[blocker];
+                    int dmgI = Mathf.Max(1, Mathf.RoundToInt((cu.S.STR + cu.S.AGI) * SpellResolver.DashImpactAgiPerPoint));
+                    int tilesI = e.Fp * e.Fp;
+                    int takenI = Mathf.Max(c.MinDamageFloor, dmgI - e.S.PhysDef);
+                    int heldI = Mathf.Min(e.PhysBarrier, takenI); e.PhysBarrier -= heldI; takenI -= heldI;
+                    if (takenI > 0) TakeDamage(blocker, takenI * 100, 0, ci);
+                }
+                Push(blocker, end, SpellResolver.DashPushCells);
+            }
         }
 
         /// <summary>SpellResolver.FreeFor (SpellResolver.cs:1027).</summary>

@@ -300,4 +300,55 @@ public class CombatRulesTests
         }
         finally { Object.DestroyImmediate(u.gameObject); }
     }
+
+    // ── Bloqueio compartilhado entre mão principal e 2ª arma (AttackResolver.DefensePool) ──
+
+    /// <summary>Um golpe com duas armas, contra um alvo com <paramref name="block"/> de Bloquear. Devolve o HP perdido.</summary>
+    private int TwoWeaponDamage(int seed, int block, out string log)
+    {
+        // Alvo encostado: a principal (corpo) está no alcance. A 2ª arma mede até o PONTO da mira (centro do alvo):
+        // com alcance base 1 + alcance da arma, o Scepter (alcance 20) alcança esse ponto.
+        var att = TestKit.Unit("A", new Vector2Int(10, 10), 4, agi: 3);
+        var tgt = TestKit.Unit("T", new Vector2Int(14, 10), 3, agi: 6);
+        try
+        {
+            att.team = Team.Player; tgt.team = Team.Enemy;
+            att.stats.STR = 20;
+            att.weaponId = "IronSword"; WeaponDef.ApplyTo(att.stats, WeaponCatalog.Get("IronSword"), _t);
+            att.offhandId = "Scepter";
+            att.stats.DEX = 6;
+            // HP de sobra (VIT 30) e armadura física zerada: a armadura comeria o golpe inteiro antes do Bloquear.
+            tgt.stats.VIT = 30;
+            tgt.stats.ArmorPhys = -tgt.stats.PhysicalDefense;
+            tgt.currentHP = tgt.stats.MaxHP;
+            tgt.blockFlat = block;
+            var all = new System.Collections.Generic.List<Unit> { att, tgt };
+            BattleRng.Seed(seed);   // mesmas rolagens com e sem bloqueio: a diferença é só o bloqueio
+            log = AttackResolver.ResolveAttack(att, new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = tgt }, all);
+            return tgt.stats.MaxHP - tgt.currentHP;
+        }
+        finally { Object.DestroyImmediate(att.gameObject); Object.DestroyImmediate(tgt.gameObject); }
+    }
+
+    /// <summary>
+    /// Bloquear é uma reserva só do ataque: a mão principal gasta primeiro e a 2ª arma recebe o resto. Com 1 de bloqueio
+    /// e as duas armas acertando, o total de dano cai exatamente 1 (se cada arma ganhasse o seu, cairia 2). Também vale
+    /// quando a principal erra (semente 4 pegou isso: antes o erro zerava o bloqueio e a 2ª arma passava sem ele).
+    /// </summary>
+    [Test]
+    public void Block_IsSharedBetweenMainHandAndOffhand_NotSpentTwice()
+    {
+        Assume.That(Equipment.OffhandWeapon("Scepter") != null, "Scepter tem que ser uma 2ª arma válida (de uma mão)");
+        int useful = 0;
+        for (int seed = 1; seed <= 40; seed++)
+        {
+            int d0 = TwoWeaponDamage(seed, 0, out _);
+            int d1 = TwoWeaponDamage(seed, 1, out var log1);
+            if (d0 < 2) continue;   // errou ou quase nada: não prova nada
+            StringAssert.Contains("2ª arma", log1, $"semente {seed}: a 2ª arma tinha que golpear nessa rodada");
+            Assert.AreEqual(d0 - 1, d1, $"semente {seed}: 1 de bloqueio tira 1 do total, não 1 por arma");
+            useful++;
+        }
+        Assert.GreaterOrEqual(useful, 5, "poucas rodadas úteis: o cenário não exercitou as duas armas");
+    }
 }

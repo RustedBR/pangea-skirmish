@@ -601,6 +601,9 @@ namespace PangeaSkirmish
         public void RebuildFromMap(MapData map)
         {
             Debug.Log($"[GridManager] RebuildFromMap: {map.width}x{map.height}");
+            // Qualquer animação de expansão em curso fica obsoleta: cancela e limpa o progresso (senão reaplica sobre o mapa novo).
+            _expansionRun++;
+            _expansionProgress = null;
 
             // Destruir tiles existentes.
             // Fix (2026-07-30): usava transform.Find("Tiles"), mas o root dos tiles é
@@ -894,6 +897,37 @@ namespace PangeaSkirmish
         /// eixos TROCAM. Por isso a inversa não é "aplicar -graus" com os mesmos
         /// limites — precisa de fórmula própria (ver PhysicalToLogical).
         /// </summary>
+        /// <summary>
+        /// Expansão do mapa é reindexação, não movimento: o terreno e as unidades não podem mudar de lugar na tela.
+        /// Chamar ANTES de RebuildFromMap (os tiles novos já nascem com o offset corrigido). <paramref name="shift"/>
+        /// é quanto as células antigas andaram no grid novo (esquerda/baixo); <paramref name="newW"/>/<paramref name="newH"/>
+        /// são as dimensões novas. Corrige <see cref="positionOffset"/> para a célula (0,0) antiga ficar no mesmo ponto.
+        /// </summary>
+        public void CompensateExpansion(Vector2Int shift, int newW, int newH)
+        {
+            if (shift == Vector2Int.zero) return;
+            Vector2 oldP = PhysicalOf(0, 0, width, height);
+            Vector2 newP = PhysicalOf(shift.x, shift.y, newW, newH);
+            Vector2 oldW = new Vector2((oldP.x - oldP.y) * _halfW, -(oldP.x + oldP.y) * _halfH);
+            Vector2 newWorld = new Vector2((newP.x - newP.y) * _halfW, -(newP.x + newP.y) * _halfH);
+            Vector2 d = oldW - newWorld;   // a altura não muda: a célula (0,0) antiga tem a mesma altura que a nova
+            positionOffset += new Vector3(d.x, 0f, d.y);
+        }
+
+        /// <summary>Mesma fórmula de LogicalToPhysical, com dimensões explícitas (para calcular antes de mudar width/height).</summary>
+        private Vector2 PhysicalOf(float x, float y, int w, int h)
+        {
+            float nx = w - 1;
+            float ny = h - 1;
+            switch (((_viewOrientation % 360) + 360) % 360)
+            {
+                case 90:  return new Vector2(ny - y, x);
+                case 180: return new Vector2(nx - x, ny - y);
+                case 270: return new Vector2(y, nx - x);
+                default:  return new Vector2(x, y);
+            }
+        }
+
         private Vector2 LogicalToPhysical(float x, float y, int orientationDeg)
         {
             float nx = width - 1;
@@ -963,7 +997,8 @@ namespace PangeaSkirmish
             Vector2 p = LogicalToPhysical(cx, cy, _viewOrientation);
             float bx = (p.x - p.y) * _halfW;
             float bz = -(p.x + p.y) * _halfH;
-            return new Vector3(bx, h * _heightStep, bz);
+            // Mesmo deslocamento dos tiles (positionOffset): sem ele a unidade ficava para trás quando o mapa expandia.
+            return new Vector3(bx, h * _heightStep, bz) + positionOffset;
         }
 
         /// <summary>Altura média das células do footprint (usada p/ unidades 3x3 ficarem empilhadas).</summary>

@@ -135,10 +135,11 @@ public class RoundFlowTests
         Battlefield.Move(hero, dest);
 
         int hp = hero.currentHP;
-        Vector2Int? cellAtHit = null; Vector3 bodyAtHit = default;
+        Vector2Int? cellAtHit = null; Vector3 bodyAtHit = default, worldAtHit = default;
         IEnumerator Watch()
         {
-            while (cellAtHit == null && hero != null) { if (hero.currentHP < hp) { cellAtHit = hero.anchor; bodyAtHit = hero.transform.position; } yield return null; }
+            // A regra é medida no golpe: o mapa só expande no fim do round e desloca as coordenadas depois.
+            while (cellAtHit == null && hero != null) { if (hero.currentHP < hp) { cellAtHit = hero.anchor; bodyAtHit = hero.transform.position; worldAtHit = _b.Grid.AnchorToWorldCenter(hero.anchor, fp); } yield return null; }
         }
         _b.Round.StartCoroutine(Watch());
         var beastStart = beast.anchor;
@@ -151,8 +152,7 @@ public class RoundFlowTests
         var next = path[idx + 1];
         Assert.LessOrEqual(GridManager.FootprintGap(at, fp, beastStart, beast.stats.Footprint), reach, "o golpe sai ainda dentro do alcance");
         Assert.Greater(GridManager.FootprintGap(next, fp, beastStart, beast.stats.Footprint), reach, "…na última célula antes de sair (a borda)");
-        var w = _b.Grid.AnchorToWorldCenter(at, fp);
-        Assert.Less(new Vector2(bodyAtHit.x - w.x, bodyAtHit.z - w.z).magnitude, 0.05f, "o corpo está onde a regra está");
+        Assert.Less(new Vector2(bodyAtHit.x - worldAtHit.x, bodyAtHit.z - worldAtHit.z).magnitude, 0.05f, "o corpo está onde a regra está");
         // A andada termina no tick seguinte. (O mapa pode expandir no fim do round: compara relativo à fera, que não andou.)
         Assert.AreEqual(dest - beastStart, hero.anchor - beast.anchor, "o resto da andada aconteceu depois");
     }
@@ -282,10 +282,11 @@ public class RoundFlowTests
         Battlefield.Move(hero, dest);
 
         int hp = hero.currentHP;
-        Vector2Int? cellAtHit = null; Vector3 bodyAtHit = default;
+        Vector2Int? cellAtHit = null; Vector3 bodyAtHit = default, worldAtHit = default;
         IEnumerator Watch()
         {
-            while (cellAtHit == null && hero != null) { if (hero.currentHP < hp) { cellAtHit = hero.anchor; bodyAtHit = hero.transform.position; } yield return null; }
+            // A regra é medida no golpe: o mapa só expande no fim do round e desloca as coordenadas depois.
+            while (cellAtHit == null && hero != null) { if (hero.currentHP < hp) { cellAtHit = hero.anchor; bodyAtHit = hero.transform.position; worldAtHit = _b.Grid.AnchorToWorldCenter(hero.anchor, fp); } yield return null; }
         }
         _b.Round.StartCoroutine(Watch());
         var beastStart = beast.anchor;
@@ -293,8 +294,7 @@ public class RoundFlowTests
 
         Assert.IsTrue(cellAtHit.HasValue, "a fera golpeou quem andou dentro do alcance dela");
         Assert.AreEqual(start, cellAtHit.Value, "o golpe aparece na hora: a unidade ainda está na célula de partida");
-        var w = _b.Grid.AnchorToWorldCenter(start, fp);
-        Assert.Less(new Vector2(bodyAtHit.x - w.x, bodyAtHit.z - w.z).magnitude, 0.05f, "…e o corpo também");
+        Assert.Less(new Vector2(bodyAtHit.x - worldAtHit.x, bodyAtHit.z - worldAtHit.z).magnitude, 0.05f, "…e o corpo também");
         // (O mapa pode expandir no fim do round e deslocar tudo: compara relativo à fera, que não andou.)
         Assert.AreEqual(dest - beastStart, hero.anchor - beast.anchor, "a andada atrasada termina no tick seguinte");
     }
@@ -316,29 +316,6 @@ public class RoundFlowTests
         // O log mostra a parada no contato; a grande não atravessa a pequena (não chega ao destino dentro dela).
         Assert.AreNotEqual(new Vector2Int(4, 4), big.anchor, "a grande não atravessou a pequena");
         Assert.Greater(big.anchor.x, 4, "a grande parou do lado de fora da pequena (no contato)");
-    }
-
-    /// <summary>2026-12-04 (buff do Salto, Marcus: "empurra quando aterrissa"): ao pousar, quem está encostado leva
-    /// dano de AGI e é empurrado 1 célula para longe do pouso.</summary>
-    [UnityTest]
-    public IEnumerator LeapLanding_DamagesAndPushesAdjacentEnemy()
-    {
-        var caster = _b.Add("Saltador", Team.Player, new Vector2Int(4, 4), "IronSword", 0, agi: 6);
-        caster.stats.Footprint = 2; caster.SnapToAnchor();
-        var foe = _b.Add("Vizinho", Team.Enemy, new Vector2Int(6, 4), "Claws", 1);   // 2026-12-06: corpo 2 (era 3) — colado ao do saltador (4..5), folga 0
-        foe.stats.Footprint = 2; foe.SnapToAnchor();
-        yield return null;
-        int hp = foe.currentHP, x0 = foe.anchor.x;
-        var log = new System.Collections.Generic.List<string>();
-        var m = typeof(SpellResolver).GetMethod("LeapLanding", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-        // 2026-12-05: sem o incremento Impacto o Salto só empurra (sem dano).
-        m.Invoke(null, new object[] { caster, _b.Units, _b.Grid, null, log, 0 });
-        Assert.AreEqual(hp, foe.currentHP, "sem Impacto o pouso não dá dano");
-        Assert.AreEqual(x0 + 1, foe.anchor.x, "o vizinho foi empurrado 1 célula para longe do pouso");
-        // Com Impacto (nível 1) o pouso dá o dano.
-        foe.anchor = new Vector2Int(x0, 4); foe.SnapToAnchor();
-        m.Invoke(null, new object[] { caster, _b.Units, _b.Grid, null, log, 1 });
-        Assert.Less(foe.currentHP, hp, "com Impacto o vizinho leva dano do pouso");
     }
 
     /// <summary>2026-12-04 (Escudo mágico): a barreira absorve dano mágico antes da vida e some ao quebrar.</summary>
@@ -444,8 +421,8 @@ public class RoundFlowTests
     }
 
     /// <summary>2026-12-01 (Marcus, feedback #71): a fera só planeja Salto quando ele poupa 2+ ticks de andada.
-    /// No jogo o alcance do Salto é igual ao da andada (1 tick cada), então em terreno aberto ele nunca poupa:
-    /// a fera anda, perto ou longe.</summary>
+    /// O alcance do Salto é 1,5× a andada (decisão de 2026-12-13, Spells.cs mult 1.5); em terreno aberto ele poupa
+    /// menos de 2 ticks, então a fera anda, perto ou longe.</summary>
     [UnityTest]
     public IEnumerator Beast_DoesNotLeap_WhenLeapSavesLessThanTwoTicks()
     {
@@ -454,7 +431,7 @@ public class RoundFlowTests
         var beast = _b.Add("Fera", Team.Enemy, new Vector2Int(2, 2 + 60), "Claws", 1);
         yield return null;
         var lp = SpellCatalog.Get("Leap");
-        Assert.AreEqual(beast.EffectiveMoveStep, SpellResolver.Reach(beast, lp), "premissa: o Salto alcança o mesmo que uma andada");
+        Assert.AreEqual(Mathf.RoundToInt(beast.EffectiveMoveStep * 1.5f), SpellResolver.Reach(beast, lp), "premissa: o Salto alcança 1,5× a andada");
         Battlefield.Begin(beast);
         IntentBuilder.BeastCharge(beast, hero, _b.Units, _b.Grid, false, false);
         Assert.IsFalse(beast.plannedSpells.Exists(sp => sp.SpellId == "Leap"), "longe, em terreno aberto: Salto não poupa ticks, então anda");

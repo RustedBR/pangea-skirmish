@@ -8,17 +8,17 @@
 
 ## Overview
 
-Pangea Skirmish uses an **isometric 2D grid** with per-cell elevation, a footprint-based collision system, and a built-in map editor (Sandbox). The grid supports dynamic expansion via spells (Physical → InsertLine, Earth → Expand).
+Pangea Skirmish uses an **isometric 2D grid** with per-cell elevation, a footprint-based collision system, and a built-in map editor (Sandbox). The grid supports dynamic expansion automatically (expansão automática no início do planejamento, `MapExpansion.ExpandIfNeeded`, chamada em `RoundManager.cs:243`; nenhuma magia expande o mapa, 2026-12-12).
 
 ## Core Mechanics
 
 ### Grid Structure
 
 - **Tile shape**: Isometric diamond (64×32 px atlas, 32px blocks)
-- **Default size**: 20×20 tiles
+- **Default size**: 20×20 tiles no editor (`sandboxDefaultMapSize`). A batalha começa em 90×90 (`GameBootstrap.DefaultMapSize`) e expande (ver Expansão). *(2026-12-12)*
 - **Coordinate system**: (x, y) where x = column, y = row
 - **Origin**: Top-left, y increases downward
-- **Elevation**: Per-cell height (0–3 levels), affects rendering and movement cost
+- **Elevation**: Per-cell height (0–3 levels), affects rendering and the step limit: `maxStepClimb` = 2; degrau de 3 ou mais é parede (GDD-029 §4). *(2026-12-12)*
 
 ### Tile Types (Atlas Palette)
 
@@ -26,33 +26,33 @@ Pangea Skirmish uses an **isometric 2D grid** with per-cell elevation, a footpri
 |-------|------|--------|-------|
 | 0 | Grama | 0 | Default terrain |
 | 4 | Terra | 0 | — |
-| 8 | Pedra | 0 | Can be raised by Earth spells |
+| 8 | Pedra | 0 | Não é levantada por magia: a Muralha (Terra + Mágico) ergue blocos 3×3 próprios (`SpellResolver.RaiseBlock`). *(2026-12-12)* |
 | 12 | Areia | 0 | — |
-| 16 | Água | 0 | Created by Water spells |
+| 16 | Água | 0 | *(não implementado: nenhuma magia cria Água hoje; 2026-12-12)* |
 | 20 | Grama escura | 0 | — |
 | 24 | Caminho | 0 | — |
 | -1 | Apagar | 0 | Void tile (not rendered) |
 
 ### Footprint System
 
-- **Footprint**: Size of unit on grid (default 3 = covers 3×3 cells roughly)
+- **Footprint**: Size of unit on grid (default 4 = Médio 4×4, `DefaultFootprint`; escala 2 a 7 em `UnitSize.cs`). *(2026-12-12: o texto antigo dizia 3.)*
 - **Collision**: Rectangle-based overlap check using Chebyshev distance
-- **Gap calculation**: `ChebyshevDistance(unitA.anchor, unitB.anchor) - footprintA/2 - footprintB/2`
-- **Movement**: Units move tile-by-tile, consuming MoveBudget
+- **Gap calculation**: `GridManager.FootprintGap`: distância entre os retângulos dos footprints (maior dos dois eixos). 1 = encostado, 0 = sobreposto. *(2026-12-12: a fórmula antiga com `footprint/2` não existe no código.)*
+- **Movement**: Units move tile-by-tile, consuming the andada (`MoveStep` = `moveTilesBase` 12 + AGI, teto `maxTilesPerMove`: 24 no `GameTuning.asset` (linha 201; o padrão do código é 6, `GameTuning.cs:43`)). `MoveBudget` (Footprint + AGI) existe, mas nada o usa. *(2026-12-12)*
 - **Footprint rendering**: Colored diamond overlay under units
 
 ### Pathfinding & Movement
 
-- **Pathfinding**: A* with isometric heuristics
-- **Movement cost**: `moveCostPerTile × tiles + turnCost × directionChanges + heightCostMultiplier × elevationChanges`
+- **Pathfinding**: busca em largura em `GridManager.GetReachableAnchors`: 8 vizinhos, custo 1 por passo, cada passo validado por `CanStepBetween` (altura, parede, rampa). A busca em si não considera unidades. Terminar em cima de outra unidade só é barrado com `unitsOverlapInAction` desligada (`GridManager.cs:1315`); com o padrão (true, `GameTuning.cs:619`) o pouso sobreposto é permitido. *(2026-12-12: o texto antigo dizia A* com heurística isométrica, mas o código só tem busca em largura; e a frase anterior sobre impedir o pouso contradizia a Sobreposição.)*
+- **Movement cost**: *(não implementado: não há custo por tile, por curva nem por altura. Cada passo gasta 1 da andada; 2026-12-12)*
 - **MoveBudget**: Derived from `Footprint + AGI`
-- **Collision resolution**: When two units try to occupy overlapping space, resolved by fresh initiative roll
+- **Sobreposição**: na ação, unidades podem se sobrepor (`unitsOverlapInAction` = true); no início do planejamento, pares sobrepostos se afastam (GDD-029 §3). Terreno e muralhas continuam bloqueando. *(2026-12-12: a rolagem de iniciativa por colisão não existe mais.)*
 
 ### Elevation
 
 - **Height levels**: 0–3 per cell
 - **Visual**: Side faces rendered with darker colors for depth
-- **Movement cost**: `heightCostMultiplier` (default 1.5×) per level change
+- **Altura**: `CanStepBetween` bloqueia degrau acima de `maxStepClimb` (2). O Dash no planejamento bloqueia subida acima de `maxStepClimb × 2` (`PlanningController.cs:1426`). *(heightCostMultiplier não existe no código; 2026-12-12.)*
 - **Cliff faces**: Auto-generated cliff sprites at plateau edges
 
 ### Tile Effects
@@ -60,9 +60,10 @@ Pangea Skirmish uses an **isometric 2D grid** with per-cell elevation, a footpri
 | Effect | Behavior | Duration |
 |--------|----------|----------|
 | Fire | Damages units on tile each round | 3 rounds |
-| Water | Changes tile to water terrain | Until replaced |
-| Wind | Pushes units that step on it | 3 rounds |
+| Water | Changes tile to water terrain | Until replaced *(existe em `TileEffectKind`, mas nenhuma magia o cria hoje; 2026-12-12)* |
 | ManaOrb | Restores mana to unit that picks it up | Until consumed |
+
+(2026-12-12) The Wind tile effect was removed: `TileEffectKind` only has Fire, Water and ManaOrb. Air magic (Rajada, Explosão, etc.) no longer creates tiles.
 
 ### Map Data Structure
 
@@ -79,8 +80,8 @@ MapData {
 
 ### Dynamic Grid Expansion
 
-- **InsertLine (Physical spell)**: Inserts a new row/column at a position
-- **Expand (Sandbox)**: Grows grid by adding border tiles
+- **InsertLine**: `GridManager.InsertLine` existe, mas nenhuma magia o chama. *(não implementado como magia Física; 2026-12-12)*
+- **Expansão automática** (`MapExpansion.ExpandIfNeeded`): na entrada do planejamento, se o footprint de uma unidade viva está a menos de 9 tiles (`mapExpandTrigger`) de uma borda, esse lado ganha uma faixa de 9 tiles; só uma unidade expande por round (GDD-029 §5). *(2026-12-12; o texto antigo falava em magia Física e Terra.)*
 - **Remap**: All units and tile effects are remapped to new coordinates after expansion
 
 ### Tile Database
@@ -102,16 +103,16 @@ MapData {
 ## Open Questions
 
 - [ ] Should there be fog of war?
-- [ ] How large can maps get? (Currently max 50×50)
+- [ ] How large can maps get? (`maxMapSize` = 50 no asset para o editor; a batalha começa em 90×90 e expande, GDD-029)
 - [ ] Should elevation affect line of sight?
 
 ## Tuning Parameters
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| moveCostPerTile | 1.0 | Movement cost per tile |
-| turnCost | 0.5 | Cost for direction change |
-| heightCostMultiplier | 1.5 | Elevation movement cost multiplier |
+| moveCostPerTile | 1.0 | *(não implementado, 2026-12-12)* Movement cost per tile |
+| turnCost | 0.5 | *(não implementado, 2026-12-12)* Cost for direction change |
+| heightCostMultiplier | 1.5 | *(não implementado, 2026-12-12)* Elevation movement cost multiplier |
 | sandboxDefaultMapSize | 20 | Default new map size |
 | maxMapSize | 50 | Maximum map dimension |
 | maxTileHeight | 3 | Maximum elevation level |

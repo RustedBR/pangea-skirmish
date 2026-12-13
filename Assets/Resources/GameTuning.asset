@@ -394,8 +394,6 @@ MonoBehaviour:
   spellPotencyBaseBuff: 0.375
   fireTileDamageFactor: 1
   fireTileDurationRounds: 3
-  windTileDurationRounds: 3
-  windPushTiles: 1
   waterTileName: water_full
   earthStoneTileName: stone_2
   earthRaiseAmount: 1

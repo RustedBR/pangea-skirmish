@@ -83,6 +83,14 @@ When `currentHP / maxHP < aiSurvivalHpThreshold × survivalInstinct`:
 - Range limited by `aiFlankRange`
 - Intelligence scales how aggressively AI seeks flanking positions
 
+### Simulações e reações (2026-12-12)
+
+- **Requisito:** as simulações de IA usadas para balancear o combate devem simular **Bloquear** e **Interpor**, além de Esquivar e Contra-atacar (GDD-017 §4).
+- O simulador do jogo (`Assets/Scripts/AI/Sim/`) já simula Bloquear (`SimExecutor.cs:447`, `:471`) e Interpor (`SimExecutor.cs:830-835`, `FindInterceptor` em `:912`, escolha da reação em `:930`) quando acontecem no combate. A IA de planejamento ainda **não escolhe** Interpor: não há referência a Interpor em `TeamPlanner.cs`, `CandidateGen.cs` nem `Evaluator.cs` (nem no restante de `AI/Search/`); a reação só é decidida quando o golpe chega (`SimReactions.Pick`).
+- `scripts/balance_sim.py` **não** é referência de regra. *(2026-12-13: o script voltou a rodar: `SHAPES` ganhou Semicircle, Diamond e Cross, e o tempo por DEX segue `TickRules.DexShortened`. Ele modela Bloquear e Interpor em dano (`:727-733`, `:653-656`), mas não o empurrão de 3 células nem o avanço de fila do Bloquear que absorve tudo. Suas regras ainda divergem do jogo: Fúria usa max (`:719-722`), Pele de pedra é multiplicador (`:736-737`), reação legada (`:562-569`).)*
+- Reação das feras (`BeastReactionPolicy.Pick`, `BeastReactionPolicy.cs:23`, chamada por `RoundManager.AutoPickReaction`, `RoundManager.cs:3479`): feras com `aiTier ≤ 0` (tutorial, `BeastAI.cs:23-24`) usam `Legacy` (`BeastReactionPolicy.cs:26`, `:106-107`: AGI ≥ VIT esquiva, senão bloqueia). Feras com `aiTier` 1–5 (`BeastAI.cs:317`, `:347`) usam `PickPure` (`BeastReactionPolicy.cs:68`) e `SimReactions.PickBeast`. `RoundManager.PickDefense` (`RoundManager.cs:2695`) não tem chamadores. *(2026-12-12: antes citava `RoundManager.cs:2694` como regra viva.)*
+- O `SimpleEnemyAI` não existe mais (removido em `943796d`); o texto deste GDD acima descreve a IA original, não o código atual.
+
 ## Dependencies
 
 - `SimpleEnemyAI.cs` — AI decision logic (**não existe**: removido em `943796d`; seria recriado numa eventual reintrodução da IA)

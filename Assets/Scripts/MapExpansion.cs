@@ -95,7 +95,10 @@ namespace PangeaSkirmish
                         for (int i = 0; i < z.Cells.Count; i++) z.Cells[i] += off;
             }
 
+            // A expansão é reindexação: o mundo visível não pode andar (senão tudo "teleporta" de uma vez).
+            grid.CompensateExpansion(off, nw, nh);
             grid.RebuildFromMap(map);
+            grid.AnimateExpansion(off, ow, oh);   // a faixa nova sobe do chão (visual); vale também para expansão só à direita/cima
             if (off != Vector2Int.zero && tileFx != null) tileFx.RemapCells(c => c + off);
             // 2026-12-02: TODAS as unidades, inclusive mortas. A expansão desloca anchor/plannedPath
             // de todo mundo; pular as mortas deixava o corpo visual delas na posição antiga, sem
