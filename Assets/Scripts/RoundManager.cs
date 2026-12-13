@@ -1987,6 +1987,10 @@ namespace PangeaSkirmish
                 }
             }
             if (walkers.Count > 0) yield return WalkClock.Run(walkers, PushDuration);
+            // Empurrão adiado: a andada que a unidade ainda tem na fila segue o deslocamento, como no empurrão imediato
+            // (SpellResolver.Shove → ShiftQueuedMoves). Sem isso ela anda até o destino antigo, 1+ célula a mais.
+            foreach (var o in orders)
+                if (o.Unit != null && !o.Unit.IsDead) SpellResolver.ShiftQueuedMoves(o.Unit, o.From, _grid);
             foreach (var c in lunges) yield return c;
         }
 
@@ -3542,7 +3546,7 @@ namespace PangeaSkirmish
                     reactor.blockFlat = BlockAmount(reactor);
                     reactor.PlayReactionAnim(ReactionKind.Block);
                     BattleFeedback.Status(reactor, $"Escudo erguido ({reactor.blockFlat})", new Color(1f, 0.86f, 0.40f));
-                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {reactor.unitName}: Bloquear! defesa {reactor.blockFlat}; se absorver tudo, desequilibra o atacante (−{Unit.ReactionCost(kind)} Stamina)", reactor);
+                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {reactor.unitName}: Bloquear! defesa {reactor.blockFlat}; se absorver tudo, empurra o atacante 3 células (−{Unit.ReactionCost(kind)} Stamina)", reactor);
                     break;
                 case ReactionKind.HitAgain:
                     BattleFeedback.Status(reactor, "Hit Again!", new Color(0.33f, 0.80f, 1f));

@@ -256,6 +256,7 @@ namespace PangeaSkirmish
                         break;
                     }
                 }
+                prior += GuardPrior(self, a, u.Fp);
                 if (_bb.OnAllyLane(self, a, u.Fp, startT, TeamBlackboard.Forever)) prior -= 60;
                 _moves.Add(new Cand { Kind = CandKind.Move, Dest = a, TargetIdx = -1, Prior = prior, Key = (a.x & 0xFFFF) << 16 | (a.y & 0xFFFF) });
             }
@@ -264,6 +265,39 @@ namespace PangeaSkirmish
         private bool _canLeaveMelee;
 
         private static int Cheb(Vector2Int a, Vector2Int b) => Mathf.Max(Mathf.Abs(a.x - b.x), Mathf.Abs(a.y - b.y));
+
+        /// <summary>
+        /// Interpor no planejamento (2026-12-13). A regra de reação está em BeastReactionPolicy.PickPure: fera de frente
+        /// (Bruto ou Escaramuçador) com mais da metade do HP intercepta por uma aliada frágil (Conjuradora ou Suporte)
+        /// ferida (≤ 75%). Esta prioridade leva a andada para a célula de guarda: encostada na aliada e mais perto do
+        /// inimigo mais próximo dela do que a aliada está. A reação em si continua sendo decidida no golpe, pela
+        /// mesma regra do jogo (SimReactions.Pick); o planejador só posiciona a fera para ela poder interceptar.
+        /// </summary>
+        private int GuardPrior(int self, Vector2Int a, int fp)
+        {
+            var s = _s; var u = s.Units[self];
+            var role = RoleOf(u.Info);
+            if (role != BeastRole.Brute && role != BeastRole.Skirmisher) return 0;
+            if (u.HpPoints * 2 <= u.S.MaxHp) return 0;   // precisa estar inteira: a regra pede mais da metade do HP
+            for (int i = 0; i < s.Count; i++)
+            {
+                var ally = s.Units[i];
+                if (i == self || ally.IsDead || s.Shared.Hostile(self, i)) continue;
+                var allyRole = RoleOf(ally.Info);
+                if (allyRole != BeastRole.Caster && allyRole != BeastRole.Support) continue;
+                if (ally.HpPoints * 4 > ally.S.MaxHp * 3) continue;   // ferida: até 75% do HP
+                int threat = NearestHostile(self, ally.Anchor, ally.Fp, out _);
+                if (threat < 0) continue;
+                var e = s.Units[threat];
+                int gapAllyEnemy = SimRules.Gap(ally.Anchor, ally.Fp, e.Anchor, e.Fp);
+                bool adjacentToAlly = SimRules.Gap(a, fp, ally.Anchor, ally.Fp) <= 1;
+                bool closerToEnemy = SimRules.Gap(a, fp, e.Anchor, e.Fp) < gapAllyEnemy;
+                // 800: acima da faixa de prioridade do avanço (−60 por célula até o inimigo), para a célula entrar no corte
+                // de MovePrune. Só decide quais andadas são avaliadas; quem escolhe o plano é a simulação.
+                if (adjacentToAlly && closerToEnemy) return 800;
+            }
+            return 0;
+        }
 
         private void GenAttacks(SimPlan p, int self, int goal, bool low)
         {

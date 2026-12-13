@@ -41,7 +41,7 @@ P_SPELLS = "Assets/Scripts/Spells.cs"
 P_EQUIP = "Assets/Scripts/Equipment.cs"
 P_PROFILE = "Assets/Scripts/PlayerProfile.cs"
 
-SHAPES = {"Single": 0, "Line": 1, "Arc": 2, "Square": 3}
+SHAPES = {"Single": 0, "Line": 1, "Arc": 2, "Square": 3, "Semicircle": 4, "Diamond": 5, "Cross": 6}   # = AttackShapeKind (BattleTypes.cs:620)
 
 
 def rint(x):
@@ -432,14 +432,12 @@ class Unit:
         T = self.R.t
         if kind == "move" or kind == "wait":
             return 1
+        # TickRules.Duration (BattleTypes.cs:446): ataque não encurta por DEX; magia e Concentrar perdem 1 tick
+        # a cada dexPointsPerTick pontos de DEX (TickRules.DexShortened, BattleTypes.cs:466), mínimo 1.
         if kind == "attack":
-            b = self.atk_ticks + (T["ticksPowerStrikeExtra"] if bonus else 0)
-        elif kind == "spell":
-            b = max(1, spell["ticks"])
-        else:                                   # concentrate / breathe
-            b = T["ticksConcentrate"]
-        k = max(1.0, T["tickDexFactor"])
-        return max(1, rint(b * k / (k + max(0.0, self.a["DEX"]))))
+            return self.atk_ticks + (T["ticksPowerStrikeExtra"] if bonus else 0)
+        base = max(1, spell["ticks"]) if kind == "spell" else T["ticksConcentrate"]   # concentrate / breathe
+        return max(1, int(base) - math.floor(max(0.0, self.a["DEX"]) / max(1, int(T["dexPointsPerTick"]))))
 
     def react_cost(self, kind):
         T = self.R.t
@@ -732,7 +730,7 @@ class Battle:
                 self.st.val["Bloquear"] += before - dmg
                 if dmg == 0:
                     res["absorbed"] = True
-                    self.st.extra["Bloquear: absorveu tudo (desequilibra)"] += 1
+                    self.st.extra["Bloquear: absorveu tudo (empurrão e fila não modelados)"] += 1
             if dmg > 0 and t.stone_ticks > 0:
                 extra = rint(t.phys_def * max(0.0, t.stone_mult - 1))
                 nd = max(T["minDamageFloor"], dmg - extra)

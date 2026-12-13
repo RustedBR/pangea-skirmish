@@ -669,10 +669,7 @@ namespace PangeaSkirmish
                 }
                 if (!t.IsDead && s.pushTiles > 0)
                 {
-                    // Rajada: força 1 com INT 0–7, 2 com INT 8–15, 3 com INT 16+. Demais magias: o pushTiles delas.
-                    int pushN = s.effect == SpellEffect.Push
-                        ? (potInt >= 16f ? PushStrong : potInt >= 8f ? PushMedium : PushWeak)
-                        : s.pushTiles;
+                    int pushN = PushTilesFor(s, potInt);
                     var from = s.area > 0 ? center - new Vector2Int(t.stats.Footprint / 2, t.stats.Footprint / 2) : caster.anchor;
                     int moved = Push(t, from, pushN, all, grid, field, caster);
                     if (moved > 0) { extra += $" · empurrado {moved}"; BattleFeedback.Status(t, "Empurrado", new Color(0.86f, 0.95f, 0.98f)); }
@@ -944,6 +941,14 @@ namespace PangeaSkirmish
         /// <summary>Empurrão fraco / médio / forte, em células. O Dash usa o médio.</summary>
         public const int PushWeak = 1, PushMedium = 2, PushStrong = 3;
         public const int DashPushCells = PushMedium;
+
+        /// <summary>Força do empurrão de uma magia com pushTiles, dada a INT de quem conjura. Rajada (Push): 1 com INT 0–7,
+        /// 2 com INT 8–15, 3 com INT 16+. As demais usam o pushTiles delas. Jogo e simulador usam esta mesma regra.</summary>
+        public static int PushTilesFor(SpellDef s, float casterInt)
+        {
+            if (s.effect != SpellEffect.Push) return s.pushTiles;
+            return casterInt >= 16f ? PushStrong : casterInt >= 8f ? PushMedium : PushWeak;
+        }
 
         /// <summary>
         /// Quando true (o RoundManager liga durante a resolução de uma magia), os empurrões ficam pendentes e são

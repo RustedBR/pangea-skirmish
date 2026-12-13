@@ -483,4 +483,59 @@ public class AiSimTests
         Assert.AreEqual(1, recoil, "atacante recua 1 célula ao encostar no protetor");
         } finally { tuning.unitsOverlapInAction = prevOverlap; }
     }
+
+    // ------------------------------------------------------------------ Rajada: força pela INT (SpellResolver.PushTilesFor)
+
+    [TestCase(7, 1)]
+    [TestCase(8, 2)]
+    [TestCase(16, 3)]
+    public void Gust_PushesByIntLikeTheGame(int intel, int cells)
+    {
+        // Rajada empurra 1, 2 ou 3 células conforme a INT de quem conjura (limiares 8 e 16). Jogo e simulador usam a mesma regra.
+        var caster = Make("Caster", new Vector2Int(5, 5), Team.Enemy, 1, beast: true, fp: 1, intel: intel);
+        var target = Make("Alvo", new Vector2Int(8, 5), Team.Player, 2, fp: 1, agi: 1);   // 2 células: fora do alcance corpo a corpo dele
+        target.remainingReactions = 0;   // reação do round já gasta: o alvo não esquiva nem bloqueia, então o empurrão é o único movimento
+        target.stats.VIT = 60;                   // HP máximo alto: o dano da Rajada com INT 16 não pode matar o alvo antes do empurrão
+        target.currentHP = target.stats.MaxHP;   // começa com HP cheio
+        var s = SimState.Capture(new List<Unit> { caster, target }, null, 1, 1);
+        var pc = new SimPlan().Begin(s, 0, s.Units[0].Posture);
+        Assume.That(pc.CanAddSpell("Gust", 0, 1, target.anchor), "magia legal");
+        pc.AddSpell("Gust", 0, 1, target.anchor);
+        pc.AddWait(s.Consts.TicksPerRound);   // o resto do round parado: a política não age depois da magia
+        var pt = new SimPlan().Begin(s, 1, s.Units[1].Posture);
+        pt.AddWait(s.Consts.TicksPerRound);   // o alvo espera o round inteiro; senão a política o faz andar sozinho
+        var opp = OpponentPolicySet.Default(s);
+        opp.ByIndex[0] = OpponentArchetype.Holder;
+        opp.ByIndex[1] = OpponentArchetype.Holder;
+        var run = SimExecutor.Start(s, new[] { pc, pt }, opp);
+        run.RunToEnd();
+        Assert.AreEqual(new Vector2Int(8 + cells, 5), s.Units[1].Anchor, $"INT {intel}: empurrado {cells} célula(s) para longe do conjurador");
+    }
+
+    // ------------------------------------------------------------------ Barreira física: segura o golpe, não empurra
+
+    [Test]
+    public void PhysBarrier_AbsorbsAll_DoesNotPushAttacker()
+    {
+        // Só o Bloquear empurra o atacante (AttackResolver.cs:469). Barreira física que segura o golpe inteiro (AbsorbedAll,
+        // AttackResolver.cs:483) não marca BlockedBy: o atacante fica onde está e o alvo não perde HP.
+        var beast = Make("Beast", new Vector2Int(5, 5), Team.Enemy, 1, beast: true);
+        beast.stats.DEX = 30;   // acerto por cima de 50% (o simulador decide o golpe em P ≥ 50%)
+        var human = Make("Human", new Vector2Int(8, 5), Team.Player, 2, agi: 1);   // encostado: garra de alcance 0
+        human.physBarrier = 60;          // absorve o golpe inteiro
+        human.remainingReactions = 0;    // sem Bloquear nem Esquivar: só a barreira age
+        beast.remainingReactions = 0;    // o atacante também não esquiva o que o alvo fizer depois: o teste mede só o empurrão
+        var s = SimState.Capture(new List<Unit> { beast, human }, null, 1, 1);
+        var pa = new SimPlan().Begin(s, 0, Posture.Aggressive);
+        Assume.That(pa.CanAddAttack(AttackMode.Unit, 1, false, false), "ataque legal");
+        pa.AddAttack(AttackMode.Unit, 1, default, false, false, false);
+        var ph = new SimPlan().Begin(s, 1, s.Units[1].Posture);
+        ph.AddWait(s.Consts.TicksPerRound);
+        var opp = OpponentPolicySet.Default(s);
+        opp.ByIndex[1] = OpponentArchetype.Holder;
+        var run = SimExecutor.Start(s, new[] { pa, ph }, opp);
+        run.RunToEnd();
+        Assert.AreEqual(s.Units[1].HpStart, s.Units[1].Hp, "a barreira absorveu o golpe inteiro");
+        Assert.AreEqual(new Vector2Int(5, 5), s.Units[0].Anchor, "barreira não empurra o atacante");
+    }
 }

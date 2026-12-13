@@ -415,6 +415,7 @@ namespace PangeaSkirmish
                     lines.Add($"<color=#6f6a5e>x</color> {attacker.unitName} errou {t.unitName}");
                     Last.Missed.Add(t);
                     if (curve && !attacker.IsDead) attacker.teleguiadoOrigin = t.anchor;   // Teleguiado ("curve" vale para este golpe; a flag já foi gasta acima)
+                    DefensePool(t);   // guarda o bloqueio do ataque antes de zerar: a 2ª arma ainda pode usá-lo (pool compartilhado)
                     ClearDefense(t);
                     continue;
                 }
@@ -446,6 +447,7 @@ namespace PangeaSkirmish
                     BattleFeedback.Dodge(t);
                     lines.Add($"<color=#2456a8>↯</color> {t.unitName} esquivou o golpe de {attacker.unitName} ({tiles}/{tiles} tiles)");
                     Last.Missed.Add(t);
+                    DefensePool(t);   // mesmo motivo do erro acima: a 2ª arma ainda pode usar o bloqueio do ataque
                     ClearDefense(t);
                     continue;
                 }

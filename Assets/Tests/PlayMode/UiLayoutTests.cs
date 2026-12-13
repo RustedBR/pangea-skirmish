@@ -81,7 +81,7 @@ public class UiLayoutTests
         // Menu de escolha à esquerda (reação, incremento, itens do grupo usam o mesmo).
         b.Hud.ShowChoiceTitled("REAGIR", "Escudeiro pode reagir (Stamina 5).\nSe o tempo acabar: Bloquear",
             ("Esquivar\nanda até 2 tiles para fora do golpe · 2 Stamina", () => { }),
-            ("Bloquear\nsegura 6 de dano; se absorver tudo, desequilibra · 1 Stamina", () => { }),
+            ("Bloquear\nsegura 6 de dano; se absorver tudo, empurra o atacante 3 células · 1 Stamina", () => { }),
             ("Não reagir", () => { }));
         yield return Settle();
         bad.AddRange(UiAudit.Run(root, $"Batalha+escolha/{tag}"));
