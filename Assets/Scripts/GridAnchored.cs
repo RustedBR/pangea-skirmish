@@ -55,7 +55,7 @@ namespace PangeaSkirmish
         {
             var grid = ResolveGrid();
             if (grid == null) return;
-            transform.position = grid.AnchorToWorldCenter(Cell, Footprint);
+            transform.position = grid.AnchorToWorldCenterAnimated(Cell, Footprint);
         }
 
         // GridManager.Instance é preenchido no Awake, que NÃO roda fora do Play mode
