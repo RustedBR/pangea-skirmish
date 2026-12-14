@@ -375,7 +375,7 @@ namespace PangeaSkirmish
             _myZoneHighlights = zone;
 
             // Highlight visual usando a infra do GridManager
-            _grid.HighlightAnchors(zone, _grid.highlightColor);
+            _grid.HighlightAnchors(zone, _grid.highlightColor, true, 0);   // são células: sem o deslocamento de centro
         }
 
         private List<Vector2Int> GetMyZone()
@@ -390,72 +390,58 @@ namespace PangeaSkirmish
                 if (slots[i].ClientId == myId) { mySlotIdx = i; break; }
             if (mySlotIdx < 0) { Debug.LogWarning($"[PlacementSync] slot nao encontrado p/ LocalClientId={myId} (zona vazia)"); return result; }
 
-            int gameMode = RuntimeMultiplayerSession.CurrentConfig.gameMode;
-            int w = _grid.width, h = _grid.height;
-            int halfW = w / 2;
-
-            // TDM: team 0 → esquerda (x < halfW); team 1 → direita (x >= halfW)
-            // FFA: 4 quadrantes por índice de slot (0=SW, 1=SE, 2=NW, 3=NE)
-            int myTeam = slots[mySlotIdx].Team;
-
-            if (gameMode != GameModes.PvpFreeForAll) // times (PvP Times e Coop: jogadores à esquerda)
-            {
-                int xStart = myTeam == 0 ? 0 : halfW;
-                int xEnd   = myTeam == 0 ? halfW : w;
-                for (int x = xStart; x < xEnd; x++)
-                for (int y = 0; y < h; y++)
-                    if (!_grid.IsVoid(x, y)) result.Add(new Vector2Int(x, y));
-            }
-            else // FFA: 4 quadrantes
-            {
-                int halfH = h / 2;
-                int xStart = (mySlotIdx == 1 || mySlotIdx == 3) ? halfW : 0;
-                int xEnd   = (mySlotIdx == 1 || mySlotIdx == 3) ? w : halfW;
-                int yStart = (mySlotIdx >= 2) ? halfH : 0;
-                int yEnd   = (mySlotIdx >= 2) ? h : halfH;
-                for (int x = xStart; x < xEnd; x++)
-                for (int y = yStart; y < yEnd; y++)
-                    if (!_grid.IsVoid(x, y)) result.Add(new Vector2Int(x, y));
-            }
+            var zone = SpawnZone.ZoneRect(IsFreeForAll, mySlotIdx, slots[mySlotIdx].Team, _grid.width, _grid.height);
+            for (int x = zone.xMin; x < zone.xMax; x++)
+            for (int y = zone.yMin; y < zone.yMax; y++)
+                if (!_grid.IsVoid(x, y)) result.Add(new Vector2Int(x, y));
 
             return result;
         }
 
         // =========================================================================
+        // Geometria da zona (a mesma no cliente e no host)
+        // =========================================================================
+        private static bool IsFreeForAll => RuntimeMultiplayerSession.CurrentConfig.gameMode == GameModes.PvpFreeForAll;
+
+        private bool TryMyZone(out RectInt zone)
+        {
+            zone = default;
+            if (_grid == null || RoomManager.Instance == null) return false;
+            var slots = RoomManager.Instance.Slots;
+            for (int i = 0; i < slots.Count; i++)
+                if (slots[i].ClientId == LocalId)
+                {
+                    zone = SpawnZone.ZoneRect(IsFreeForAll, i, slots[i].Team, _grid.width, _grid.height);
+                    return true;
+                }
+            return false;
+        }
+
+        /// <summary>Alguém já está em alguma das células (o host recusaria, e o cliente ficaria esperando).</summary>
+        private bool TakenByOther(Vector2Int anchor, int fp)
+        {
+            foreach (var u in _allUnits)
+            {
+                if (u == null || u.stats == null) continue;
+                int o = u.stats.Footprint;
+                if (anchor.x < u.anchor.x + o && u.anchor.x < anchor.x + fp &&
+                    anchor.y < u.anchor.y + o && u.anchor.y < anchor.y + fp) return true;
+            }
+            return false;
+        }
+
+        // =========================================================================
         // Verificação de zona (servidor)
         // =========================================================================
-        private bool IsInSpawnZone(ulong clientId, Vector2Int anchor)
+        private bool IsInSpawnZone(ulong clientId, Vector2Int anchor, int fp)
         {
             if (_grid == null || RoomManager.Instance == null) return false;
 
             var slots = RoomManager.Instance.Slots;
-            int slotIdx = -1;
             for (int i = 0; i < slots.Count; i++)
-                if (slots[i].ClientId == clientId) { slotIdx = i; break; }
-            if (slotIdx < 0) return false;
-
-            int gameMode = RuntimeMultiplayerSession.CurrentConfig.gameMode;
-            int w = _grid.width, h = _grid.height;
-            int halfW = w / 2;
-            int myTeam = slots[slotIdx].Team;
-
-            if (gameMode != GameModes.PvpFreeForAll) // times
-            {
-                int xStart = myTeam == 0 ? 0 : halfW;
-                int xEnd   = myTeam == 0 ? halfW : w;
-                return anchor.x >= xStart && anchor.x < xEnd &&
-                       anchor.y >= 0 && anchor.y < h;
-            }
-            else // FFA
-            {
-                int halfH = h / 2;
-                int xStart = (slotIdx == 1 || slotIdx == 3) ? halfW : 0;
-                int xEnd   = (slotIdx == 1 || slotIdx == 3) ? w : halfW;
-                int yStart = slotIdx >= 2 ? halfH : 0;
-                int yEnd   = slotIdx >= 2 ? h : halfH;
-                return anchor.x >= xStart && anchor.x < xEnd &&
-                       anchor.y >= yStart && anchor.y < yEnd;
-            }
+                if (slots[i].ClientId == clientId)
+                    return SpawnZone.BodyInZone(SpawnZone.ZoneRect(IsFreeForAll, i, slots[i].Team, _grid.width, _grid.height), anchor, fp);
+            return false;
         }
 
         // =========================================================================
@@ -503,7 +489,7 @@ namespace PangeaSkirmish
             // Validações (footprint-aware — item A)
             if (x < 0 || y < 0 || x >= _grid.width || y >= _grid.height) { Debug.Log("[PlacementSync] rejeitado: fora do grid"); return; }
             if (!_grid.IsAnchorInBounds(anchor, fp)) { Debug.Log($"[PlacementSync] rejeitado: footprint {fp}x{fp} em ({x},{y}) fora dos limites ou em celula void"); return; }
-            if (!IsInSpawnZone(senderId, anchor)) { Debug.Log($"[PlacementSync] rejeitado: ({x},{y}) fora da zona de {senderId}"); return; }
+            if (!IsInSpawnZone(senderId, anchor, fp)) { Debug.Log($"[PlacementSync] rejeitado: ({x},{y}) fora da zona de {senderId}"); return; }
 
             // Ocupação: TODAS as células do footprint devem estar livres
             var cells = FootprintCells(anchor, fp);
@@ -1177,31 +1163,31 @@ namespace PangeaSkirmish
             // NÃO ScreenToWorldPoint (2D, plano Z=0 que não existe mais).
             Vector3 world;
             if (!_grid.ScreenToGround(_cam, screen, out world)) world = Vector3.zero;
-            var hit = _grid.WorldToCell(world);
-            // O cursor fica no CENTRO do footprint: a âncora é o canto, então recua (fp-1)/2 (3x3 → -1).
-            // Antes a célula sob o mouse virava a âncora E ainda ganhava +1 no destaque: o 3x3 saía 2 tiles
-            // para baixo/direita do cursor (some com a rotação da visão porque o desvio é lógico).
+            // Sem prender à borda do mapa: apontar para fora dele não pode valer como célula da beirada.
+            var at = _grid.WorldToCellContinuous(world);
+            var hit = new Vector2Int(Mathf.RoundToInt(at.x), Mathf.RoundToInt(at.y));
+            // O cursor fica no CENTRO do footprint (a âncora é o canto). Na beirada o corpo encosta para dentro.
             int fp = GetMyFootprint();
-            int off = (fp - 1) / 2;
-            var cell = new Vector2Int(hit.x - off, hit.y - off);
+            bool inZone = TryMyZone(out var zone) && zone.Contains(hit);
+            var cell = SpawnZone.SnapAnchor(zone, hit, fp);
+            bool validTarget = inZone && SpawnZone.BodyInZone(zone, cell, fp) && _grid.IsAnchorInBounds(cell, fp) && !TakenByOther(cell, fp);
 
             // Preview do footprint sob o cursor — só redesenha quando a célula muda, e restaura o
             // highlight da zona quando fora do alvo.
-            if (cell != _lastHover)
+            if (hit != _lastHover)
             {
-                _lastHover = cell;
-                bool validTarget = _grid.IsAnchorInBounds(cell, fp) && _myZoneHighlights.Contains(cell);
+                _lastHover = hit;
                 if (validTarget)
                     _grid.HighlightAnchors(FootprintCells(cell, fp),
                         _tuning != null ? _tuning.playerFootprintColor : Color.cyan, true, 0);   // células reais do footprint
                 else
-                    _grid.HighlightAnchors(_myZoneHighlights, _grid.highlightColor);
+                    _grid.HighlightAnchors(_myZoneHighlights, _grid.highlightColor, true, 0);
             }
 
             if (PointerInput.ClickThisFrame)
             {
-                Debug.Log($"[PlacementSync] clique em {hit} (âncora {cell}) — naZona={_myZoneHighlights.Contains(cell)}");
-                if (_myZoneHighlights.Contains(cell))
+                Debug.Log($"[PlacementSync] clique em {hit} (âncora {cell}) — válido={validTarget}");
+                if (validTarget)
                 {
                     PlaceUnitServerRpc(cell.x, cell.y);
                     _grid.ClearHighlight();
