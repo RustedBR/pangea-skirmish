@@ -1,0 +1,238 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PangeaSkirmish
+{
+    /// <summary>Camadas do desenho no chão, de baixo para cima.</summary>
+    public enum OverlayLayer { Zone, Targets, Plan, Preview, Highlight }
+
+    /// <summary>
+    /// Desenho no chão do planejamento (redesenho 2026-12-13): uma malha por camada, com um quad por célula no
+    /// topo dela e um quad fino por aresta do contorno externo (PlanGeometry.OuterEdges). Filho do grid; refaz
+    /// quando a vista gira e enquanto a expansão do mapa anima.
+    /// </summary>
+    public class GroundOverlay : MonoBehaviour
+    {
+        // Acima dos decalques antigos (4000), abaixo dos fantasmas de waypoint (5000) e das unidades (10000+).
+        private const int BaseSortingOrder = 4100;
+        private const int SortingStep = 100;
+
+        private struct Shape
+        {
+            public List<Vector2Int> Cells;
+            public Color Fill, Edge;
+            public bool Dashed;
+        }
+
+        private class Layer
+        {
+            public readonly List<Shape> Shapes = new List<Shape>();
+            public Mesh Mesh;
+            public MeshRenderer Renderer;
+        }
+
+        private GridManager _grid;
+        private Material _material;
+        private Layer[] _layers;
+        private bool _wasAnimating;
+
+        private readonly List<Vector3> _verts = new List<Vector3>();
+        private readonly List<Color32> _colors = new List<Color32>();
+        private readonly List<Vector2> _uv0 = new List<Vector2>();
+        private readonly List<Vector2> _uv1 = new List<Vector2>();
+        private readonly List<int> _tris = new List<int>();
+
+        /// <summary>O overlay do grid, criado uma vez (o Setup do planejamento roda de novo no MP).</summary>
+        public static GroundOverlay For(GridManager grid)
+        {
+            var existing = grid.GetComponentInChildren<GroundOverlay>(true);
+            if (existing != null) return existing;
+            var go = new GameObject("GroundOverlay");
+            go.transform.SetParent(grid.transform, false);
+            var overlay = go.AddComponent<GroundOverlay>();
+            overlay.Build(grid);
+            return overlay;
+        }
+
+        private void Build(GridManager grid)
+        {
+            _grid = grid;
+            // As malhas são em coordenadas de mundo, como as dos chunks.
+            transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+            var shader = Resources.Load<Shader>("Shaders/PangeaGroundOverlay");
+            if (shader == null) shader = Shader.Find("Pangea/GroundOverlay");
+            _material = new Material(shader) { name = "GroundOverlay" };
+            _material.SetFloat("_DashPeriod", Tuning.Get().planDashPeriod);
+
+            var names = System.Enum.GetNames(typeof(OverlayLayer));
+            _layers = new Layer[names.Length];
+            for (int i = 0; i < names.Length; i++)
+            {
+                var go = new GameObject("Overlay_" + names[i]);
+                go.transform.SetParent(transform, false);
+                var layer = new Layer { Mesh = new Mesh { name = "Overlay_" + names[i] } };
+                layer.Mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                go.AddComponent<MeshFilter>().sharedMesh = layer.Mesh;
+                layer.Renderer = go.AddComponent<MeshRenderer>();
+                layer.Renderer.sharedMaterial = _material;
+                layer.Renderer.sortingOrder = BaseSortingOrder + i * SortingStep;
+                layer.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                layer.Renderer.receiveShadows = false;
+                _layers[i] = layer;
+            }
+        }
+
+        private void OnEnable()  => GridManager.OnViewOrientationChanged += OnViewOrientationChanged;
+        private void OnDisable() => GridManager.OnViewOrientationChanged -= OnViewOrientationChanged;
+        private void OnViewOrientationChanged(int _) => Rebuild();
+
+        private void OnDestroy()
+        {
+            if (_layers != null)
+                foreach (var l in _layers) DestroyAsset(l.Mesh);
+            DestroyAsset(_material);
+        }
+
+        private static void DestroyAsset(Object o)
+        {
+            if (o == null) return;
+            if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
+        }
+
+        private void LateUpdate()
+        {
+            // Durante o giro da vista o chão ainda está no arco: o desenho volta quando ele assenta.
+            var cam = CameraController.Instance;
+            bool visible = cam == null || !cam.IsViewSpinning;
+            foreach (var l in _layers) l.Renderer.enabled = visible;
+
+            // A faixa nova sobe a cada quadro; o último refazer pega a altura final.
+            bool animating = _grid != null && _grid.IsExpansionAnimating;
+            if (animating || _wasAnimating) Rebuild();
+            _wasAnimating = animating;
+        }
+
+        // ------------------------------------------------------------------ API
+
+        /// <summary>Troca o conteúdo da camada por uma região (preenchimento + contorno externo).</summary>
+        public void SetRegion(OverlayLayer layer, IEnumerable<Vector2Int> cells, Color fill, Color edge, bool dashed = false)
+        {
+            _layers[(int)layer].Shapes.Clear();
+            AddCells(layer, cells, fill, edge, dashed);
+        }
+
+        /// <summary>Acrescenta à camada a pegada de um corpo N×N.</summary>
+        public void AddFootprint(OverlayLayer layer, Vector2Int anchor, int fp, Color fill, Color edge, bool dashed = false)
+            => AddCells(layer, GridManager.FootprintCellsOf(anchor, fp), fill, edge, dashed);
+
+        /// <summary>Acrescenta à camada um conjunto de células com o próprio contorno (alpha 0 = sem contorno).</summary>
+        public void AddCells(OverlayLayer layer, IEnumerable<Vector2Int> cells, Color fill, Color edge, bool dashed = false)
+        {
+            var l = _layers[(int)layer];
+            l.Shapes.Add(new Shape { Cells = new List<Vector2Int>(cells), Fill = fill, Edge = edge, Dashed = dashed });
+            RebuildLayer(l);
+        }
+
+        public void Clear(OverlayLayer layer)
+        {
+            var l = _layers[(int)layer];
+            if (l.Shapes.Count == 0) return;
+            l.Shapes.Clear();
+            l.Mesh.Clear();
+        }
+
+        public void ClearAll()
+        {
+            for (int i = 0; i < _layers.Length; i++) Clear((OverlayLayer)i);
+        }
+
+        /// <summary>Células guardadas na camada (depuração e verificação).</summary>
+        public int CellCount(OverlayLayer layer)
+        {
+            int n = 0;
+            foreach (var s in _layers[(int)layer].Shapes) n += s.Cells.Count;
+            return n;
+        }
+
+        /// <summary>Refaz as malhas (vista girada, altura do chão mudando).</summary>
+        public void Rebuild()
+        {
+            foreach (var l in _layers)
+                if (l.Shapes.Count > 0) RebuildLayer(l);
+        }
+
+        // ------------------------------------------------------------------ MALHA
+
+        private void RebuildLayer(Layer layer)
+        {
+            _verts.Clear(); _colors.Clear(); _uv0.Clear(); _uv1.Clear(); _tris.Clear();
+            float w = Tuning.Get().planOverlayEdgeWidth;
+            var noDash = Vector2.zero;
+
+            foreach (var s in layer.Shapes)
+            {
+                Color32 fill = ToVertex(s.Fill), edge = ToVertex(s.Edge);
+                foreach (var c in s.Cells)
+                {
+                    if (!_grid.IsCellDrawn(c)) continue;
+                    AddQuad(c, new Vector2(c.x, c.y), new Vector2(c.x + 1, c.y),
+                            new Vector2(c.x + 1, c.y + 1), new Vector2(c.x, c.y + 1), fill, noDash, true);
+                }
+
+                if (s.Edge.a <= 0f) continue;
+                var flag = new Vector2(s.Dashed ? 1f : 0f, 0f);
+                foreach (var e in PlanGeometry.OuterEdges(s.Cells))
+                {
+                    var c = e.Cell;
+                    if (!_grid.IsCellDrawn(c)) continue;
+                    // Faixa por dentro da célula, encostada na aresta (não passa do degrau).
+                    float x0 = c.x, x1 = c.x + 1, y0 = c.y, y1 = c.y + 1;
+                    if (e.Side.x > 0) x0 = x1 - w;
+                    else if (e.Side.x < 0) x1 = x0 + w;
+                    else if (e.Side.y > 0) y0 = y1 - w;
+                    else y1 = y0 + w;
+                    AddQuad(c, new Vector2(x0, y0), new Vector2(x1, y0), new Vector2(x1, y1), new Vector2(x0, y1),
+                            edge, flag, e.Side.x == 0);
+                }
+            }
+
+            var mesh = layer.Mesh;
+            mesh.Clear();
+            mesh.SetVertices(_verts);
+            mesh.SetColors(_colors);
+            mesh.SetUVs(0, _uv0);
+            mesh.SetUVs(1, _uv1);
+            mesh.SetTriangles(_tris, 0);
+            mesh.RecalculateBounds();
+        }
+
+        // Cor por vértice não passa pela conversão gamma→linear (mesmo cuidado dos chunks).
+        private static Color32 ToVertex(Color c)
+        {
+            if (QualitySettings.activeColorSpace != ColorSpace.Linear) return c;
+            Color lin = c.linear; lin.a = c.a;
+            return lin;
+        }
+
+        /// <summary>Quad com cantos lógicos, na altura do topo da célula. <paramref name="alongX"/>: o tracejado corre em x.</summary>
+        private void AddQuad(Vector2Int cell, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color32 color, Vector2 flag, bool alongX)
+        {
+            int i = _verts.Count;
+            AddVertex(cell, a, color, flag, alongX);
+            AddVertex(cell, b, color, flag, alongX);
+            AddVertex(cell, c, color, flag, alongX);
+            AddVertex(cell, d, color, flag, alongX);
+            _tris.Add(i); _tris.Add(i + 1); _tris.Add(i + 2);
+            _tris.Add(i); _tris.Add(i + 2); _tris.Add(i + 3);
+        }
+
+        private void AddVertex(Vector2Int cell, Vector2 logical, Color32 color, Vector2 flag, bool alongX)
+        {
+            _verts.Add(_grid.CellTopCorner(cell, logical.x, logical.y));
+            _colors.Add(color);
+            _uv0.Add(new Vector2(alongX ? logical.x : logical.y, 0f));
+            _uv1.Add(flag);
+        }
+    }
+}

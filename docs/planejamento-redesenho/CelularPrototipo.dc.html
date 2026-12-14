@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Protótipo do planejamento no celular</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&amp;family=EB+Garamond:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#f0d9a8}a:hover{color:#fff}
+img.px{image-rendering:pixelated}
+.f-panel{border:20px solid transparent;border-image:url(/_blob/47b592b10d4cac4d786f3ec860aa5239) 110 fill / 20px stretch}
+.f-row{border:8px solid transparent;border-image:url(/_blob/10dbb1b29dee6b7852e332bac0c35dde) 30 fill / 8px stretch}
+.f-plate{border-style:solid;border-color:transparent;border-width:8px 22px;border-image:url(/_blob/1b998cfb3924a17f370d0c014ac81a7e) 24 52 fill / 8px 22px stretch}
+.b-amber{border-style:solid;border-color:transparent;border-width:10px 14px;border-image:url(/_blob/dc1e953499da61c7741f7178bea61f9b) 34 44 fill / 10px 14px stretch;color:#2a1806;text-shadow:0 1px 0 rgba(255,230,170,.5)}
+.b-teal{border:7px solid transparent;border-image:url(/_blob/f927fa2e5c2199c8c0eb68c38543ac77) 28 fill / 7px stretch;color:#e6f4f0}
+.b-red{border:7px solid transparent;border-image:url(/_blob/a2b605ce80746b24e3a7955904454dca) 28 fill / 7px stretch;color:#fbe2dc}
+.f-slot{border:9px solid transparent;border-image:url(/_blob/bcb0e8e9868dd2ff506d84a662e4d4dc) 40 fill / 9px stretch}
+.f-column{border:14px solid transparent;border-image:url(/_blob/58a77f2dbd27575e198a765d0f9f1ccb) 30 fill / 14px stretch}
+.f-portrait{background:url(/_blob/cc82f786e17e5efdd498c6329e8521de) center/100% 100% no-repeat}
+button{background:transparent;cursor:pointer;font-family:'EB Garamond',serif}
+button:hover{filter:brightness(1.15)}
+button:focus-visible{outline:2px solid #f0c060;outline-offset:2px}
+.on{box-shadow:0 0 0 3px #f0c060,0 0 14px rgba(240,192,96,.6)}
+.off{opacity:.4;pointer-events:none}
+button.on,.f-slot.on{}
+.blk{height:40px;border-radius:4px;display:flex;align-items:center;justify-content:center;gap:6px;color:#fff;font-size:13px;position:relative;cursor:grab;user-select:none}
+.chip{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid #14120f;color:#fff;font:700 15px Cinzel,serif;display:flex;align-items:center;justify-content:center;cursor:pointer}
+</style>
+</helmet>
+<div style="position: relative; width: 844px; height: 390px; overflow: hidden; background: #14120f; color: #cdbfa0; font-family: 'EB Garamond', Georgia, serif; user-select: none">
+  <!-- Mundo (mesma geometria do protótipo de PC, reduzida) -->
+  <div style="position: absolute; left: 0; top: -20px; width: 1280px; height: 720px; transform: scale(0.659375); transform-origin: 0 0">
+    <img src="/_blob/06d1f19fed881fcbacb32720b2478fdc" alt="Campo de batalha" style="position: absolute; left: 0; top: 0; width: 1280px; height: 720px">
+    <div onClick="{{onField}}" style="position: absolute; left: 0; top: 0; width: 1280px; height: 720px"></div>
+    <svg width="1280" height="720" viewBox="0 0 1280 720" style="position: absolute; left: 0; top: 0; pointer-events: none" aria-hidden="true">
+      <defs><marker id="spm" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 10 5 0 10z" fill="#cfe0ff"/></marker></defs>
+      <path d="{{zone.fill}}" fill="{{zone.color}}" fill-opacity="{{zone.alpha}}"/>
+      <path d="{{zone.inner}}" fill="none" stroke="{{zone.color}}" stroke-opacity=".22" stroke-width="1"/>
+      <path d="{{zone.edge}}" fill="none" stroke="{{zone.line}}" stroke-width="4" stroke-linecap="round"/>
+      <path d="{{tgt.d}}" fill="{{tgt.fill}}" stroke="{{tgt.stroke}}" stroke-width="4" stroke-dasharray="{{tgt.dash}}"/>
+      <polyline points="{{pathPoints}}" fill="none" stroke="#cfe0ff" stroke-width="5" stroke-dasharray="10 8" stroke-linecap="round" marker-mid="url(#spm)" marker-end="url(#spm)"/>
+      <line x1="{{pv.x1}}" y1="{{pv.y1}}" x2="{{pv.x2}}" y2="{{pv.y2}}" stroke="#ffffff" stroke-width="4" stroke-dasharray="4 6" stroke-opacity="{{pv.on}}"/>
+      <path d="{{qa.fill}}" fill="rgba(255,110,80,.42)"/>
+    <path d="{{qa.edge}}" fill="none" stroke="#ff6a50" stroke-width="3"/>
+    <path d="{{qb.fill}}" fill="rgba(255,190,90,.25)"/>
+    <path d="{{qb.edge}}" fill="none" stroke="#ffd27a" stroke-width="3" stroke-dasharray="7 6"/>
+    <path d="{{pv.r}}" fill="rgba(255,210,122,.12)" stroke="#ffd27a" stroke-width="3" stroke-dasharray="7 6"/>
+    <path d="{{pv.d}}" fill="{{pv.fill}}" stroke="{{pv.stroke}}" stroke-width="4"/>
+    </svg>
+    <sc-for list="{{feet}}" as="f" hint-placeholder-count="0">
+      <div style="position: absolute; left: {{f.x}}px; top: {{f.y}}px; width: 136px; height: 136px; transform: scaleY(.5) rotate(45deg); border: {{f.border}}; background: {{f.fill}}; box-shadow: {{f.glow}}; pointer-events: none"></div>
+    </sc-for>
+    <sc-if value="{{showGhost}}" hint-placeholder-val="{{ false }}">
+      <div style="position: absolute; left: {{ghost.x}}px; top: {{ghost.y}}px; width: 50px; height: 84px; border-radius: 14px; background: rgba(120,170,255,.38); border: 2px solid #e3edff; pointer-events: none"></div>
+      <div style="position: absolute; left: {{ghost.hx}}px; top: {{ghost.hy}}px; width: 42px; height: 42px; border-radius: 50%; background: rgba(120,170,255,.38); border: 2px solid #e3edff; pointer-events: none"></div>
+    </sc-if>
+    <sc-for list="{{chips}}" as="c" hint-placeholder-count="0">
+      <div onClick="{{c.pick}}" style="position: absolute; left: {{c.x}}px; top: {{c.y}}px; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 4px solid #14120f; box-sizing: border-box; background: {{c.color}}; box-shadow: {{c.glow}}; color: #fff; font: 700 19px Cinzel, serif; display: flex; align-items: center; justify-content: center">{{c.n}}</div>
+    </sc-for>
+  </div>
+
+  <!-- Etiqueta da prévia -->
+  <sc-if value="{{pv.show}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: {{pv.lx}}px; top: {{pv.ly}}px; transform: translate(-50%, 0); padding: 2px 8px; border-radius: 4px; background: {{pv.tagBg}}; border: 1px solid {{pv.stroke}}; color: #fff; font-size: 13px; white-space: nowrap; pointer-events: none">{{pv.label}}</div>
+    <div class="f-row" style="position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); display: flex; gap: 8px; background: transparent">
+      <sc-if value="{{isAtk}}" hint-placeholder-val="{{ false }}"><button class="b-teal" onClick="{{swing}}" style="width: 100px; height: 46px; font: 600 13px 'EB Garamond', serif; line-height: 1.05">↻ {{swingShort}}</button></sc-if>
+      <button class="b-amber {{pv.okCls}}" onClick="{{place}}" style="width: 84px; height: 46px; font: 700 14px 'EB Garamond', serif">✓ Pôr</button>
+      <button class="b-red" onClick="{{dropPending}}" style="width: 96px; height: 46px; font: 600 14px 'EB Garamond', serif">× Cancelar</button>
+    </div>
+  </sc-if>
+  <!-- Anel do ataque -->
+  <sc-if value="{{atkRing}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 300px; top: 70px; width: 150px; height: 150px; border-radius: 50%; border: 2px dashed rgba(242,230,201,.7); pointer-events: none"></div>
+    <button class="b-teal" onClick="{{swing}}" style="position: absolute; left: 334px; top: 46px; width: 84px; height: 46px; font: 600 13px 'EB Garamond', serif; line-height: 1.05">↻ Golpe {{swingShort}}</button>
+    <button class="b-amber {{atkOkCls}}" onClick="{{place}}" style="position: absolute; left: 196px; top: 122px; width: 110px; height: 46px; font: 700 14px 'EB Garamond', serif">{{atkOkLabel}}</button>
+    <button class="b-red" onClick="{{dropPending}}" style="position: absolute; left: 444px; top: 122px; width: 96px; height: 46px; font: 600 14px 'EB Garamond', serif">× Cancelar</button>
+    <div style="position: absolute; left: 375px; top: 226px; transform: translate(-50%, 0); padding: 2px 8px; border-radius: 4px; background: {{tgt.tagBg}}; border: 1px solid {{tgt.stroke}}; color: #fff; font-size: 13px; white-space: nowrap; pointer-events: none">{{tgt.label}}</div>
+  </sc-if>
+
+  <!-- Unidade (tocar abre postura) -->
+  <button class="f-row" onClick="{{togglePosture}}" aria-label="Guerreiro, tocar para mudar a postura" style="position: absolute; left: 10px; top: 8px; width: 186px; box-sizing: border-box; padding: 2px 4px; display: flex; flex-direction: column; gap: 3px; text-align: left; color: #cdbfa0">
+    <span style="display: flex; justify-content: space-between; width: 100%"><span style="font: 700 12px Cinzel, serif; color: #f0d9a8">Guerreiro</span><span style="font-size: 11px; color: #f0d9a8">{{postureGlyph}} {{postureName}}</span></span>
+    <span style="display: grid; grid-template-columns: 1fr 44px; gap: 2px 6px; width: 100%; align-items: center; font-size: 11px">
+      <span style="height: 5px; background: #2a251d; border-radius: 3px"><span style="display: block; width: {{hpW}}%; height: 5px; background: #5cc46c; border-radius: 3px"></span></span><span>{{hpTxt}}</span>
+      <span style="height: 5px; background: #2a251d; border-radius: 3px"><span style="display: block; width: {{manaW}}%; height: 5px; background: #4f86d8; border-radius: 3px"></span></span><span>{{manaTxt}}</span>
+      <span style="height: 5px; background: #2a251d; border-radius: 3px"><span style="display: block; width: {{staW}}%; height: 5px; background: #e0b84a; border-radius: 3px"></span></span><span>{{staTxt}}</span>
+    </span>
+  </button>
+  <sc-if value="{{postureOpen}}" hint-placeholder-val="{{ false }}">
+    <div class="f-row" style="position: absolute; left: 10px; top: 76px; width: 400px; box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; background: transparent">
+      <sc-for list="{{postures}}" as="p" hint-placeholder-count="7">
+        <button onClick="{{p.pick}}" style="display: flex; justify-content: space-between; align-items: center; height: 44px; padding: 0 8px; border: 0; border-radius: 4px; color: {{p.color}}; background: {{p.bg}}; font-size: 14px; white-space: nowrap"><span>{{p.glyph}} {{p.name}}</span><span style="color: #a8987a; font-size: 12px">{{p.effect}}</span></button>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <!-- Relógio e dica -->
+  <div class="f-plate" style="position: absolute; left: 50%; top: 8px; transform: translateX(-50%); padding: 1px 20px; font: 700 12px Cinzel, serif; color: #f0d9a8; white-space: nowrap; pointer-events: none">ROUND 1 · {{phase}} · <span style="color: {{timerColor}}">{{timer}} s</span></div>
+  <div style="position: absolute; left: 50%; top: 42px; transform: translateX(-50%); max-width: 420px; padding: 3px 10px; border-radius: 4px; background: rgba(15,13,10,.88); border: 1px solid {{statusBorder}}; color: {{statusColor}}; font-size: 13px; text-align: center; pointer-events: none">{{status}}</div>
+
+  <sc-if value="{{confirmed}}" hint-placeholder-val="{{ false }}">
+    <button class="b-teal" onClick="{{unconfirm}}" style="position: absolute; right: 12px; top: 8px; height: 40px; padding: 0 12px; font-size: 13px; font-weight: 600">Desconfirmar</button>
+  </sc-if>
+
+  <!-- Folha de ações -->
+  <sc-if value="{{sheet}}" hint-placeholder-val="{{ false }}">
+    <div class="f-panel" style="position: absolute; left: 10px; bottom: 84px; width: 300px; box-sizing: border-box; padding: 0 2px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+      <sc-for list="{{actions}}" as="a" hint-placeholder-count="6">
+        <button class="f-slot {{a.cls}}" onClick="{{a.pick}}" style="height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #e6d6b4; font-size: 12px; padding: 0"><img class="px" src="{{a.icon}}" alt="" style="width: 22px; height: 22px">{{a.label}}</button>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <!-- Magia -->
+  <sc-if value="{{drawer}}" hint-placeholder-val="{{ false }}">
+    <aside class="f-column" style="position: absolute; right: 10px; top: 8px; width: 300px; height: 288px; box-sizing: border-box; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; justify-content: space-between; align-items: center"><span style="font: 700 15px Cinzel, serif; letter-spacing: 2px; color: #f0d9a8">MAGIA</span><button onClick="{{closeDrawer}}" aria-label="Fechar magia" style="border: 0; color: #a8987a; font-size: 22px; width: 40px; height: 32px">×</button></div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px">
+        <sc-for list="{{elems}}" as="e" hint-placeholder-count="6">
+          <button class="f-slot {{e.cls}}" onClick="{{e.pick}}" style="height: 44px; color: {{e.color}}; font-size: 13px; font-weight: 700; padding: 0">{{e.name}}</button>
+        </sc-for>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; background: rgba(0,0,0,.25); border-radius: 4px">
+        <span style="font: 700 14px Cinzel, serif; color: #f0d9a8">{{spell.name}} <span style="font: 400 12px 'EB Garamond', serif; color: #a8987a">{{spell.meta}}</span></span>
+        <span style="font-size: 13px; line-height: 1.25">{{spell.text}}</span>
+      </div>
+      <span style="flex-grow: 1"></span>
+      <button class="b-amber {{spell.cls}}" onClick="{{castSpell}}" style="height: 44px; font: 700 14px Cinzel, serif">Pôr na fila</button>
+    </aside>
+  </sc-if>
+
+  <!-- Bloco selecionado -->
+  <sc-if value="{{sel.show}}" hint-placeholder-val="{{ false }}">
+    <div class="f-row" style="position: absolute; left: {{sel.x}}px; bottom: 84px; transform: translateX(-50%); display: flex; gap: 4px; background: transparent">
+      <button class="b-teal {{sel.lCls}}" onClick="{{sel.left}}" aria-label="Mover para antes" style="width: 44px; height: 40px; font-size: 16px">◀</button>
+      <button class="b-red" onClick="{{sel.remove}}" style="width: 84px; height: 40px; font-size: 13px; font-weight: 600">Remover</button>
+      <button class="b-teal {{sel.rCls}}" onClick="{{sel.right}}" aria-label="Mover para depois" style="width: 44px; height: 40px; font-size: 16px">▶</button>
+    </div>
+  </sc-if>
+
+  <!-- Barra de baixo -->
+  <div class="f-row" style="position: absolute; left: 10px; right: 10px; bottom: 8px; height: 72px; box-sizing: border-box; padding: 2px; display: flex; gap: 6px; align-items: stretch">
+    <button class="f-slot {{sheetCls}}" onClick="{{toggleSheet}}" style="width: 70px; color: #f0d9a8; font: 600 13px 'EB Garamond', serif; padding: 0">{{sheetLabel}}</button>
+    <div style="flex-grow: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px">
+      <sc-for list="{{blocks}}" as="b" hint-placeholder-count="4">
+        <button onClick="{{b.pick}}" style="border: {{b.border}}; border-radius: 4px; background: {{b.color}}; box-shadow: {{b.glow}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: {{b.text}}; font-size: 12px; padding: 0"><span style="font: 700 10px Cinzel, serif; opacity: .8">{{b.n}}</span><span style="display: flex; align-items: center; gap: 3px"><img class="px" src="{{b.icon}}" alt="" style="width: 14px; height: 14px; display: {{b.iconShow}}">{{b.name}}</span></button>
+      </sc-for>
+    </div>
+    <button aria-label="Desfazer" class="b-teal" onClick="{{undo}}" style="width: 50px; font-size: 18px">⌫</button>
+    <button class="b-amber" onClick="{{confirm}}" style="width: 124px; font: 700 15px Cinzel, serif">Confirmar</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":844,"height":390}}'>
+
+const START = [17, 9], ENEMY = [13, 5], ALLY = [21, 5], N = 4, REACH = 8, DASH = 12, MAX = 4;
+const ICON = { move: '/_blob/17ec0f7600f76ea4e8913b5b81d08de4', atk: '/_blob/07dc7c3e103e8b3fc66812e2634c7f21', spell: '/_blob/9a706130ab3348f7fc12b91277b0f771', conc: '/_blob/e986b357350e62d854c4d79d67fdf040', breathe: '/_blob/d56e1229be6f373c88fdd410237c7394', potion: '/_blob/2d91f007abd886d82a6232f40e6b7ba8' };
+const COLOR = { move: '#4f86d8', atk: '#c9605a', spell: '#8a63c9', conc: '#3f8f9a', breathe: '#b08a2c', potion: '#4f9a5c' };
+const POSTURES = [['Neutra', '○', 'sem bônus'], ['Agressiva', '▲', '+2 STR, −1 VIT'], ['Defensiva', '■', '+2 VIT, −1 AGI'], ['Ágil', '»', '+2 AGI, −1 STR'], ['Focada', '◎', '+2 DEX, −1 AGI'], ['Concentrada', '✶', '+2 INT, −1 VIT'], ['Serena', '≈', '+2 WIS, −1 STR']];
+const ELEMS = [['Mágico', '#d8c8ff'], ['Água', '#bcd4ff'], ['Ar', '#e8f0f4'], ['Fogo', '#ffd8b8'], ['Terra', '#e6d0a8'], ['Físico', '#ffd2c8']];
+function corner(c) { return [571 + 24 * (c[0] - 17) - 24 * (c[1] - 9), 365 + 12 * (c[0] - 17) + 12 * (c[1] - 9)]; }
+function center(a) { const p = corner(a); return [p[0], p[1] + 12 * N]; }
+function front(a) { const p = corner(a); return [p[0], p[1] + 24 * N]; }
+function overlaps(a, b) { return Math.abs(a[0] - b[0]) < N && Math.abs(a[1] - b[1]) < N; }
+function gap(a, b) { const gx = Math.max(0, Math.max(a[0], b[0]) - (Math.min(a[0], b[0]) + N)); const gy = Math.max(0, Math.max(a[1], b[1]) - (Math.min(a[1], b[1]) + N)); return Math.max(gx, gy); }
+function cheb(a, b) { return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])); }
+function P(x, y) { return (571 + 24 * (x - 17) - 24 * (y - 9)) + ',' + (365 + 12 * (x - 17) + 12 * (y - 9)); }
+function rect(x, y, w, h) { return 'M' + P(x, y) + 'L' + P(x + w, y) + 'L' + P(x + w, y + h) + 'L' + P(x, y + h) + 'Z'; }
+function region(set) {
+  let fill = '', edge = '', inner = '';
+  set.forEach((k) => {
+    const [i, j] = k.split(',').map(Number); fill += rect(i, j, 1, 1);
+    const sides = [[0, -1, [i, j], [i + 1, j]], [1, 0, [i + 1, j], [i + 1, j + 1]], [0, 1, [i + 1, j + 1], [i, j + 1]], [-1, 0, [i, j + 1], [i, j]]];
+    sides.forEach(([dx, dy, a, b]) => { const seg = 'M' + P(a[0], a[1]) + 'L' + P(b[0], b[1]); if (set.has((i + dx) + ',' + (j + dy))) inner += seg; else edge += seg; });
+  });
+  return { fill: fill || 'M0 0', edge: edge || 'M0 0', inner: inner || 'M0 0' };
+}
+function moveZone(cur, R) {
+  const set = new Set();
+  for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) {
+    const to = [cur[0] + dx, cur[1] + dy];
+    for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) set.add((to[0] + a) + ',' + (to[1] + b));
+  }
+  return set;
+}
+function atkZone(cur) {
+  const set = new Set();
+  for (let i = cur[0] - 2; i < cur[0] + N + 2; i++) for (let j = cur[1] - 2; j < cur[1] + N + 2; j++) {
+    if (i >= cur[0] && i < cur[0] + N && j >= cur[1] && j < cur[1] + N) continue; set.add(i + ',' + j);
+  }
+  return set;
+}
+function overWho(to) { return overlaps(to, ENEMY) ? 'Atacante' : overlaps(to, ALLY) ? 'Protegido' : null; }
+function sepOf(a) {
+  const b = overlaps(a, ENEMY) ? ENEMY : overlaps(a, ALLY) ? ALLY : null; if (!b) return null;
+  const ox = Math.min(a[0], b[0]) + N - Math.max(a[0], b[0]), oy = Math.min(a[1], b[1]) + N - Math.max(a[1], b[1]);
+  const cdx = 2 * (b[0] - a[0]), cdy = 2 * (b[1] - a[1]); const alongX = ox < oy || (ox === oy && Math.abs(cdx) >= Math.abs(cdy));
+  const p = alongX ? ox : oy, cd = alongX ? cdx : cdy, sign = cd >= 0 ? 1 : -1, share = Math.floor((p * N + N) / (2 * N));
+  const me = alongX ? [a[0] - sign * share, a[1]] : [a[0], a[1] - sign * share];
+  return { me, push: share, other: p - share };
+}
+const AR = 2;
+function pt(x, y) { return [571 + 24 * (x - 17) - 24 * (y - 9), 365 + 12 * (x - 17) + 12 * (y - 9)]; }
+function dirOf(f, t) { const dx = t[0] - f[0], dy = t[1] - f[1]; if (!dx && !dy) return [0, 1]; let sx = Math.sign(dx), sy = Math.sign(dy); const ax = Math.abs(dx), ay = Math.abs(dy); if (ax * 2 < ay) sx = 0; else if (ay * 2 < ax) sy = 0; return [sx, sy]; }
+function swingCells(pos, aim, vert) {
+  const f = [pos[0] + N / 2, pos[1] + N / 2]; let d = dirOf(f, aim), p = [-d[1], d[0]]; if (vert) { const t = d; d = p; p = [-t[0], -t[1]]; }
+  const set = new Set(); for (let row = 0; row < 2; row++) for (let k = 0; k < 9; k++) set.add((aim[0] - d[0] * row + p[0] * (k - 4)) + ',' + (aim[1] - d[1] * row + p[1] * (k - 4)));
+  return set;
+}
+function tilesOn(set, a) { let n = 0; set.forEach((k) => { const [i, j] = k.split(',').map(Number); if (i >= a[0] && i < a[0] + N && j >= a[1] && j < a[1] + N) n++; }); return n; }
+function atkPlan(pos, s) {
+  let aim = s.unit ? [ENEMY[0] + N / 2, ENEMY[1] + N / 2] : s.aim; let clamped = false;
+  if (s.unit && gap(pos, ENEMY) > AR) { clamped = true; let best = null, bd = 1e9; atkZone(pos).forEach((k) => { const c = k.split(',').map(Number); const dd = (c[0] - aim[0]) ** 2 + (c[1] - aim[1]) ** 2; if (dd < bd) { bd = dd; best = c; } }); aim = best; }
+  const cells = swingCells(pos, aim, !!s.v); return { aim, cells, clamped, hitE: tilesOn(cells, ENEMY), hitA: tilesOn(cells, ALLY) };
+}
+function atkLabel(ap) {
+  if (ap.hitE && ap.hitA) return 'Pega o Atacante (' + ap.hitE + ' tiles) e o Protegido, seu aliado (' + ap.hitA + ')';
+  if (ap.hitE) return 'Pega o Atacante: ' + ap.hitE + ' tiles do golpe nele';
+  if (ap.hitA) return 'Só pega o Protegido, seu aliado (' + ap.hitA + ' tiles)';
+  return ap.clamped ? 'Fora do alcance: o golpe sai no máximo e não pega ninguém' : 'Golpe no vazio: não pega ninguém';
+}
+function spellOf(el) {
+  const k = el.slice().sort().join('+');
+  if (k === 'Fogo+Físico') return { id: 'furia', name: 'Fúria', meta: 'Física + Fogo · 1 ação · 1 Mana', text: 'O próximo ataque soma (STR + VIT) ao golpe.' };
+  if (k === 'Físico') return { id: 'dash', name: 'Dash', meta: 'Física · 1 ação · 1 Mana', text: 'Anda em linha reta até 1,5 andada. Depois de pôr na fila, clique no destino.' };
+  if (k === 'Mágico') return { id: 'visao', name: 'Visão arcana', meta: 'Mágico · 1 ação · 1 Mana', text: 'Revela o que os inimigos estão planejando.' };
+  if (!el.length) return { id: null, name: 'Nenhum elemento', meta: '', text: 'Escolha um ou dois elementos. No protótipo: Físico + Fogo (Fúria), Físico (Dash) ou Mágico (Visão arcana).' };
+  return { id: null, name: 'Fora do protótipo', meta: '', text: 'Essa combinação não foi montada aqui. Tente Físico + Fogo, Físico ou Mágico.' };
+}
+const K = 844 / 1280;
+function scr(p) { return [p[0] * K, p[1] * K - 20]; }
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { seq: [], armed: null, pending: null, sheet: false, drawer: false, el: [], posture: 0, postureOpen: false, sel: -1, toast: null, confirmed: false, timer: 60, swingV: false }; }
+  componentDidMount() { this._t = setInterval(() => { if (this.state.confirmed) return; const t = this.state.timer - 1; if (t <= 0) this.setState({ timer: 60, confirmed: true, armed: null, pending: null, drawer: false, sheet: false }); else this.setState({ timer: t }); }, 1000); }
+  componentWillUnmount() { clearInterval(this._t); clearTimeout(this._tt); }
+  say(text) { clearTimeout(this._tt); this.setState({ toast: text }); this._tt = setTimeout(() => this.setState({ toast: null }), 2600); }
+  sim(seq) {
+    let pos = START, mana = 3, sta = 12, hp = 13; const out = [];
+    seq.forEach((s) => {
+      const at = pos; let bad = false, over = null, ap = null;
+      if (s.t === 'move' || s.t === 'dash') { pos = s.to; if (s.t === 'dash') mana -= 1; over = overWho(pos); }
+      else if (s.t === 'atk') { ap = atkPlan(pos, s); bad = !ap.hitE; over = ap.hitA ? 'Protegido' : null; sta -= 2; }
+      else if (s.t === 'furia' || s.t === 'visao') mana -= 1;
+      else if (s.t === 'conc') mana = Math.min(3, mana + 1);
+      else if (s.t === 'breathe') sta = Math.min(12, sta + 3);
+      else if (s.t === 'potion') hp = 13;
+      out.push({ s, at, pos, bad, over, ap });
+    });
+    return { steps: out, pos, mana, sta, hp };
+  }
+  push(item) {
+    if (this.state.confirmed) return false;
+    if (this.state.seq.length >= MAX) { this.say('A fila está cheia: são 4 ações por round.'); return false; }
+    const seq = this.state.seq.concat([item]); const r = this.sim(seq);
+    if (r.sta < 0) { this.say('Sem Stamina para isso.'); return false; }
+    if (r.mana < 0) { this.say('Sem Mana para isso.'); return false; }
+    this.setState({ seq, armed: null, pending: null, sel: -1 }); return true;
+  }
+  arm(k) {
+    if (this.state.confirmed) return;
+    if (k === 'spell') { this.setState({ drawer: true, sheet: false, armed: null, pending: null }); return; }
+    if (k === 'conc' || k === 'breathe' || k === 'potion') { if (this.push({ t: k })) this.setState({ sheet: false }); return; }
+    if (this.state.seq.length >= MAX) { this.say('A fila está cheia: são 4 ações por round.'); return; }
+    this.setState({ armed: k, sheet: false, drawer: false, pending: null, sel: -1 });
+  }
+  field(e) {
+    if (this.state.confirmed) return;
+    const r = e.currentTarget.getBoundingClientRect(); const k = r.width / 1280;
+    const x = (e.clientX - r.left) / k, y = (e.clientY - r.top) / k;
+    const X = x - 571, Y = y - 365; const a = (X / 24 + Y / 12) / 2, b = (Y / 12 - X / 24) / 2;
+    const cell = [Math.floor(17 + a), Math.floor(9 + b)];
+    const onEnemy = (cell[0] >= ENEMY[0] && cell[0] < ENEMY[0] + N && cell[1] >= ENEMY[1] && cell[1] < ENEMY[1] + N) || (x > 528 && x < 620 && y > 180 && y < 335);
+    const arm = this.state.armed;
+    if (this.state.sheet || this.state.postureOpen || this.state.sel >= 0) { this.setState({ sheet: false, postureOpen: false, sel: -1 }); return; }
+    if (arm === 'atk') { const cur = this.sim(this.state.seq).pos; if (onEnemy) this.setState({ pending: { t: 'atk', unit: true } }); else if (atkZone(cur).has(cell.join(','))) this.setState({ pending: { t: 'atk', aim: cell } }); else this.say('Fora do alcance da arma: toque no inimigo ou na faixa vermelha.'); return; }
+    if (arm === 'move' || arm === 'dash') { this.setState({ pending: { t: arm, to: [cell[0] - 2, cell[1] - 2] } }); return; }
+    this.say(onEnemy ? 'Abra Ações e escolha Atacar.' : 'Abra Ações para escolher o que fazer.');
+  }
+  pendingOk() {
+    const p = this.state.pending; if (!p) return false; const cur = this.sim(this.state.seq).pos;
+    if (p.t === 'atk') return true;
+    const d = cheb(p.to, cur); return d > 0 && d <= (p.t === 'dash' ? DASH : REACH);
+  }
+  place() { const p = this.state.pending; if (!p || !this.pendingOk()) return; this.push(p.t === 'atk' ? Object.assign({}, p, { v: this.state.swingV }) : { t: p.t, to: p.to }); }
+  remove(i) { if (this.state.confirmed) return; const seq = this.state.seq.slice(); seq.splice(i, 1); this.setState({ seq, sel: -1 }); }
+  shift(i, d) { const j = i + d; const seq = this.state.seq.slice(); if (j < 0 || j >= seq.length) return; const t = seq[i]; seq[i] = seq[j]; seq[j] = t; this.setState({ seq, sel: j }); }
+  confirm() { if (this.state.confirmed) return; this.setState({ confirmed: true, armed: null, pending: null, drawer: false, sheet: false, postureOpen: false, sel: -1 }); }
+  renderVals() {
+    const st = this.state; const r = this.sim(st.seq); const steps = r.steps;
+    const names = { move: 'Andar', atk: 'Atacar', dash: 'Dash', furia: 'Fúria', visao: 'Visão', conc: 'Concentrar', breathe: 'Respirar', potion: 'Poção' };
+    const kind = (t) => (t === 'dash' || t === 'furia' || t === 'visao') ? 'spell' : t;
+    const glowOf = (i) => st.sel === i ? '0 0 0 4px #fff, 0 0 22px rgba(255,255,255,.9)' : 'none';
+    const feet = []; let lastMove = -1; steps.forEach((x, i) => { if (x.s.t === 'move' || x.s.t === 'dash') lastMove = i; });
+    steps.forEach((x, i) => {
+      if (x.s.t === 'move' || x.s.t === 'dash') { const c = center(x.pos); const fin = i === lastMove; feet.push({ x: c[0] - 68, y: c[1] - 68, border: fin ? '4px solid #e3edff' : '3px dashed #8fb8ff', fill: fin ? 'rgba(79,134,216,.25)' : 'rgba(79,134,216,.10)', glow: glowOf(i) }); }
+    });
+    const used = {}; const chips = steps.map((x, i) => {
+      const base = x.ap ? pt(x.ap.aim[0] + 1, x.ap.aim[1] + 1) : front(x.pos); const key = base.join(','); const k = used[key] || 0; used[key] = k + 1;
+      return { n: i + 1, x: base[0] + k * 44, y: base[1], color: x.bad || x.over ? '#b07a30' : COLOR[kind(x.s.t)], glow: glowOf(i), pick: (e) => { e.stopPropagation(); this.setState({ sel: st.sel === i ? -1 : i }); } };
+    });
+    const qA = new Set(), qB = new Set(); steps.forEach((x) => { if (x.ap) x.ap.cells.forEach((k) => (x.bad || x.over ? qB : qA).add(k)); }); const qa = region(qA), qb = region(qB);
+    const pts = [center(START)]; steps.forEach((x) => { if (x.s.t === 'move' || x.s.t === 'dash') pts.push(center(x.pos)); });
+    const fc = center(r.pos); const cur = r.pos;
+    const isMove = st.armed === 'move' || st.armed === 'dash'; const RR = st.armed === 'dash' ? DASH : REACH;
+    let zone = { color: '#4f86d8', line: '#cfe0ff', alpha: 0, fill: 'M0 0', edge: 'M0 0', inner: 'M0 0' };
+    if (isMove) zone = Object.assign({ color: st.armed === 'dash' ? '#8a63c9' : '#4f86d8', line: st.armed === 'dash' ? '#e0d0ff' : '#cfe0ff', alpha: .22 }, region(moveZone(cur, RR)));
+    if (st.armed === 'atk') zone = Object.assign({ color: '#ff6a50', line: '#ffb0a0', alpha: .2 }, region(atkZone(cur)));
+    const inRange = gap(cur, ENEMY) <= 2; const hot = false;
+    const tgt = st.armed === 'atk' && !st.pending ? { d: rect(ENEMY[0], ENEMY[1], N, N), fill: inRange ? (hot ? 'rgba(255,90,60,.7)' : 'rgba(255,90,60,.45)') : 'rgba(120,120,120,.25)', stroke: inRange ? '#fff' : '#ffb070', dash: inRange ? '' : '8 6',
+      label: inRange ? 'No alcance' : 'Fora do alcance: o golpe erra (faltam ' + (gap(cur, ENEMY) - 2) + ')', tagBg: inRange ? 'rgba(140,30,20,.95)' : 'rgba(110,70,20,.95)' }
+      : { d: 'M0 0', fill: 'none', stroke: 'none', dash: '', label: '', tagBg: '' };
+    let pv = { r: 'M0 0', d: 'M0 0', fill: 'none', stroke: 'none', show: false, on: 0, x1: 0, y1: 0, x2: 0, y2: 0, lx: 0, ly: 0, bx: 0, by: 0, label: '', tagBg: '', okCls: '' };
+    if (st.pending && st.pending.t !== 'atk') {
+      const to = st.pending.to; const d = cheb(to, cur); const who = overWho(to); const sp = sepOf(to); const ok = this.pendingOk();
+      const a = center(cur), b = center(to), f = scr(front(to));
+      let lx = f[0], ly = f[1] + 4; lx = Math.max(150, Math.min(694, lx)); ly = Math.max(76, Math.min(ly, 226));
+      pv = { r: sp && ok ? rect(sp.me[0], sp.me[1], N, N) : 'M0 0', d: rect(to[0], to[1], N, N), fill: !ok ? 'rgba(255,80,60,.3)' : who ? 'rgba(255,190,90,.4)' : 'rgba(227,237,255,.4)', stroke: !ok ? '#ff6a50' : who ? '#ffd27a' : '#ffffff', show: true, on: ok ? 1 : 0, x1: a[0], y1: a[1], x2: b[0], y2: b[1], lx, ly, bx: lx, by: ly + 24,
+        label: d > RR ? 'Longe demais (' + d + ' de ' + RR + ')' : d === 0 ? 'Você já está aqui' : who ? 'Em cima do ' + who + ': vocês se afastam depois (tracejado)' : (st.pending.t === 'dash' ? 'Dash' : 'Andar') + ': ' + d + ' de ' + RR + ' células', tagBg: !ok ? 'rgba(110,24,18,.95)' : who ? 'rgba(110,70,20,.95)' : 'rgba(20,40,80,.95)', okCls: ok ? '' : 'off' };
+    }
+    if (st.pending && st.pending.t === 'atk') {
+      const ap = atkPlan(cur, Object.assign({}, st.pending, { v: st.swingV })); const good = ap.hitE && !ap.hitA; const reg = region(ap.cells); const f = scr(pt(ap.aim[0] + 1, ap.aim[1] + 1));
+      let lx = Math.max(170, Math.min(674, f[0])), ly = Math.max(76, Math.min(f[1] + 6, 226));
+      pv = { r: 'M0 0', d: reg.fill, fill: good ? 'rgba(255,90,60,.55)' : 'rgba(255,190,90,.4)', stroke: good ? 'rgba(255,255,255,.5)' : 'rgba(255,230,170,.6)', show: true, on: 0, x1: 0, y1: 0, x2: 0, y2: 0, lx, ly, bx: lx, by: ly + 24, label: atkLabel(ap), tagBg: good ? 'rgba(140,30,20,.95)' : 'rgba(110,70,20,.95)', okCls: '' };
+    }
+    const blocks = []; for (let i = 0; i < MAX; i++) {
+      const x = steps[i];
+      if (x) blocks.push({ n: i + 1, name: names[x.s.t] + (x.bad || x.over ? ' !' : ''), icon: ICON[kind(x.s.t)], iconShow: 'inline', color: x.bad || x.over ? '#8a5a24' : COLOR[kind(x.s.t)], border: '0', text: '#fff', glow: glowOf(i), pick: () => this.setState({ sel: st.sel === i ? -1 : i, sheet: false }) });
+      else blocks.push({ n: i + 1, name: i === steps.length && (st.armed || st.pending) ? '…' : 'livre', icon: '', iconShow: 'none', color: 'transparent', border: '1px dashed #6b5838', text: '#8a7c62', glow: 'none', pick: () => this.setState({ sheet: !st.sheet, sel: -1 }) });
+    }
+    const acts = [['move', 'Andar'], ['atk', 'Atacar'], ['spell', 'Magia'], ['conc', 'Concentrar'], ['breathe', 'Respirar'], ['potion', 'Poção']];
+    const actions = acts.map((a) => ({ icon: ICON[a[0]], label: a[1], cls: st.armed === a[0] ? 'on' : '', pick: () => this.arm(a[0]) }));
+    const selShow = st.sel >= 0 && st.sel < steps.length && !st.confirmed; const colW = (844 - 20 - 4 - 70 - 6 - 50 - 124 - 18) / 4;
+    const sel = { show: selShow, x: 10 + 2 + 70 + 6 + colW * (st.sel + .5) + 4 * st.sel, lCls: st.sel > 0 ? '' : 'off', rCls: st.sel < steps.length - 1 ? '' : 'off', left: () => this.shift(st.sel, -1), right: () => this.shift(st.sel, 1), remove: () => this.remove(st.sel) };
+    const sp = spellOf(st.el); const free = MAX - steps.length;
+    const status = st.toast || (st.confirmed ? 'Plano confirmado.' : st.pending && st.pending.t === 'atk' ? 'Gire o golpe, ponha na fila ou toque em outro tile.' : st.pending ? 'Toque em outro lugar para mudar, ou ponha na fila.' : st.armed === 'move' ? 'Andar (passo ' + (steps.length + 1) + '): toque no chão dentro da área azul.' : st.armed === 'dash' ? 'Dash: toque no destino dentro da área roxa.' : st.armed === 'atk' ? 'Atacar (passo ' + (steps.length + 1) + '): toque no inimigo ou num tile da faixa.' : selShow ? (steps[st.sel].ap && (steps[st.sel].bad || steps[st.sel].over) ? 'Passo ' + (st.sel + 1) + ': ' + atkLabel(steps[st.sel].ap) + '.' : steps[st.sel].over ? 'Passo ' + (st.sel + 1) + ': termina em cima do ' + steps[st.sel].over + ', vocês se afastam depois.' : 'Passo ' + (st.sel + 1) + ' selecionado: mova ou remova.') : steps.length ? 'Fim do plano: Mana ' + r.mana + ' · Stamina ' + r.sta + ' · ' + free + (free === 1 ? ' livre' : ' livres') : 'Toque em Ações para começar.');
+    return {
+      onField: (e) => this.field(e), zone, tgt, pv, qa, qb, pathPoints: pts.length > 1 ? pts.map((p) => p.join(',')).join(' ') : '0,0',
+      feet, chips, showGhost: lastMove >= 0, ghost: { x: fc[0] - 25, y: fc[1] - 88, hx: fc[0] - 21, hy: fc[1] - 124 },
+      place: () => this.place(), dropPending: () => this.setState({ pending: null }),
+      atkRing: false, isAtk: !!(st.pending && st.pending.t === 'atk'), atkOkCls: '', atkOkLabel: inRange ? '✓ Pôr' : '✓ Pôr (erra)', swing: () => this.setState({ swingV: !st.swingV }), swingShort: st.swingV ? 'vertical' : 'horizontal',
+      hpW: Math.round(r.hp / 13 * 100), hpTxt: r.hp + '/13', manaW: Math.max(0, Math.round(r.mana / 3 * 100)), manaTxt: r.mana === 3 ? '3/3' : '3→' + r.mana, staW: Math.max(0, Math.round(r.sta / 12 * 100)), staTxt: r.sta === 12 ? '12/12' : '12→' + r.sta,
+      postureName: POSTURES[st.posture][0], postureGlyph: POSTURES[st.posture][1], postureOpen: st.postureOpen, togglePosture: () => this.setState({ postureOpen: !st.postureOpen, sheet: false }),
+      postures: POSTURES.map((p, i) => ({ name: p[0], glyph: p[1], effect: p[2], color: i === st.posture ? '#ffe2a8' : '#e6d6b4', bg: i === st.posture ? '#3a2a14' : 'transparent', pick: () => this.setState({ posture: i, postureOpen: false }) })),
+      phase: st.confirmed ? 'CONFIRMADO' : 'PLANEJANDO', timer: st.timer, timerColor: st.timer <= 10 ? '#ff8a6a' : '#ffffff',
+      status, statusColor: st.toast ? '#ffb39a' : '#e6d6b4', statusBorder: st.toast ? '#e0705f' : '#6b5838',
+      confirmed: st.confirmed, unconfirm: () => this.setState({ confirmed: false, timer: Math.max(st.timer, 10) }),
+      sheet: st.sheet && !st.confirmed, toggleSheet: () => { if (st.armed || st.pending) { this.setState({ armed: null, pending: null }); return; } this.setState({ sheet: !st.sheet, drawer: false, sel: -1, postureOpen: false }); },
+      sheetLabel: st.armed || st.pending ? '× Sair' : st.sheet ? 'Ações ▾' : 'Ações ▴', sheetCls: st.sheet ? 'on' : '', actions,
+      drawer: st.drawer && !st.confirmed, closeDrawer: () => this.setState({ drawer: false }),
+      elems: ELEMS.map((e) => { const on = st.el.indexOf(e[0]) >= 0; return { name: e[0], color: e[1], cls: on ? 'on' : '', pick: () => { let el = st.el.slice(); if (on) el = el.filter((x) => x !== e[0]); else { if (el.length >= 2) el.shift(); el.push(e[0]); } this.setState({ el }); } }; }),
+      spell: { name: sp.name, meta: sp.meta, text: sp.text, cls: sp.id ? '' : 'off' },
+      castSpell: () => { if (!sp.id) return; if (sp.id === 'dash') { if (steps.length >= MAX) { this.say('A fila está cheia.'); return; } this.setState({ drawer: false, armed: 'dash' }); } else if (this.push({ t: sp.id })) this.setState({ drawer: false }); },
+      sel, blocks, undo: () => { if (st.pending) { this.setState({ pending: null }); return; } if (st.seq.length) this.remove(st.seq.length - 1); }, confirm: () => this.confirm()
+    };
+  }
+}
+</script>
+</body>
+</html>

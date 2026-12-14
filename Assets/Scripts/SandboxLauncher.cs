@@ -29,7 +29,7 @@ namespace PangeaSkirmish
             SceneManager.LoadScene("Battle", LoadSceneMode.Single);
         }
 
-        public static void Deactivate() { Active = false; }
+        public static void Deactivate() { Active = false; BattleScenario.Stop(); }
 
         /// <summary>O tutorial rápido terminou: a sala atual passa a ser o Sandbox (round de 30 s, sem derrota).</summary>
         public static void BeginFromQuickTutorial() { Active = true; }
@@ -56,8 +56,13 @@ namespace PangeaSkirmish
             }
             var tuning = Tuning.Get();
             UnitRegistry.Clear();
+            BattleScenario.Stop();
 
             var preset = PlayerProfile.Selected ?? new CharacterPreset { presetName = "Herói" };
+#if UNITY_EDITOR
+            bool battle = BattleScenario.Pending;
+            if (battle) preset = BattleScenario.HeroPreset();
+#endif
             var go = new GameObject(preset.presetName);
             var u = go.AddComponent<Unit>();
             u.unitName = preset.presetName;
@@ -79,6 +84,9 @@ namespace PangeaSkirmish
             const bool leap = false;
             var heroAt = new Vector2Int(16, 15);
 #endif
+#if UNITY_EDITOR
+            if (battle) heroAt = BattleScenario.HeroStart(grid);
+#endif
             u.Init(grid, heroAt, tuning.playerTeamColor,
                 !string.IsNullOrEmpty(preset.spritePath) ? preset.spritePath : CharacterSpriteCatalog.Default);
             UnitRegistry.Register(1, u);
@@ -93,6 +101,7 @@ namespace PangeaSkirmish
             if (leap) LeapScenario.Setup(grid, tuning, units, u);
             if (DefenseScenario.Pending) DefenseScenario.Setup(grid, tuning, units, u);
             if (leap || defense) LeapScenario.GrantArcaneSight(units);   // cenários de depuração: todo mundo com Visão arcana
+            if (battle) BattleScenario.Setup(grid, tuning, units);
 #endif
             round.Begin();
             Debug.Log("[Sandbox] sala sandbox iniciada.");
@@ -240,7 +249,7 @@ namespace PangeaSkirmish
             if (!PointerInput.BackThisFrame) return;
             if (_editor != null) return;   // editor aberto: o Esc é dele
             if (IsMenuOpen) { SetOpen(false); return; }
-            if (_planner != null && (_planner.IsPicking || _planner.BackHandledFrame == Time.frameCount)) return;
+            if (_planner != null && (_planner.ConsumesBack || _planner.BackHandledFrame == Time.frameCount)) return;
             SetOpen(true);
         }
 

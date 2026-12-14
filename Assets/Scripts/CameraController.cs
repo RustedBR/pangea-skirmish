@@ -554,7 +554,7 @@ namespace PangeaSkirmish
             if (UIHelper.IsPointerOverClickableUI()) return false;
 
             float scroll = Mouse.current.scroll.ReadValue().y;
-            if (Mathf.Abs(scroll) > 0.01f)
+            if (Mathf.Abs(scroll) > 0.01f && !UIHelper.IsPointerOverHud)
             {
                 _targetSize = Mathf.Clamp(_targetSize - scroll * zoomSpeed * Tuning.Get().zoomScrollFactor, zoomMin, zoomMax);
                 ZoomInputCount++;
@@ -581,7 +581,7 @@ namespace PangeaSkirmish
             }
 
             // Edge-pan
-            if (enableEdgePan && Application.isFocused && !PointerInput.IsTouch && Mouse.current != null)
+            if (enableEdgePan && Application.isFocused && !PointerInput.IsTouch && Mouse.current != null && !UIHelper.IsPointerOverHud)
             {
                 Vector2 m = Mouse.current.position.ReadValue();
                 bool inside = m.x > 1f && m.y > 1f && m.x < Screen.width - 1f && m.y < Screen.height - 1f;

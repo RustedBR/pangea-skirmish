@@ -375,7 +375,7 @@ public class UiLayoutTests
                 if (Mathf.Abs(Left(tr) - Left(ruler)) > 1f) problems.Add($"[{tag}] faixa começa em {Left(tr):0.0}, régua em {Left(ruler):0.0}");
             var lastRow = rows.Query<VisualElement>("tick-row").ToList();
             var lastName = lastRow.Count > 0 ? lastRow[lastRow.Count - 1].Q<Label>("tick-unit-name") : null;
-            if (lastName == null || !lastName.text.Contains("Escudeiro")) problems.Add($"[{tag}] a fileira do plano não ficou embaixo ({lastName?.text})");
+            if (lastName == null || !lastName.text.Contains("Você")) problems.Add($"[{tag}] a fileira do plano não ficou embaixo ({lastName?.text})");
             if (bar.Query<VisualElement>("draft-block").ToList().Count < 9) problems.Add($"[{tag}] blocos de rascunho faltando");
 
             // Troca: magia trocada no mesmo lugar (crossfade), ataque removido, andada mantida, Concentrar novo.
@@ -392,7 +392,7 @@ public class UiLayoutTests
             if (aTrack == null) problems.Add($"[{tag}] fileira da Fera A sumiu");
             else
             {
-                int cols = Mathf.Max(1, T.ticksPerRound) + Mathf.Clamp(T.tickBarNextRoundTicks, 0, Mathf.Max(1, T.ticksPerRound));
+                int cols = Mathf.Max(1, T.ticksPerRound);   // plano vazio: só as colunas do round
                 var (g, w) = Sums(aTrack);
                 if (Mathf.Abs(g - cols) > 0.3f) problems.Add($"[{tag}] no meio da troca a soma dos blocos é {g:0.00} (colunas {cols})");
                 if (Mathf.Abs(w - aTrack.contentRect.width) > 2f) problems.Add($"[{tag}] no meio da troca as larguras somam {w:0.0} de {aTrack.contentRect.width:0.0}");
@@ -403,7 +403,7 @@ public class UiLayoutTests
             if (aTrack != null)
             {
                 var (g2, _) = Sums(aTrack);
-                int cols = Mathf.Max(1, T.ticksPerRound) + Mathf.Clamp(T.tickBarNextRoundTicks, 0, Mathf.Max(1, T.ticksPerRound));
+                int cols = Mathf.Max(1, T.ticksPerRound);   // plano vazio: só as colunas do round
                 if (Mathf.Abs(g2 - cols) > 0.05f) problems.Add($"[{tag}] depois da troca a soma dos blocos é {g2:0.00} (colunas {cols})");
             }
             ScreenCapture.CaptureScreenshot($"Temp/drafts_{tag}.png");
@@ -456,11 +456,11 @@ public class UiLayoutTests
     }
 
     /// <summary>
-    /// Menu de magias radial (2026-11-29): cada montagem de elementos do catálogo é alcançável no círculo (1 ou 2
-    /// elementos) e mostra uma magia; e a caixa de informações tem tamanho fixo (trocar de magia não move o painel).
+    /// Gaveta de magia (etapa 12): cada montagem de elementos do catálogo é alcançável com 1 ou 2 botões e mostra
+    /// uma magia; o painel tem tamanho fixo (trocar de magia não o move).
     /// </summary>
     [UnityTest]
-    public IEnumerator SpellMenu_RadialReachesEverySpell_AndFixedInfoBox()
+    public IEnumerator SpellDrawer_ReachesEverySpell_AndKeepsItsSize()
     {
         LogAssert.ignoreFailingMessages = true;
         var b = new Battlefield(); yield return b.Build();
@@ -470,20 +470,18 @@ public class UiLayoutTests
         yield return Settle();
         var menu = b.Hud.GetComponent<UIDocument>().rootVisualElement.Q<VisualElement>("spell-menu");
         Assert.IsNotNull(menu);
-        Assert.AreEqual(6, menu.Query<Button>(className: "bh-sr-el").ToList().Count, "os 6 elementos estão no círculo");
-        var title = menu.Q<Label>(className: "bh-sr-title");
+        Assert.AreEqual(6, menu.Query<Button>(className: "bh-sd-el").ToList().Count, "os 6 elementos");
+        var title = menu.Q<Label>(className: "bh-sd-title");
         float top = menu.worldBound.yMin, height = menu.worldBound.height;
         var seen = new HashSet<string>();
         foreach (var sp in SpellCatalog.All())
         {
             var key = string.Join("+", System.Array.ConvertAll(sp.elements, e => e.ToString()));
-            if (!seen.Add(key)) continue;   // montagens repetidas (técnicas físicas) caem na mesma escolha do círculo
-            // limpa a seleção e escolhe os elementos da montagem
-            foreach (var btn in menu.Query<Button>(className: "bh-sr-el--on").ToList()) Click(btn);
+            if (!seen.Add(key)) continue;
+            foreach (var btn in menu.Query<Button>(className: "bh-sd-el--on").ToList()) Click(btn);
             foreach (var e in sp.elements) Click(menu.Q<Button>("spell-el-" + e));
             yield return Settle();
-            Assert.IsFalse(string.IsNullOrEmpty(title.text) || title.text.StartsWith("Escolha"), $"montagem {key} não mostra magia");
-            Assert.AreNotEqual("Combinação sem magia", menu.Q<Label>(className: "bh-sr-disk-text").text, $"montagem {key} sem magia");
+            Assert.IsFalse(title.text.StartsWith("Escolha") || title.text.StartsWith("Combinação"), $"montagem {key} não mostra magia");
             Assert.AreEqual(top, menu.worldBound.yMin, 0.5f, "trocar de magia não move o painel");
             Assert.AreEqual(height, menu.worldBound.height, 0.5f, "trocar de magia não muda o tamanho do painel");
         }

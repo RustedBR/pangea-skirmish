@@ -11,6 +11,14 @@ namespace PangeaSkirmish.UI
     /// </summary>
     public static class UIHelper
     {
+        /// <summary>Há HUD sob o ponteiro? (posto pelo BattleHUD; a câmera consulta antes de dar zoom ou pan).</summary>
+        public static System.Func<bool> PointerOverHud;
+        public static bool IsPointerOverHud => PointerOverHud != null && PointerOverHud();
+
+        /// <summary>Um ponto qualquer da tela cai na HUD de combate? Registrado junto com <see cref="PointerOverHud"/>.</summary>
+        public static System.Func<Vector2, bool> ScreenPointOverHud;
+        public static bool IsScreenPointOverHud(Vector2 screenPos) => ScreenPointOverHud != null && ScreenPointOverHud(screenPos);
+
         /// <summary>
         /// Retorna true se o ponteiro do mouse está sobre um elemento clicável da UI
         /// (Button, Toggle, ou qualquer elemento com classe .pg-button). Usado para

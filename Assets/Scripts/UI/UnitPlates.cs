@@ -21,7 +21,7 @@ namespace PangeaSkirmish
         {
             public VisualElement root, hpFill, hpTrail, phys, mag, prev, hpText, physIcon, magIcon,
                 mpRow, mpFill, stRow, stFill, status, posture, act, actFill, actIcon, ini, iniIcon;
-            public Label name, hp, physVal, magVal, mp, st, actText, iniText;
+            public Label name, hp, physVal, magVal, mp, st, actText, iniText, threat;
             public readonly List<Chip> chips = new List<Chip>();
             public float trail = -1f, hold, act01;
             public bool open;
@@ -133,6 +133,8 @@ namespace PangeaSkirmish
             p.st = Lbl("up-small", p.stRow);
 
             p.status = El("up-status", p.root);
+            // Etapa 11: a ameaça que este inimigo representa para você, presa na placa dele.
+            p.threat = Lbl("up-threat", p.root);
             return p;
         }
 
@@ -146,6 +148,7 @@ namespace PangeaSkirmish
             float blink = 0.55f + 0.45f * Mathf.Sin(Time.time * 9f);
             var hovered = Unit.HoveredUnit;
             var aiming = PlanningController.AimingAttacker;
+            var me = PlanningController.ControlledUnit;   // quem é "você" no aviso de ameaça (etapa 11)
 
             foreach (var u in UnitRegistry.Tracked)
             {
@@ -166,7 +169,8 @@ namespace PangeaSkirmish
                 Vector2 pos = RuntimePanelUtils.CameraTransformWorldToPanel(_layer.panel, w, cam);
                 p.root.style.display = DisplayStyle.Flex;
                 p.root.style.left = pos.x; p.root.style.top = pos.y - 8f * scale;   // espaço para a ponta
-                p.root.style.scale = new Scale(new Vector3(scale, scale, 1f));
+                float shown = scale * UI.HudScale.Factor;
+                p.root.style.scale = new Scale(new Vector3(shown, shown, 1f));
                 visible++;
 
                 // aberta com o mouse por cima ou selecionada
@@ -204,6 +208,7 @@ namespace PangeaSkirmish
                 if (p.st.text != stt) p.st.text = stt;
 
                 UpdateStatus(u, p);
+                UpdateThreat(u, p, me);
             }
 
             // unidades que saíram de cena
@@ -362,6 +367,34 @@ namespace PangeaSkirmish
                 c.root.style.backgroundColor = Color.Lerp(new Color(0.110f, 0.078f, 0.047f), s.Col, 0.2f);
                 c.val.style.color = Color.Lerp(s.Col, Color.white, 0.55f);
             }
+        }
+
+        // Etapa 11 (2026-12-13): o que este inimigo ameaça VOCÊ — o aviso que o redesenho pede preso na placa.
+        // Só no planejamento (quem comanda é PlanningController.ControlledUnit) e só para hostis.
+        // Conhecido: "ataca você na ação N" (a ação em curso dele, ou qualquer uma com Visão arcana).
+        // Sem informação: só "alcança você", pela mesma conta de alcance do aviso do planejamento.
+        private static readonly Color ThreatDanger = new Color32(0xFF, 0x6B, 0x63, 0xFF);
+        private static readonly Color ThreatNear = new Color32(0xC9, 0xA6, 0x6B, 0xFF);
+
+        private static void UpdateThreat(Unit u, Plate p, Unit me)
+        {
+            if (p.threat == null) return;
+            if (me == null || me.IsDead || u == me || !u.IsHostileTo(me))
+            { p.threat.style.display = DisplayStyle.None; return; }
+
+            bool seeAll = me.HasPlanningVision && Tuning.Get().visionShowsPlanning;
+            int tick = EnemyIntel.AttackTick(u, me, seeAll);
+            string txt = null;
+            Color col = ThreatDanger;
+            if (tick > 0) txt = $"ataca você na ação {tick}";
+            else if (me.stats != null && u.stats != null
+                     && GridManager.FootprintGap(me.anchor, me.stats.Footprint, u.anchor, u.stats.Footprint) <= u.EffectiveAttackRange)
+            { txt = "alcança você"; col = ThreatNear; }
+
+            if (txt == null) { p.threat.style.display = DisplayStyle.None; return; }
+            if (p.threat.text != txt) p.threat.text = txt;
+            p.threat.style.color = col;
+            p.threat.style.display = DisplayStyle.Flex;
         }
 
         private static string PostureIcon(Posture p)

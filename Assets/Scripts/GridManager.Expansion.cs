@@ -88,6 +88,8 @@ namespace PangeaSkirmish
                     progress[c.x, c.y] = t * t * (3f - 2f * t);   // smoothstep: começa e termina devagar
                 }
                 foreach (var a in affected) RebuildChunk(a.x, a.y);
+                // Ghosts de planejamento presos a células da faixa acompanham a subida.
+                foreach (var g in GridAnchored.All) g.Refresh();
                 // Limitado: o frame que carrega a cena (ou uma travada) tem dt grande; somar tudo pularia parte da animação de uma vez.
                 elapsed += Mathf.Min(Time.unscaledDeltaTime, ExpansionMaxFrameStep);
                 yield return null;
@@ -96,6 +98,29 @@ namespace PangeaSkirmish
             if (run != _expansionRun || width != w || height != h) yield break;
             _expansionProgress = null;
             foreach (var a in affected) RebuildChunk(a.x, a.y);
+            foreach (var g in GridAnchored.All) g.Refresh();
+        }
+
+        /// <summary>
+        /// Centro do footprint já com a subida da expansão. Só para os ghosts de planejamento (GridAnchored):
+        /// unidades continuam usando AnchorToWorldCenter, que é inalterado.
+        /// </summary>
+        public Vector3 AnchorToWorldCenterAnimated(Vector2Int anchor, int footprint)
+        {
+            Vector3 p = AnchorToWorldCenter(anchor, footprint);
+            if (_expansionProgress == null) return p;
+            float sum = 0f; int n = 0;
+            for (int x = 0; x < footprint; x++)
+            for (int y = 0; y < footprint; y++)
+            {
+                int cx = anchor.x + x, cy = anchor.y + y;
+                if (cx < 0 || cy < 0 || cx >= width || cy >= height) continue;
+                sum += ExpansionVisibleProgress(cx, cy);
+                n++;
+            }
+            float avg = n > 0 ? sum / n : 1f;
+            p.y += -ExpansionRiseFrom * (1f - avg);
+            return p;
         }
 
         /// <summary>Célula ainda escondida pela animação: não tem topo nem parede.</summary>

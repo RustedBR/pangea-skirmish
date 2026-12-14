@@ -186,7 +186,7 @@ namespace PangeaSkirmish
         public static Vector2Int? SpellMoveDest(PlannedSpell sp)
         {
             var d = sp.Def;
-            return d != null && (d.effect == SpellEffect.Leap || d.effect == SpellEffect.Teleport) ? sp.TargetTile : (Vector2Int?)null;
+            return d != null && (d.effect == SpellEffect.Leap || d.effect == SpellEffect.Teleport) ? sp.PlanEnd ?? sp.TargetTile : (Vector2Int?)null;
         }
 
         /// <summary>Paradas do plano na ordem: cada andada e cada magia de movimento.</summary>
@@ -222,6 +222,22 @@ namespace PangeaSkirmish
             PlanMaterializer.PlannedStats(this, plannedPosture, out mana, out stamina, out _);
         public int PlanMaxMana => PlanBase(out _, out _).MaxMana;
         public int PlanMaxStamina => PlanBase(out _, out _).MaxStamina;
+        public int PlanMaxHP => PlanBase(out _, out _).MaxHP;
+
+        /// <summary>
+        /// Vida, Mana e Stamina no fim do plano para MOSTRAR (cartão e resumo): as da projeção mais o que as poções
+        /// da fila devolvem. Não muda a regra do que cabe no plano, que continua sem contar poção.
+        /// </summary>
+        public (int hp, int mana, int stamina) ProjectCard()
+        {
+            var p = ProjectPlan(true);
+            int maxHp = PlanMaxHP, hp = PlanStartHP, m = 0, s = 0;   // o ganho de máximo da postura entra na Vida
+            foreach (var a in actionSequence)
+                if (a.Type == ActionType.UseItem && a.Index < plannedItems.Count)
+                    Loot.PotionGain(plannedItems[a.Index], maxHp, 0, 0, ref hp, ref m, ref s);
+            return (hp, p.manaEnd, p.staminaEnd);
+        }
+        public int PlanStartHP { get { PlanMaterializer.PlannedStats(this, plannedPosture, out _, out _, out int hp); return hp; } }
         public int PlanStartMana { get { PlanBase(out int m, out _); return m; } }
         public int PlanStartStamina { get { PlanBase(out _, out int s); return s; } }
 
@@ -235,7 +251,7 @@ namespace PangeaSkirmish
         /// natural conta só o mínimo garantido (1 a cada N ticks decorridos). Devolve o fim, o ponto mais
         /// baixo e se algum pagamento faltou.
         /// </summary>
-        public (int manaEnd, int staminaEnd, int manaLow, int staminaLow, bool ok) ProjectPlan()
+        public (int manaEnd, int staminaEnd, int manaLow, int staminaLow, bool ok) ProjectPlan(bool potions = false)
         {
             var ps = PlanBase(out int mana, out int st);
             int maxM = ps.MaxMana, maxS = ps.MaxStamina;
@@ -263,6 +279,11 @@ namespace PangeaSkirmish
                 mana = Mathf.Min(maxM, mana + gm); st = Mathf.Min(maxS, st + gs);
                 if (a.Type == ActionType.Concentrate) mana = Mathf.Min(maxM, mana + ps.ConcentrateMana);
                 if (a.Type == ActionType.Breathe) st = Mathf.Min(maxS, st + Mathf.Max(0, Tuning.Get().breatheStamina));
+                if (potions && a.Type == ActionType.UseItem && a.Index < plannedItems.Count)
+                {
+                    int hp = 0;
+                    Loot.PotionGain(plannedItems[a.Index], 0, maxM, maxS, ref hp, ref mana, ref st);
+                }
             }
             return (mana, st, lowM, lowS, ok);
         }
@@ -716,6 +737,7 @@ namespace PangeaSkirmish
         public bool IsHostileTo(Unit other)
         {
             if (other == null) return false;
+            if (BattleScenario.Running) return other != this;   // cenário "Batalha grande": todos contra todos
             if (!RuntimeMultiplayerSession.IsMultiplayer)
                 return team != other.team;
             // Times (PvP Times e Coop) → por teamId; todos contra todos → por dono.
@@ -723,6 +745,8 @@ namespace PangeaSkirmish
                 return teamId != other.teamId;
             return ownerId != other.ownerId;
         }
+        /// <summary>Mesmo lado (cura em área, empurrão): o time; no todos contra todos, só a própria unidade.</summary>
+        public bool IsSameSide(Unit other) => other != null && (BattleScenario.Running ? other == this : team == other.team);
         public Vector2Int CenterCell => anchor;
 
         public Sprite CurrentSprite => _sr != null ? _sr.sprite : null;

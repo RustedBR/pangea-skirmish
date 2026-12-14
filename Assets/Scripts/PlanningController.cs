@@ -4,37 +4,33 @@ using UnityEngine.InputSystem;
 
 namespace PangeaSkirmish
 {
-    public enum PlanMode { Idle, MovePicking, AttackUnitPicking, AttackTilePicking, QuickStepPicking, SpellTilePicking }
+    public enum PlanMode { Idle, MovePicking, AttackUnitPicking, QuickStepPicking, SpellTilePicking }
 
     /// <summary>
     /// Controla o planejamento do jogador (fase de planning).
     /// Cada PA pode ser gasto em Mover (encadeado, com ghost por waypoint) ou Atacar.
     /// Ghosts brancos marcam cada waypoint; o cursor mostra o próximo destino possível.
     /// </summary>
-    public class PlanningController : MonoBehaviour
+    public partial class PlanningController : MonoBehaviour
     {
         private GridManager _grid;
         private Camera _cam;
         private List<Unit> _allUnits;
         private Unit _controlled;
         private BattleHUD _hud;
+        private GroundOverlay _overlay;   // desenho no chão: área de Andar/Dash, alcance do inimigo e prévia
+        private PlanFieldMarks _marks;    // linha tracejada e etiqueta da prévia (criado no SetHUD)
+        private Dictionary<Vector2Int, int> _reachDist;   // passos até cada destino da andada armada
 
         private List<Vector2Int> _reachable        = new List<Vector2Int>();
         private List<Vector2Int> _attackable       = new List<Vector2Int>();
         private List<Unit>       _targetableEnemies = new List<Unit>();
-        private GameObject _cursorGhost;
-        private readonly List<GameObject> _pathGhosts = new List<GameObject>();
-        private readonly List<BattleLabel> _ghostLabels = new List<BattleLabel>();
         private PlanMode _mode  = PlanMode.Idle;
         private bool     _active;
         private Unit     _lastTargetedUnit = null; // rastreia unidade em destaque p/ limpar após sair do hover
 
-        // Range preview (alcance destacado no grid). _baseRange é o range da unidade
-        // controlada (mostrado em Idle e nos pickings de unidade); ao passar o mouse
-        // num inimigo mostramos o range DELE em vermelho e restauramos o base ao sair.
-        private bool  _hasBaseRange;
+        // Em Idle, hover num inimigo mostra o alcance dele (GroundOverlay).
         private Unit  _rangeHoverUnit;
-        private readonly List<GameObject> _rangeGhosts = new List<GameObject>(); // overlay de range (não tinge o tile)
 
         /// <summary>True quando o clique do mouse está reservado para escolher destino/alvo.</summary>
         public bool IsPicking => _active && _mode != PlanMode.Idle;
@@ -42,7 +38,14 @@ namespace PangeaSkirmish
         public static bool ArmedForTouch { get; private set; }
         /// <summary>Quem está mirando um golpe (Atacar unidade): a placa do inimigo sob o mouse mostra a prévia do dano.</summary>
         public static Unit AimingAttacker { get; private set; }
-        private void OnDestroy() { if (AimingAttacker == _controlled) AimingAttacker = null; }
+        /// <summary>Unidade que este cliente comanda enquanto o planejamento está aberto. As placas dos inimigos
+        /// leem daqui quem é "você" para o aviso de ameaça (etapa 11); fora do planejamento fica nulo.</summary>
+        public static Unit ControlledUnit { get; private set; }
+        private void OnDestroy()
+        {
+            if (AimingAttacker == _controlled) AimingAttacker = null;
+            if (ControlledUnit == _controlled) ControlledUnit = null;
+        }
         /// <summary>Jogador no meio de montar a jogada (intenção armada ou prévia na tela): o relógio de decisão pausa.</summary>
         /// <summary>Planejamento aberto (Sandbox: o Esc fora dele é do menu da sala).</summary>
         public bool IsActive => _active;
@@ -56,16 +59,24 @@ namespace PangeaSkirmish
             _grid     = grid;
             _cam      = cam;
             _allUnits = allUnits;
+            _overlay  = GroundOverlay.For(grid);
         }
 
         public void SetHUD(BattleHUD hud) { _hud = hud; }
 
+        private PlanFieldMarks Marks
+        {
+            get
+            {
+                if (_marks == null && _hud != null && _hud.FieldMarksHost != null)
+                    _marks = PlanFieldMarks.Create(gameObject, _hud.FieldMarksHost, _cam, _grid);
+                return _marks;
+            }
+        }
+
         // ── Modo Intenção (GDD-016 §6) ──
         // ── Modo Livre: cada clique ACRESCENTA um passo (GDD-016 §6) ──
         private int _retargetIdx = -1;      // índice (na sequência) do bloco de andar cujo destino será trocado
-        private float _lastEnemyClickTime; private Unit _lastEnemyClicked;
-        private Unit _previewUnit;            // alvo da prévia atual (segundo clique nele confirma)
-        private Vector2Int? _previewCell;     // idem, para clique no chão
         /// <summary>Pedido de confirmação do plano (Enter, Espaço ou segundo clique no mesmo alvo).</summary>
         public System.Action OnConfirmRequested;
 
@@ -73,14 +84,13 @@ namespace PangeaSkirmish
         private void OnDisable() => GridManager.OnViewOrientationChanged -= OnViewOrientationChanged;
 
         /// <summary>
-        /// Girar a vista reindexa o grid: os ghosts já se reposicionam sozinhos
-        /// (GridAnchored), mas os rótulos numerados da sequência derivam da
-        /// posição dos ghosts, então precisam ser recalculados depois deles.
+        /// Girar a vista reindexa o grid: o chão e os chips se reprojetam sozinhos,
+        /// mas a silhueta final precisa ser posta de novo.
         /// </summary>
         private void OnViewOrientationChanged(int _)
         {
             if (!_active) return;
-            RefreshSequenceVisuals();
+            RedrawPlan();
         }
 
         /// <summary>Tutorial: põe um bloco de Esperar na fila (mesmo efeito do botão Esperar).</summary>
@@ -107,18 +117,16 @@ namespace PangeaSkirmish
         {
             _controlled = controlled;
             _active     = controlled != null && !controlled.IsDead;
+            ControlledUnit = _active ? controlled : null;
             if (!_active) return;
 
             _mode = PlanMode.Idle;
             _controlled.SetSelected(true);
             foreach (var u in _allUnits) u.SetAttackMarked(false); // limpa marcas de alvo do round anterior
-            EnsureCursorGhost();
-            _cursorGhost.SetActive(false);
 
             _hud.SetActionBarVisible(true, controlled);
             _hud.BindMove(OnMoveClick);
             _hud.BindAttackUnit(OnAttackUnitClick);
-            _hud.BindAttackTile(OnAttackTileClick);
             _hud.BindPowerStrike(OnPowerStrikeClick);
             _hud.BindQuickStep(OnQuickStepClick);
             _hud.BindConcentrate(OnConcentrateClick);
@@ -128,32 +136,38 @@ namespace PangeaSkirmish
             _hud.BindClear(OnClearClick);
             _hud.OnSeqChipToggled = OnSeqChipToggled;
             _hud.OnIncrementPick = OnBlockAction;
-            _hud.OnSpellPick = OnSpellPick;
             _hud.OnSpellCast = OnSpellCast;
+            _hud.OnPostureSet = SetPosture;
+            _hud.OnTouchPlace = Place;
+            _hud.OnTouchCancel = CancelPending;
+            _hud.OnPhoneDisarm = () => { if (_active) SetMode(PlanMode.Idle); };
+            _hud.OnPlanStepHover = i => _barHover = i;
+            _hud.OnPlanStepMove = (from, to) => { if (_active && _controlled != null) SwapAction(from, to); };
+            _hud.OnSwingToggle = () => { if (_active && _mode == PlanMode.AttackUnitPicking) { ToggleSwing(); RefreshDock(); } };
             _hud.SetSpellMenuUnit(_controlled);
-            _previewUnit = null; _previewCell = null;
             _hud.SetActionBarItems(BuildActionBar());
             SyncButtonStates();
-            RefreshSequenceVisuals();
-            ShowSelfAttackRange(); // range visível assim que a unidade é selecionada
+            ClearOverlay();
+            RedrawPlan();   // depois do ClearOverlay: o que veio do round anterior já aparece
         }
 
         public void End()
         {
             FlushPendingWall();   // confirmar sem Esc não perde a Muralha que estava sendo montada (2026-11-30)
             ArmedForTouch = false;
+            _hasPending = false; _placeRequested = false;
+            if (_hud != null) _hud.SetTouchBar(false, false, false);
             ClearProjection();
             _active = false;
             _mode   = PlanMode.Idle;
+            ControlledUnit = null;
             if (_hud != null) _hud.HidePrompt();
             if (_controlled != null) _controlled.SetSelected(false);
             if (_lastTargetedUnit != null) _lastTargetedUnit.SetTargeted(false);
             _lastTargetedUnit = null;
             foreach (var u in _allUnits) u.SetAttackMarked(false); // limpa marcas de alvo confirmadas
-            ClearBaseRange();
+            ClearOverlay();
             _grid.ClearHighlight();
-            HideCursorGhost();
-            ClearPathGhosts();
             _hud.SetActionBarVisible(false);
             _hud.HideActionSequence();
         }
@@ -168,7 +182,6 @@ namespace PangeaSkirmish
             {
                 // cancela o pick atual sem consumir PA
                 SetMode(PlanMode.Idle);
-                HideCursorGhost();
                 return;
             }
 
@@ -178,34 +191,15 @@ namespace PangeaSkirmish
                 return;
             }
 
-            // sem PA restante: cancela todos os movimentos e devolve os PA
-            if (_controlled.plannedMoveCount > 0)
-                CancelAllMoves();
+            _hud.ShowPlanNote($"A fila está cheia: são {Tuning.Get().maxQueueTicks} ações por round.");
         }
 
         private void OnAttackUnitClick()
         {
             if (!_active || _controlled == null) return;
 
-            // Com a mira aberta, clicar em Atacar de novo gira o golpe (Esc cancela).
+            // Repetir a tecla desarma (o giro é o R, o chip da doca ou o ↻ da barra de toque).
             if (_mode == PlanMode.AttackUnitPicking)
-            {
-                ToggleSwing();
-                return;
-            }
-
-            if (_controlled.CanFit(ActionType.Attack))
-            {
-                EnterAttackUnitPicking();
-                return;
-            }
-        }
-
-        private void OnAttackTileClick()
-        {
-            if (!_active || _controlled == null) return;
-
-            if (_mode == PlanMode.AttackTilePicking)
             {
                 SetMode(PlanMode.Idle);
                 return;
@@ -213,7 +207,7 @@ namespace PangeaSkirmish
 
             if (_controlled.CanFit(ActionType.Attack))
             {
-                EnterAttackTilePicking();
+                EnterAttackUnitPicking();
                 return;
             }
         }
@@ -279,7 +273,7 @@ namespace PangeaSkirmish
             }
 
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            RefreshSequenceVisuals();
+            RedrawPlan();
             SyncButtonStates();
             _hud.ShowMainMenu(); // ação bônus concluída → volta ao menu inicial
         }
@@ -313,7 +307,7 @@ namespace PangeaSkirmish
                 action.IsBonus = false;
                 _controlled.actionSequence[idx] = action;
                 _controlled.hasPlannedBonus = false;
-                RefreshSequenceVisuals();
+                RedrawPlan();
                 SyncButtonStates();
                 _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
                 return;
@@ -336,7 +330,7 @@ namespace PangeaSkirmish
             _controlled.actionSequence[idx] = action;
 
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            RefreshSequenceVisuals();
+            RedrawPlan();
             SyncButtonStates();
             _hud.ShowMainMenu(); // ação bônus concluída → volta ao menu inicial
         }
@@ -347,7 +341,6 @@ namespace PangeaSkirmish
 
         private void EnterQuickStepPicking()
         {
-            ClearRangeGhosts();
             var dest = _controlled.plannedAnchor; // destino final do movimento já planejado
             int fp = _controlled.stats.Footprint;
             var blockers = new List<Unit>();
@@ -357,11 +350,11 @@ namespace PangeaSkirmish
             _quickStepReachable = _grid.GetReachableAnchors(dest, 1, fp, blockers);
             _quickStepReachable.RemoveAll(a => a == dest);
 
-            _grid.HighlightAnchors(_quickStepReachable, ColTileTarget, true, (_controlled.stats.Footprint - 1) / 2);
-            EnsureCursorGhost();
-            SetCursorGhostColor(ColTileTarget);
             _hud.ShowPrompt("Passo extra: clique num tile ao lado do destino");
             SetMode(PlanMode.QuickStepPicking);
+            _grid.ClearHighlight();
+            _overlay.SetRegion(OverlayLayer.Zone, PlanGeometry.FootprintUnion(_quickStepReachable, fp),
+                               Tuning.Get().moveFillColor, Tuning.Get().planMoveEdgeColor);
         }
 
         private void CommitQuickStep(Vector2Int anchor)
@@ -377,11 +370,10 @@ namespace PangeaSkirmish
             _controlled.actionSequence[_quickStepActionIndex] = action;
             _quickStepActionIndex = -1;
 
-            HideCursorGhost();
             _hud.HidePrompt();
             SetMode(PlanMode.Idle);
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            RefreshSequenceVisuals();
+            RedrawPlan();
             SyncButtonStates();
             _hud.ShowMainMenu();
         }
@@ -415,12 +407,11 @@ namespace PangeaSkirmish
 
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
             SyncButtonStates();
-            RefreshSequenceVisuals();
+            RedrawPlan();
             _hud.ShowMainMenu(); // ação bônus concluída → volta ao menu inicial
         }
 
         // ------------------------------------------------------------------ BARRA DE AÇÕES (GDD-020 §9)
-
 
         public static string ReactionName(ReactionKind k)
         {
@@ -456,18 +447,17 @@ namespace PangeaSkirmish
                     Enabled = () => _controlled.CanFit(ActionType.Move),
                     Active = () => _mode == PlanMode.MovePicking,
                     OnClick = _ => OnMoveClick() },
-                new BattleHUD.ActionBarItem { Id = "attack", Glyph = "⚔", Icon = "act_attack", Key = "2", Name = "Atacar (centralizado)",
+                new BattleHUD.ActionBarItem { Id = "attack", Glyph = "⚔", Icon = "act_attack", Key = "2", Name = "Atacar",
                     Tip = () => $"Clique num inimigo: a forma da arma ({AttackShape.Describe(WeaponCatalog.Get(_controlled.weaponId))}) centraliza nele. " +
                                 $"Dano comum: ~{_controlled.stats.PhysicalDamage} num alvo inteiro. {Ticks(ActionType.Attack)}.",
                     Enabled = () => _controlled.CanFit(ActionType.Attack),
                     Active = () => _mode == PlanMode.AttackUnitPicking,
-                    // Giro do golpe (2026-11-30): mostrado aqui; clicar de novo com a mira aberta (ou R) gira 90°.
-                    Badge = () => _controlled.swingVertical ? "Vertical" : "Horizontal",
                     OnClick = _ => OnAttackUnitClick() },
                 // Mirar livre saiu do planejamento (2026-11-29): virou a reação Hit Again.
                 new BattleHUD.ActionBarItem { Id = "spell", Glyph = "◈", Icon = "act_spell", Key = "3", Name = "Magia",
                     Tip = () => $"Abre o catálogo. Física: metade Mana, metade Stamina. Elemental: Mana. Mana {_controlled.AvailableMana}, Stamina {_controlled.remainingBAP}.",
-                    OnClick = _ => _hud.ToggleSpellMenu() },
+                    Active = () => _hud.SpellDrawerOpen || _mode == PlanMode.SpellTilePicking,
+                    OnClick = _ => OnSpellClick() },
                 null,
                 new BattleHUD.ActionBarItem { Id = "concentrate", Glyph = "✦", Icon = "act_concentrate", Key = "4", Name = "Concentrar",
                     Tip = () => $"Parado, recupera <b>+{_controlled.stats.ConcentrateMana} Mana</b>. {Ticks(ActionType.Concentrate)}. Shift: até encher a fila ou a Mana.",
@@ -479,7 +469,7 @@ namespace PangeaSkirmish
                     Enabled = () => _controlled.CanFit(ActionType.Breathe),
                     Badge = () => { int n = CountPlanned(ActionType.Breathe); return n > 0 ? "×" + n : $"{_controlled.ProjectedStaminaEnd}/{_controlled.PlanMaxStamina}"; },
                     OnClick = fill => AddRepeat(OnBreatheClick, ActionType.Breathe, fill) },
-                new BattleHUD.ActionBarItem { Id = "item", Glyph = "⬢", Icon = "act_concentrate", Key = "7", Name = "Poção",
+                new BattleHUD.ActionBarItem { Id = "item", Glyph = "⬢", Icon = "act_potion", Key = "6", Name = "Poção",
                     Tip = () => $"Bebe uma poção da mochila: recupera na hora em que a ação termina. {Ticks(ActionType.UseItem)}.",
                     Enabled = () => _controlled.CanFit(ActionType.UseItem) && FreePotions().Count > 0,
                     Badge = () => { int n = FreePotions().Count; return n > 0 ? "×" + n : ""; },
@@ -489,13 +479,6 @@ namespace PangeaSkirmish
                     Enabled = () => _controlled.CanFit(ActionType.Wait),
                     Badge = () => { int n = CountPlanned(ActionType.Wait); return n > 0 ? "×" + n : ""; },
                     OnClick = fill => AddRepeat(OnWaitClick, ActionType.Wait, fill) },
-                null,
-                new BattleHUD.ActionBarItem { Id = "posture", Key = "6", Name = "Postura",
-                    Glyph = "○", GlyphFn = () => PostureRules.Glyph(_controlled.plannedPosture), IconFn = () => "p_" + _controlled.plannedPosture.ToString().ToLowerInvariant(),
-                    Tip = () => PostureTip(),
-                    Badge = () => PostureRules.Name(_controlled.plannedPosture),
-                    Active = () => _controlled.plannedPosture != Posture.Neutral,
-                    OnClick = back => CyclePosture(back ? -1 : +1) },
                 // Reação padrão saiu (2026-11-29): reações v2 não têm reação padrão.
             };
             // Esperar saiu da barra por enquanto (2026-11-30); o tutorial ainda usa nas lições de tick/Interpor.
@@ -529,27 +512,15 @@ namespace PangeaSkirmish
             }
         }
 
-        private string PostureTip()
+        /// <summary>Postura do plano (lista do cartão da unidade): vale para o round inteiro que está sendo planejado.</summary>
+        public void SetPosture(Posture posture)
         {
-            var sb = new System.Text.StringBuilder();
-            sb.Append("Bônus de atributo com troca, vale a partir deste plano. Ganho de máximo (Vida, Mana, Stamina) entra também no atual; ao trocar, o atual só é cortado se passar do máximo. Shift volta.\n");
-            foreach (var p in PostureRules.All)
-            {
-                bool cur = p == _controlled.plannedPosture;
-                sb.Append(cur ? "<color=#8f5a0c>▶ " : "<color=#5f6072>   ").Append(PostureRules.Glyph(p)).Append(' ')
-                  .Append(PostureRules.Name(p)).Append(": ").Append(PostureRules.Effect(p)).Append("</color>\n");
-            }
-            return sb.ToString().TrimEnd();
-        }
-
-        private void CyclePosture(int dir)
-        {
-            int i = System.Array.IndexOf(PostureRules.All, _controlled.plannedPosture);
-            int n = PostureRules.All.Length;
-            _controlled.plannedPosture = PostureRules.All[((i < 0 ? 0 : i) + dir + n) % n];
-            _hud.LogAction($"{_controlled.unitName}: postura {PostureRules.Name(_controlled.plannedPosture)} ({PostureRules.Effect(_controlled.plannedPosture)})", _controlled);
+            if (!_active || _controlled == null || _controlled.plannedPosture == posture) return;
+            if (TutorialHud.Active && TutorialHud.Actions != null && !TutorialHud.Actions.Contains("posture")) return;
+            _controlled.plannedPosture = posture;
+            _hud.LogAction($"{_controlled.unitName}: postura {PostureRules.Name(posture)} ({PostureRules.Effect(posture)})", _controlled);
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);   // Mana/Stamina do plano mudam com a postura
-            DraftStream.NotifyLocalPlanChanged(_controlled);   // 2026-12-06: postura aparece no rascunho (Visão arcana)
+            RedrawPlan();   // a postura muda Mana/Stamina e aparece no rascunho (Visão arcana)
         }
 
         private int CountPlanned(ActionType t)
@@ -609,7 +580,7 @@ namespace PangeaSkirmish
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
             _hud.LogAction($"⬢ {_controlled.unitName} planejou <b>{Loot.NameOf(id)}</b>", _controlled);
             SyncButtonStates();
-            RefreshSequenceVisuals();
+            RedrawPlan();
             _hud.RefreshActionBar();
         }
 
@@ -624,7 +595,7 @@ namespace PangeaSkirmish
             _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Breathe, Index = 0, IsBonus = false, BonusStep = Vector2Int.zero });
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
             SyncButtonStates();
-            RefreshSequenceVisuals();
+            RedrawPlan();
         }
 
         private void OnWaitClick()
@@ -634,7 +605,7 @@ namespace PangeaSkirmish
             _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Wait, Index = 0, IsBonus = false, BonusStep = Vector2Int.zero });
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
             SyncButtonStates();
-            RefreshSequenceVisuals();
+            RedrawPlan();
         }
 
         private void OnIncrementClick()
@@ -669,7 +640,7 @@ namespace PangeaSkirmish
             }
 
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            RefreshSequenceVisuals();
+            RedrawPlan();
             SyncButtonStates();
             _hud.ShowMainMenu(); // ação bônus concluída → volta ao menu inicial
         }
@@ -723,7 +694,7 @@ namespace PangeaSkirmish
             }
 
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            RefreshSequenceVisuals();
+            RedrawPlan();
             SyncButtonStates();
             _hud.ShowMainMenu(); // ação bônus concluída → volta ao menu inicial
         }
@@ -732,47 +703,8 @@ namespace PangeaSkirmish
 
         // ------------------------------------------------------------------ RANGE PREVIEW
 
-        /// <summary>Anchors dentro de 'range' (Chebyshev de footprint) a partir de 'from'.</summary>
-        private List<Vector2Int> RangeAnchors(Vector2Int from, int fp, int range)
-        {
-            var list = new List<Vector2Int>();
-            int budget = range + fp;
-            for (int dx = -budget; dx <= budget; dx++)
-            for (int dy = -budget; dy <= budget; dy++)
-            {
-                var a = new Vector2Int(from.x + dx, from.y + dy);
-                if (a == from || !_grid.IsAnchorInBounds(a, fp)) continue;
-                if (GridManager.FootprintGap(from, fp, a, fp) <= range)
-                    list.Add(a);
-            }
-            return list;
-        }
-
-        // GDD-020 §5: o alcance de ataque é só um CONTORNO vermelho; a área de uma andada é
-        // preenchida em azul. Tudo a partir da posição PLANEJADA (o fantasma), não da atual.
-        private Vector2Int _baseFrom; private int _baseRangeVal; private Color _baseRangeColor; private bool _baseWithMove;
-
-        private void SetBaseRange(Vector2Int from, int range, Color color, bool withMove)
-        {
-            _baseFrom = from; _baseRangeVal = range; _baseRangeColor = color; _baseWithMove = withMove;
-            _hasBaseRange = true;
-            _rangeHoverUnit = null;
-            ShowRangeOverlay(from, _controlled.stats.Footprint, range, color, withMove ? _controlled : null);
-        }
-
-        private void ClearBaseRange()
-        {
-            _hasBaseRange = false;
-            _rangeHoverUnit = null;
-            ClearRangeGhosts();
-        }
-
-        private void RestoreBaseRange()
-        {
-            if (_hasBaseRange && _controlled != null) ShowRangeOverlay(_baseFrom, _controlled.stats.Footprint, _baseRangeVal, _baseRangeColor, _baseWithMove ? _controlled : null);
-            else ClearRangeGhosts();
-        }
-
+        // GDD-020 §5: o alcance de ataque é só um CONTORNO vermelho, a partir da posição
+        // PLANEJADA (o fantasma), não da atual. A área de andada é do GroundOverlay.
         /// <summary>Células que uma unidade em <paramref name="from"/> alcança com um golpe.</summary>
         private HashSet<Vector2Int> ReachCells(Vector2Int from, int fp, int range)
         {
@@ -785,36 +717,6 @@ namespace PangeaSkirmish
                     if (GridManager.FootprintGap(from, fp, c, 1) <= range) set.Add(c);
                 }
             return set;
-        }
-
-        /// <summary>Contorno do alcance (só a borda) e, se <paramref name="mover"/>, a área de uma andada preenchida.</summary>
-        private void ShowRangeOverlay(Vector2Int from, int fp, int range, Color outline, Unit mover)
-        {
-            ClearRangeGhosts();
-            if (mover != null)
-            {
-                var moveCells = new HashSet<Vector2Int>();
-                var reach = _grid.GetReachableAnchors(from, mover.EffectiveMoveStep, fp, BlockerUnits(mover));
-                foreach (var a in reach)
-                    for (int dx = 0; dx < fp; dx++)
-                        for (int dy = 0; dy < fp; dy++) moveCells.Add(new Vector2Int(a.x + dx, a.y + dy));   // área de andada: quadrado
-                var fill = Tuning.Get().moveFillColor;
-                foreach (var c in moveCells) _rangeGhosts.Add(CreateCellGhost(c, fill));
-            }
-            var cells = ReachCells(from, fp, range);
-            var edge = new Color(outline.r, outline.g, outline.b, Mathf.Max(0.55f, outline.a));
-            foreach (var c in cells)
-            {
-                bool border = !cells.Contains(c + Vector2Int.up) || !cells.Contains(c + Vector2Int.down)
-                           || !cells.Contains(c + Vector2Int.left) || !cells.Contains(c + Vector2Int.right);
-                if (border) _rangeGhosts.Add(CreateCellGhost(c, edge));
-            }
-        }
-
-        private void ClearRangeGhosts()
-        {
-            foreach (var g in _rangeGhosts) if (g != null) Destroy(g);
-            _rangeGhosts.Clear();
         }
 
         private GameObject CreateCellGhost(Vector2Int cell, Color color)
@@ -835,15 +737,7 @@ namespace PangeaSkirmish
             return g;
         }
 
-        /// <summary>Range de ataque da unidade controlada, a partir da posição planejada.</summary>
-        private void ShowSelfAttackRange()
-        {
-            if (_controlled == null) return;
-            SetBaseRange(_controlled.plannedAnchor, _controlled.EffectiveAttackRange, Tuning.Get().attackOutlineColor,
-                         withMove: _mode == PlanMode.Idle && _controlled.remainingAP >= TickRules.Duration(_controlled, ActionType.Move, false));
-        }
-
-        /// <summary>Nos modos Idle/mira-unidade: hover em inimigo mostra o range DELE em vermelho.</summary>
+        /// <summary>Em Idle, hover em inimigo mostra o range DELE em vermelho.</summary>
         private void UpdateEnemyRangeHover()
         {
             if (_controlled == null) return;
@@ -854,29 +748,59 @@ namespace PangeaSkirmish
                 if (_rangeHoverUnit != hovered)
                 {
                     _rangeHoverUnit = hovered;
-                    ShowRangeOverlay(hovered.anchor, hovered.stats.Footprint, hovered.EffectiveAttackRange, Tuning.Get().enemyRangeColor, null);
+                    ShowEnemyRange(hovered);
                 }
             }
             else if (_rangeHoverUnit != null)
             {
-                _rangeHoverUnit = null;
-                RestoreBaseRange();
+                ClearEnemyRange();
             }
+        }
+
+        /// <summary>Alcance do inimigo como região na camada Targets.</summary>
+        private void ShowEnemyRange(Unit enemy)
+        {
+            var fill = Tuning.Get().enemyRangeColor;
+            var edge = fill;
+            fill.a *= 0.4f;
+            edge.a = Mathf.Max(0.55f, edge.a);
+            _overlay.SetRegion(OverlayLayer.Targets,
+                ReachCells(enemy.anchor, enemy.stats.Footprint, enemy.EffectiveAttackRange), fill, edge);
+        }
+
+        private void ClearEnemyRange()
+        {
+            _rangeHoverUnit = null;
+            if (_overlay != null) _overlay.Clear(OverlayLayer.Targets);
+        }
+
+        private void ClearOverlay()
+        {
+            _rangeHoverUnit = null;
+            if (_overlay != null) _overlay.ClearAll();
+            if (_marks != null) _marks.Hide();
         }
 
         private void EnterMovePicking()
         {
-            ClearRangeGhosts(); // esconde o overlay de range durante o picking de movimento
-            var from     = _controlled.plannedAnchor;
-            var blockers = BlockerUnits(_controlled);
-            _reachable   = _grid.GetReachableAnchors(from, _controlled.EffectiveMoveStep,
-                               _controlled.stats.Footprint, blockers);
-            _reachable.Add(from);
-
-            _grid.HighlightAnchors(_reachable, (_controlled.stats.Footprint - 1) / 2);
-            EnsureCursorGhost();
-            SetCursorGhostColor(Tuning.Get().cursorGhostColor);   // a mira de magia anterior deixava o fantasma na cor dela
+            _grid.ClearHighlight();   // destaque de uma mira de magia anterior
             SetMode(PlanMode.MovePicking);
+            // Depois do SetMode: sair da mira da Muralha muda o plano e, com ele, de onde a andada parte.
+            RefreshMoveZone();
+        }
+
+        /// <summary>Recalcula os destinos a partir da posição planejada e pinta a área de Andar (união das pegadas).</summary>
+        /// <summary>De onde a andada armada parte: o fim do plano, ou antes do bloco cujo destino está sendo trocado.</summary>
+        private Vector2Int MoveOrigin => _retargetIdx >= 0 ? PositionBefore(_retargetIdx) : _controlled.plannedAnchor;
+
+        private void RefreshMoveZone()
+        {
+            int fp = _controlled.stats.Footprint;
+            _reachDist = _grid.GetReachableAnchorDistances(MoveOrigin, _controlled.EffectiveMoveStep,
+                             fp, BlockerUnits(_controlled));
+            _reachable = new List<Vector2Int>(_reachDist.Keys);
+            _overlay.SetRegion(OverlayLayer.Zone, PlanGeometry.FootprintUnion(_reachable, fp),
+                               Tuning.Get().moveFillColor, Tuning.Get().planMoveEdgeColor);
         }
 
         private void CommitMove(Vector2Int dest)
@@ -887,39 +811,13 @@ namespace PangeaSkirmish
                 { Type = ActionType.Move, Index = _controlled.plannedMoveCount, IsBonus = false, BonusStep = Vector2Int.zero });
             _controlled.plannedMoveCount++;
 
-            // ghost permanente no waypoint confirmado
-            var pg = CreateGhostAt(dest, Tuning.Get().moveGhostColor);
-            _pathGhosts.Add(pg);
-
-            HideCursorGhost();
             SetMode(PlanMode.Idle);
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
             SyncButtonStates();
-            RefreshSequenceVisuals();
-        }
-
-        private void CancelAllMoves()
-        {
-            _controlled.plannedMoveCount  = 0;
-            _controlled.plannedAnchor     = _controlled.PlanStartAnchor;
-            _controlled.plannedPath.Clear();
-            // Devolve PAB dos movimentos bônus (Passo Rápido)
-            foreach (var a in _controlled.actionSequence)
-                if (a.Type == ActionType.Move && a.IsBonus)
-            _controlled.actionSequence.RemoveAll(a => a.Type == ActionType.Move);
-            _controlled.hasPlannedBonus = false;
-
-            ClearPathGhosts();
-            HideCursorGhost();
-            _grid.ClearHighlight();
-            SyncButtonStates();
-            _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            RefreshSequenceVisuals();
+            RedrawPlan();
         }
 
         // ------------------------------------------------------------------ PICKING: ATAQUE UNIDADE
-
-        private static Color ColUnitTarget => Tuning.Get().unitTargetColor;
 
         private void EnterAttackUnitPicking()
         {
@@ -928,20 +826,142 @@ namespace PangeaSkirmish
                 if (!u.IsDead && u.team != _controlled.team)
                     _targetableEnemies.Add(u);
 
-            // A mira destaca o FOOTPRINT do alvo sob o cursor (SetTargeted). Além disso
-            // mostramos o range de ataque no grid para o jogador saber o alcance.
+            // A mira destaca o FOOTPRINT do alvo sob o cursor (SetTargeted) e a forma real do golpe.
             SetMode(PlanMode.AttackUnitPicking);
-            ShowSelfAttackRange();
             // 2026-12-05: a mira aceita SEMPRE uma célula livre ao alcance (mira livre, sem alvo): inimigo ou chão.
-            _attackable.Clear();
+            RefreshAttackAim();
+            _hud.ShowPlanNote(CurveFreeAim() ? "Curva: clique num inimigo ou numa célula livre (mira livre). R gira o golpe."
+                                             : "Clique num inimigo ou num tile da faixa vermelha (mira livre). R gira o golpe.");
+        }
+
+        /// <summary>Faixa de ataque (células miráveis) e pegada de cada inimigo, a partir da posição planejada.</summary>
+        private void RefreshAttackAim()
+        {
+            var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
+            int reach = _controlled.EffectiveAttackRange;
+            _attackable = new List<Vector2Int>(PlanGeometry.RangeBand(from, fp, reach, c => _grid.IsAnchorInBounds(c, 1)));
+            var T = Tuning.Get();
+            _overlay.SetRegion(OverlayLayer.Zone, _attackable, T.planAttackFillColor, T.planAttackEdgeColor);
+            _overlay.Clear(OverlayLayer.Targets);
+            foreach (var u in _targetableEnemies)
             {
-                var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
-                foreach (var c in ReachCells(from, fp, _controlled.EffectiveAttackRange))
-                    if (!GridManager.FootprintsOverlap(from, fp, c, 1)) _attackable.Add(c);
-                _hud.ShowPlanNote(CurveFreeAim() ? "Curva: clique num inimigo ou numa célula livre (mira livre)."
-                                                 : "Clique num inimigo, ou numa célula ao alcance para golpear o chão (mira livre).");
+                if (u == null || u.IsDead) continue;
+                bool inRange = GridManager.FootprintGap(from, fp, u.anchor, u.stats.Footprint) <= reach;
+                _overlay.AddFootprint(OverlayLayer.Targets, u.anchor, u.stats.Footprint,
+                    inRange ? T.planTargetInColor : T.planTargetOutColor,
+                    inRange ? Color.white : T.planWarnColor, !inRange);
             }
         }
+
+        /// <summary>Hover da mira de ataque: forma real do golpe, etiqueta no chão e clique.</summary>
+        private void UpdateAttackPreview()
+        {
+            if (AimOverUI()) { HoverTarget(null); ShowAttackIdle(); return; }
+
+            var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
+            var weapon = WeaponCatalog.Get(_controlled.weaponId);
+            var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
+
+            var hovered = AimUnit();
+            if (hovered != null && !hovered.IsDead && hovered.team != _controlled.team)
+            {
+                HoverTarget(hovered);
+                int idx = 0;
+                foreach (var u in _allUnits)
+                {
+                    if (u == null || u.IsDead) continue;
+                    if (u == hovered) break;
+                    idx++;
+                }
+                var p = PlanPreview.AttackUnit(weapon, from, fp, _controlled.EffectiveAttackRange, _controlled.swingVertical,
+                                               bodies, me, idx, _controlled.stats.ShapeTiles);
+                DrawAttackShape(p);
+                if (!AimClicked) return;
+                CommitAttackUnit(hovered);
+                var keys = Keyboard.current;
+                if (keys != null && keys.shiftKey.isPressed)
+                    while (_controlled.CanFit(ActionType.Attack)) CommitAttackUnit(hovered);
+                if (!p.Good) WarnAttack(p);
+                else if (p.Clamped) _hud.ShowPlanNote($"{hovered.unitName} está fora do alcance: o golpe sai no campo, no alcance máximo, na direção dele (sem bônus de mira livre).");
+                return;
+            }
+
+            HoverTarget(null);
+            var cell = AimCell();
+            if (!cell.HasValue) { ShowAttackIdle(); return; }
+
+            if (_attackable.Contains(cell.Value))
+            {
+                var p = PlanPreview.Attack(weapon, from, fp, cell.Value, _controlled.swingVertical, false,
+                                           bodies, me, _controlled.stats.ShapeTiles);
+                DrawAttackShape(p);
+                if (!AimClicked) return;
+                CommitAttackTile(cell.Value);
+                if (!p.Good) WarnAttack(p);
+                return;
+            }
+
+            // Fora da faixa (ou no próprio corpo): célula vermelha e recusa.
+            var bad = Tuning.Get().planInvalidColor;
+            _overlay.Clear(OverlayLayer.Preview);
+            AddPreviewFoot(cell.Value, 1, bad, 0.5f);
+            Marks?.ShowTag(cell.Value, 1, PlanPreview.OutOfBandLabel, PlanFieldMarks.TagKind.Bad);
+            if (AimClicked)
+                _hud.ShowPlanNote($"{PlanPreview.OutOfBandLabel}: clique no inimigo ou num tile da faixa vermelha.");
+        }
+
+        /// <summary>Realce vermelho na unidade sob o cursor (null = nenhuma).</summary>
+        private void HoverTarget(Unit target)
+        {
+            if (_lastTargetedUnit == target) return;
+            if (_lastTargetedUnit != null) _lastTargetedUnit.SetTargeted(false);
+            if (target != null) target.SetTargeted(true);
+            _lastTargetedUnit = target;
+        }
+
+        /// <summary>Nada sob a mira: só a etiqueta de alcance no inimigo mais perto.</summary>
+        private void ShowAttackIdle()
+        {
+            ClearPreview();
+            var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
+            int reach = _controlled.EffectiveAttackRange;
+            Unit near = null; int best = int.MaxValue;
+            foreach (var u in _targetableEnemies)
+            {
+                if (u == null || u.IsDead) continue;
+                int g = GridManager.FootprintGap(from, fp, u.anchor, u.stats.Footprint);
+                if (g < best) { best = g; near = u; }
+            }
+            if (near != null)
+                Marks?.ShowTag(near.anchor, near.stats.Footprint, PlanPreview.TargetRangeLabel(best, reach),
+                               best <= reach ? PlanFieldMarks.TagKind.Bad : PlanFieldMarks.TagKind.Warn);
+        }
+
+        /// <summary>Forma do golpe no chão (vermelha; âmbar se não pega inimigo ou pega aliado) e a etiqueta embaixo dela.</summary>
+        private void DrawAttackShape(AttackPreview p)
+        {
+            var T = Tuning.Get();
+            var color = p.Good ? T.planShapeGoodColor : T.planShapeWarnColor;
+            var edge = color; edge.a = 0.85f;
+            var cells = new List<Vector2Int>();
+            Vector2Int min = p.Aim, max = p.Aim;
+            foreach (var c in p.Cells)
+            {
+                if (!_grid.IsAnchorInBounds(c, 1)) continue;
+                cells.Add(c);
+                min = Vector2Int.Min(min, c); max = Vector2Int.Max(max, c);
+            }
+            _overlay.Clear(OverlayLayer.Preview);
+            _overlay.AddCells(OverlayLayer.Preview, cells, color, edge);
+            // A etiqueta vai na frente do quadrado que envolve a forma, para não cobrir o golpe.
+            int size = Mathf.Max(max.x - min.x, max.y - min.y) + 1;
+            var anchor = new Vector2Int((min.x + max.x + 1 - size) / 2, (min.y + max.y + 1 - size) / 2);
+            Marks?.ShowTag(anchor, size, p.Label + PlanPreview.SwingSuffix(p.Vertical),
+                           p.Good ? PlanFieldMarks.TagKind.Bad : PlanFieldMarks.TagKind.Warn);
+        }
+
+        private void WarnAttack(AttackPreview p) =>
+            _hud.ShowPlanNote($"Posto na fila, mas atenção: {char.ToLowerInvariant(p.Label[0])}{p.Label.Substring(1)}.");
 
         /// <summary>A Curva está pronta agora ou já está na fila antes deste ataque?</summary>
         private bool CurveFreeAim()
@@ -971,38 +991,13 @@ namespace PangeaSkirmish
                 BonusStep = Vector2Int.zero
             });
 
-
-            // Marca a UNIDADE como alvo (footprint + sprite vermelhos), em vez de um losango no tile.
-            // Um marcador invisível sobre a unidade ancora o número da ordem (mantém o 1:1 com a sequência).
-            target.SetAttackMarked(true);
-            if (GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, target.plannedAnchor, target.stats.Footprint) > _controlled.EffectiveAttackRange)
-                _hud.ShowPlanNote($"{target.unitName} está fora do alcance: o golpe sai no campo, no alcance máximo, na direção dele (sem bônus de mira livre).");
-            var marker = new GameObject("UnitAttackMarker");
-            marker.transform.position = target.HeadWorld;
-            _pathGhosts.Add(marker);
-
-            HideCursorGhost();
             SetMode(PlanMode.Idle);
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
             SyncButtonStates();
-            RefreshSequenceVisuals();
+            RedrawPlan();
         }
 
         // ------------------------------------------------------------------ PICKING: ATAQUE TILE
-
-        private static Color ColTileTarget => Tuning.Get().tileTargetColor; // ciano
-
-        private void EnterAttackTilePicking()
-        {
-            // Mira livre: qualquer CÉLULA ao alcance (fora do próprio corpo).
-            var from = _controlled.plannedAnchor;
-            int fp = _controlled.stats.Footprint;
-            _attackable.Clear();
-            foreach (var c in ReachCells(from, fp, _controlled.EffectiveAttackRange))
-                if (!GridManager.FootprintsOverlap(from, fp, c, 1)) _attackable.Add(c);
-            SetMode(PlanMode.AttackTilePicking);
-            SetBaseRange(from, _controlled.EffectiveAttackRange, Tuning.Get().attackOutlineColor, withMove: false);
-        }
 
         private void CommitAttackTile(Vector2Int anchor)
         {
@@ -1019,17 +1014,10 @@ namespace PangeaSkirmish
                 BonusStep = Vector2Int.zero
             });
 
-            // marcador invisível para o número da ordem (a forma aparece em RefreshPlannedShapes)
-            var tileMarker = new GameObject("TileAttackMarker");
-            tileMarker.transform.position = _grid.CellToWorld(anchor) + _grid.positionOffset + Vector3.up * 0.4f;
-            _pathGhosts.Add(tileMarker);
-            ClearCursorShape();
-
-            HideCursorGhost();
             SetMode(PlanMode.Idle);
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
             SyncButtonStates();
-            RefreshSequenceVisuals();
+            RedrawPlan();
         }
 
         // Passo Rápido não tem picking no planejamento: o destino do passo é escolhido na
@@ -1043,61 +1031,11 @@ namespace PangeaSkirmish
             if (_controlled.actionSequence.Count == 0) return;
 
             var last = _controlled.actionSequence[_controlled.actionSequence.Count - 1];
-
-            if (last.Type == ActionType.Move)
-            {
-                _controlled.plannedPath.RemoveAt(_controlled.plannedPath.Count - 1);
-                _controlled.plannedMoveCount--;
-                _controlled.plannedAnchor = _controlled.plannedMoveCount > 0
-                    ? _controlled.plannedPath[_controlled.plannedPath.Count - 1]
-                    : _controlled.PlanStartAnchor;
-                if (last.IsBonus)
-                {
-                    // Desfez o movimento com Passo Rápido — limpa o destino escolhido em
-                    // EnterQuickStepPicking/CommitQuickStep (senão hasPlannedBonus ficaria
-                    // true residual, vazando para o próximo round mesmo sem plano novo).
-                    _controlled.hasPlannedBonus = false;
-                }
-            }
-            else if (last.Type == ActionType.Attack)
-            {
-                _controlled.plannedAttacks.RemoveAt(_controlled.plannedAttacks.Count - 1);
-
-                if (_pathGhosts.Count > 0)
-                {
-                    var lastGhost = _pathGhosts[_pathGhosts.Count - 1];
-                    if (lastGhost != null) Destroy(lastGhost);
-                    _pathGhosts.RemoveAt(_pathGhosts.Count - 1);
-                }
-            }
-            else if (last.Type == ActionType.Concentrate)
-            {
-                if (_controlled.plannedConcentrations > 0) _controlled.plannedConcentrations--;
-            }
-            else if (last.Type == ActionType.UseItem) RemovePlannedItem(last.Index);
-            else if (last.Type == ActionType.Spell)
-            {
-                // Desfazer tirava a magia da sequência mas a deixava em plannedSpells (e ia assim pelo
-                // PlanWire). Remove das duas e reindexa as que vinham depois.
-                if (last.Index >= 0 && last.Index < _controlled.plannedSpells.Count)
-                {
-                    _controlled.plannedSpells.RemoveAt(last.Index);
-                    for (int i = 0; i < _controlled.actionSequence.Count; i++)
-                        if (_controlled.actionSequence[i].Type == ActionType.Spell && _controlled.actionSequence[i].Index > last.Index)
-                        { var x = _controlled.actionSequence[i]; x.Index--; _controlled.actionSequence[i] = x; }
-                }
-                if (_mode == PlanMode.SpellTilePicking) { _pendingSpell = null; SetMode(PlanMode.Idle); }
-            }
-
-            _controlled.actionSequence.RemoveAt(_controlled.actionSequence.Count - 1);
-            _controlled.RecomputePlannedAnchor();   // desfazer um Salto volta a posição planejada
-
+            if (last.Type == ActionType.Spell && _mode == PlanMode.SpellTilePicking) { _pendingSpell = null; SetMode(PlanMode.Idle); }
+            PlanEditor.RemoveAt(_controlled, _controlled.actionSequence.Count - 1);
             if (_mode == PlanMode.MovePicking) SetMode(PlanMode.Idle);
-            _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            SyncButtonStates();
-            ClearGhostLabels();
-            RefreshSequenceVisuals();
-            if (_mode == PlanMode.Idle) ShowSelfAttackRange(); // range acompanha a posição planejada
+            RedrawPlan();
+            RefreshArmedArea();
         }
 
         private void OnClearClick()
@@ -1106,28 +1044,14 @@ namespace PangeaSkirmish
             // O teste de "plano vazio" olhava só andar/atacar/concentrar: com um plano só de magia,
             // Limpar não fazia nada. A sequência é a fonte da verdade.
             if (_controlled.actionSequence.Count == 0 && _controlled.plannedSpells.Count == 0
-                && _controlled.plannedMoveCount == 0 && _controlled.plannedAttacks.Count == 0 && _controlled.plannedConcentrations == 0) return;
+                && _controlled.plannedMoveCount == 0 && _controlled.plannedAttacks.Count == 0 && _controlled.plannedConcentrations == 0
+                && _controlled.plannedItems.Count == 0) return;
 
-            _controlled.plannedMoveCount = 0;
-            _controlled.plannedAnchor = _controlled.PlanStartAnchor;
-            _controlled.plannedPath.Clear();
-            _controlled.plannedAttacks.Clear();
-            _controlled.plannedSpells.Clear();
+            PlanEditor.Clear(_controlled);
             _pendingSpell = null;
-            _controlled.reservedMana = 0;
-            _controlled.plannedConcentrations = 0;
-            _controlled.actionSequence.Clear();
-            _controlled.hasPlannedBonus = false;
-            _controlled.bonusDamageThisAttack = false;
-
-            ClearPathGhosts();
-            HideCursorGhost();
             _grid.ClearHighlight();
             if (_mode != PlanMode.Idle) SetMode(PlanMode.Idle);
-            _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            SyncButtonStates();
-            RefreshSequenceVisuals();
-            ShowSelfAttackRange(); // recomputa o range para a posição resetada
+            RedrawPlan();
         }
 
         /// <summary>Toggle BAP direto no chip da sequência.</summary>
@@ -1148,7 +1072,68 @@ namespace PangeaSkirmish
             _hud.OnSeqChipToggled = OnSeqChipToggled;
         }
 
-        // ------------------------------------------------------------------ MODO INTENÇÃO
+        // ------------------------------------------------------------------ PONTEIRO
+
+        /// <summary>O Esc tem dono aqui (janela aberta ou algo armado)? O menu da Sandbox não abre junto.</summary>
+        public bool ConsumesBack => IsPicking || (_hud != null && _hud.HasOpenPopup);
+
+        /// <summary>Esc, nesta ordem: fecha a janela, desarma o que estiver armado, senão alterna a HUD. Não desfaz.</summary>
+        private void HandleBack()
+        {
+            if (_hud.CloseOpenPopup()) { BackHandledFrame = Time.frameCount; return; }
+            if (_hasPending) { CancelPending(); BackHandledFrame = Time.frameCount; return; }
+            if (_mode == PlanMode.Idle)
+            {
+                if (!SandboxLauncher.Active) _hud.GoBack();   // na Sandbox o Esc sem nada armado abre o menu da sala
+                return;
+            }
+            BackHandledFrame = Time.frameCount;
+            if (_mode == PlanMode.SpellTilePicking)
+            {
+                if (_wallPieces.Count > 0) { FinishWall(); return; }   // Muralha: Esc fecha com os blocos já escolhidos
+                _pendingSpell = null; ClearCursorShape();
+            }
+            else { _quickStepActionIndex = -1; _hud.HidePrompt(); }
+            SetMode(PlanMode.Idle);
+        }
+
+        /// <summary>Teclas que valem em qualquer modo. true = o quadro já foi usado.</summary>
+        private bool HandlePlanKeys()
+        {
+            // Tutorial (anexo §2.6): com um card de feedback aberto, Espaço/Enter são do card — não do plano.
+            bool card = TutorialHud.Active && TutorialHud.BlockPlanInput;
+            if (card && _mode == PlanMode.Idle) return false;
+            if (_hud.HandleActionBarKeys()) return true;
+            var kb = Keyboard.current;
+            if (card || kb == null) return false;
+
+            // R gira o golpe 90° (2026-11-30): horizontal ↔ vertical; vale para os próximos ataques planejados.
+            if (kb.rKey.wasPressedThisFrame && (_mode == PlanMode.Idle || _mode == PlanMode.AttackUnitPicking)) { ToggleSwing(); RefreshDock(); }
+            if (kb.backspaceKey.wasPressedThisFrame && _controlled.actionSequence.Count > 0 && TutorialHud.AllowsRound("undo"))
+            { OnUndoClick(); return true; }
+            if (!kb.enterKey.wasPressedThisFrame && !kb.numpadEnterKey.wasPressedThisFrame && !kb.spaceKey.wasPressedThisFrame)
+                return false;
+            // Confirmar: desarma (a Muralha em montagem entra no plano) e fecha o round.
+            FlushPendingWall();
+            _pendingSpell = null;
+            if (_mode != PlanMode.Idle) SetMode(PlanMode.Idle);
+            if (_controlled.actionSequence.Count > 0 && TutorialHud.AllowsRound("confirm")) OnConfirmRequested?.Invoke();
+            return true;
+        }
+
+        /// <summary>Nada entra na fila sem ação armada: o clique no campo diz o que fazer.</summary>
+        private void WarnIdleClick()
+        {
+            if (!PointerInput.ClickThisFrame || PointerOverUI()) return;
+            if (TutorialHud.Active && TutorialHud.BlockPlanInput) return;
+            var unit = HitUnitWithCollider();
+            if (unit != null && !unit.IsDead && unit.IsHostileTo(_controlled))
+            {
+                if (TutorialHud.Allows("attack")) _hud.ShowPlanNote("Arme Atacar (2) e clique no inimigo.");
+            }
+            else if (unit == null && HitCell().HasValue && TutorialHud.Allows("move"))
+                _hud.ShowPlanNote("Escolha uma ação na doca (1 a 6).");
+        }
 
         private bool PointerOverUI()
         {
@@ -1156,56 +1141,6 @@ namespace PangeaSkirmish
             // do BattleHUD (fix 2026-11-10: clique em botões da HUD vazava pro grid,
             // impedindo confirmar intenções pelo botão).
             return _hud != null && _hud.IsPointerOverUI();
-        }
-
-        /// <summary>Teclas e cliques do Modo Intenção. Devolve true se consumiu o input do frame.</summary>
-        private bool HandleIntentInput()
-        {
-            // Tutorial (anexo §2.6): com um card de feedback aberto, Espaço/Enter são do card — não do plano.
-            if (TutorialHud.Active && TutorialHud.BlockPlanInput) return false;
-            if (_hud.HandleActionBarKeys()) return true;
-            var kb = Keyboard.current;
-            if (kb != null)
-            {
-                // R gira o golpe 90° (2026-11-30): horizontal ↔ vertical; vale para os próximos ataques planejados.
-                if (kb.rKey.wasPressedThisFrame) { ToggleSwing(); return true; }
-                if (kb.backspaceKey.wasPressedThisFrame && _controlled.actionSequence.Count > 0 && TutorialHud.AllowsRound("undo")) { OnUndoClick(); return true; }
-                bool confirmKey = kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame
-                               || kb.spaceKey.wasPressedThisFrame;
-                if (confirmKey) FlushPendingWall();
-                if (confirmKey && _controlled.actionSequence.Count > 0 && TutorialHud.AllowsRound("confirm")) { OnConfirmRequested?.Invoke(); return true; }
-            }
-
-            // Só o botão esquerdo: o direito já é o arrasto da câmera.
-            bool left = PointerInput.ClickThisFrame;
-            if (!left || PointerOverUI()) return false;
-
-            bool shift = kb != null && kb.shiftKey.isPressed;
-            bool ctrl  = kb != null && kb.ctrlKey.isPressed;
-
-            var unit = HitUnitWithCollider();
-            return FreeClick(unit, shift, ctrl);
-        }
-
-        // ------------------------------------------------------------------ MODO LIVRE
-
-        private bool FreeClick(Unit unit, bool shift, bool ctrl)
-        {
-            if (unit != null && !unit.IsDead && unit.IsHostileTo(_controlled))
-            {
-                if (!TutorialHud.Allows("attack")) return false;   // tutorial: atacar só na lição de ataque
-                bool dbl = _lastEnemyClicked == unit && Time.unscaledTime - _lastEnemyClickTime < 0.4f;
-                _lastEnemyClicked = unit; _lastEnemyClickTime = Time.unscaledTime;
-                FreeAppendAttack(unit, fill: dbl && !shift);
-                return true;
-            }
-            var cell = HitAnchor();
-            if (!cell.HasValue || !_grid.IsAnchorInBounds(cell.Value, _controlled.stats.Footprint)) return false;
-            if (unit != null && unit != _controlled) return false;
-            if (!TutorialHud.Allows("move")) return false;     // tutorial: andar só nas lições de movimento
-            if (_retargetIdx >= 0) { RetargetMove(_retargetIdx, cell.Value); return true; }
-            FreeAppendMove(cell.Value);
-            return true;
         }
 
         private bool CanReachFrom(Vector2Int from, Vector2Int to)
@@ -1217,62 +1152,24 @@ namespace PangeaSkirmish
         // ---------------------------------------------------------------- MAGIA (GDD-019)
         private SpellDef _pendingSpell;
 
-        /// <summary>Jogador escolheu uma magia no menu da HUD: primeiro os incrementos (GDD-023),
-        /// depois sem alvo → entra direto; com alvo → escolhe tile.</summary>
-        private void OnSpellPick(string spellId)
+        /// <summary>Botão Magia (tecla 3): desarma o que estiver armado e abre ou fecha a gaveta.</summary>
+        private void OnSpellClick()
         {
-            if (!_active || _controlled == null) return;
-            var s = SpellCatalog.Get(spellId);
-            if (s == null) { Debug.LogWarning($"[Plano] magia desconhecida: {spellId}"); return; }
-            if (!_controlled.CanFitSpell(s, out string why0))
+            if (_mode != PlanMode.Idle)
             {
-                _hud.ShowPlanNote($"{s.displayName}: {why0}"); return;
+                if (_mode == PlanMode.SpellTilePicking) FlushPendingWall();
+                _pendingSpell = null; _quickStepActionIndex = -1;
+                SetMode(PlanMode.Idle);
             }
-            bool anyBoost = false;
-            foreach (var b in SpellBoosts.All) if (SpellBoosts.Allowed(s, b)) { anyBoost = true; break; }
-            if (anyBoost) ShowSpellBoostMenu(s, 0);
-            else ContinueSpellPick(s);
+            _hud.ToggleSpellMenu();
         }
 
-        /// <summary>Menu radial (2026-11-29): magia e incrementos já escolhidos no próprio menu.</summary>
         private void OnSpellCast(string spellId, int flags)
         {
             if (!_active || _controlled == null) return;
             var s = SpellCatalog.Get(spellId);
             if (s == null) { Debug.LogWarning($"[Plano] magia desconhecida: {spellId}"); return; }
             ContinueSpellPick(SpellBoosts.Apply(s, flags));
-        }
-
-        /// <summary>Menu de incrementos da magia: cada toque liga/desliga um incremento; "Conjurar" segue para o alvo.</summary>
-        private void ShowSpellBoostMenu(SpellDef baseDef, int flags)
-        {
-            var cur = SpellBoosts.Apply(baseDef, flags);
-            var opts = new List<(string, System.Action)>();
-            foreach (var b in SpellBoosts.All)
-            {
-                if (!SpellBoosts.Allowed(baseDef, b)) continue;
-                var bb = b;
-                int lv = SpellBoosts.Level(flags, b), max = SpellBoosts.MaxLevel(baseDef, b);
-                // Menu antigo (2026-12-01): cada toque sobe um nível; passou do máximo volta a 0.
-                opts.Add(($"{(lv > 0 ? TextIcons.BoxOn : TextIcons.BoxOff)} {SpellBoosts.Icon(b)} {SpellBoosts.Label(baseDef, b)}  <size=12><color=#6b4a1e>nível {lv}/{max} · {SpellBoosts.Cost(baseDef, b)} {baseDef.BoostResource}/nível</color></size>", () =>
-                {
-                    int next = SpellBoosts.WithLevel(flags, bb, lv >= max ? 0 : lv + 1);
-                    if (lv < max && !_controlled.CanFitSpell(SpellBoosts.Apply(baseDef, next), out string why))
-                        _hud.ShowPlanNote($"{SpellBoosts.Label(baseDef, bb)}: {why}");
-                    else flags = next;
-                    ShowSpellBoostMenu(baseDef, flags);
-                }));
-            }
-            opts.Add(($"<b>Conjurar</b>  <size=12><color=#6b4a1e>{cur.CostText} · {TickRules.Duration(_controlled, ActionType.Spell, false, cur)} ação{(TickRules.Duration(_controlled, ActionType.Spell, false, cur) == 1 ? "" : "s")}</color></size>", () =>
-            {
-                _hud.HideReactionMenu();
-                ContinueSpellPick(cur);
-            }));
-            opts.Add(("Cancelar", () => _hud.HideReactionMenu()));
-            string amount = (baseDef.baseAmount > 0f || baseDef.potFactor > 0f) ? $" · ~{SpellResolver.Amount(_controlled, cur)}" : "";
-            _hud.ShowChoiceTitled("INCREMENTAR MAGIA",
-                $"<b>{baseDef.displayName}</b>{amount} · alcance {SpellResolver.Reach(_controlled, cur)}\n<size=12><color=#5f6072>Mana livre {_controlled.AvailableMana}</color></size>",
-                opts.ToArray());
         }
 
         /// <summary>Segue com a magia (já com incrementos): sem alvo entra direto; com alvo abre a mira.</summary>
@@ -1296,7 +1193,14 @@ namespace PangeaSkirmish
 
         private void EnterSpellTilePicking(SpellDef s)
         {
-            ClearRangeGhosts();
+            SetMode(PlanMode.SpellTilePicking);
+            RefreshSpellZone();
+        }
+
+        /// <summary>Recalcula os alvos da magia armada a partir da posição planejada e repinta a área.</summary>
+        private void RefreshSpellZone()
+        {
+            var s = _pendingSpell;
             var from = _controlled.plannedAnchor;
             _attackable.Clear();
             int fp = _controlled.stats.Footprint;
@@ -1309,11 +1213,18 @@ namespace PangeaSkirmish
                 if (!_grid.IsAnchorInBounds(a, fp)) continue;
                 if (GridManager.FootprintGap(from, fp, a, fp) <= reach) _attackable.Add(a);
             }
-            var col = ElementInfo.Color(s.PrimaryElement);
-            _grid.HighlightAnchors(_attackable, col, true, (_controlled.stats.Footprint - 1) / 2);
-            EnsureCursorGhost();
-            SetCursorGhostColor(col);
-            SetMode(PlanMode.SpellTilePicking);
+            // Deslocamento (Dash, Passo do vento): área como a de Andar, em roxo. As outras magias, destaque por célula.
+            if (MovesCaster(s))
+            {
+                _grid.ClearHighlight();
+                _overlay.SetRegion(OverlayLayer.Zone, PlanGeometry.FootprintUnion(_attackable, fp),
+                                   Tuning.Get().planDashFillColor, Tuning.Get().planDashEdgeColor);
+            }
+            else
+            {
+                _overlay.Clear(OverlayLayer.Zone);
+                _grid.HighlightAnchors(_attackable, ElementInfo.Color(s.PrimaryElement), true, (fp - 1) / 2);
+            }
         }
 
         // Muralha (2026-12-05): parede em LINHA de blocos 3×3. 1º clique = começo, 2º clique = fim (a linha segue o eixo mais
@@ -1390,11 +1301,11 @@ namespace PangeaSkirmish
             ActionFx.ClearMarks(_wallMarks);
             if (s != null && _wallPieces.Count > 0)
             {
-                AppendSpell(s, null, _wallPieces[0], new List<Vector2Int>(_wallPieces));   // Pieces antes do RebuildPlanVisuals
+                AppendSpell(s, null, _wallPieces[0], new List<Vector2Int>(_wallPieces));   // Pieces antes do RedrawPlan
             }
             _wallPieces.Clear(); _wallStart = null; _wallHoverEnd = null;
             _pendingSpell = null;
-            HideCursorGhost(); ClearCursorShape();
+            ClearCursorShape();
             SetMode(PlanMode.Idle);
         }
 
@@ -1410,29 +1321,14 @@ namespace PangeaSkirmish
                 foreach (var o in _allUnits)
                     if (o != null && !o.IsDead && o != _controlled && GridManager.FootprintsOverlap(o.anchor, o.stats.Footprint, anchor, _controlled.stats.Footprint)) { target = o; break; }
             }
-            // Destino de Salto/Passo do vento precisa estar livre: avisa na hora, não só ao resolver.
-            // 2026-11-30: destino de Salto/Passo do vento pode ter unidade (no plano ela pode sair dali);
-            // a resolução pousa no ponto livre mais perto. Não é alvo: é só o lugar.
-            if (s.effect == SpellEffect.Leap || s.effect == SpellEffect.Teleport) target = null;
-            // Salto/Passo do vento: a resolução mede do anchor real até o destino; a mira tem que medir igual.
-            // Diagnóstico (2026-11-29): um Salto passou pela mira 41 tiles longe com alcance 15.
-            if (s.effect == SpellEffect.Leap || s.effect == SpellEffect.Teleport)
-            {
-                int fpS = _controlled.stats.Footprint, reachS = SpellResolver.Reach(_controlled, s);
-                int gapS = GridManager.FootprintGap(_controlled.plannedAnchor, fpS, anchor, fpS);
-                Debug.Log($"[Plano] {s.id}: de {_controlled.plannedAnchor} (anchor {_controlled.anchor}) para {anchor}, distância {gapS}, alcance {reachS}, naMira={_attackable.Contains(anchor)}, alvo={(aimedUnit != null ? aimedUnit.unitName : "—")}");
-                if (gapS > reachS)
-                { _hud.ShowPlanNote($"{s.displayName}: fora de alcance ({reachS} células a partir de onde você vai estar)."); return; }
-                if (s.effect == SpellEffect.Leap && _grid.GetHeight(anchor.x, anchor.y) - _grid.GetHeight(_controlled.plannedAnchor.x, _controlled.plannedAnchor.y) > SpellResolver.LeapRise)
-                { _hud.ShowPlanNote($"{s.displayName}: alto demais para saltar (até +{SpellResolver.LeapRise} de altura). O Passo do vento sobe qualquer altura."); return; }
-            }
+            // Dash e Passo do vento têm o próprio caminho (CommitMoveSpell), com a prévia.
             AppendSpell(s, target, anchor);
             _pendingSpell = null;
-            HideCursorGhost(); ClearCursorShape();
+            ClearCursorShape();
             SetMode(PlanMode.Idle);
             // 2026-12-01 (log do feedback #71): mirar numa unidade fora do alcance vale, mas a magia só acerta quem
             // estiver no ponto mais perto dela na hora de sair. Avisa em vez de deixar a Mana ir sem o jogador saber.
-            if (target != null && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport && s.area == 0)
+            if (target != null && s.range > 0 && !MovesCaster(s) && s.area == 0)
             {
                 int gapW = GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, target.anchor, target.stats.Footprint), reachW = SpellResolver.Reach(_controlled, s);
                 if (gapW > reachW)
@@ -1440,52 +1336,16 @@ namespace PangeaSkirmish
             }
         }
 
-        private void AppendSpell(SpellDef s, Unit target, Vector2Int tile, List<Vector2Int> pieces = null)
+        private void AppendSpell(SpellDef s, Unit target, Vector2Int tile, List<Vector2Int> pieces = null,
+                                 Vector2Int? planEnd = null)
         {
-            _controlled.plannedSpells.Add(new PlannedSpell { SpellId = s.id, Boosts = s.boosts, TargetUnit = target, TargetTile = tile, Pieces = pieces });
+            _controlled.plannedSpells.Add(new PlannedSpell { SpellId = s.id, Boosts = s.boosts, TargetUnit = target, TargetTile = tile, Pieces = pieces, PlanEnd = planEnd });
             _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = _controlled.plannedSpells.Count - 1 });
             _controlled.RecomputePlannedAnchor();   // Salto/Passo do vento: o resto do plano parte do destino
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
             _hud.LogAction($"✦ {_controlled.unitName} planejou <b>{s.displayName}</b> [{s.MontageText()}]{(target != null ? " em " + target.unitName : "")}", _controlled);
             SyncButtonStates();
-            RebuildPlanVisuals();
-        }
-
-        private void FreeAppendMove(Vector2Int c)
-        {
-            if (!_controlled.CanFit(ActionType.Move)) { _hud.ShowPlanNote("Sem ação livre para andar"); return; }
-            var from = _controlled.plannedAnchor;
-            if (c == from) return;
-            if (!CanReachFrom(from, c))
-            {
-                _hud.ShowPlanNote($"Longe demais: uma andada cobre até {_controlled.EffectiveMoveStep} tiles");
-                return;
-            }
-            _controlled.plannedPath.Add(c);
-            _controlled.plannedAnchor = c;
-            _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Move, Index = _controlled.plannedMoveCount });
-            _controlled.plannedMoveCount++;
-            _previewUnit = null; _previewCell = c;
-            RebuildPlanVisuals();
-        }
-
-        private void FreeAppendAttack(Unit target, bool fill)
-        {
-            int added = 0;
-            while (_controlled.CanFit(ActionType.Attack))
-            {
-                _controlled.plannedAttacks.Add(new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target, TargetTile = target.anchor, Vertical = _controlled.swingVertical });
-                _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Attack, Index = _controlled.plannedAttacks.Count - 1 });
-                _controlled.RecomputeTickBudget();
-                added++;
-                if (!fill) break;
-            }
-            if (added == 0) { _hud.ShowPlanNote("Sem ação livre para atacar"); return; }
-            int gap = GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, target.anchor, target.stats.Footprint);
-            if (gap > _controlled.stats.AttackRange)
-                _hud.ShowPlanNote("Atenção: daquela posição o alvo está fora de alcance — ande antes");
-            _previewUnit = target; _previewCell = null;
-            RebuildPlanVisuals();
+            RedrawPlan();
         }
 
         private void RecomputePlannedAnchor() => _controlled.RecomputePlannedAnchor();   // conta Salto/Passo do vento
@@ -1516,68 +1376,29 @@ namespace PangeaSkirmish
             { _hud.ShowPlanNote($"Longe demais: uma andada cobre até {_controlled.EffectiveMoveStep} tiles"); return; }
             _controlled.plannedPath[a.Index] = c;
             RecomputePlannedAnchor();
-            RebuildPlanVisuals();
-        }
-
-        /// <summary>Tira a poção do plano e reindexa as outras UseItem (a sequência já não tem a ação removida, ou ainda tem: ambos funcionam).</summary>
-        private void RemovePlannedItem(int index)
-        {
-            if (index < 0 || index >= _controlled.plannedItems.Count) return;
-            _controlled.plannedItems.RemoveAt(index);
-            for (int i = 0; i < _controlled.actionSequence.Count; i++)
-                if (_controlled.actionSequence[i].Type == ActionType.UseItem && _controlled.actionSequence[i].Index > index)
-                { var x = _controlled.actionSequence[i]; x.Index--; _controlled.actionSequence[i] = x; }
+            RedrawPlan();
         }
 
         private void RemoveAction(int seqIdx)
         {
-            if (seqIdx < 0 || seqIdx >= _controlled.actionSequence.Count) return;
-            var a = _controlled.actionSequence[seqIdx];
-            _controlled.actionSequence.RemoveAt(seqIdx);
-            if (a.Type == ActionType.Move && a.Index < _controlled.plannedPath.Count)
-            {
-                _controlled.plannedPath.RemoveAt(a.Index); _controlled.plannedMoveCount--;
-                for (int i = 0; i < _controlled.actionSequence.Count; i++)
-                    if (_controlled.actionSequence[i].Type == ActionType.Move && _controlled.actionSequence[i].Index > a.Index)
-                    { var x = _controlled.actionSequence[i]; x.Index--; _controlled.actionSequence[i] = x; }
-                _controlled.hasPlannedBonus = false;
-            }
-            else if (a.Type == ActionType.Attack && a.Index < _controlled.plannedAttacks.Count)
-            {
-                _controlled.plannedAttacks.RemoveAt(a.Index);
-                for (int i = 0; i < _controlled.actionSequence.Count; i++)
-                    if (_controlled.actionSequence[i].Type == ActionType.Attack && _controlled.actionSequence[i].Index > a.Index)
-                    { var x = _controlled.actionSequence[i]; x.Index--; _controlled.actionSequence[i] = x; }
-            }
-            else if (a.Type == ActionType.Concentrate && _controlled.plannedConcentrations > 0) _controlled.plannedConcentrations--;
-            else if (a.Type == ActionType.UseItem) RemovePlannedItem(a.Index);
-            else if (a.Type == ActionType.Spell && a.Index < _controlled.plannedSpells.Count)
-            {
-                _controlled.plannedSpells.RemoveAt(a.Index);
-                for (int i = 0; i < _controlled.actionSequence.Count; i++)
-                    if (_controlled.actionSequence[i].Type == ActionType.Spell && _controlled.actionSequence[i].Index > a.Index)
-                    { var x = _controlled.actionSequence[i]; x.Index--; _controlled.actionSequence[i] = x; }
-            }
-            RecomputePlannedAnchor();
+            if (_retargetIdx >= 0) SetMode(PlanMode.Idle);
+            if (!PlanEditor.RemoveAt(_controlled, seqIdx)) return;
             _hud.SelectSeqIndex(-1);
-            RebuildPlanVisuals();
+            RedrawPlan();
+            RefreshArmedArea();
         }
 
         private void SwapAction(int i, int j)
         {
             if (i < 0 || j < 0 || i >= _controlled.actionSequence.Count || j >= _controlled.actionSequence.Count) return;
-            var t = _controlled.actionSequence[i];
-            _controlled.actionSequence[i] = _controlled.actionSequence[j];
-            _controlled.actionSequence[j] = t;
-            if (!_controlled.PlanStartsInRound())
-            {   // a ação longa no meio empurraria outra para começar depois da linha do round: desfaz a troca
-                _controlled.actionSequence[j] = _controlled.actionSequence[i];
-                _controlled.actionSequence[i] = t;
+            if (_retargetIdx >= 0) SetMode(PlanMode.Idle);
+            if (!PlanEditor.Move(_controlled, i, j))
+            {
                 _hud.ShowPlanNote("Assim uma ação começaria depois do fim do round: só a última pode atravessar a linha");
                 return;
             }
-            RecomputePlannedAnchor();
-            RebuildPlanVisuals();
+            RedrawPlan();
+            RefreshArmedArea();
         }
 
         /// <summary>Ações do menu de um bloco do plano (códigos em BattleHUD.BlockKind).</summary>
@@ -1592,99 +1413,28 @@ namespace PangeaSkirmish
                 case 11: SwapAction(idx, idx + 1); break;
                 case 12: RemoveAction(idx); break;
                 case 13:
+                    if (!TutorialHud.Allows("move")) break;
                     _retargetIdx = idx;
+                    EnterMovePicking();
                     _hud.ShowPlanNote("Clique no tile do novo destino (Esc cancela)");
                     break;
             }
         }
 
-        /// <summary>Recria os fantasmas e marcas a partir do plano atual da unidade (1 por ação da fila).</summary>
-        private void RebuildPlanVisuals()
+        /// <summary>O plano mudou: o que está armado parte da nova posição planejada.</summary>
+        private void RefreshArmedArea()
         {
-            ClearPathGhosts();
-            foreach (var u in _allUnits) if (u != null) u.SetAttackMarked(false);
-            foreach (var a in _controlled.actionSequence)
-            {
-                if (a.Type == ActionType.Move && a.Index < _controlled.plannedPath.Count)
-                    _pathGhosts.Add(CreateGhostAt(_controlled.plannedPath[a.Index], Tuning.Get().moveGhostColor));
-                else if (a.Type == ActionType.Spell && a.Index < _controlled.plannedSpells.Count)
-                {
-                    var sp = _controlled.plannedSpells[a.Index];
-                    var def = sp.Def;
-                    if (def != null && def.range >= 0)
-                    {
-                        if (sp.TargetUnit != null || def.area > 0) _pathGhosts.Add(new GameObject("SpellAimMarker"));   // células reais em RefreshPlannedShapes
-                        else _pathGhosts.Add(CreateGhostAt(sp.TargetTile, ElementInfo.Color(def.PrimaryElement)));
-                    }
-                }
-                else if (a.Type == ActionType.Attack && a.Index < _controlled.plannedAttacks.Count)
-                {
-                    var t = _controlled.plannedAttacks[a.Index].TargetUnit;
-                    if (t != null) t.SetAttackMarked(true);
-                    var marker = new GameObject("UnitAttackMarker");
-                    marker.transform.position = t != null ? t.HeadWorld : _controlled.HeadWorld;
-                    _pathGhosts.Add(marker);
-                }
-            }
-            HideCursorGhost();
-            _grid.ClearHighlight();
-            _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            SyncButtonStates();
-            RefreshSequenceVisuals();
-            ShowSelfAttackRange();
-        }
-
-        /// <summary>Toggle BAP clicando no ghost tile (movimento) ou unidade marcada (ataque).</summary>
-        private void HandleBapClickOnTile()
-        {
-            int clickedIdx = -1;
-            var anchor = HitAnchor();
-
-            if (anchor.HasValue)
-            {
-                // Ghosts de movimento: índice i em _pathGhosts / actionSequence = mesmo plannedPath
-                int pathIdx = _controlled.plannedPath.IndexOf(anchor.Value);
-                if (pathIdx >= 0)
-                {
-                    // Mapeia índice plannedPath → índice actionSequence (só Move)
-                    for (int i = 0; i < _controlled.actionSequence.Count; i++)
-                    {
-                        if (_controlled.actionSequence[i].Type == ActionType.Move
-                            && _controlled.actionSequence[i].Index == pathIdx)
-                        { clickedIdx = i; break; }
-                    }
-                }
-            }
-
-            // Se não achou ghost de movimento, tenta unidade marcada (ataque ou magia)
-            if (clickedIdx < 0)
-            {
-                var hoveredUnit = HitUnitWithCollider();
-                if (hoveredUnit != null && hoveredUnit.team != _controlled.team
-                    && hoveredUnit.IsAttackMarked)
-                {
-                    for (int i = 0; i < _controlled.actionSequence.Count; i++)
-                    {
-                        if (_controlled.actionSequence[i].Type == ActionType.Attack)
-                        {
-                            int atkIdx = _controlled.actionSequence[i].Index;
-                            if (atkIdx < _controlled.plannedAttacks.Count
-                                && _controlled.plannedAttacks[atkIdx].Mode == AttackMode.Unit
-                                && _controlled.plannedAttacks[atkIdx].TargetUnit == hoveredUnit)
-                            { clickedIdx = i; break; }
-                        }
-                    }
-                }
-            }
-
-            if (clickedIdx >= 0)
-                OnSeqChipToggled(clickedIdx);
+            if (_mode == PlanMode.MovePicking) { RefreshMoveZone(); return; }
+            if (_mode == PlanMode.SpellTilePicking && _pendingSpell != null) { RefreshSpellZone(); return; }
+            _overlay.Clear(OverlayLayer.Zone);
+            if (_mode == PlanMode.AttackUnitPicking) RefreshAttackAim();
         }
 
         // ------------------------------------------------------------------ MODE
 
         private void SetMode(PlanMode mode)
         {
+            _hasPending = false; _placeRequested = false; _pendingUnit = null;   // trocar de ação descarta a prévia do toque
             // Saiu da mira da Muralha por qualquer caminho (outra ação, confirmar): os blocos escolhidos entram no plano.
             if (_mode == PlanMode.SpellTilePicking && mode != PlanMode.SpellTilePicking) FlushPendingWall();
             // Ao sair da mira de unidade (cancelar, confirmar ou trocar de modo),
@@ -1694,13 +1444,17 @@ namespace PangeaSkirmish
                 _lastTargetedUnit.SetTargeted(false);
                 _lastTargetedUnit = null;
             }
-            if (mode != PlanMode.AttackUnitPicking && mode != PlanMode.AttackTilePicking) ClearCursorShape();
+            if (mode != PlanMode.AttackUnitPicking) ClearCursorShape();
             _mode = mode;
+            if (mode != PlanMode.Idle && _hud != null) _hud.CloseSpellDrawer();   // armar outra ação fecha a gaveta
+            if (mode != PlanMode.MovePicking) _retargetIdx = -1;
+            ClearPreview();      // o hover do modo novo redesenha no próximo quadro
+            if (mode != PlanMode.MovePicking && mode != PlanMode.SpellTilePicking && mode != PlanMode.QuickStepPicking)
+                _overlay.Clear(OverlayLayer.Zone);
+            ClearEnemyRange();   // o hover redesenha no próximo quadro
             if (mode == PlanMode.Idle)
             {
-                SetCursorGhostColor(Tuning.Get().cursorGhostColor);
                 _grid.ClearHighlight();  // limpa o tint de picking (movimento/tile)
-                ShowSelfAttackRange();   // range como overlay de ghost (não tinge o tile)
                 _hud.HidePrompt();
                 _hud.ShowMainMenu();
             }
@@ -1746,105 +1500,32 @@ namespace PangeaSkirmish
             // Celular (2026-11-15): com ação armada, o toque no alvo mostra a prévia e o ✓ confirma.
             ArmedForTouch = _active && _mode != PlanMode.Idle;
             AimingAttacker = _active && _mode == PlanMode.AttackUnitPicking ? _controlled : null;
+            RefreshTouchBar();
             if (!_active || !PointerInput.Available) return;
             // Sandbox: com o menu da sala aberto, o mapa não recebe nada.
             if (SandboxLauncher.MenuOpen) return;
-            if (PointerInput.BackThisFrame && (IsPicking || _retargetIdx >= 0)) BackHandledFrame = Time.frameCount;
+            
+            if (PointerInput.BackThisFrame) { HandleBack(); return; }
+            if (HandlePlanKeys()) return;
+            UpdateStepHover();
+            UpdateTouchAim();
 
-            // ESC: cancela a troca de destino; senão volta no menu (quando não está em nenhum modo de picking)
-            if (_retargetIdx >= 0 && PointerInput.BackThisFrame)
-            { _retargetIdx = -1; return; }
-            if (_mode == PlanMode.SpellTilePicking && PointerInput.BackThisFrame && _wallPieces.Count > 0)
-            { FinishWall(); return; }   // Muralha: Esc fecha com os blocos já escolhidos
-            if (_mode == PlanMode.SpellTilePicking && PointerInput.BackThisFrame)
-            {
-                _pendingSpell = null; HideCursorGhost(); ClearCursorShape(); SetMode(PlanMode.Idle); return;
-            }
-            if (_mode == PlanMode.Idle && PointerInput.BackThisFrame)
-            {
-                // Esc (2026-11-15): sem nada armado, desfaz a última ação; plano vazio, alterna o que a HUD mostra.
-                if (_hud.CloseOpenPopup()) { BackHandledFrame = Time.frameCount; return; }
-                if (SandboxLauncher.Active) return;   // Sandbox: o Esc sem nada armado abre o menu da sala (SandboxController)
-                if (_controlled.actionSequence.Count > 0) OnUndoClick(); else _hud.GoBack();
-                return;
-            }
-
-            // Esc sai da mira de ataque.
-            if ((_mode == PlanMode.AttackUnitPicking || _mode == PlanMode.AttackTilePicking) && PointerInput.BackThisFrame)
-            { SetMode(PlanMode.Idle); ShowSelfAttackRange(); return; }
-            // Teclas da barra de ações valem em qualquer modo (2 Atacar, 3 Mirar livre...).
-            if (_mode != PlanMode.Idle && _hud.HandleActionBarKeys()) return;
-
-            // Modo Intenção: um clique monta a fila inteira (GDD-016 §6).
-            if (_mode == PlanMode.Idle && HandleIntentInput()) return;
-
-            // Em idle, hover em inimigo revela o range dele (vermelho); sair restaura o meu.
-            if (_mode == PlanMode.Idle)
-                UpdateEnemyRangeHover();
+            // Sem nada armado o clique no campo só avisa; hover em inimigo revela o alcance dele.
+            if (_mode == PlanMode.Idle) { UpdateEnemyRangeHover(); WarnIdleClick(); }
 
             if (_mode == PlanMode.MovePicking)
             {
-                var hovered = MoveTargetAnchor();
-                bool valid = hovered.HasValue && _reachable.Contains(hovered.Value);
-                if (valid) PlaceGhost(_cursorGhost, hovered.Value);
-                else       HideCursorGhost();
-
-                if (PointerInput.ClickThisFrame && valid)
-                    CommitMove(hovered.Value);
+                UpdateMovePreview();
             }
             else if (_mode == PlanMode.AttackUnitPicking)
             {
-                UpdateEnemyRangeHover(); // range do inimigo sob o cursor em vermelho
-                var hoveredUnit = HitUnitWithCollider();
-                if (hoveredUnit != null && !hoveredUnit.IsDead && hoveredUnit.team != _controlled.team)
-                {
-                    if (_lastTargetedUnit != hoveredUnit)
-                    {
-                        if (_lastTargetedUnit != null) _lastTargetedUnit.SetTargeted(false);
-                        hoveredUnit.SetTargeted(true);
-                        _lastTargetedUnit = hoveredUnit;
-                    }
-                    ShowCursorShape(AttackShape.Center(hoveredUnit.plannedAnchor, hoveredUnit.stats.Footprint), false);
-                    if (PointerInput.ClickThisFrame)
-                    {
-                        CommitAttackUnit(hoveredUnit);
-                    }
-                }
-                else
-                {
-                    if (_lastTargetedUnit != null) _lastTargetedUnit.SetTargeted(false);
-                    _lastTargetedUnit = null;
-                    HideCursorGhost();
-                    // Curva: mira livre do corpo a corpo numa célula ao alcance.
-                    var freeCell = _attackable.Count > 0 ? HitCell() : null;
-                    if (freeCell.HasValue && _attackable.Contains(freeCell.Value))
-                    {
-                        ShowCursorShape(freeCell.Value, true);
-                        if (PointerInput.ClickThisFrame && !PointerOverUI()) CommitAttackTile(freeCell.Value);
-                    }
-                    else
-                    ClearCursorShape();
-                }
-            }
-            else if (_mode == PlanMode.AttackTilePicking)
-            {
-                // Mira livre (GDD-020 §3): a forma fica na CÉLULA sob o cursor; +25% dano, +15% acerto.
-                var cell = HitCell();
-                bool valid = cell.HasValue && _attackable.Contains(cell.Value);
-                if (valid)
-                {
-                    HideCursorGhost();
-                    ShowCursorShape(cell.Value, true);
-                    if (PointerInput.ClickThisFrame && !PointerOverUI())
-                        CommitAttackTile(cell.Value);
-                }
-                else { HideCursorGhost(); ClearCursorShape(); }
+                UpdateAttackPreview();
             }
             else if (_mode == PlanMode.SpellTilePicking && _pendingSpell != null && _pendingSpell.effect == SpellEffect.Barrier)
             {
                 // Muralha (2026-11-30): o bloco 2×2 nasce na célula sob o mouse. A mira normal centraliza pelo corpo
                 // de quem conjura, e com um corpo grande o bloco saía tiles acima/à esquerda do cursor.
-                var cell = HitCell();
+                var cell = AimCell();
                 bool ok = cell.HasValue && _grid.IsAnchorInBounds(cell.Value, SpellResolver.WallSize) &&
                           GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, cell.Value, SpellResolver.WallSize)
                               <= SpellResolver.Reach(_controlled, _pendingSpell);
@@ -1856,75 +1537,236 @@ namespace PangeaSkirmish
                         if (_wallHoverEnd != cell.Value) { _wallHoverEnd = cell.Value; ShowWallMarks(WallLine(_wallStart.Value, cell.Value)); }
                     }
                     else ShowSpellCursorCells(cell.Value, null);
-                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI()) AddWallPiece(cell.Value);
+                    if (AimClicked) { AddWallPiece(cell.Value); CancelPending(); }
                 }
                 else
                 {
-                    HideCursorGhost(); ClearCursorShape();
-                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI())
+                    ClearCursorShape();
+                    if (AimClicked)
                         _hud.ShowPlanNote($"{_pendingSpell.displayName}: fora de alcance ({SpellResolver.Reach(_controlled, _pendingSpell)} células a partir de onde você vai estar). Esc termina.");
                 }
             }
+            else if (_mode == PlanMode.SpellTilePicking && MovesCaster(_pendingSpell))
+            {
+                UpdateMoveSpellPreview();
+            }
             else if (_mode == PlanMode.SpellTilePicking)
             {
-                // Mira tolerante: apontar para QUALQUER parte de uma unidade ao alcance mira a unidade
-                // (antes só valia o tile exato; clicar no corpo de um inimigo podia não fazer nada).
-                var hovered = HitAnchor();
-                var overUnit = HitUnitWithCollider();
-                if (overUnit != null && !overUnit.IsDead && _pendingSpell != null &&
-                    GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, overUnit.anchor, overUnit.stats.Footprint)
-                        <= SpellResolver.Reach(_controlled, _pendingSpell))
-                    hovered = overUnit.anchor;
+                // Mira tolerante: apontar para QUALQUER parte de uma unidade mira a unidade (antes só valia o tile
+                // exato; clicar no corpo de um inimigo podia não fazer nada).
                 // 2026-11-29: unidade fora do alcance também vale como alvo; a magia sai no ponto ao alcance
-                // mais próximo dela (SpellResolver.AimCenter). Salto/Passo do vento continuam só ao alcance.
-                bool movesSpell = _pendingSpell != null && (_pendingSpell.effect == SpellEffect.Leap || _pendingSpell.effect == SpellEffect.Teleport);
-                // 2026-11-30: Salto/Passo do vento podem mirar onde há unidade (o raio batia no corpo dela e
-                // o destino caía atrás, fora do alcance). Mira o centro dela; ao resolver pousa no livre mais perto.
-                if (movesSpell && overUnit != null && overUnit != _controlled && !overUnit.IsDead)
-                {
-                    int fpM = _controlled.stats.Footprint, ofpM = overUnit.stats.Footprint;
-                    var centered = new Vector2Int(overUnit.anchor.x + (ofpM - fpM) / 2, overUnit.anchor.y + (ofpM - fpM) / 2);
-                    if (_attackable.Contains(centered)) hovered = centered;
-                }
-                if (!movesSpell && overUnit != null && !overUnit.IsDead && overUnit != _controlled) hovered = overUnit.anchor;
-                bool valid = hovered.HasValue && (_attackable.Contains(hovered.Value) || (!movesSpell && overUnit != null && overUnit != _controlled && hovered.Value == overUnit.anchor));
+                // mais próximo dela (SpellResolver.AimCenter).
+                var hovered = AimAnchor();
+                var overUnit = AimUnit();
+                if (overUnit != null && (overUnit.IsDead || overUnit == _controlled)) overUnit = null;
+                if (overUnit != null) hovered = overUnit.anchor;
+                bool valid = hovered.HasValue && (_attackable.Contains(hovered.Value) || overUnit != null);
                 if (valid)
                 {
-                    bool moves = _pendingSpell.effect == SpellEffect.Leap || _pendingSpell.effect == SpellEffect.Teleport;
-                    if (moves) PlaceGhost(_cursorGhost, hovered.Value);
-                    else ShowSpellCursorCells(hovered.Value, overUnit);
-                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI()) CommitSpellTile(hovered.Value, overUnit);
+                    ShowSpellCursorCells(hovered.Value, overUnit);
+                    if (AimClicked) CommitSpellTile(hovered.Value, overUnit);
                 }
                 else
                 {
-                    HideCursorGhost(); ClearCursorShape();
+                    ClearCursorShape();
                     // Clique fora do alcance não é silencioso: diz o porquê e mantém a mira aberta.
-                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI() && _pendingSpell != null)
+                    if (AimClicked && _pendingSpell != null)
                         _hud.ShowPlanNote($"{_pendingSpell.displayName}: fora de alcance ({SpellResolver.Reach(_controlled, _pendingSpell)} células a partir de onde você vai estar). Esc cancela.");
                 }
             }
             else if (_mode == PlanMode.QuickStepPicking)
             {
-                var hovered = HitAnchor();
-                bool valid = hovered.HasValue && _quickStepReachable.Contains(hovered.Value);
-                if (valid)
-                {
-                    PlaceGhost(_cursorGhost, hovered.Value);
-                    if (PointerInput.ClickThisFrame)
-                        CommitQuickStep(hovered.Value);
-                }
-                else
-                    HideCursorGhost();
+                UpdateQuickStepPreview();
             }
+            _placeRequested = false;   // o ✓ vale por um frame
+        }
+
+        // ------------------------------------------------------------------ PRÉVIA NO CHÃO (spec §2)
+
+        private static bool MovesCaster(SpellDef s) =>
+            s != null && (s.effect == SpellEffect.Leap || s.effect == SpellEffect.Teleport);
+
+        private void ClearPreview()
+        {
+            if (_overlay != null) _overlay.Clear(OverlayLayer.Preview);
+            if (_marks != null) _marks.Hide();
+        }
+
+        /// <summary>Pegada N×N na camada de prévia; <paramref name="fillAlpha"/> em cima da cor do contorno.</summary>
+        private void AddPreviewFoot(Vector2Int anchor, int fp, Color color, float fillAlpha, bool dashed = false)
+        {
+            var fill = color; fill.a = fillAlpha;
+            _overlay.AddFootprint(OverlayLayer.Preview, anchor, fp, fill, color, dashed);
+        }
+
+        private void UpdateMovePreview()
+        {
+            if (AimOverUI()) { ClearPreview(); return; }
+            var target = MoveTargetAnchor();
+            if (!target.HasValue) { ClearPreview(); return; }
+
+            var from = MoveOrigin;
+            var to = target.Value;
+            int fp = _controlled.stats.Footprint;
+            var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
+            var p = PlanPreview.Move(from, to, fp, _controlled.EffectiveMoveStep, _reachDist, bodies, me,
+                        (i, a) => _grid.IsAnchorInBounds(a, i >= 0 && i < bodies.Count ? bodies[i].Size : fp),
+                        Tuning.Get().overlapPushMaxPasses, a => _grid.IsAnchorInBounds(a, fp));
+
+            var T = Tuning.Get();
+            bool over = p.State == MovePreviewState.Over;
+            var color = !p.CanCommit ? T.planInvalidColor : over ? T.planWarnColor : T.planPreviewOkColor;
+            _overlay.Clear(OverlayLayer.Preview);
+            AddPreviewFoot(to, fp, color, T.planPreviewFillAlpha);
+            if (over && p.SepSteps > 0) AddPreviewFoot(p.SepAnchor, fp, T.planWarnColor, T.planPreviewFillAlpha * 0.4f, true);
+            if (Marks != null)
+            {
+                if (p.CanCommit) Marks.ShowLine(from, to, fp, color); else Marks.HideLine();
+                Marks.ShowTag(to, fp, p.Label, !p.CanCommit ? PlanFieldMarks.TagKind.Bad
+                              : over ? PlanFieldMarks.TagKind.Warn : PlanFieldMarks.TagKind.Ok);
+            }
+
+            if (!AimClicked) return;
+            if (!p.CanCommit) { _hud.ShowPlanNote(p.Label); return; }
+            int retarget = _retargetIdx;
+            if (retarget >= 0) { SetMode(PlanMode.Idle); RetargetMove(retarget, to); }
+            else CommitMove(to);
+            if (over) _hud.ShowPlanNote($"Posto em cima de {p.OverName}: no próximo planejamento vocês se afastam.");
+        }
+
+        /// <summary>Destino de Dash/Passo do vento sob o cursor: o corpo de uma unidade mira o centro dela.</summary>
+        private Vector2Int? MoveSpellTargetAnchor()
+        {
+            var over = AimUnit();
+            if (over != null && over != _controlled && !over.IsDead)
+            {
+                int fp = _controlled.stats.Footprint, ofp = over.stats.Footprint;
+                var centered = new Vector2Int(over.anchor.x + (ofp - fp) / 2, over.anchor.y + (ofp - fp) / 2);
+                if (_attackable.Contains(centered)) return centered;
+            }
+            return AimAnchor();
+        }
+
+        private void UpdateMoveSpellPreview()
+        {
+            if (AimOverUI()) { ClearPreview(); return; }
+            var target = MoveSpellTargetAnchor();
+            if (!target.HasValue) { ClearPreview(); return; }
+
+            var s = _pendingSpell;
+            var from = _controlled.plannedAnchor;
+            var aim = target.Value;
+            int fp = _controlled.stats.Footprint, reach = SpellResolver.Reach(_controlled, s);
+            bool dash = s.effect == SpellEffect.Leap;
+            var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
+            System.Func<Vector2Int, bool> inBounds = a => _grid.IsAnchorInBounds(a, fp);
+            var p = dash ? PlanPreview.Dash(from, aim, fp, reach, bodies, me, inBounds)
+                         : PlanPreview.Teleport(s.displayName, from, aim, fp, reach, bodies, me, inBounds);
+
+            // O Dash não sobe degrau maior que o limite (a mesma regra que recusava o clique antes).
+            if (dash && p.CanCommit && _grid.IsAnchorInBounds(p.End, fp) &&
+                _grid.GetHeight(p.End.x, p.End.y) - _grid.GetHeight(from.x, from.y) > SpellResolver.LeapRise)
+            {
+                p.State = DashPreviewState.Blocked;
+                p.Label = $"Alto demais para o Dash (até +{SpellResolver.LeapRise} de altura)";
+            }
+
+            var T = Tuning.Get();
+            bool warn = p.State == DashPreviewState.Short || p.State == DashPreviewState.Shove;
+            var color = !p.CanCommit ? T.planInvalidColor : warn ? T.planWarnColor : T.planPreviewOkColor;
+            var at = p.CanCommit ? p.End : aim;
+            _overlay.Clear(OverlayLayer.Preview);
+            AddPreviewFoot(at, fp, color, T.planPreviewFillAlpha);
+            if (p.CanCommit && p.End != aim) AddPreviewFoot(aim, fp, T.planWarnColor, 0f, true);   // onde o mouse está
+            if (p.State == DashPreviewState.Shove)
+                AddPreviewFoot(bodies[p.BlockerIndex].Anchor, bodies[p.BlockerIndex].Size, T.planInvalidColor, T.planPreviewFillAlpha);
+            if (Marks != null)
+            {
+                if (p.CanCommit && p.End != from) Marks.ShowLine(from, p.End, fp, color); else Marks.HideLine();
+                Marks.ShowTag(at, fp, p.Label, !p.CanCommit ? PlanFieldMarks.TagKind.Bad
+                              : warn ? PlanFieldMarks.TagKind.Warn : PlanFieldMarks.TagKind.Ok);
+            }
+
+            if (!AimClicked) return;
+            if (!p.CanCommit) { _hud.ShowPlanNote($"{s.displayName}: {p.Label}"); return; }
+            CommitMoveSpell(s, p);
+        }
+
+        /// <summary>Põe Dash/Passo do vento na fila: o alvo é o ponto mirado; PlanEnd, onde você para.</summary>
+        private void CommitMoveSpell(SpellDef s, DashPreview p)
+        {
+            Debug.Log($"[Plano] {s.id}: de {_controlled.plannedAnchor} mira {p.Aim}, para em {p.End} ({p.State})");
+            AppendSpell(s, null, p.Aim, null, p.End == p.Aim ? (Vector2Int?)null : p.End);
+            _pendingSpell = null;
+            ClearCursorShape();
+            SetMode(PlanMode.Idle);
+        }
+
+        private void UpdateQuickStepPreview()
+        {
+            if (AimOverUI()) { ClearPreview(); return; }
+            var target = AimAnchor();
+            if (!target.HasValue) { ClearPreview(); return; }
+
+            var from = _controlled.plannedAnchor;
+            var to = target.Value;
+            int fp = _controlled.stats.Footprint;
+            bool ok = _quickStepReachable.Contains(to);
+            var T = Tuning.Get();
+            var color = ok ? T.planPreviewOkColor : T.planInvalidColor;
+            _overlay.Clear(OverlayLayer.Preview);
+            AddPreviewFoot(to, fp, color, T.planPreviewFillAlpha);
+            if (Marks != null)
+            {
+                if (ok) Marks.ShowLine(from, to, fp, color); else Marks.HideLine();
+                Marks.ShowTag(to, fp, ok ? "Passo extra: 1 célula" : "O passo extra é só ao lado do destino",
+                              ok ? PlanFieldMarks.TagKind.Ok : PlanFieldMarks.TagKind.Bad);
+            }
+            if (AimClicked && ok) CommitQuickStep(to);
         }
 
         // ------------------------------------------------------------------ SYNC UI
+
+        /// <summary>Linha de status e chips da doca, conforme o que está armado.</summary>
+        private void RefreshDock()
+        {
+            if (_hud == null || _controlled == null) return;
+            int step = (_retargetIdx >= 0 ? _retargetIdx : _controlled.actionSequence.Count) + 1;
+            bool warn = false;
+            string text;
+            switch (_mode)
+            {
+                case PlanMode.MovePicking:
+                    text = _retargetIdx >= 0 ? $"Mudar o destino do passo {step}: clique no novo tile."
+                         : $"Andar armado (passo {step}): a área azul parte de onde você estará. Clique no chão.";
+                    break;
+                case PlanMode.AttackUnitPicking:
+                    text = $"Atacar armado (passo {step}): clique no inimigo ou num tile da faixa vermelha.";
+                    break;
+                case PlanMode.SpellTilePicking:
+                    text = $"{_pendingSpell?.displayName ?? "Magia"} armada (passo {step}): clique no alvo.";
+                    break;
+                case PlanMode.QuickStepPicking:
+                    text = "Passo rápido: clique no destino.";
+                    break;
+                default:
+                    warn = _planSteps.Exists(s => !string.IsNullOrEmpty(s.Warning));
+                    text = warn ? "Há passos com aviso (em laranja). O motivo está embaixo da fila."
+                         : _controlled.actionSequence.Count == 0 ? "Escolha uma ação (1 a 6). Nada entra na fila sem uma ação armada."
+                         : "Passe o mouse num bloco para ver o passo no campo; arraste para mudar a ordem. Enter confirma.";
+                    break;
+            }
+            if (TouchAim && _mode != PlanMode.Idle) text = text.Replace("clique", "toque") + " ✓ põe na fila.";
+            _hud.SetPlanStatus(text, warn);
+            _hud.SetDockChips(_mode == PlanMode.AttackUnitPicking, _controlled.swingVertical, _mode != PlanMode.Idle);
+        }
 
         private void SyncButtonStates()
         {
             if (_controlled == null) return;
             _controlled.RecomputeTickBudget();
             _hud.RefreshActionBar();
+            RefreshDock();
             bool hasSequence = _controlled.actionSequence.Count > 0;
             _hud.SetMoveState(
                 canAdd:    _controlled.CanFit(ActionType.Move),
@@ -1934,10 +1776,6 @@ namespace PangeaSkirmish
                 canAdd:    _controlled.CanFit(ActionType.Attack),
                 count:     _controlled.plannedAttacks.Count,
                 isPicking: _mode == PlanMode.AttackUnitPicking);
-            _hud.SetAttackTileState(
-                canAdd:    _controlled.CanFit(ActionType.Attack),
-                count:     _controlled.plannedAttacks.Count,
-                isPicking: _mode == PlanMode.AttackTilePicking);
             _hud.SetConcentrateState(
                 canAdd:    _controlled.CanFit(ActionType.Concentrate)
                            && (_controlled.PlanStartMana - _controlled.PlannedManaCost() + _controlled.plannedConcentrations * _controlled.stats.ConcentrateMana) < _controlled.PlanMaxMana,
@@ -1949,20 +1787,7 @@ namespace PangeaSkirmish
                 canAdd:    _controlled.remainingBAP > 0 && hasSequence);
         }
 
-        // ------------------------------------------------------------------ GHOSTS
-
-        private void EnsureCursorGhost()
-        {
-            if (_cursorGhost != null) return;
-            _cursorGhost = MakeGhostQuad("CursorGhost", Tuning.Get().cursorGhostColor);
-        }
-
-        private GameObject CreateGhostAt(Vector2Int anchor, Color color)
-        {
-            var g = MakeGhostQuad("PathGhost", color);
-            PlaceGhost(g, anchor);
-            return g;
-        }
+        // ------------------------------------------------------------------ MARCADORES DE CÉLULA (mira de magia e F9)
 
         private static Sprite _ghostSprite;
         private static Sprite GhostSprite()
@@ -1983,175 +1808,8 @@ namespace PangeaSkirmish
             return _ghostSprite;
         }
 
-        private GameObject MakeGhostQuad(string name, Color color)
-        {
-            var g = new GameObject(name);
-            var sr = g.AddComponent<SpriteRenderer>();
-            sr.sprite = GhostSprite();
-            sr.color = color;
-            sr.sortingOrder = 5000;
-            int fp = _controlled != null ? _controlled.stats.Footprint : AttributeStats.DefaultFootprint;
-            g.transform.localScale = new Vector3(fp, fp * World3D.GroundStretch, 1f);
-            // Fix (2026-07-20): marcador de chão, deitado no XZ (ver CreateCellGhost).
-            g.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            g.SetActive(false);
-            return g;
-        }
-
-        private void PlaceGhost(GameObject g, Vector2Int anchor)
-        {
-            int fp = _controlled != null ? _controlled.stats.Footprint : AttributeStats.DefaultFootprint;
-            // Fix (2026-07-29): Attach guarda a âncora lógica e já posiciona, para
-            // o waypoint acompanhar a reindexação da rotação de vista.
-            GridAnchored.Attach(g, anchor, fp);
-            // O marcador nasce antes de haver unidade controlada (footprint 3 por padrão): reescala para o
-            // footprint real, senão um herói 1x1 ganha um marcador 3x3 que não casa com o cursor.
-            g.transform.localScale = new Vector3(fp, fp * World3D.GroundStretch, 1f);
-            g.SetActive(true);
-        }
-
-        private void HideCursorGhost()
-        {
-            if (_cursorGhost != null) _cursorGhost.SetActive(false);
-        }
-
-        private void ClearPathGhosts()
-        {
-            foreach (var g in _pathGhosts) if (g != null) Destroy(g);
-            _pathGhosts.Clear();
-            ClearGhostLabels();
-        }
-
-        // ------------------------------------------------------------------ SEQUÊNCIA (ordem visível)
-
-        private static Color SeqLabelMove => Tuning.Get().seqLabelMoveColor;
-        private static Color SeqLabelAtk  => Tuning.Get().seqLabelAttackColor;
-
-
-        private void ClearGhostLabels()
-        {
-            foreach (var l in _ghostLabels) if (l != null) l.Dismiss();
-            _ghostLabels.Clear();
-        }
-
-        /// <summary>Renumera os rótulos sobre os ghosts e atualiza a faixa de ordem na HUD.</summary>
-        // ------------------------------------------------------------------ PROJEÇÃO (GDD-020 §5)
-        private readonly List<GameObject> _modelGhosts = new List<GameObject>();
-        private readonly List<GameObject> _planShapeGhosts = new List<GameObject>();
         private readonly List<GameObject> _cursorShapeGhosts = new List<GameObject>();
-        private readonly List<BattleLabel> _cursorShapeLabels = new List<BattleLabel>();
         private string _cursorShapeKey;
-
-        /// <summary>Fantasma 3D translúcido em cada parada do caminho; o do destino mais forte.</summary>
-        private BattleLabel _planResourceLabel;
-
-        private void ClearPlanResourceLabel()
-        {
-            if (_planResourceLabel != null) _planResourceLabel.Dismiss();
-            _planResourceLabel = null;
-        }
-
-        /// <summary>Rótulo com Mana e Stamina no fim do plano, sobre o fantasma final (ou a unidade). 2026-11-14.</summary>
-        private void ShowPlanResourceLabel(Vector3 world)
-        {
-            ClearPlanResourceLabel();
-            if (_controlled == null || _controlled.actionSequence.Count == 0 || _cam == null) return;
-            var s = _controlled.stats;
-            string txt = $"fim do plano · Mana {_controlled.ProjectedManaEnd}/{_controlled.PlanMaxMana} · Stamina {_controlled.ProjectedStaminaEnd}/{_controlled.PlanMaxStamina}";
-            _planResourceLabel = BattleLabel.CreateTag(_cam, world, txt, new Color(0.965f, 0.906f, 0.761f), new Color32(0xF2, 0xB5, 0x44, 255));
-        }
-
-        private void RefreshModelGhosts()
-        {
-            foreach (var g in _modelGhosts) if (g != null) Destroy(g);
-            _modelGhosts.Clear();
-            ClearPlanResourceLabel();
-            if (_controlled == null || _controlled.Model3D == null || _grid == null) return;
-            string model = _controlled.Model3D.ModelName;
-            float scale = _controlled.Model3D.ModelScale;
-            int fp = _controlled.stats.Footprint;
-            var stops = _controlled.PlannedStops();   // andadas e Salto/Passo do vento
-            var T = Tuning.Get();
-            var prev = _controlled.PlanStartAnchor;
-            for (int i = 0; i < stops.Count; i++)
-            {
-                var cur = stops[i];
-                var root = new GameObject("ModelGhost").transform;
-                var pos = _grid.AnchorToWorldCenter(cur, fp);
-                var dir = pos - _grid.AnchorToWorldCenter(prev, fp); dir.y = 0f;
-                float yaw = dir.sqrMagnitude > 1e-4f ? Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg : 135f;
-                root.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
-                root.localScale = Vector3.one * scale;
-                bool last = i == stops.Count - 1;
-                World3D.SpawnGhost(model, root, T.playerTeamColor, last ? T.ghostAlphaFinal : T.ghostAlphaStop);
-                _modelGhosts.Add(root.gameObject);
-                prev = cur;
-            }
-            var labelAt = stops.Count > 0 ? _grid.AnchorToWorldCenter(stops[stops.Count - 1], fp) + Vector3.up * 2.6f
-                                          : _controlled.HeadWorld + Vector3.up * 1.6f;
-            ShowPlanResourceLabel(labelAt);
-        }
-
-        /// <summary>Tiles que cada ataque já planejado vai pegar, da posição planejada naquele ponto da fila.</summary>
-        private void RefreshPlannedShapes()
-        {
-            foreach (var g in _planShapeGhosts) if (g != null) Destroy(g);
-            _planShapeGhosts.Clear();
-            if (_controlled == null) return;
-            var at = _controlled.PlanStartAnchor;
-            var col = Tuning.Get().shapePreviewColor; col.a *= 0.7f;
-            var w = WeaponCatalog.Get(_controlled.weaponId);
-            int fp = _controlled.stats.Footprint;
-            foreach (var a in _controlled.actionSequence)
-            {
-                if (a.Type == ActionType.Move && a.Index < _controlled.plannedPath.Count) { at = _controlled.plannedPath[a.Index]; continue; }
-                if (a.Type == ActionType.Spell && a.Index < _controlled.plannedSpells.Count)
-                {
-                    var sp = _controlled.plannedSpells[a.Index];
-                    var dst = Unit.SpellMoveDest(sp);
-                    if (dst.HasValue) { at = dst.Value; continue; }
-                    var def = sp.Def;
-                    // Magia com alvo travado ou de área: as células que a resolução vai usar (2026-11-14).
-                    if (def != null && def.range >= 0 && (sp.TargetUnit != null || def.area > 0 || def.effect == SpellEffect.Barrier))
-                    {
-                        var sc = ElementInfo.Color(def.PrimaryElement); sc.a = 0.55f;
-                        Vector2Int? tAnchor = sp.TargetUnit != null ? sp.TargetUnit.plannedAnchor : (Vector2Int?)null;
-                        foreach (var c in SpellResolver.PreviewCells(_controlled, sp, tAnchor))
-                            if (_grid.IsAnchorInBounds(c, 1)) _planShapeGhosts.Add(CreateCellGhost(c, sc));
-                    }
-                    continue;
-                }
-                if (a.Type != ActionType.Attack || a.Index >= _controlled.plannedAttacks.Count) continue;
-                var atk = _controlled.plannedAttacks[a.Index];
-                Vector2Int aim;
-                if (atk.Mode == AttackMode.Tile) aim = atk.TargetTile;
-                else if (atk.TargetUnit != null && !atk.TargetUnit.IsDead) aim = AttackResolver.ClampAim(_controlled, at, AttackShape.Center(atk.TargetUnit.plannedAnchor, atk.TargetUnit.stats.Footprint));   // fora do alcance: o golpe cai no alcance máximo
-                else continue;
-                foreach (var c in AttackShape.Cells(w, AttackShape.Center(at, fp), aim, atk.Vertical))
-                    if (_grid.IsAnchorInBounds(c, 1)) _planShapeGhosts.Add(CreateCellGhost(c, col));
-            }
-        }
-
-        /// <summary>Prévia sob o cursor: a forma do golpe e quanto cada inimigo dentro dela vai tomar.</summary>
-        private void ShowCursorShape(Vector2Int aim, bool freeAim)
-        {
-            string key = $"{aim.x},{aim.y},{freeAim},{_controlled.plannedAnchor.x},{_controlled.plannedAnchor.y},{_controlled.swingVertical}";
-            if (key == _cursorShapeKey) return;
-            ClearCursorShape();
-            _cursorShapeKey = key;
-            var from = _controlled.plannedAnchor;
-            var w = WeaponCatalog.Get(_controlled.weaponId);
-            var col = Tuning.Get().shapePreviewColor;
-            foreach (var c in AttackShape.Cells(w, AttackShape.Center(from, _controlled.stats.Footprint), aim, _controlled.swingVertical))
-                if (_grid.IsAnchorInBounds(c, 1)) _cursorShapeGhosts.Add(CreateCellGhost(c, col));
-            foreach (var (u, tiles, dmg) in AttackResolver.Preview(_controlled, from, aim, freeAim, _allUnits))
-            {
-                string txt = $"−{dmg} · {tiles} tile{(tiles == 1 ? "" : "s")}{(freeAim ? " · livre" : "")}";
-                var lbl = BattleLabel.CreateTag(_cam, u.HeadWorld + Vector3.up * 1.1f, txt, Color.white,
-                                                     freeAim ? new Color32(0x1d, 0x4d, 0x8a, 235) : new Color32(0x8a, 0x2a, 0x1d, 235));
-                _cursorShapeLabels.Add(lbl);
-            }
-        }
 
         /// <summary>Mira de magia: pinta as células que ela vai pegar (alvo travado = o corpo do alvo; área = o quadrado).</summary>
         private void ShowSpellCursorCells(Vector2Int tile, Unit locked)
@@ -2161,7 +1819,6 @@ namespace PangeaSkirmish
             string key = $"spell:{_pendingSpell.id}:{_pendingSpell.boosts}:{tile.x},{tile.y}:{(locked != null ? locked.unitName : "")}";
             if (key == _cursorShapeKey) return;
             ClearCursorShape();
-            HideCursorGhost();
             _cursorShapeKey = key;
             var col = ElementInfo.Color(_pendingSpell.PrimaryElement); col.a = 0.75f;
             // Muralha: a prévia é o bloco 2×2 que vai subir, no mesmo lugar do clique (antes usava o corpo do conjurador).
@@ -2174,79 +1831,6 @@ namespace PangeaSkirmish
             _cursorShapeKey = null;
             foreach (var g in _cursorShapeGhosts) if (g != null) Destroy(g);
             _cursorShapeGhosts.Clear();
-            foreach (var l in _cursorShapeLabels) if (l != null) l.Dismiss();
-            _cursorShapeLabels.Clear();
-        }
-
-        private void ClearProjection()
-        {
-            ClearPlanResourceLabel();
-            foreach (var g in _modelGhosts) if (g != null) Destroy(g);
-            _modelGhosts.Clear();
-            foreach (var g in _planShapeGhosts) if (g != null) Destroy(g);
-            _planShapeGhosts.Clear();
-            ClearCursorShape();
-        }
-
-        private void RefreshSequenceVisuals()
-        {
-            RefreshModelGhosts();
-            RefreshPlannedShapes();
-            // Sincroniza um rótulo numerado por ghost (ordem = ordem de criação = sequência)
-            while (_ghostLabels.Count > _pathGhosts.Count)
-            {
-                var last = _ghostLabels[_ghostLabels.Count - 1];
-                if (last != null) last.Dismiss();
-                _ghostLabels.RemoveAt(_ghostLabels.Count - 1);
-            }
-
-            var seq = _controlled != null ? _controlled.actionSequence : null;
-
-            // Empilhamento: rastreia quantos labels já foram colocados em cada posição base
-            var usedSlots = new System.Collections.Generic.Dictionary<Vector2Int, int>();
-            var _tuning = RuntimeTuning.Active;
-            float seqStackSpacing = _tuning != null ? _tuning.seqStackSpacing : 1.2f;
-
-            for (int i = 0; i < _pathGhosts.Count; i++)
-            {
-                bool isAtk = seq != null && i < seq.Count && seq[i].Type == ActionType.Attack;
-                Vector3 ghostPos = _pathGhosts[i].transform.position;
-                string num = (i + 1).ToString();
-                Color col = isAtk ? SeqLabelAtk : SeqLabelMove;
-
-                // Quantiza a posição do ghost pra agrupar tiles próximos
-                var key = new Vector2Int(Mathf.RoundToInt(ghostPos.x * 10), Mathf.RoundToInt(ghostPos.z * 10));
-                if (!usedSlots.TryGetValue(key, out int slot))
-                    slot = 0;
-                usedSlots[key] = slot + 1;
-                Vector3 pos = ghostPos + Vector3.up * (Tuning.Get().seqLabelBaseHeight + slot * seqStackSpacing);
-
-                if (i < _ghostLabels.Count)
-                {
-                    _ghostLabels[i].SetText(num);
-                    // cor semântica fica na borda, definida na criação
-                    _ghostLabels[i].transform.position = pos;
-                }
-                else
-                {
-                    var c32 = new Color32(
-                        (byte)(col.r * 255), (byte)(col.g * 255), (byte)(col.b * 255), 255);
-                    var lbl = BattleLabel.CreateSequence(_cam, pos, num, Color.white, c32);
-                    _ghostLabels.Add(lbl);
-                }
-            }
-
-            // Faixa na HUD reflete a sequência real de ações
-            if (_hud != null)
-            {
-                if (seq == null || seq.Count == 0) _hud.HideActionSequence();
-                else
-                {
-                    _hud.SetActionSequence(seq.ConvertAll(a => a.Type), seq);
-                }
-            }
-            // 2026-12-06: rascunho do plano para quem tem Visão arcana (só MP; hash + limite no DraftStream).
-            if (_active && _controlled != null) DraftStream.NotifyLocalPlanChanged(_controlled);
         }
 
         // ------------------------------------------------------------------ HELPERS
@@ -2276,13 +1860,18 @@ namespace PangeaSkirmish
 
         private Vector2Int? HitAnchor()
         {
-            var cell = HitCell();
-            if (!cell.HasValue) return null;
-            // O cursor fica no CENTRO do footprint: 3x3 → âncora = célula-1; 1x1 → a própria célula
-            // (antes fixo em -1: com unidade de 1 tile o marcador saía um tile para cima/esquerda do mouse).
+            if (_cam == null || !_grid.ScreenToGround(_cam, PointerInput.Position, out var world)) return null;
+            return AnchorAt(world);
+        }
+
+        private Vector2Int AnchorAt(Vector3 world)
+        {
+            // O cursor fica no CENTRO do footprint. Pela coordenada contínua: com corpo par (4x4) o centro cai
+            // num canto entre células, e arredondar a célula antes deslocava a pegada meia célula.
             int fp = _controlled != null ? _controlled.stats.Footprint : AttributeStats.DefaultFootprint;
-            int off = (fp - 1) / 2;
-            return new Vector2Int(cell.Value.x - off, cell.Value.y - off);
+            var c = _grid.WorldToCellContinuous(world);
+            float half = (fp - 1) * 0.5f;
+            return new Vector2Int(Mathf.FloorToInt(c.x - half + 0.5f), Mathf.FloorToInt(c.y - half + 0.5f));
         }
 
         /// <summary>
@@ -2292,14 +1881,14 @@ namespace PangeaSkirmish
         /// </summary>
         private Vector2Int? MoveTargetAnchor()
         {
-            var over = HitUnitWithCollider();
+            var over = AimUnit();
             if (over != null && over != _controlled && !over.IsDead && Tuning.Get().unitsOverlapInAction)
             {
                 int fp = _controlled.stats.Footprint, ofp = over.stats.Footprint;
                 var centered = new Vector2Int(over.anchor.x + (ofp - fp) / 2, over.anchor.y + (ofp - fp) / 2);
                 if (_reachable.Contains(centered)) return centered;
             }
-            return HitAnchor();
+            return AimAnchor();
         }
 
         private List<Unit> BlockerUnits(Unit self)
@@ -2310,32 +1899,5 @@ namespace PangeaSkirmish
             return list;
         }
 
-        // Retorna inimigo cujo anchor == a, ou null.
-        private Unit EnemyAtAnchor(Vector2Int anchor)
-        {
-            foreach (var u in _allUnits)
-                if (!u.IsDead && u.team != _controlled.team && u.anchor == anchor) return u;
-            return null;
-        }
-
-        // Retorna inimigo em qualquer posição do mapa cujo footprint cobre a célula clicada, ou null.
-        private Unit EnemyAtCellAnywhere(Vector2Int cell)
-        {
-            foreach (var u in _targetableEnemies)
-            {
-                if (u.IsDead) continue;
-                int fp = u.stats.Footprint;
-                if (GridManager.InFootprint(u.anchor, fp, cell))
-                    return u;
-            }
-            return null;
-        }
-
-        private void SetCursorGhostColor(Color c)
-        {
-            if (_cursorGhost == null) return;
-            var sr = _cursorGhost.GetComponent<SpriteRenderer>();
-            if (sr != null) sr.color = c;
-        }
     }
 }

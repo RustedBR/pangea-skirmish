@@ -141,17 +141,23 @@ namespace PangeaSkirmish.UI
         /// <summary>Arma e aparência, a primeira linha do resumo.</summary>
         public static string Short(CharacterPreset c) => c == null ? "" : RoomHUD.DescribeCharacter(c).Split('\n')[0];
 
-        /// <summary>Retrato por arquétipo (handoff D8); sem arquétipo, a inicial do nome.</summary>
-        public static void SetPortrait(Label el, CharacterPreset c)
+        /// <summary>Retrato 2D do corpo escolhido (null = não há arte para ele).</summary>
+        public static Texture2D PortraitFor(string modelId)
         {
-            if (el == null) return;
-            string file = c?.modelId switch
+            string file = modelId switch
             {
                 "Warrior" => "portrait-marquinho", "GuerreiroFbx" => "portrait-marquinho", "Archer" => "portrait-archer_ok",
                 "Character" => "portrait-aventureiro", "AventureiroFbx" => "portrait-aventureiro", "MagoFbx" => "portrait-mago_ok",
                 "TanqueFbx" => "portrait-tank_ok", "ArqueiraFbx" => "portrait-archer_ok", "Mage" => "portrait-mago_ok", "Tank" => "portrait-tank_ok", _ => null,
             };
-            var tex = file != null ? Resources.Load<Texture2D>("UI/PangeaDark/Portraits/" + file) : null;
+            return file != null ? Resources.Load<Texture2D>("UI/PangeaDark/Portraits/" + file) : null;
+        }
+
+        /// <summary>Retrato por arquétipo (handoff D8); sem arquétipo, a inicial do nome.</summary>
+        public static void SetPortrait(Label el, CharacterPreset c)
+        {
+            if (el == null) return;
+            var tex = PortraitFor(c?.modelId);
             el.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
             el.text = tex != null || string.IsNullOrEmpty(c?.presetName) ? "" : c.presetName.Substring(0, 1).ToUpperInvariant();
         }

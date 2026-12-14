@@ -40,6 +40,7 @@ namespace PangeaSkirmish
         private static float _lastTapTime = -99f;
         private static float _lastTouchTime = -99f;
         private static bool _backRequested;
+        private static bool _tap, _accTap, _downOnUi;
         // Acumulado entre leituras: o toque é amostrado a cada update do Input System,
         // para não perder um toque rápido que encosta e solta dentro do mesmo frame.
         private static bool _accClick, _accActive, _hooked;
@@ -75,12 +76,9 @@ namespace PangeaSkirmish
         /// <summary>Esc ou botão "Voltar" da HUD.</summary>
         public static bool BackThisFrame { get { Tick(); return _back; } }
 
-        /// <summary>Há um 1º toque esperando o 2º (prévia aberta)? Usado pelo botão ✓ do celular.</summary>
-        public static bool HasPendingTap => Time.unscaledTime - _lastTapTime <= ConfirmWindow;
-
-        /// <summary>Botão ✓ (2026-11-14): confirma o 1º toque sem precisar acertar o mesmo ponto de novo.</summary>
-        public static void RequestConfirm() { if (HasPendingTap) _confirmRequested = true; }
-        private static bool _confirmRequested;
+        /// <summary>Toque simples no campo (soltou sem arrastar, fora dos botões), sem janela de tempo. Posição em
+        /// <see cref="Position"/>. No planejamento do celular é o que cria a prévia pendente (etapa 14).</summary>
+        public static bool TapThisFrame { get { Tick(); return _tap; } }
 
         /// <summary>Chamado pelo botão "Voltar" da HUD de toque.</summary>
         public static void RequestBack() => _backRequested = true;
@@ -90,6 +88,7 @@ namespace PangeaSkirmish
         {
             _lastTapTime = -99f; _touchDown = false; _dragging = false; _multi = false; _lastPinchDist = -1f;
             _accClick = false; _accActive = false; _accDrag = Vector2.zero; _accPinch = 0f;
+            _accTap = false; _downOnUi = false;
             _hooked = false;   // testes trocam a instância do Input System
         }
 
@@ -97,7 +96,7 @@ namespace PangeaSkirmish
         {
             if (_frame == Time.frameCount) return;
             _frame = Time.frameCount;
-            _click = false; _dragDelta = Vector2.zero; _pinchDelta = 0f; _rightClick = false;
+            _click = false; _dragDelta = Vector2.zero; _pinchDelta = 0f; _rightClick = false; _tap = false;
             var rm = Mouse.current;
             if (rm != null && rm.added)   // testes trocam os dispositivos; ler um mouse removido dispara assert do Input System
             {
@@ -111,16 +110,11 @@ namespace PangeaSkirmish
 
             EnsureHooked();
             TickTouch();   // garante uma amostra mesmo sem onAfterUpdate (ex.: testes)
-            if (_confirmRequested)
-            {
-                _confirmRequested = false;
-                if (HasPendingTap) { _accClick = true; _accActive = true; _pos = _lastTapPos; _lastTapTime = -99f; }
-            }
             if (_accActive || _accClick)
             {
                 _available = true;
-                _click = _accClick; _dragDelta = _accDrag; _pinchDelta = _accPinch;
-                _accClick = false; _accDrag = Vector2.zero; _accPinch = 0f; _accActive = false;
+                _click = _accClick; _dragDelta = _accDrag; _pinchDelta = _accPinch; _tap = _accTap;
+                _accTap = false; _accClick = false; _accDrag = Vector2.zero; _accPinch = 0f; _accActive = false;
                 return;
             }
             if (IsTouch && Touchscreen.current != null && !_touchDown && Time.unscaledTime - _lastTouchTime < 0.6f)
@@ -132,7 +126,10 @@ namespace PangeaSkirmish
             if (mouse != null && !mouseMuted)
             {
                 _available = true;
+                // O Device Simulator deixa o mouse em ±infinito sem toque: raio disso enchia o console de erro.
                 Vector2 mp = mouse.position.ReadValue();
+                if (float.IsInfinity(mp.x) || float.IsNaN(mp.x) || float.IsInfinity(mp.y) || float.IsNaN(mp.y))
+                { _available = IsTouch; return; }
                 if (mouse.delta.ReadValue() != Vector2.zero || mouse.leftButton.wasPressedThisFrame) IsTouch = false;
                 if (!IsTouch) _pos = mp;
                 _click = !IsTouch && mouse.leftButton.wasPressedThisFrame;
@@ -181,9 +178,13 @@ namespace PangeaSkirmish
             if (count == 1)
             {
                 Vector2 pos = p0;
-                if (!wasDown) { _touchDown = true; _dragging = false; _multi = false; _downPos = pos; _lastDragPos = pos; }
+                if (!wasDown)
+                {
+                    _touchDown = true; _dragging = false; _multi = false; _downPos = pos; _lastDragPos = pos;
+                    _downOnUi = PangeaSkirmish.UI.UIHelper.IsScreenPointOverHud(pos);   // arrasto que começa na HUD não move a câmera
+                }
                 if (!_dragging && !_multi && Vector2.Distance(pos, _downPos) > DragThreshold) _dragging = true;
-                if (_dragging && !_multi) _accDrag += pos - _lastDragPos;
+                if (_dragging && !_multi) { if (!_downOnUi) _accDrag += pos - _lastDragPos; }
                 else if (!_dragging && !_multi) _pos = pos;   // segurando parado: aponta
                 _lastDragPos = pos;
                 _lastUpPos = pos;
@@ -197,6 +198,7 @@ namespace PangeaSkirmish
             {
                 Vector2 pos = _lastUpPos;
                 _pos = pos;
+                _accTap = true;
                 float now = Time.unscaledTime;
                 if (now - _lastTapTime <= ConfirmWindow && Vector2.Distance(pos, _lastTapPos) <= ConfirmRadius)
                 {

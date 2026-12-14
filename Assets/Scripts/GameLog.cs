@@ -226,12 +226,24 @@ namespace PangeaSkirmish
             _shownLines = -1;                                    // força redesenhar a lista ao abrir
         }
 
+        private bool _tabUp;
+
+        /// <summary>No combate do celular o canto de baixo é do botão Ações: a aba sobe para a borda esquerda.</summary>
+        private void PlaceTab(bool up)
+        {
+            if (up == _tabUp) return;
+            _tabUp = up;
+            _tab.style.bottom = up ? StyleKeyword.Auto : (StyleLength)4;
+            _tab.style.top = up ? (StyleLength)Length.Percent(34) : StyleKeyword.Auto;
+        }
+
         private void Update()
         {
             var kb = Keyboard.current;
             if (kb != null && kb.f8Key.wasPressedThisFrame) SetOpen(!_open);
             PointerOver = _overTab || (_open && _overPanel);
             if (_tab == null) return;
+            PlaceTab(BattleHUD.PhoneBattle);
 
             int errors = ErrorCount, lines = LineCount;
             if (errors != _shownErrors)

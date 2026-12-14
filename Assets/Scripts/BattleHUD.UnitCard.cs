@@ -1,0 +1,149 @@
+// BattleHUD — cartão da unidade: retrato, postura e Vida/Mana/Stamina (redesenho, etapas 9 e 13).
+using System;
+using UnityEngine;
+using UnityEngine.UIElements;
+using PangeaSkirmish.UI;
+
+namespace PangeaSkirmish
+{
+    public partial class BattleHUD
+    {
+        private sealed class CardBar
+        {
+            public VisualElement Now, End;   // fatia clara = agora; cheia = fim do plano
+            public Label Text;
+        }
+
+        private VisualElement _unitCard, _cardFace;
+        private Label _cardInitial, _cardName;
+        private Button _cardPosture;
+        /// <summary>Jogador escolheu uma postura na lista do cartão.</summary>
+        public Action<Posture> OnPostureSet;
+        private CardBar _cardHp, _cardMana, _cardStamina;
+        private Unit _cardPortraitOf;
+        private float _cardNextRefresh;
+        private const float CardRefreshSeconds = 0.15f;
+
+        private void BindUnitCard(VisualElement r)
+        {
+            _unitCard = r.Q<VisualElement>("unit-card");
+            if (_unitCard == null) return;
+            _cardFace    = _unitCard.Q<VisualElement>("uc-face");
+            _cardInitial = _unitCard.Q<Label>("uc-initial");
+            _cardName    = _unitCard.Q<Label>("uc-name");
+            _cardPosture = _unitCard.Q<Button>("unit-card-posture");
+            _cardPosture.clicked += TogglePostureMenu;
+            var bars = _unitCard.Q<VisualElement>("uc-bars");
+            bars.Clear();
+            _cardHp      = AddCardBar(bars, "uc-hp", new Color(0.24f, 0.56f, 0.29f));
+            _cardMana    = AddCardBar(bars, "uc-mana", new Color(0.24f, 0.40f, 0.74f));
+            _cardStamina = AddCardBar(bars, "uc-stamina", new Color(0.66f, 0.47f, 0.12f));
+            _cardPortraitOf = null;
+            _unitCard.style.display = DisplayStyle.None;
+        }
+
+        private static CardBar AddCardBar(VisualElement parent, string name, Color color)
+        {
+            var bg = new VisualElement { name = name, pickingMode = PickingMode.Ignore };
+            bg.AddToClassList("bh-uc-bar");
+            VisualElement Fill(float alpha)
+            {
+                var f = new VisualElement { pickingMode = PickingMode.Ignore };
+                f.AddToClassList("bh-uc-fill");
+                f.style.backgroundColor = new Color(color.r, color.g, color.b, alpha);
+                bg.Add(f);
+                return f;
+            }
+            var bar = new CardBar { Now = Fill(0.40f), End = Fill(1f), Text = new Label { pickingMode = PickingMode.Ignore } };
+            bar.Text.AddToClassList("bh-uc-text");
+            bg.Add(bar.Text);
+            parent.Add(bg);
+            return bar;
+        }
+
+        private static void SetCardBar(CardBar bar, string label, int now, int end, int max)
+        {
+            float Pct(int v) => max > 0 ? Mathf.Clamp01(v / (float)max) * 100f : 0f;
+            // A fatia que o plano ainda não gastou (ou já vai ganhar) aparece clara atrás da cheia.
+            bar.Now.style.width = Length.Percent(Pct(Mathf.Max(now, end)));
+            bar.End.style.width = Length.Percent(Pct(Mathf.Min(now, end)));
+            bar.Text.text = now == end ? $"{label}  {now} / {max}" : $"{label}  {now} → {end} / {max}";
+        }
+
+        private void TogglePostureMenu()
+        {
+            if (_incPopup != null && _incPopup.name == "posture-menu") { CloseIncrementPopup(); return; }
+            var u = _lastUnit;
+            if (u == null || u.IsDead || !DockPlanning) return;
+            CloseIncrementPopup();
+            AudioManager.I?.Play(AudioManager.I.sfxUIClick);
+            var host = Root.Q<VisualElement>("root") ?? Root;
+            var pop = new VisualElement { name = "posture-menu" };
+            pop.AddToClassList("bh-window"); pop.AddToClassList("bh-posture-menu");
+            foreach (var p in PostureRules.All)
+            {
+                var chosen = p;
+                var b = new Button(() =>
+                {
+                    AudioManager.I?.Play(AudioManager.I.sfxUIClick);
+                    CloseIncrementPopup();
+                    OnPostureSet?.Invoke(chosen);
+                    RefreshUnitCard();
+                }) { name = "posture-" + p };
+                b.AddToClassList("bh-posture-opt"); b.AddToClassList(UIHelper.NoFitClass);
+                b.EnableInClassList("bh-posture-opt--on", p == u.plannedPosture);
+                var icon = new VisualElement { pickingMode = PickingMode.Ignore }; icon.AddToClassList("bh-posture-icon");
+                var tex = IconTex("p_" + p.ToString().ToLowerInvariant()); if (tex != null) icon.style.backgroundImage = new StyleBackground(tex);
+                var name = new Label(PostureRules.Name(p)) { pickingMode = PickingMode.Ignore }; name.AddToClassList("bh-posture-name");
+                var effect = new Label(PostureRules.Effect(p)) { pickingMode = PickingMode.Ignore }; effect.AddToClassList("bh-posture-effect");
+                b.Add(icon); b.Add(name); b.Add(effect);
+                pop.Add(b);
+            }
+            // Encostada no cartão: acima dele quando ele está embaixo (PC), abaixo quando está no alto (celular).
+            var card = host.WorldToLocal(_unitCard.worldBound);
+            float height = host.layout.height;
+            pop.style.left = card.xMin;
+            if (card.center.y > height * 0.5f) pop.style.bottom = height - card.yMin + 6f;
+            else pop.style.top = card.yMax + 6f;
+            host.Add(pop);
+            _incPopup = pop;
+        }
+
+        /// <summary>Planejando mostra "agora → fim do plano"; resolvendo, só o valor de agora.</summary>
+        private void RefreshUnitCard()
+        {
+            if (_unitCard == null) return;
+            _cardNextRefresh = Time.unscaledTime + CardRefreshSeconds;
+            var u = _lastUnit;
+            bool ended = _endPanel != null && _endPanel.style.display == DisplayStyle.Flex;
+            // No celular a ficha de outra unidade é fixada neste mesmo canto.
+            bool covered = MobileHUD.Active && _inspectedUnit != null && _inspectedUnit != u;
+            // No tutorial o cartão só aparece quando a lição deixa trocar a postura (o botão dela mora aqui).
+            bool tutorial = TutorialHud.Active && (TutorialHud.Actions == null || !TutorialHud.Actions.Contains("posture"));
+            bool show = u != null && u.stats != null && !tutorial && _escLevel < 2 && !ended && !covered;
+            _unitCard.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!show) return;
+
+            if (_cardPortraitOf != u)
+            {
+                _cardPortraitOf = u;
+                var tex = ProfileScreen.PortraitFor(u.modelId);
+                _cardFace.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
+                _cardInitial.text = tex != null || string.IsNullOrEmpty(u.unitName) ? "" : u.unitName.Substring(0, 1).ToUpperInvariant();
+            }
+            _cardName.text = u.unitName;
+
+            bool planning = DockPlanning && !u.IsDead;
+            var posture = planning ? u.plannedPosture : u.posture;
+            _cardPosture.text = planning ? $"Postura: {PostureRules.Name(posture)}  ▾" : $"Postura: {PostureRules.Name(posture)}";
+            _cardPosture.SetEnabled(planning);
+            var end = planning ? u.ProjectCard() : (hp: u.currentHP, mana: u.currentMana, stamina: u.currentStamina);
+            // Planejando, a Vida também desconta os golpes inimigos que você já conhece (estimativa).
+            int threat = planning ? EnemyIntel.ExpectedDamage(u, _tlUnits, u.HasPlanningVision && Tuning.Get().visionShowsPlanning) : 0;
+            SetCardBar(_cardHp, "Vida", u.currentHP, Mathf.Max(0, end.hp - threat), planning ? u.PlanMaxHP : u.stats.MaxHP);
+            if (threat > 0) _cardHp.Text.text += $"  (golpes −{threat})";
+            SetCardBar(_cardMana, "Mana", u.currentMana, end.mana, planning ? u.PlanMaxMana : u.stats.MaxMana);
+            SetCardBar(_cardStamina, "Stamina", u.currentStamina, end.stamina, planning ? u.PlanMaxStamina : u.stats.MaxStamina);
+        }
+    }
+}

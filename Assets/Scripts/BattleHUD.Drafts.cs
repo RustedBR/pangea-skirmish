@@ -92,7 +92,7 @@ namespace PangeaSkirmish
                     {
                         if (!_rowEls.ContainsKey(rid)) continue;
                         var ru = UnitRegistry.Get(rid);
-                        if (ru == null || !BeastAI.Controls(ru)) continue;
+                        if (ru == null || !IsAiUnit(ru)) continue;
                         if (_drafts.TryGetValue(rid, out var rd) && rd != null && rd.Locked) continue;
                         others.Add(rid);
                     }
@@ -157,10 +157,13 @@ namespace PangeaSkirmish
             return id != 0 && (_drafts.ContainsKey(id) || _draftRowSet.Contains(id));
         }
 
+        private static bool IsAiUnit(Unit u) => BeastAI.Controls(u) || BattleScenario.IsBot(u);
+
         /// <summary>Quem pode ganhar rascunho neste planejamento: feras espertas e outros jogadores que planejam.</summary>
         private static bool DraftEligible(Unit u)
         {
             if (u == null || u.IsDead) return false;
+            if (BattleScenario.IsBot(u)) return !u.IsBusy && u.CanPlanThisRound;
             if (BeastAI.Controls(u)) return BeastAI.IsSmartPlanned(u);
             // 2026-12-06: dono que caiu (na lista de quedas e fora dos slots) nunca manda rascunho — sem placeholder eterno
             return RuntimeMultiplayerSession.IsMultiplayer && !u.IsBusy && u.CanPlanThisRound && OwnerPresent(u.ownerId);
@@ -206,7 +209,7 @@ namespace PangeaSkirmish
 
         private bool AiLockedNow => _draftAiLockedRound != int.MinValue && _draftAiLockedRound >= _draftLatestRound;
 
-        private string DraftPlaceholderText(Unit u) => BeastAI.Controls(u) ? (AiLockedNow ? "– instinto" : "◈ pensando…") : "✎ aguardando rascunho";
+        private string DraftPlaceholderText(Unit u) => IsAiUnit(u) ? (AiLockedNow ? "– instinto" : "◈ pensando…") : "✎ aguardando rascunho";
 
         private string DraftStateText(PlanDraft d)
         {
@@ -218,7 +221,7 @@ namespace PangeaSkirmish
 
         private static string FairnessLine(Unit u)
         {
-            if (u == null || !BeastAI.Controls(u)) return "";
+            if (u == null || !IsAiUnit(u)) return "";
             return u.HasPlanningVision ? "A fera vê seu rascunho." : "A fera só usa o que está visível.";
         }
 
@@ -226,7 +229,7 @@ namespace PangeaSkirmish
         private void MarkDraftRowState(VisualElement row, Unit u, PlanDraft d)
         {
             row.AddToClassList("bh-draft-row");
-            if (d == null) row.AddToClassList(BeastAI.Controls(u) ? "bh-draft-thinking" : "bh-draft-waiting");
+            if (d == null) row.AddToClassList(IsAiUnit(u) ? "bh-draft-thinking" : "bh-draft-waiting");
             else if (d.Locked) row.AddToClassList("bh-draft-locked");
             else if (d.Source == DraftSource.AiThinking) row.AddToClassList("bh-draft-thinking");
             else row.AddToClassList("bh-draft-human");
@@ -274,10 +277,10 @@ namespace PangeaSkirmish
             row.style.flexDirection = FlexDirection.Row; row.style.alignItems = Align.Center; row.style.marginBottom = 2;
             var n = new Label("+" + names.Count) { pickingMode = PickingMode.Ignore };
             NameColumn(n);
-            n.style.fontSize = Fs(10); n.style.color = DraftPurple; n.style.unityFontStyleAndWeight = FontStyle.Bold;
+            n.style.fontSize = Fs(13); n.style.color = DraftPurple; n.style.unityFontStyleAndWeight = FontStyle.Bold;
             row.Add(n);
             var txt = new Label(string.Join(", ", names)) { pickingMode = PickingMode.Ignore };
-            txt.style.flexGrow = 1; txt.style.flexBasis = 0; txt.style.fontSize = Fs(10); txt.style.overflow = Overflow.Hidden;
+            txt.style.flexGrow = 1; txt.style.flexBasis = 0; txt.style.fontSize = Fs(13); txt.style.overflow = Overflow.Hidden;
             txt.style.whiteSpace = WhiteSpace.NoWrap; txt.style.textOverflow = TextOverflow.Ellipsis;
             txt.style.color = new Color(0.725f, 0.663f, 0.541f);
             row.Add(txt);
@@ -373,7 +376,7 @@ namespace PangeaSkirmish
                 rest = MakeSegment(restW, TlEmpty, DraftStateText(d), false);
                 var l = (Label)rest.ElementAt(0);
                 l.style.color = d.Locked ? new Color(0.52f, 0.90f, 0.60f) : new Color(0.72f, 0.66f, 1f);
-                l.style.fontSize = Fs(10);
+                l.style.fontSize = Fs(13);
                 sumFrom += GrowFrom(restKey, restW, true);
             }
             float deficit = cols - sumFrom;

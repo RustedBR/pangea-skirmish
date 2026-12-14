@@ -42,13 +42,14 @@ namespace PangeaSkirmish
         private VisualElement _inspectPanel, _portraitImg, _hpFill;
         private CharacterPreview3D _unitPreview;          // retrato 3D da inspeção (câmera própria, igual à criação)
         private string _previewKey;                        // última combinação corpo+arma+time já renderizada
-        private Label  _unitNameText, _unitHPText, _apText, _unitStatsText;
+        private Label  _unitNameText, _unitHPText, _unitStatsText;
         private VisualElement _miniLog;
         private VisualElement _ticksBar, _ticksTrack, _ticksQueue;
         private Label  _ticksLabel;
-        private VisualElement _intentsPanel;
         /// <summary>Fonte inline legível: no celular sobe +4 (piso 14), no PC mantém.</summary>
         private static int Fs(int px) => MobileHUD.Active ? Mathf.Max(px + 4, 14) : px;
+        /// <summary>Texto da fila de ações: maior no PC (a doca está reduzida); no celular segue como era.</summary>
+        private static int Fb(int px) => MobileHUD.Active ? Fs(px) : (px * 4 + 2) / 3;
         private VisualElement _reactionMenu, _reactionButtons;
         private Label _reactionTimer, _reactionText;
         private VisualElement _promptPanel, _endPanel, _endWin;
@@ -96,8 +97,6 @@ namespace PangeaSkirmish
         [Obsolete("Migrado para UI Toolkit: o PangeaScreen carrega o UXML automaticamente.")]
         public void Build(Canvas canvas) { }
 
-        /// <summary>Jogador escolheu uma magia no menu (id do SpellCatalog).</summary>
-        public Action<string> OnSpellPick;
         private Unit _spellMenuUnit;
 
         /// <summary>Unidade cujo catálogo de magias a tela de magias mostra.</summary>
@@ -106,18 +105,7 @@ namespace PangeaSkirmish
             _spellMenuUnit = u;
         }
 
-        public void ToggleSpellMenu()
-        {
-            if (_incPopup != null && _incPopup.name == "spell-menu") { CloseIncrementPopup(); return; }
-            OpenSpellMenu();
-        }
-
-        /// <summary>
-        /// Catálogo de magias (GDD-019 §6): dois grupos (Física em Stamina, Elemental em Mana).
-        /// Cada linha mostra nome, montagem, custo, ticks com a DEX atual e alcance/área;
-        /// o hover escreve o efeito na linha de baixo. Linhas que não cabem ficam apagadas com o motivo.
-        /// </summary>
-        /// <summary>Grupos da tela de magias (2026-11-14): por elemento; pares entram no grupo do 1º elemento.</summary>
+        /// <summary>Sprite de cada elemento na gaveta de magia.</summary>
         private static readonly (SpellElement el, string icon)[] SpellGroups =
         {
             (SpellElement.Fire, "burn"), (SpellElement.Water, "soaked"), (SpellElement.Earth, "stone"),
@@ -129,15 +117,7 @@ namespace PangeaSkirmish
             return "cast";
         }
 
-        private static string Fold(string t) => UIHelper.Fold(t);
-
-        /// <summary>
-        /// Catálogo de magias (2026-11-14): grade de blocos pequenos agrupada por elemento, com busca por nome
-        /// ou elemento. Cada bloco: sprite do elemento, nome, custo e ticks (pares mostram o 2º elemento).
-        /// A descrição fica numa faixa de altura fixa embaixo: antes ela crescia com o texto e, como o painel
-        /// é ancorado embaixo, empurrava a tela inteira para cima.
-        /// </summary>
-        /// <summary>Jogador conjurou no menu radial: id da magia + incrementos (flags de SpellBoost).</summary>
+        /// <summary>Jogador pôs a magia na fila pela gaveta: id + incrementos (flags de SpellBoost).</summary>
         public Action<string, int> OnSpellCast;
 
         /// <summary>Dano/cura da magia para a linha "Dano" (já com os incrementos).</summary>
@@ -182,272 +162,10 @@ namespace PangeaSkirmish
             return TextIcons.Apply(text);   // 2026-12-02: emoji → <sprite> antes de chegar ao TMP
         }
 
-        private static readonly SpellElement[] WheelOrder =
-            { SpellElement.Magic, SpellElement.Air, SpellElement.Fire, SpellElement.Physical, SpellElement.Earth, SpellElement.Water };
-
-        /// <summary>
-        /// Menu de magias radial (2026-11-29, mockup aprovado pelo Marcus): à esquerda as informações em caixa
-        /// de tamanho fixo (o texto não mexe na caixa), no centro o círculo dos elementos (até 2; Física sozinha
-        /// abre as 4 técnicas no meio), à direita os incrementos. Mesmas magias e efeitos do catálogo.
-        /// Tamanhos e posições em % da tela/do painel.
-        /// </summary>
-        private void OpenSpellMenu()
-        {
-            if (_actionTip != null) _actionTip.style.display = DisplayStyle.None;
-            CloseIncrementPopup();
-            var u = _spellMenuUnit;
-            if (_ticksBar == null || u == null) return;
-            var pop = new VisualElement { name = "spell-menu" };
-            pop.AddToClassList("bh-window"); pop.AddToClassList("bh-spellmenu"); pop.AddToClassList("bh-sr");
-            HudLayout.Register(pop, "battle.spells.radial");   // chave nova: a posição salva do menu antigo não serve
-
-            var sel = new List<SpellElement>();
-            SpellDef phys = null; int flags = 0;
-
-            // ── esquerda: informações ──
-            var left = new VisualElement(); left.AddToClassList("bh-sr-col"); left.AddToClassList("bh-sr-info");
-            var lt = new Label("INFORMAÇÕES"); lt.AddToClassList("bh-sr-head"); left.Add(lt);
-            // Linhas com o sprite do jogo (2026-11-29, mockup do Marcus): Dano, Custo, Duração, Alcance, Interrompível.
-            var rows = new Dictionary<string, Label>();
-            foreach (var (key, icon) in new[] { ("Dano", "dmg"), ("Custo", "mana"), ("Duração", "wait"), ("Alcance", "range"), ("Interrompível", "warn") })
-            {
-                var r = new VisualElement(); r.AddToClassList("bh-sr-row");
-                var ri = new VisualElement { pickingMode = PickingMode.Ignore }; ri.AddToClassList("bh-sr-row-icon");
-                var rtex = IconTex(icon); if (rtex != null) ri.style.backgroundImage = new StyleBackground(rtex);
-                var k = new Label(key); k.AddToClassList("bh-sr-key");
-                var v = new Label("—"); v.AddToClassList("bh-sr-val");
-                r.Add(ri); r.Add(k); r.Add(v); left.Add(r); rows[key] = v;
-            }
-            var eh = new Label("EFEITO"); eh.AddToClassList("bh-sr-sub"); left.Add(eh);
-            var effScroll = new ScrollView(ScrollViewMode.Vertical); effScroll.AddToClassList("bh-sr-effect");
-            // rich text desde a criação: TagEffect já devolve <sprite>/<color> prontos (sem emoji).
-            var eff = new Label { enableRichText = true }; eff.AddToClassList("bh-sr-effect-text"); effScroll.Add(eff); left.Add(effScroll);
-
-            // ── centro: radial ──
-            var mid = new VisualElement(); mid.AddToClassList("bh-sr-col"); mid.AddToClassList("bh-sr-mid");
-            var title = new Label(); title.AddToClassList("bh-sr-title"); mid.Add(title);
-            var wheel = new VisualElement(); wheel.AddToClassList("bh-sr-wheel"); mid.Add(wheel);
-            // O círculo é quadrado: lado = o menor entre a largura da coluna e 70% da altura dela.
-            // (KeepAspect derivava a altura da largura, e a coluna centralizada dava largura 0.)
-            mid.RegisterCallback<GeometryChangedEvent>(_ =>
-            {
-                var r = mid.layout;
-                float side = Mathf.Max(0f, Mathf.Min(r.width, r.height * 0.66f));
-                if (Mathf.Abs(wheel.resolvedStyle.width - side) > 0.5f) { wheel.style.width = side; wheel.style.height = side; }
-            });
-            var ring = new VisualElement { pickingMode = PickingMode.Ignore }; ring.AddToClassList("bh-sr-ring"); wheel.Add(ring);
-            var elBtns = new Dictionary<SpellElement, Button>();
-            for (int i = 0; i < WheelOrder.Length; i++)
-            {
-                var el = WheelOrder[i];
-                float ang = (-90f + i * 60f) * Mathf.Deg2Rad;
-                var btn = new Button { name = "spell-el-" + el };
-                btn.AddToClassList("bh-sr-el");
-                btn.style.left = Length.Percent(50f + 40f * Mathf.Cos(ang) - 11.25f);
-                btn.style.top = Length.Percent(50f + 40f * Mathf.Sin(ang) - 11.25f);
-                var col = ElementInfo.Color(el);
-                btn.style.borderTopColor = btn.style.borderBottomColor = btn.style.borderLeftColor = btn.style.borderRightColor = col;
-                var ic = new VisualElement { pickingMode = PickingMode.Ignore }; ic.AddToClassList("bh-sr-el-icon");
-                var tx = IconTex(SpellIcon(el)); if (tx != null) ic.style.backgroundImage = new StyleBackground(tx);
-                var nm = new Label(el == SpellElement.Physical ? "Física" : ElementInfo.Name(el)) { pickingMode = PickingMode.Ignore };
-                nm.AddToClassList("bh-sr-el-name"); nm.style.color = Color.Lerp(col, Color.white, 0.25f);
-                btn.Add(ic); btn.Add(nm);
-                wheel.Add(btn); elBtns[el] = btn;
-            }
-            var disk = new VisualElement(); disk.AddToClassList("bh-sr-disk"); wheel.Add(disk);
-            var diskText = new Label(); diskText.AddToClassList("bh-sr-disk-text"); disk.Add(diskText);
-            var physGrid = new VisualElement(); physGrid.AddToClassList("bh-sr-phys"); disk.Add(physGrid);
-            var physBtns = new List<(SpellDef s, Button b)>();
-            foreach (var sp in SpellCatalog.All())
-            {
-                if (!sp.IsPhysical) continue;
-                var spc = sp;
-                var pb = new Button { text = sp.displayName, name = "spell-" + sp.id }; pb.AddToClassList("bh-sr-physbtn");
-                physGrid.Add(pb); physBtns.Add((spc, pb));
-            }
-            var hint = new Label(); hint.AddToClassList("bh-sr-hint"); mid.Add(hint);
-            var actions = new VisualElement(); actions.AddToClassList("bh-sr-actions"); mid.Add(actions);
-            var cancel = new Button(CloseIncrementPopup) { text = "Cancelar" }; cancel.AddToClassList("bh-intent-btn"); cancel.AddToClassList("bh-sr-act");
-            var cast = new Button { text = "Conjurar", name = "spell-cast" }; cast.AddToClassList("bh-intent-btn"); cast.AddToClassList("bh-sr-act"); cast.AddToClassList("bh-sr-cast");
-            actions.Add(cancel); actions.Add(cast);
-
-            // ── direita: incrementos ──
-            var right = new VisualElement(); right.AddToClassList("bh-sr-col"); right.AddToClassList("bh-sr-boosts");
-            var rt = new Label("INCREMENTOS"); rt.AddToClassList("bh-sr-head"); right.Add(rt);
-            // 2026-12-01 (mockup aprovado): só os incrementos que a magia aceita, cada um com nível (−/+),
-            // pagos em Stamina (Físicas) ou Mana (as outras); o incremento da combinação fica embaixo, em "DA COMBINAÇÃO".
-            var boostEmpty = new Label("Escolha uma magia para ver os incrementos dela."); boostEmpty.AddToClassList("bh-sr-boost-empty"); right.Add(boostEmpty);
-            var boostList = new VisualElement(); right.Add(boostList);
-            var comboHead = new Label("DA COMBINAÇÃO"); comboHead.AddToClassList("bh-sr-sub"); right.Add(comboHead);
-            var comboList = new VisualElement(); right.Add(comboList);
-            var boostRows = new List<(SpellBoost b, VisualElement row, Label name, Label desc, VisualElement pips, Label cost, Button minus, Button plus)>();
-            SpellDef rowsFor = null;
-            // enableRichText desde a criação: o texto já chega com <sprite>/<color> (TextIcons.Apply),
-            // então o TextIcons.LateUpdate não teria emoji para detectar e ligar o rich text depois.
-            var res = new Label { pickingMode = PickingMode.Ignore, enableRichText = true }; res.AddToClassList("bh-sr-res");
-            // cor e fundo explícitos (contraste garantido: claro sobre grafite, não depende da herança do tema)
-            res.style.color = new Color(237 / 255f, 230 / 255f, 214 / 255f); res.style.backgroundColor = new Color(31 / 255f, 34 / 255f, 39 / 255f);
-            right.Add(res);
-
-            var body = new VisualElement(); body.AddToClassList("bh-sr-body");
-            body.Add(left); body.Add(mid); body.Add(right);
-            pop.Add(body);
-
-            SpellDef Current()
-            {
-                if (sel.Count == 0) return null;
-                foreach (var sp in SpellCatalog.All())
-                {
-                    if (sp.elements == null || sp.elements.Length != sel.Count) continue;
-                    bool all = true;
-                    foreach (var e in sel) if (System.Array.IndexOf(sp.elements, e) < 0) { all = false; break; }
-                    if (all) return sp;
-                }
-                return null;
-            }
-
-            void Refresh()
-            {
-                var baseDef = Current();
-                bool isPhys = false;
-                foreach (var kv in elBtns)
-                {
-                    bool on = sel.Contains(kv.Key);
-                    kv.Value.EnableInClassList("bh-sr-el--on", on);
-                    kv.Value.style.backgroundColor = on ? (StyleColor)Color.Lerp(ElementInfo.Color(kv.Key), Color.black, 0.35f) : new StyleColor(StyleKeyword.Null);
-                }
-                foreach (var (ps, pb) in physBtns) pb.EnableInClassList("bh-sr-physbtn--on", ps == phys);
-                physGrid.style.display = isPhys ? DisplayStyle.Flex : DisplayStyle.None;
-                diskText.style.display = isPhys ? DisplayStyle.None : DisplayStyle.Flex;
-
-                if (baseDef == null) flags = 0;
-                else flags = SpellBoosts.Clamp(baseDef, flags);
-                var cur = baseDef != null ? SpellBoosts.Apply(baseDef, flags) : null;
-
-                var dcol = sel.Count > 0 ? ElementInfo.Color(sel[0]) : new Color(0.345f, 0.275f, 0.153f);
-                disk.style.borderTopColor = disk.style.borderBottomColor = disk.style.borderLeftColor = disk.style.borderRightColor = dcol;
-                title.text = baseDef != null ? baseDef.displayName : (isPhys ? "Escolha a técnica física" : "Escolha os elementos");
-                title.style.color = baseDef != null ? Color.Lerp(dcol, Color.white, 0.2f) : new Color(0.6f, 0.58f, 0.52f);
-                diskText.text = baseDef != null ? baseDef.displayName : (sel.Count > 0 ? "Combinação sem magia" : "Nenhum elemento");
-
-                bool ok = false; string why = null;
-                if (cur != null)
-                {
-                    ok = u.CanFitSpell(cur, out why);
-                    int ticks = TickRules.Duration(u, ActionType.Spell, false, cur);
-                    int nBoost = 0; foreach (var bo in SpellBoosts.All) nBoost += SpellBoosts.Level(flags, bo);
-                    var white = new Color(0.965f, 0.906f, 0.761f);
-                    rows["Dano"].text = SpellDamageText(u, cur); rows["Dano"].style.color = white;
-                    rows["Custo"].text = cur.CostText;
-                    rows["Custo"].style.color = nBoost == 0 ? new Color(0.50f, 0.83f, 0.50f) : nBoost == 1 ? new Color(0.95f, 0.79f, 0.30f) : new Color(0.91f, 0.42f, 0.37f);
-                    rows["Duração"].text = SpellDurationText(cur); rows["Duração"].style.color = white;
-                    rows["Alcance"].text = cur.range > 0 ? $"{SpellResolver.Reach(u, cur)} células" + (cur.area > 0 ? $" · área {cur.area}" : "") : (cur.range == 0 ? "Em si" : "Especial");
-                    rows["Alcance"].style.color = white;
-                    rows["Interrompível"].text = cur.IsPhysical ? "Não" : $"{SpellResolver.InterruptThreshold(u)}+ de dano";
-                    rows["Interrompível"].style.color = cur.IsPhysical ? new Color(0.91f, 0.42f, 0.37f) : new Color(0.50f, 0.83f, 0.50f);
-                    eff.text = TagEffect(SpellResolver.Describe(u, cur));
-                    foreach (var bo in SpellBoosts.All)   // incrementos escolhidos, em amarelo (2026-12-01)
-                    {
-                        int lvE = SpellBoosts.Level(flags, bo);
-                        if (lvE > 0) eff.text += $"\n<color=#f2c94c>{SpellBoosts.Name(baseDef, bo)}{(SpellBoosts.MaxLevel(baseDef, bo) > 1 ? $" {lvE}" : "")}: {SpellBoosts.Desc(baseDef, bo)}</color>";
-                    }
-                }
-                else
-                {
-                    foreach (var v in rows.Values) { v.text = "—"; v.style.color = new Color(0.6f, 0.58f, 0.52f); }
-                    eff.text = "Escolha um ou dois elementos no círculo para ver a magia.";
-                }
-                hint.text = cur == null ? "Escolha até 2 elementos."
-                          : ok ? "Pronto para conjurar." : $"<color=#e0766b>Não cabe: {why}.</color>";
-                cast.text = cur != null ? $"Conjurar · {cur.CostText}" : "Conjurar";
-                cast.SetEnabled(cur != null && ok);
-
-                if (rowsFor != baseDef) { rowsFor = baseDef; BuildBoostRows(baseDef); }
-                boostEmpty.style.display = baseDef == null ? DisplayStyle.Flex : DisplayStyle.None;
-                bool hasCombo = false;
-                foreach (var (bo, row, nameL, descL, pips, costL, minus, plus) in boostRows)
-                {
-                    int lv = SpellBoosts.Level(flags, bo), max = SpellBoosts.MaxLevel(baseDef, bo);
-                    if (bo == SpellBoost.Element) hasCombo = true;
-                    row.EnableInClassList("bh-sr-boost--on", lv > 0);
-                    for (int i = 0; i < pips.childCount; i++) pips[i].EnableInClassList("bh-sr-pip--on", i < lv);
-                    costL.text = $"{SpellBoosts.Cost(baseDef, bo)} {(baseDef.IsPhysical ? "St" : "Mn")}/nv";
-                    minus.SetEnabled(lv > 0);
-                    plus.SetEnabled(lv < max && u.CanFitSpell(SpellBoosts.Apply(baseDef, SpellBoosts.WithLevel(flags, bo, lv + 1)), out _));
-                }
-                comboHead.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
-                res.text = TextIcons.Apply($"<color=#6fb6ff>✦ {u.AvailableMana}</color>   <color=#e8c25a>❂ {u.remainingBAP}</color>");
-            }
-
-            foreach (var kv in elBtns)
-            {
-                var el = kv.Key;
-                kv.Value.clicked += () =>
-                {
-                    AudioManager.I?.Play(AudioManager.I.sfxUIClick);
-                    if (sel.Contains(el)) sel.Remove(el);
-                    else if (sel.Count < 2) sel.Add(el);
-                    else sel[1] = el;
-                    phys = null; Refresh();
-                };
-            }
-            foreach (var (ps, pb) in physBtns) { var cap = ps; pb.clicked += () => { phys = cap; Refresh(); }; }
-            void BuildBoostRows(SpellDef def)
-            {
-                boostList.Clear(); comboList.Clear(); boostRows.Clear();
-                if (def == null) return;
-                foreach (var bo in SpellBoosts.All)
-                {
-                    int max = SpellBoosts.MaxLevel(def, bo);
-                    if (max <= 0) continue;
-                    var cap = bo;
-                    var row = new VisualElement(); row.AddToClassList("bh-sr-boost");
-                    var ic = new VisualElement { pickingMode = PickingMode.Ignore }; ic.AddToClassList("bh-sr-boost-icon");
-                    var tex = IconTex(SpellBoosts.IconName(def, bo)); if (tex != null) ic.style.backgroundImage = new StyleBackground(tex);
-                    var txt = new VisualElement { pickingMode = PickingMode.Ignore }; txt.AddToClassList("bh-sr-boost-txt");
-                    var nameL = new Label(SpellBoosts.Name(def, bo)); nameL.AddToClassList("bh-sr-boost-name");
-                    if (bo == SpellBoost.Element) nameL.style.color = Color.Lerp(ElementInfo.Color(SpellBoosts.ElementOf(def).element), Color.white, 0.3f);
-                    var descL = new Label(SpellBoosts.Desc(def, bo)); descL.AddToClassList("bh-sr-boost-desc");
-                    txt.Add(nameL); txt.Add(descL);
-                    var pips = new VisualElement { pickingMode = PickingMode.Ignore }; pips.AddToClassList("bh-sr-pips");
-                    for (int i = 0; i < max; i++) { var p = new VisualElement(); p.AddToClassList("bh-sr-pip"); if (bo == SpellBoost.Element) p.AddToClassList("bh-sr-pip--combo"); pips.Add(p); }
-                    var costL = new Label(); costL.AddToClassList("bh-sr-boost-cost");
-                    var minus = new Button { text = "−" }; minus.AddToClassList("bh-sr-lv"); minus.AddToClassList(UIHelper.NoFitClass);
-                    var plus = new Button { text = "+" }; plus.AddToClassList("bh-sr-lv"); plus.AddToClassList(UIHelper.NoFitClass);
-                    minus.clicked += () => { flags = SpellBoosts.WithLevel(flags, cap, SpellBoosts.Level(flags, cap) - 1); AudioManager.I?.Play(AudioManager.I.sfxUIClick); Refresh(); };
-                    plus.clicked += () =>
-                    {
-                        var bd = Current(); if (bd == null) return;
-                        int lv = SpellBoosts.Level(flags, cap);
-                        if (lv >= SpellBoosts.MaxLevel(bd, cap)) return;
-                        int next = SpellBoosts.WithLevel(flags, cap, lv + 1);
-                        if (!u.CanFitSpell(SpellBoosts.Apply(bd, next), out string why2)) { ShowPlanNote($"{SpellBoosts.Name(bd, cap)}: {why2}"); return; }
-                        flags = next; AudioManager.I?.Play(AudioManager.I.sfxUIClick); Refresh();
-                    };
-                    row.Add(ic); row.Add(txt); row.Add(pips); row.Add(costL); row.Add(minus); row.Add(plus);
-                    (bo == SpellBoost.Element ? comboList : boostList).Add(row);
-                    boostRows.Add((bo, row, nameL, descL, pips, costL, minus, plus));
-                }
-            }
-
-            cast.clicked += () =>
-            {
-                var bd = Current(); if (bd == null) return;
-                int f = flags;
-                AudioManager.I?.PlayNamed("sfx_spell_pick", AudioManager.I.sfxUIClick);
-                CloseIncrementPopup();
-                if (OnSpellCast != null) OnSpellCast(bd.id, f); else OnSpellPick?.Invoke(bd.id);
-            };
-
-            Refresh();   // abre sem nenhum elemento marcado
-            (Root.Q<VisualElement>("root") ?? Root).Add(pop);
-            _incPopup = pop;
-        }
-
         protected override void Bind()
         {
             // Celular (2026-11-14): classe para layout de toque (intenções à esquerda, botões maiores).
-            if (MobileHUD.Active) Root?.AddToClassList("bh-mobile");
+            if (Phone) Root?.AddToClassList("bh-mobile");
             // Tela mais quadrada que 16:9 (tablet 4:3, janela estreita): painéis laterais ficam mais largos, senão a
             // grade de ações e o ROUND encolhem a ponto de os rótulos não caberem (2026-11-15).
             Root?.RegisterCallback<GeometryChangedEvent>(_ =>
@@ -456,6 +174,7 @@ namespace PangeaSkirmish
                 if (lay.height > 1f) Root.EnableInClassList("bh-narrow", lay.width / lay.height < 1.7f);
             });
             var r = Root;
+            ApplyHudScale(r);   // antes do HudLayout.Register, que guarda o tamanho de partida
             _phaseText        = r.Q<Label>("phase-text");
             _timerText        = r.Q<Label>("timer-text");
             _cameraModeText   = r.Q<Label>("camera-mode-text");
@@ -485,7 +204,6 @@ namespace PangeaSkirmish
             _hpFill           = r.Q<VisualElement>("hp-fill");
             _unitNameText     = r.Q<Label>("unit-name");
             _unitHPText       = r.Q<Label>("hp-text");
-            _apText           = r.Q<Label>("ap-text");
             _unitStatsText    = r.Q<Label>("stats-text");
 
             // Barra de ticks (substitui o seq-bar de chips fixos)
@@ -493,19 +211,16 @@ namespace PangeaSkirmish
             _ticksTrack       = r.Q<VisualElement>("ticks-track");
             _ticksQueue       = r.Q<VisualElement>("ticks-queue");
             _ticksLabel       = r.Q<Label>("ticks-label");
+            BindDock(r);
 
-            // Painel de intenções (substitui o command-menu cascata)
-            _intentsPanel     = r.Q<VisualElement>("intents-panel");
-            // Intenções automáticas (Investir, Golpear e recuar, Recuar) saíram em 2026-11-15: só o modo livre.
-            for (int n = 1; n <= 5; n++) { var ib = r.Q<Button>("btn-intent-" + n); if (ib != null) ib.style.display = DisplayStyle.None; }
             HookUiPointerDown();
             // Layout personalizável (Alt+arrastar move, puxador ◢ redimensiona): painéis fixos da HUD.
             // 2026-12-04 (Marcus: "a barra EXPANDIR para cima"): a barra de ticks NÃO é arrastável. Uma posição salva
             // (Alt+arrastar) a prendia pelo topo, e aí ela crescia para baixo e saía da tela. Apaga a posição salva
             // antiga e deixa a barra ancorada no canto inferior, crescendo para cima.
             HudLayout.ResetAllSaved("battle.ticks");
-            HudLayout.Register(_intentsPanel, "battle.intents");
             HudLayout.Register(_reactionMenu, "battle.choice");
+            HudLayout.Register(r.Q<VisualElement>("unit-card"), "battle.unitcard");
             HudLayout.Register(_inspectPanel, "battle.inspect");   // ficha: segue a unidade até o jogador movê-la
             // Topo (fase + tempo) e bússola também se movem com Alt (2026-11-30): antes não estavam registrados.
             HudLayout.Register(r.Q<VisualElement>("topbar"), "battle.topbar");
@@ -549,12 +264,7 @@ namespace PangeaSkirmish
             var topbar = r.Q<VisualElement>("topbar");
             if (topbar != null) topbar.style.display = DisplayStyle.None;   // aparece no primeiro SetPhase
 
-            // Manter distância / Proteger saíram (GDD-020 §8): a postura virou bônus de atributo.
-            foreach (var n in new[] { "btn-intent-4", "btn-intent-5" })
-            { var b = r.Q<Button>(n); if (b != null) b.style.display = DisplayStyle.None; }
-
             // Estado inicial
-            if (_intentsPanel != null) _intentsPanel.style.display = DisplayStyle.None;
             if (_ticksBar != null) _ticksBar.style.display = DisplayStyle.None;
             if (_promptPanel != null) _promptPanel.style.display = DisplayStyle.None;
             if (_endPanel != null) _endPanel.style.display = DisplayStyle.None;
@@ -587,18 +297,29 @@ namespace PangeaSkirmish
             }, TrickleDown.TrickleDown);
         }
 
+        /// <summary>Onde as marcas do campo (PlanFieldMarks) se penduram: o mesmo pai das placas das unidades.</summary>
+        public VisualElement FieldMarksHost => Root?.Q<VisualElement>("root") ?? Root;
+
         public bool IsPointerOverUI()
         {
             if (GameLog.PointerOver || MobileHUD.PointerOver) return true;          // painel/botão de LOG (IMGUI) por cima do jogo
             if (Root == null || Root.panel == null) return false;
             HookUiPointerDown();
             if (!PointerInput.Available) return false;
-            Vector2 screen = PointerInput.Position;
-            Vector2 local = UIHelper.ScreenToPanel(Root.panel, screen);
+            Vector2 local = UIHelper.ScreenToPanel(Root.panel, PointerInput.Position);
             // O menu de bloco fica ACIMA da barra, fora da área dela: o Pick não o enxerga.
             if (_incPopup != null && _incPopup.worldBound.Contains(local)) return true;
             // O mesmo toque que a HUD consumiu não pode vazar para o mapa (o menu some ao clicar).
             if (Mathf.Abs(Time.frameCount - _uiDownFrame) <= 1) return true;
+            return IsHudAt(local);
+        }
+
+        /// <summary>O ponto da tela cai na HUD? Não lê o PointerInput (o toque consulta isto enquanto é lido).</summary>
+        public bool IsScreenPointOverHud(Vector2 screen) =>
+            Root != null && Root.panel != null && IsHudAt(UIHelper.ScreenToPanel(Root.panel, screen));
+
+        private bool IsHudAt(Vector2 local)
+        {
             var picked = Root.panel.Pick(local);
             // O UXML tem um "root" de tela inteira dentro do contêiner do documento: ele não é
             // UI clicável. Sem esta exceção o cursor estaria SEMPRE "sobre a HUD" e todo
@@ -732,6 +453,9 @@ namespace PangeaSkirmish
 
         private void LateUpdate()
         {
+            UpdateStepDrag();
+            UpdatePhoneLayout();
+            if (Time.unscaledTime >= _cardNextRefresh) RefreshUnitCard();
             UpdateAutoFade();
             // 2026-12-05: a reação escolhida pelo teclado (1..n) vale também na batalha, não só no planejamento.
             if (_reactionPick != null) HandleChoiceKeys();
@@ -739,50 +463,13 @@ namespace PangeaSkirmish
             if (HudLayout.IsCustom(_inspectPanel)) return;   // o jogador posicionou a ficha: ela não segue mais a unidade
             var cam = Camera.main; var panel = _inspectPanel.panel; var parent = _inspectPanel.parent;
             if (cam == null || panel == null || parent == null) return;
-            float w = _inspectPanel.layout.width, h = _inspectPanel.layout.height;
+            float w = _inspectPanel.layout.width * UI.HudScale.Factor, h = _inspectPanel.layout.height * UI.HudScale.Factor;
             float W = parent.layout.width, H = parent.layout.height;
             if (float.IsNaN(w) || float.IsNaN(H) || w <= 0f || W <= 0f) return;
-            // Celular (2026-11-15): fixa no canto de cima à esquerda — perto da unidade cobria o mapa.
-            if (MobileHUD.Active)
-            {
-                _inspectPanel.style.left = W * 0.01f;
-                _inspectPanel.style.top = H * 0.02f;
-                return;
-            }
-            Vector2 Screen(Unit x) => RuntimePanelUtils.CameraTransformWorldToPanel(panel, x.HeadWorld, cam);
-            Vector2 me = Screen(_inspectedUnit);
-            float gap = W * 0.02f, top = H * 0.11f, bottomReserve = H * 0.18f;   // em % da tela: em px fixos a bolha saía por baixo no celular   // topo: barra de fase e dica   // topo: barra de fase; baixo: barras de ação e ticks
-            var cands = new List<Vector2>
-            {
-                new Vector2(me.x - gap - w, me.y - h * 0.3f),   // à esquerda da unidade
-                new Vector2(me.x - gap - w, me.y - h),          // à esquerda, acima
-                new Vector2(me.x - gap - w, me.y + 10f),        // à esquerda, abaixo
-                new Vector2(me.x + gap,     me.y - h * 0.3f),   // à direita da unidade
-                new Vector2(W * 0.01f, top),                          // colada na borda esquerda, no topo
-                new Vector2(12f, H - bottomReserve - h),        // colada na borda esquerda, embaixo
-            };
-            Vector2 best = cands[0]; int bestScore = int.MaxValue;
-            for (int i = 0; i < cands.Count; i++)
-            {
-                var c = new Vector2(Mathf.Clamp(cands[i].x, 12f, Mathf.Max(12f, W - w - 12f)), Mathf.Clamp(cands[i].y, Mathf.Min(top, Mathf.Max(0f, H - h)), Mathf.Max(Mathf.Min(top, Mathf.Max(0f, H - h)), Mathf.Min(H - bottomReserve - h, H - h))));
-                var rect = new Rect(c.x - 16f, c.y - 16f, w + 32f, h + 32f);
-                int covered = 0;
-                foreach (var u in UnitRegistry.Tracked)
-                {
-                    if (u == null || u.IsDead) continue;
-                    Vector2 sp = Screen(u);
-                    if (rect.Contains(sp) || rect.Contains(sp + new Vector2(0f, 60f))) covered += u == _inspectedUnit ? 100 : 10;
-                }
-                int score = covered * 10 + i;   // empate: a ordem de preferência
-                if (score < bestScore) { bestScore = score; best = c; }
-            }
-            // Desliza em vez de pular, para não tremer com a câmera.
-            float cx = _inspectPanel.resolvedStyle.left, cy = _inspectPanel.resolvedStyle.top;
-            float k = Mathf.Clamp01(Time.unscaledDeltaTime * 12f);
-            if (float.IsNaN(cx) || Mathf.Abs(cx - best.x) > 600f) { cx = best.x; cy = best.y; k = 1f; }
-            // Mesmo deslizando (ex.: a tela mudou de tamanho), nunca fica fora da tela.
-            _inspectPanel.style.left = Mathf.Clamp(Mathf.Lerp(cx, best.x, k), 0f, Mathf.Max(0f, W - w));
-            _inspectPanel.style.top = Mathf.Clamp(Mathf.Lerp(cy, best.y, k), 0f, Mathf.Max(0f, H - h));
+            // No PC a ficha fica no canto de cima à direita (USS). No celular, à esquerda.
+            if (!MobileHUD.Active) return;
+            _inspectPanel.style.left = W * 0.01f;
+            _inspectPanel.style.top = H * 0.02f;
         }
 
         public void HideUnitInfo()
@@ -790,7 +477,7 @@ namespace PangeaSkirmish
             if (_unitPreview != null) _unitPreview.Visible = false;
             _inspectedUnit = null;
             if (_inspectPanel != null) _inspectPanel.style.display = DisplayStyle.None;
-            if (_miniLog != null) _miniLog.style.display = DisplayStyle.None;
+            if (_miniLog != null && _escLevel != 1) _miniLog.style.display = DisplayStyle.None;
             if (_logContent != null && _logContent.childCount == 0)
             {
                 // mantém as linhas (o mini-log recolhe e expande ao inspecionar)
@@ -827,7 +514,7 @@ namespace PangeaSkirmish
                 : $"<color=#{ColorUtility.ToHtmlStringRGB(CorEnemy)}>Inimigo</color>";
             if (_unitNameText != null)
             {
-                _unitNameText.text = $"{u.unitName}  <size=11>{team}</size>";
+                _unitNameText.text = $"{u.unitName}  <size={(MobileHUD.Active ? 11 : 15)}>{team}</size>";
                 if (u.IsDead) _unitNameText.text += "  <color=#6f6a5e>+</color>";
             }
             float ratio = (float)u.currentHP / Mathf.Max(1, s.MaxHP);
@@ -840,7 +527,6 @@ namespace PangeaSkirmish
                                                                        : Thp.hpBarLowColor;
             }
             if (_unitHPText != null) _unitHPText.text = $"{u.currentHP} / {s.MaxHP}";
-            if (_apText != null) _apText.style.display = DisplayStyle.None;
             if (_unitStatsText != null) _unitStatsText.style.display = DisplayStyle.None;
             BuildInspectBody(u);
         }
@@ -848,6 +534,8 @@ namespace PangeaSkirmish
         // ── INSPEÇÃO COM ÍCONES (2026-11-13): compacta por padrão, expande para a ficha inteira ──
         private void OnDestroy()
         {
+            PhoneBattle = false;
+            ReleasePointerOverHud();
             // A prévia 3D do retrato vive fora da HUD: sem isto ficava órfã na cena.
             if (_unitPreview != null) Destroy(_unitPreview.gameObject);
         }
@@ -1024,8 +712,15 @@ namespace PangeaSkirmish
         }
 
         // ── BARRA DE TICKS (GDD-016 §7) — substitui o seq-bar de chips fixos ──
-        public void SetActionSequence(List<ActionType> seq, List<ScheduledAction> scheduled = null)
+        /// <summary>Aviso de cada passo do plano (PlanSimulator), na ordem da fila; null = sem aviso.</summary>
+        private List<string> _planWarnings;
+        private List<bool> _planBlocked;         // passos que, do jeito que estão, não saem
+
+        public void SetActionSequence(List<ActionType> seq, List<ScheduledAction> scheduled = null, List<string> warnings = null,
+                                      List<bool> blocked = null)
         {
+            _planWarnings = warnings;
+            _planBlocked = blocked;
             ReopenAfterCamera();   // clicar numa ação reaparece a barra de planejamento
             if (seq == null || seq.Count == 0)
             {
@@ -1076,6 +771,32 @@ namespace PangeaSkirmish
         public int SelectedSeqIndex => _selectedSeqIndex;
         public void SelectSeqIndex(int idx) => _selectedSeqIndex = idx;
 
+        // ── Bloco ↔ chip do campo (redesenho, etapa 6) ──
+        public Action<int> OnPlanStepHover;     // índice do bloco sob o ponteiro; −1 = saiu
+        private int _litStep = -1;
+        private const string LitRing = "plan-lit";
+
+        /// <summary>Acende o bloco do passo <paramref name="index"/> (−1 = nenhum).</summary>
+        public void HighlightPlanStep(int index)
+        {
+            _litStep = index;
+            if (_dragging) return;
+            for (int i = 0; i < _seqChips.Count; i++) ApplyLit(_seqChips[i], i == index);
+        }
+
+        private static void ApplyLit(VisualElement seg, bool on)
+        {
+            if (seg == null) return;
+            var ring = seg.Q(LitRing);
+            if (!on) { ring?.RemoveFromHierarchy(); return; }
+            if (ring != null) return;
+            ring = new VisualElement { name = LitRing, pickingMode = PickingMode.Ignore };
+            ring.style.position = Position.Absolute;
+            ring.style.left = ring.style.right = ring.style.top = ring.style.bottom = 0;
+            Outline(ring, Color.white, 3);
+            seg.Add(ring);
+        }
+
         // ── BIND DE AÇÕES (compatibilidade; ações manuais foram substituídas pelas intenções) ──
         public void BindConfirm(Action a) { BindButton(_confirmButton, a); }
         public void BindUndoConfirm(Action a) { BindButton(_undoConfirmButton, a); }
@@ -1121,8 +842,7 @@ namespace PangeaSkirmish
 
         private void ApplyEscLevel()
         {
-            if (_miniLog != null && _escLevel != 1) _miniLog.style.display = DisplayStyle.None;
-            else if (_miniLog != null && _inspectedUnit != null) _miniLog.style.display = DisplayStyle.Flex;
+            if (_miniLog != null) _miniLog.style.display = _escLevel == 1 ? DisplayStyle.Flex : DisplayStyle.None;
             if (_inspectPanel != null && _escLevel >= 2) _inspectPanel.style.display = DisplayStyle.None;
             else if (_inspectPanel != null && _inspectedUnit != null) _inspectPanel.style.display = DisplayStyle.Flex;
         }
@@ -1149,144 +869,6 @@ namespace PangeaSkirmish
             public Func<string> IconFn;       // sprite que muda (postura, reação)
             public Action<bool> OnClick;      // bool = Shift pressionado
         }
-        private VisualElement _actionBar, _stanceRow;
-        private Label _actionTip;
-        private readonly List<(ActionBarItem item, Button btn, Label badge)> _barButtons = new List<(ActionBarItem, Button, Label)>();
-        private readonly Dictionary<ActionBarItem, Label> _barGlyphs = new Dictionary<ActionBarItem, Label>();
-        private readonly Dictionary<ActionBarItem, (VisualElement el, string name)> _barIcons = new Dictionary<ActionBarItem, (VisualElement, string)>();
-        private bool _actionBarWanted;
-
-        public void SetActionBarItems(List<ActionBarItem> items)
-        {
-            if (Root == null) return;
-            if (_actionBar == null)
-            {
-                _actionBar = new VisualElement { name = "action-bar" };
-                _actionBar.AddToClassList("bh-window"); _actionBar.AddToClassList("bh-abar");
-                _actionTip = new Label { name = "action-tip", pickingMode = PickingMode.Ignore };
-                _actionTip.AddToClassList("bh-window"); _actionTip.AddToClassList("bh-abar-tip");
-                Root.Q<VisualElement>("root")?.Add(_actionBar);
-                if (_actionBar.parent == null) Root.Add(_actionBar);
-                _actionBar.parent.Add(_actionTip);
-                HudLayout.Register(_actionBar, "battle.actions");
-                _actionTip.style.display = DisplayStyle.None;
-                // Fica logo acima da barra de ticks, acompanhando a altura dela.
-                if (_ticksBar != null) _ticksBar.RegisterCallback<GeometryChangedEvent>(_ => PlaceActionBar());
-            }
-            // Dois polegares (2026-11-14): ações em grade à esquerda; Postura e Reação à direita,
-            // dentro do painel de intenções, logo acima de Confirmar.
-            if (_stanceRow == null && _intentsPanel != null)
-            {
-                _stanceRow = new VisualElement { name = "stance-row" };
-                _stanceRow.AddToClassList("bh-stance");
-                _intentsPanel.Insert(Mathf.Min(1, _intentsPanel.childCount), _stanceRow);
-            }
-            _actionBar.Clear();
-            _stanceRow?.Clear();
-            _barButtons.Clear();
-            foreach (var it in items)
-            {
-                if (it == null) continue;   // separadores saíram: a grade já agrupa
-                var item = it;
-                var btn = new Button { name = "abtn-" + item.Id };
-                btn.AddToClassList("bh-abtn");
-                if (item.Id == "attack") btn.AddToClassList("bh-abtn--topbadge");   // etiqueta do giro centralizada em cima
-                var glyph = new Label(item.Glyph) { pickingMode = PickingMode.Ignore }; glyph.AddToClassList("bh-abtn-glyph");
-                var key = new Label(item.Key) { pickingMode = PickingMode.Ignore };     key.AddToClassList("bh-abtn-key");
-                var badge = new Label("") { pickingMode = PickingMode.Ignore };         badge.AddToClassList("bh-abtn-badge");
-                string iconName = item.IconFn != null ? item.IconFn() : item.Icon;
-                if (!string.IsNullOrEmpty(iconName))
-                {
-                    var ic = new VisualElement { pickingMode = PickingMode.Ignore }; ic.AddToClassList("bh-abtn-icon");
-                    var tx = IconTex(iconName); if (tx != null) ic.style.backgroundImage = new StyleBackground(tx);
-                    btn.Add(ic); _barIcons[item] = (ic, iconName);
-                    glyph.style.display = DisplayStyle.None;
-                }
-                string shortName = item.Name ?? "";
-                int cut = shortName.IndexOf(" ("); if (cut > 0) shortName = shortName.Substring(0, cut);
-                if (item.Id == "reaction") shortName = "Reação";
-                var cap = new Label(shortName) { pickingMode = PickingMode.Ignore }; cap.AddToClassList("bh-abtn-cap"); UIHelper.FitText(cap);
-                btn.Add(glyph); btn.Add(key); btn.Add(badge); btn.Add(cap);
-                _barGlyphs[item] = glyph;
-                btn.RegisterCallback<ClickEvent>(e =>
-                {
-                    if (item.Enabled != null && !item.Enabled()) return;
-                    AudioManager.I?.Play(AudioManager.I.sfxUIClick);
-                    item.OnClick?.Invoke(e.shiftKey || (Keyboard.current != null && Keyboard.current.shiftKey.isPressed));
-                    RefreshActionBar();
-                    ShowActionTip(item);
-                });
-                btn.RegisterCallback<PointerEnterEvent>(_ => ShowActionTip(item));
-                btn.RegisterCallback<PointerLeaveEvent>(_ => { if (_actionTip != null) _actionTip.style.display = DisplayStyle.None; });
-                bool stance = item.Id == "posture" || item.Id == "reaction";
-                KeepAspect(btn, stance ? 0.5f : 0.82f);
-                if (stance && _stanceRow != null) { btn.AddToClassList("bh-abtn--stance"); _stanceRow.Add(btn); }
-                else _actionBar.Add(btn);
-                _barButtons.Add((item, btn, badge));
-            }
-            RefreshActionBar();
-        }
-
-        private void ShowActionTip(ActionBarItem item)
-        {
-            if (_actionTip == null) return;
-            string tip = item.Tip != null ? item.Tip() : "";
-            _actionTip.text = $"<b>{item.Name}</b>  <color=#5f6072>[{item.Key}]</color>\n{tip}";
-            _actionTip.style.display = DisplayStyle.Flex;
-        }
-
-        /// <summary>Espaço que os popups da barra de ticks deixam para a barra de ações (que fica logo acima).</summary>
-        private static void KeepAspect(VisualElement e, float ratio) => UIHelper.KeepAspect(e, ratio);
-
-        private float ActionBarClearance()
-        {
-            return 0f;   // a barra de ações saiu de cima dos ticks (grade no canto esquerdo)
-        }
-
-        private void PlaceActionBar()
-        {
-            if (_actionBar == null) return;
-            // A grade fica fixa no canto inferior esquerdo (USS); a dica aparece logo acima dela.
-            float h = _actionBar.layout.height;
-            if (float.IsNaN(h) || h <= 0f) h = 150f;
-            if (HudLayout.IsCustom(_actionBar))
-            {
-                // Barra movida pelo jogador: a dica fica logo acima dela, onde quer que esteja.
-                var par = _actionTip?.parent;
-                if (par != null && par.layout.width > 0f && par.layout.height > 0f)
-                {
-                    var wb = _actionBar.worldBound; var pb = par.worldBound;
-                    _actionTip.style.translate = new Translate(0, 0);
-                    _actionTip.style.left = Length.Percent((wb.xMin - pb.xMin) / par.layout.width * 100f);
-                    _actionTip.style.bottom = Length.Percent((pb.yMax - wb.yMin) / par.layout.height * 100f + 1f);
-                }
-                return;
-            }
-            if (_actionTip != null) _actionTip.style.bottom = 30 + h + 8;
-        }
-
-        /// <summary>Atualiza habilitado / destacado / rótulos (chamar após mudar o plano).</summary>
-        public void RefreshActionBar()
-        {
-            if (_actionBar == null) return;
-            _actionBar.style.display = _actionBarWanted && _barButtons.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            PlaceActionBar();
-            if (!_actionBarWanted && _actionTip != null) _actionTip.style.display = DisplayStyle.None;
-            foreach (var (item, btn, badge) in _barButtons)
-            {
-                bool en = item.Enabled == null || item.Enabled();
-                btn.EnableInClassList("bh-abtn--off", !en);
-                btn.EnableInClassList("bh-abtn--on", item.Active != null && item.Active());
-                badge.text = item.Badge != null ? item.Badge() : "";
-                if (item.GlyphFn != null && _barGlyphs.TryGetValue(item, out var gl)) gl.text = item.GlyphFn();
-                if (item.IconFn != null && _barIcons.TryGetValue(item, out var bi))
-                {
-                    string n = item.IconFn();
-                    if (n != bi.name) { var tx = IconTex(n); bi.el.style.backgroundImage = tx != null ? new StyleBackground(tx) : new StyleBackground(StyleKeyword.None); _barIcons[item] = (bi.el, n); }
-                }
-            }
-        }
-
         /// <summary>Teclas da barra (chamado pelo planejamento a cada frame). Devolve true se usou a tecla.</summary>
         /// <summary>
         /// Atalhos 1..n da janela de escolha aberta (REAGIR, INCREMENTAR, RECOMPENSA, DESCANSO).
@@ -1338,9 +920,12 @@ namespace PangeaSkirmish
             return label == "0" ? Key.Digit0 : (Key?)null;
         }
 
+        public bool HasOpenPopup => _incPopup != null || _sheetOpen;
+
         /// <summary>Fecha a janela aberta (tela de magias, incremento). Devolve true se havia uma: o Esc para nela.</summary>
         public bool CloseOpenPopup()
         {
+            if (_sheetOpen) { SetSheet(false); return true; }
             if (_incPopup == null) return false;
             CloseIncrementPopup();
             return true;
@@ -1351,31 +936,17 @@ namespace PangeaSkirmish
             _actionBarWanted = v;
             RefreshActionBar();
             if (u != null) _lastUnit = u;
-            if (_intentsPanel != null)
-                _intentsPanel.style.display = v ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDockPlanning(v);
             if (v && u != null) UpdateAPDisplay(u);
             if (!v) { HideUnitInfo(); }
         }
         public void UpdateAPDisplay(Unit u)
         {
             if (u != null) _lastUnit = u;
-            if (_apText != null && u != null)
-                _apText.text = $"<b>Stamina</b> {u.remainingBAP}/{u.stats.MaxStamina}";
+            RefreshUnitCard();
         }
 
         // ── TEXTOS PÚBLICOS ──
-        public void SetPhase(string s)
-        {
-            if (_phaseText != null) _phaseText.text = s;
-            // O topo só aparece quando a partida escreve a fase (antes mostrava "Phase/Timer" de exemplo).
-            var top = Root?.Q<VisualElement>("topbar");
-            // No celular o canto de cima é da inspeção (2026-11-15): o topo com fase e tempo não aparece.
-            if (top != null) top.style.display = string.IsNullOrEmpty(s) || MobileHUD.Active ? DisplayStyle.None : DisplayStyle.Flex;
-        }
-        public void SetTimer(float sec)         { if (_timerText != null) _timerText.text = sec.ToString("0.0") + "s"; }
-        public void SetTimerWarning(bool warn)  { if (_timerText != null) _timerText.style.color = warn ? Tuning.Get().timerWarningColor : Tuning.Get().timerNormalColor; }
-        public void HideTimer()                 { if (_timerText != null) _timerText.text = ""; }
-        public void SetTimerVisible(bool v)     { if (_timerText != null) _timerText.style.display = v ? DisplayStyle.Flex : DisplayStyle.None; }
         public void SetConfirmVisible(bool v)   { if (_confirmButton != null) _confirmButton.style.display = v ? DisplayStyle.Flex : DisplayStyle.None; }
 
         /// <summary>Tutorial (GDD-027): mostra/esconde painéis conforme o foco da lição atual. Aditivo.</summary>
@@ -1383,7 +954,8 @@ namespace PangeaSkirmish
         {
             if (!TutorialHud.Active) return;
             if (_actionBar != null)    _actionBar.style.display    = TutorialHud.ActionBar ? DisplayStyle.Flex : DisplayStyle.None;
-            if (_intentsPanel != null) _intentsPanel.style.display = TutorialHud.Round     ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDockPlanning(_actionBarWanted && (TutorialHud.ActionBar || TutorialHud.Round || TutorialHud.TickBar));
+            if (_dockActions != null) _dockActions.style.display = _actionBarWanted && TutorialHud.Round ? DisplayStyle.Flex : DisplayStyle.None;
             if (_ticksBar != null)     { _ticksBar.style.display = TutorialHud.TickBar ? DisplayStyle.Flex : DisplayStyle.None; _ticksBar.style.opacity = 1f; }
             if (_inspectPanel != null) { _inspectPanel.style.display = TutorialHud.UnitInfo ? DisplayStyle.Flex : DisplayStyle.None; _inspectPanel.style.opacity = 1f; }
             if (_miniLog != null)      _miniLog.style.display      = DisplayStyle.None; // histórico de batalha não existe no tutorial
@@ -1395,7 +967,6 @@ namespace PangeaSkirmish
             if (_confirmButton != null) _confirmButton.style.display = TutorialHud.AllowsRound("confirm") ? DisplayStyle.Flex : DisplayStyle.None;
             if (_undoButton != null)    _undoButton.style.display    = TutorialHud.AllowsRound("undo")    ? DisplayStyle.Flex : DisplayStyle.None;
             if (_clearButton != null)   _clearButton.style.display   = TutorialHud.AllowsRound("clear")   ? DisplayStyle.Flex : DisplayStyle.None;
-            if (_stanceRow != null)     _stanceRow.style.display     = _stanceRow.childCount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
         public bool IsPromptVisible             { get { if (_promptPanel == null) return false; return _promptPanel.style.display == DisplayStyle.Flex; } }
 
@@ -1416,7 +987,7 @@ namespace PangeaSkirmish
         // ── FILEIRAS DE TICKS (GDD-014 §7): a fila e as informações são a MESMA coisa ──
         // Uma fileira por unidade viva: nome + faixa de ticks. Cada bloco é uma ação com o tamanho
         // do seu custo em ticks, e o texto do que acontece aparece DENTRO do bloco em andamento.
-        private VisualElement _ticksRows, _headerRow, _pipsRow;
+        private VisualElement _ticksRows, _headerRow;
         private Label _previewLine;
         private Label _ticksRowsHeader;
         private sealed class RowRef { public VisualElement seg; public Label label; public string defaultText; public Color baseColor; }
@@ -1434,15 +1005,14 @@ namespace PangeaSkirmish
         private static readonly System.Text.RegularExpressions.Regex RichTag =
             new System.Text.RegularExpressions.Regex("<[^>]+>");
 
-        private string _headBase, _headCosts, _planNote; private float _planNoteUntil;
+        private string _headBase, _planNote; private float _planNoteUntil;
         private void RefreshHeader()
         {
             if (_ticksRowsHeader == null) return;
+            if (_headerRow != null) _headerRow.style.display = DockPlanning ? DisplayStyle.None : DisplayStyle.Flex;
             string t = _headBase ?? "";
-            if (!string.IsNullOrEmpty(_headCosts)) t += "\n" + _headCosts;
-            bool note = !string.IsNullOrEmpty(_planNote) && Time.unscaledTime < _planNoteUntil;
+            bool note = !DockPlanning && NoteActive;   // no planejamento o aviso vai para a linha de status da doca
             if (note) t += "\n" + _planNote;
-            if (!string.IsNullOrEmpty(_planProgress)) t += "\n" + _planProgress;
             if (_ticksRowsHeader.text != t) _ticksRowsHeader.text = t;
             var wantColor = note ? new Color(0.788f, 0.643f, 0.361f) : new Color(0.725f, 0.663f, 0.541f);
             if (_ticksRowsHeader.style.color.value != wantColor) _ticksRowsHeader.style.color = wantColor;
@@ -1498,20 +1068,14 @@ namespace PangeaSkirmish
             if (!string.IsNullOrEmpty(note)) ShowPlanNote(note);
         }
 
-        private string _planProgress;
         /// <summary>PvP (2026-12-05): "Faltam: A, B" no cabeçalho da barra enquanto planejam. Vazio = esconde.</summary>
-        public void SetPlanProgress(string text)
-        {
-            if (_planProgress == text) return;
-            _planProgress = text;
-            RefreshHeader();
-        }
-
         /// <summary>Aviso curto no cabeçalho da barra (ex.: sem tick livre para o incremento).</summary>
         public void ShowPlanNote(string text)
         {
             _planNote = text; _planNoteUntil = Time.unscaledTime + 3f;
             RefreshHeader();
+            RefreshDockStatus();
+            _dockStatus?.schedule.Execute(RefreshDockStatus).StartingIn(3050);
         }
 
         // ── Incremento clicando nos blocos de ataque (plano e janela entre ticks) ──
@@ -1529,13 +1093,15 @@ namespace PangeaSkirmish
 
         private void CloseIncrementPopup()
         {
-            if (_incPopup != null) { _incPopup.RemoveFromHierarchy(); _incPopup = null; }
+            if (_incPopup != null) { _incPopup.RemoveFromHierarchy(); _incPopup = null; _spellDrawerRefresh = null; }
         }
 
         /// <summary>Menu de um bloco do plano: editar (destino, ordem, remover) e incrementar.</summary>
         private void OpenBlockMenu(VisualElement anchor, int idx, ActionType type, bool powerOn, bool aimOn, int count)
         {
             CloseIncrementPopup();
+            // No PC, remover é o × e reordenar é arrastar: só ataques e andadas ainda têm o que escolher.
+            if (!Phone && type != ActionType.Attack && type != ActionType.Move) return;
             if (_ticksBar == null) return;
             var pop = new VisualElement();
             var ps = pop.style;
@@ -1562,17 +1128,32 @@ namespace PangeaSkirmish
                 Opt(1, $"{(aimOn ? "✔ " : "")}◎ Mirar  (−{Tuning.Get().staminaAim} Stamina)", aimOn, true);
             }
             if (type == ActionType.Move) Opt(13, "⌖ Mudar destino", false, true);
-            Opt(10, "◀ Mover para antes", false, idx > 0);
-            Opt(11, "▶ Mover para depois", false, idx < count - 1);
-            Opt(12, "✕ Remover", false, true);
+            if (Phone)
+            {
+                // No toque: ◀ Remover ▶ numa linha (arrastar é difícil com o dedo).
+                var row = new VisualElement(); row.style.flexDirection = FlexDirection.Row; row.style.marginBottom = 5;
+                void Cell(int kind, string text, bool enabled, int grow)
+                {
+                    var b = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); CloseIncrementPopup(); OnIncrementPick?.Invoke(idx, kind); }) { text = text };
+                    b.AddToClassList("bh-intent-btn");
+                    b.style.flexGrow = grow; b.style.flexBasis = 0; b.style.height = 48; b.style.fontSize = 16;
+                    b.style.marginLeft = b.style.marginRight = 2; b.style.marginBottom = 0;
+                    b.SetEnabled(enabled);
+                    if (!enabled) b.style.opacity = 0.45f;
+                    row.Add(b);
+                }
+                Cell(10, "◀", idx > 0, 1);
+                Cell(12, "Remover", true, 2);
+                Cell(11, "▶", idx < count - 1, 1);
+                pop.Add(row);
+            }
             var close = new Button(CloseIncrementPopup) { text = "Fechar" };
             close.AddToClassList("bh-intent-btn"); close.style.marginLeft = close.style.marginRight = 0;
             close.style.height = 30; close.style.fontSize = 12; close.style.marginTop = 2;
             pop.Add(close);
             _ticksBar.Add(pop);
-            var ab = anchor.worldBound; var bb = _ticksBar.worldBound;
-            ps.left = Mathf.Max(0f, ab.x - bb.x);
-            ps.bottom = bb.height + 4 + ActionBarClearance();
+            ps.left = Mathf.Max(0f, _ticksBar.WorldToLocal(anchor.worldBound.position).x);
+            ps.bottom = _ticksBar.layout.height + 4;
             _incPopup = pop;
         }
 
@@ -1610,9 +1191,8 @@ namespace PangeaSkirmish
 
             _ticksBar.Add(pop);
             // Acima da barra, alinhado ao bloco clicado.
-            var ab = anchor.worldBound; var bb = _ticksBar.worldBound;
-            ps.left = Mathf.Max(0f, ab.x - bb.x);
-            ps.bottom = bb.height + 4 + ActionBarClearance();
+            ps.left = Mathf.Max(0f, _ticksBar.WorldToLocal(anchor.worldBound.position).x);
+            ps.bottom = _ticksBar.layout.height + 4;
             _incPopup = pop;
         }
 
@@ -1643,30 +1223,31 @@ namespace PangeaSkirmish
                     at += d;
                 }
 
-            // Com Visão arcana: o ataque planejado contra você, na ação em que sai.
-            var seen = new HashSet<Unit>();
-            if (me.HasPlanningVision)
+            // Etapa 11: a ameaça conhecida vem do EnemyIntel (a fila do inimigo, a mesma fonte da fileira dele),
+            // com a AÇÃO DO ROUND — a numeração das colunas da linha do tempo. Antes lia os rascunhos e mostrava
+            // o tick global, que não bate com o "AÇÃO n" da régua.
+            // No celular a ameaça fica só na placa do inimigo: a linha aqui subia a doca (2026-12-14).
+            if (!Phone)
+            {
+                var seen = new HashSet<Unit>();
+                bool seeAll = me.HasPlanningVision && Tuning.Get().visionShowsPlanning;
                 foreach (var o in _tlUnits)
                 {
-                    if (o == null || o.IsDead || !o.IsHostileTo(me) || !_drafts.TryGetValue(UnitRegistry.GetId(o), out var draft) || draft == null) continue;
-                    int end = o.carriedTicks;
-                    foreach (var b in draft.Blocks)
-                    {
-                        if (!b.Carried) end += b.Ticks;
-                        if (b.Type != ActionType.Attack || b.TargetUnitId != UnitRegistry.GetId(me)) continue;
-                        string before = spell != null && end <= spellTick ? $" antes de {spell.displayName} sair" : "";
-                        AddHint($"Ação {_tlTick + end}: {o.unitName} ataca você{before}", danger);
-                        seen.Add(o);
-                        break;
-                    }
+                    if (o == null || o.IsDead || !o.IsHostileTo(me)) continue;
+                    int tick = EnemyIntel.AttackTick(o, me, seeAll);
+                    if (tick <= 0) continue;
+                    string before = spell != null && tick <= spellTick ? $" antes de {spell.displayName} sair" : "";
+                    AddHint($"Ação {tick}: {o.unitName} ataca você{before}", danger);
+                    seen.Add(o);
                 }
 
-            var reach = new List<string>();
-            foreach (var o in _tlUnits)
-                if (o != null && !o.IsDead && !seen.Contains(o) && o.IsHostileTo(me)
-                    && GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint) <= o.EffectiveAttackRange)
-                    reach.Add(o.unitName);
-            if (reach.Count > 0) AddHint($"{string.Join(", ", reach)}: {(reach.Count == 1 ? "alcança" : "alcançam")} você de onde {(reach.Count == 1 ? "está" : "estão")}", danger);
+                var reach = new List<string>();
+                foreach (var o in _tlUnits)
+                    if (o != null && !o.IsDead && !seen.Contains(o) && o.IsHostileTo(me)
+                        && GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint) <= o.EffectiveAttackRange)
+                        reach.Add(o.unitName);
+                if (reach.Count > 0) AddHint($"{string.Join(", ", reach)}: {(reach.Count == 1 ? "alcança" : "alcançam")} você de onde {(reach.Count == 1 ? "está" : "estão")}", danger);
+            }
 
             if (spell != null && spell.StaminaPart > 0)
             {
@@ -1683,7 +1264,7 @@ namespace PangeaSkirmish
         private void AddHint(string text, Color bar)
         {
             var l = new Label(text) { pickingMode = PickingMode.Ignore, name = "plan-hint" };
-            l.style.fontSize = Fs(11); l.style.color = new Color(0.965f, 0.906f, 0.761f); l.style.whiteSpace = WhiteSpace.Normal;
+            l.style.fontSize = Fb(11); l.style.color = new Color(0.965f, 0.906f, 0.761f); l.style.whiteSpace = WhiteSpace.Normal;
             l.style.backgroundColor = new Color(0.173f, 0.118f, 0.063f, 0.95f);
             l.style.borderLeftWidth = 3; l.style.borderLeftColor = bar;
             l.style.marginTop = 3; l.style.paddingLeft = 6; l.style.paddingTop = 2; l.style.paddingBottom = 2;
@@ -1715,21 +1296,19 @@ namespace PangeaSkirmish
             if (_ticksRows == null)
             {
                 _ticksRowsHeader = new Label { pickingMode = PickingMode.Ignore };
-                _ticksRowsHeader.style.fontSize = Fs(11); _ticksRowsHeader.style.color = new Color(0.725f, 0.663f, 0.541f);
+                _ticksRowsHeader.style.fontSize = Fb(15); _ticksRowsHeader.style.color = new Color(0.725f, 0.663f, 0.541f);
                 _ticksRowsHeader.style.unityFontStyleAndWeight = FontStyle.Bold;
                 _ticksRowsHeader.style.unityTextAlign = TextAnchor.UpperLeft;
                 _ticksRowsHeader.style.flexGrow = 1; _ticksRowsHeader.style.whiteSpace = WhiteSpace.Normal;
                 _headerRow = new VisualElement { pickingMode = PickingMode.Ignore };
                 _headerRow.style.flexDirection = FlexDirection.Row; _headerRow.style.justifyContent = Justify.SpaceBetween;
                 _headerRow.style.marginBottom = 4;
-                _pipsRow = new VisualElement { pickingMode = PickingMode.Ignore };
-                _pipsRow.style.flexDirection = FlexDirection.Row; _pipsRow.style.alignItems = Align.Center;
-                _headerRow.Add(_ticksRowsHeader); _headerRow.Add(_pipsRow);
+                _headerRow.Add(_ticksRowsHeader);
                 // 2026-12-04 (Marcus: "a melhor opção seria a barra EXPANDIR para cima"): a barra cresce para cima a partir
                 // do canto inferior, sem área com rolagem. Quem fica de fora da fila fora do planejamento já não ocupa linha.
                 _ticksRows = new VisualElement { name = "ticks-rows" };
-                _previewLine = new Label { pickingMode = PickingMode.Ignore };
-                _previewLine.style.fontSize = Fs(11); _previewLine.style.color = new Color(0.725f, 0.663f, 0.541f);
+                _previewLine = new Label { pickingMode = PickingMode.Ignore, name = "plan-summary" };
+                _previewLine.style.fontSize = Fb(15); _previewLine.style.color = new Color(0.725f, 0.663f, 0.541f);
                 _previewLine.style.marginTop = 4; _previewLine.style.whiteSpace = WhiteSpace.Normal;
                 _ticksBar.Add(_headerRow);
                 _ticksBar.Add(_ticksRows);
@@ -1742,6 +1321,7 @@ namespace PangeaSkirmish
                 _ticksBar.schedule.Execute(PulseDraftRows).Every(120);   // pulso "pensando" por classe USS (2026-12-06)
             }
             SetPlanEditorVisible(false);
+            CancelPendingTip();   // o bloco sob a dica vai ser refeito
             _ticksRows.Clear();
             _pushSteps.Clear();
             _draftSteps.Clear();
@@ -1773,21 +1353,15 @@ namespace PangeaSkirmish
                 // tick GLOBAL da batalha, que não volta a 1 a cada round; o round continua entre parênteses.
                 _headBase = TimelinePlanning ? $"PLANEJANDO  •  ação {_tlTick + 1}" : $"RESOLVENDO  •  ação {_tlTick + 1}";   // 2026-12-05: sem round na barra, só o tick global
             }
-            if (planning)
-            {
-                int carriedNow = planUnit.carriedTicks;
-                int over = Mathf.Max(0, carriedNow + planTotal - maxTicks);
-                _headBase += $"  •  {Mathf.Min(carriedNow + planTotal, maxTicks)}/{maxTicks} ações" +
-                             (over > 0 ? $"   ↷ {over} no próximo round" : "");
-                _headCosts = null;   // v2: custos ficam no tooltip de cada ação
-            }
-            else _headCosts = null;
             RefreshHeader();
             // ── Régua do round (2026-11-15): os ticks deste round (1..R) e os do próximo, com uma linha no meio.
             // Fica claro quando o round acaba: o que passa da linha cai no próximo round.
             int R = Mathf.Max(1, TB.ticksPerRound);
             bool casc = !TimelinePlanning && RoundManager.CascadeInProgress;   // cascata: uma linha por unidade, só as ações do plano
             int cols = casc ? R : R + Mathf.Clamp(TB.tickBarNextRoundTicks, 0, R);   // só um pedaço do próximo round: blocos legíveis
+            // Planejando: só as ações deste round; as do próximo aparecem à medida que o SEU plano atravessa a linha.
+            if (TimelinePlanning && !casc)
+                cols = Mathf.Clamp(planning ? planUnit.carriedTicks + planTotal : R, R, R * 2);
             // Anima só no planejamento (bloco entrando/ficando mais caro empurra os outros). Durante o tick a barra
             // se reorganiza a cada tick e a animação deixaria os blocos fora da régua por um instante.
             _growSeconds = TimelinePlanning ? Mathf.Max(0f, TB.tickBarPushAnimSeconds) : 0f;
@@ -1803,7 +1377,7 @@ namespace PangeaSkirmish
             ruler.style.flexDirection = FlexDirection.Row; ruler.style.marginBottom = 2;
             var rpad = new Label("") { pickingMode = PickingMode.Ignore };
             NameColumn(rpad);   // 2026-12-06: mesma coluna de nome (em %) da régua e de todas as fileiras
-            rpad.style.fontSize = Fs(9); rpad.style.unityTextAlign = TextAnchor.MiddleLeft;
+            rpad.style.fontSize = Fb(11); rpad.style.unityTextAlign = TextAnchor.MiddleLeft;
             rpad.style.color = new Color(0.725f, 0.663f, 0.541f);
             ruler.Add(rpad);
             var rtrack = new VisualElement { pickingMode = PickingMode.Ignore, name = "ticks-ruler-track" };
@@ -1813,9 +1387,10 @@ namespace PangeaSkirmish
             rtrack.style.borderTopLeftRadius = rtrack.style.borderTopRightRadius = rtrack.style.borderBottomLeftRadius = rtrack.style.borderBottomRightRadius = 3;
             for (int k = 0; k < cols; k++)
             {
-                bool next = k >= R, past = k < nowCol, now = k == nowCol;
-                var rl = new Label((casc ? k + 1 : _tlTick - inRound + k + 1).ToString()) { pickingMode = PickingMode.Ignore };   // tick global (sem "próx")
-                rl.style.flexGrow = 1; rl.style.flexBasis = 0; rl.style.fontSize = Fs(14); rl.style.height = MobileHUD.Active ? 24 : 20;
+                bool next = k >= R, past = k < nowCol, now = k == nowCol && !planPhase;
+                string colName = planPhase && !casc ? (next ? $"↷ {k - R + 1}" : (Phone ? $"{k + 1}" : $"AÇÃO {k + 1}")) : (casc ? k + 1 : _tlTick - inRound + k + 1).ToString();
+                var rl = new Label(colName) { pickingMode = PickingMode.Ignore };   // tick global (sem "próx")
+                rl.style.flexGrow = 1; rl.style.flexBasis = 0; rl.style.fontSize = Fb(16); rl.style.height = MobileHUD.Active ? 28 : 30;
                 rl.style.unityTextAlign = TextAnchor.MiddleCenter; rl.style.marginRight = 0;
                 rl.style.color = now ? new Color(0.11f, 0.08f, 0.03f) : next ? new Color(0.725f, 0.663f, 0.541f) : past ? new Color(0.45f, 0.48f, 0.46f) : new Color(0.965f, 0.906f, 0.761f);
                 rl.style.unityFontStyleAndWeight = FontStyle.Bold;
@@ -1824,13 +1399,14 @@ namespace PangeaSkirmish
                 rl.style.borderBottomColor = next ? new Color(0.490f, 0.388f, 0.216f) : new Color(0.365f, 0.286f, 0.161f);
                 rtrack.Add(rl);
             }
+            if (planPhase && !casc && cols > R) rtrack.Add(RoundDivider(R, cols));
             ruler.Add(rtrack);
+            // No celular a régua some no planejamento: a doca cobria o campo (2026-12-14).
+            if (Phone && planPhase) ruler.style.display = DisplayStyle.None;
             _ticksRows.Add(ruler);
 
-            BuildPips(planning ? planUnit : null);
             BuildPlanHints(planning ? planUnit : null);
             UpdatePreviewLine(planning ? planUnit : null);
-            if (_previewLine != null) _previewLine.style.display = DisplayStyle.None;   // v2: sem linha de texto embaixo
 
             // Quem é "eu" e quem é aliado: aliados mostram a fila inteira sempre (2026-11-15).
             Unit meRef = null;
@@ -1869,6 +1445,8 @@ namespace PangeaSkirmish
             // empurra a SUA fileira para baixo do dedo.
             if (planPhase && !_draftRowSetValid) BuildDraftRowSet(c);
 
+            int hiddenEnemies = PickIntelRows(c);
+
             var rowUnits = new List<Unit>(_tlUnits);
             if (casc) rowUnits.Sort((a, b) => (a.initiativeRank < 0 ? 999 : a.initiativeRank).CompareTo(b.initiativeRank < 0 ? 999 : b.initiativeRank));
             // Ordem (2026-12-06): fileiras de visão em cima (compactas, com limite), as outras no meio e a fileira do
@@ -1893,6 +1471,7 @@ namespace PangeaSkirmish
                 _ticksRows.Add(DraftSummaryRow(names));
             }
             else foreach (var u in draftUnits) AddBuiltRow(u, c);
+            if (hiddenEnemies > 0 && !Phone) _ticksRows.Add(HiddenEnemiesRow(hiddenEnemies));
             foreach (var u in otherUnits) AddBuiltRow(u, c);
             if (planRowUnit != null) AddBuiltRow(planRowUnit, c);
             _rowCtx = c;
@@ -1909,6 +1488,56 @@ namespace PangeaSkirmish
             }
         }
 
+        private readonly HashSet<Unit> _intelUnits = new HashSet<Unit>();
+
+        /// <summary>Escolhe os inimigos mais próximos sem rascunho à vista. Devolve quantos ficaram de fora.</summary>
+        private int PickIntelRows(RowCtx c)
+        {
+            _intelUnits.Clear();
+            if (!c.planning || ShowsOthers) return 0;
+            var me = c.planUnit;
+            var enemies = _tlUnits.FindAll(o => o != null && !o.IsDead && o.IsHostileTo(me) && !ShowDraft(o, c));
+            int Gap(Unit o) => GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint);
+            enemies.Sort((a, b) => Gap(a) != Gap(b) ? Gap(a).CompareTo(Gap(b)) : UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
+            int cap = Mathf.Max(0, c.TB.tickBarPlanEnemyRows);
+            for (int i = 0; i < enemies.Count && i < cap; i++) _intelUnits.Add(enemies[i]);
+            return Mathf.Max(0, enemies.Count - cap);
+        }
+
+        private VisualElement HiddenEnemiesRow(int count)
+        {
+            var l = new Label($"+{count} {(count == 1 ? "inimigo mais longe" : "inimigos mais longe")}") { pickingMode = PickingMode.Ignore };
+            l.style.fontSize = Fb(13); l.style.color = new Color(0.725f, 0.663f, 0.541f); l.style.marginBottom = 2;
+            return l;
+        }
+
+        /// <summary>Fileira de um inimigo ao planejar: o que já se sabe e "?" no resto.</summary>
+        private void BuildIntelTrack(Unit u, RowCtx c, VisualElement track)
+        {
+            foreach (var step in EnemyIntel.KnownSteps(u, c.cols, c.TB.tickBarEnemyCurrentAction, c.visionAll))
+            {
+                if (!step.Known)
+                {
+                    var hid = MakeSegment(1, new Color(0.220f, 0.161f, 0.086f), "?", false);
+                    hid.pickingMode = PickingMode.Position;
+                    AttachButtonTooltip(hid, "Você ainda não sabe o que ele vai fazer aqui.");
+                    track.Add(hid);
+                    continue;
+                }
+                bool atMe = step.Target != null && step.Target == c.planUnit;
+                string caption = step.IsReaction ? "Reação" : step.IsLost ? "Perdido" : PlanCaption(step.Type, false, 0, step.Spell, null);
+                if (step.Target != null) caption += " · " + (atMe ? "você" : step.Target.unitName);
+                var color = step.IsReaction ? TlReact : step.IsLost ? TlLost
+                          : atMe ? new Color(0.72f, 0.20f, 0.18f) : SegColor(step.Type, false, step.Spell);
+                var seg = MakeSegment(step.Ticks, color, "", true);
+                Iconize(seg, step.Ticks, null, step.IsReaction ? "dodge" : step.IsLost ? "x" : IconFor(step.Type, step.Spell), false,
+                        false, caption);
+                seg.pickingMode = PickingMode.Position;
+                AttachButtonTooltip(seg, $"{u.unitName}: {caption} ({step.Ticks} {(step.Ticks == 1 ? "ação" : "ações")})");
+                track.Add(seg);
+            }
+        }
+
         private void AddBuiltRow(Unit u, RowCtx c)
         {
             var row = BuildRow(u, c);
@@ -1920,7 +1549,6 @@ namespace PangeaSkirmish
 
         /// <summary>Largura da coluna de nomes, em % da barra: régua e TODAS as fileiras usam este valor (num lugar só).</summary>
         private const float NameColPct = 16f;
-        private const float TrackHeight = 32f, CompactTrackHeight = 22f;   // fileira de visão ≈ 2/3 da normal
 
         private static void NameColumn(VisualElement e)
         {
@@ -1932,7 +1560,7 @@ namespace PangeaSkirmish
             e.style.borderLeftWidth = e.style.borderRightWidth = 0;
         }
 
-        private enum RowKind { Normal, Plan, Draft }
+        private enum RowKind { Normal, Plan, Draft, Intel }
 
         /// <summary>Tudo que uma fileira precisa saber da barra (o mesmo para a montagem inteira e a de uma fileira só).</summary>
         private sealed class RowCtx
@@ -1963,7 +1591,9 @@ namespace PangeaSkirmish
             {
                 // v2: planejando, só a sua fileira e as de rascunho (Visão arcana). Esc mostra as filas, NUNCA rascunhos.
                 if (ShowDraft(u, c)) { kind = RowKind.Draft; return true; }
-                return ShowsOthers;
+                if (ShowsOthers) return true;
+                if (c.planning && _intelUnits.Contains(u)) { kind = RowKind.Intel; return true; }
+                return false;
             }
             // 2026-12-04 (feedback: "mostrar só as relevantes"): fora do planejamento, inimigo sem nenhuma ação na fila
             // não ocupa linha. Suas unidades e aliados continuam sempre visíveis.
@@ -2006,8 +1636,8 @@ namespace PangeaSkirmish
             nameCol.style.flexDirection = FlexDirection.Row; nameCol.style.alignItems = Align.Center; nameCol.style.overflow = Overflow.Hidden;
             // 👁 = enxerga o que os outros planejam (Visão arcana), feras incluídas — sinal de justiça (2026-12-06).
             bool eye = (visionAll && enemy) || u.HasPlanningVision;
-            var name = new Label((eye ? "👁 " : "") + (casc && u.initiativeRank >= 0 ? $"{u.initiativeRank + 1}º " : "") + u.unitName) { pickingMode = PickingMode.Ignore, name = "tick-unit-name" };
-            name.style.fontSize = Fs(draftRow ? 10 : 11); name.style.overflow = Overflow.Hidden; name.style.flexShrink = 1; name.style.flexGrow = 1;
+            var name = new Label((eye ? "👁 " : "") + (casc && u.initiativeRank >= 0 ? $"{u.initiativeRank + 1}º " : "") + (isPlanRow ? "Você" : u.unitName)) { pickingMode = PickingMode.Ignore, name = "tick-unit-name" };
+            name.style.fontSize = Fb(draftRow ? 13 : 16); name.style.overflow = Overflow.Hidden; name.style.flexShrink = 1; name.style.flexGrow = 1;
             name.style.whiteSpace = WhiteSpace.NoWrap; name.style.textOverflow = TextOverflow.Ellipsis;
             name.style.unityTextAlign = TextAnchor.MiddleLeft;
             // v2 (tema grafite): você em dourado, aliado em verde-água, inimigo em vermelho claro.
@@ -2021,7 +1651,8 @@ namespace PangeaSkirmish
             var track = new VisualElement { pickingMode = PickingMode.Ignore, name = "tick-track" };
             track.AddToClassList("bh-tick-track");
             track.style.flexDirection = FlexDirection.Row; track.style.flexGrow = 1;
-            track.style.height = draftRow ? CompactTrackHeight : TrackHeight;
+            if (draftRow) track.AddToClassList("bh-tick-track--compact");
+            if (isPlanRow) row.AddToClassList("bh-tick-row--plan");
             track.style.position = Position.Relative;
             int ustart = casc ? Mathf.Min(RoundManager.OwnTicksOf(u), R) : start;   // na cascata cada unidade tem o seu próprio andamento
             int used = ustart;          // coluna absoluta (0..cols) onde o próximo bloco começa
@@ -2126,10 +1757,14 @@ namespace PangeaSkirmish
                     }
                     string planText = planSpell != null ? SpellBlockText(planUnit, planSpell, planTarget) : BlockText(planUnit, _planSeq[i], bonus, aimed, tiles, planTarget);
                     int dd = Mathf.Min(d, cols - used);
-                    var seg = MakeSegment(dd, SegColor(_planSeq[i], bonus, planSpell), "", true);
+                    string warning = _planWarnings != null && i < _planWarnings.Count ? _planWarnings[i] : null;
+                    var seg = MakeSegment(dd, warning != null ? Tuning.Get().planChipWarnColor : SegColor(_planSeq[i], bonus, planSpell), "", true);
                     bool carriedIn = _planSched != null && i < _planSched.Count && _planSched[i].Carried;
                     Iconize(seg, dd, (carriedIn ? "↷ Veio do round anterior. Toque para trocar, mover ou remover.\n" : "") + $"{idx + 1}. {planText} ({d} {(d == 1 ? "ação" : "ações")})",
-                            IconFor(_planSeq[i], planSpell), bonus, _planSeq[i] == ActionType.Attack || _planSeq[i] == ActionType.Spell);
+                            IconFor(_planSeq[i], planSpell), bonus, _planSeq[i] == ActionType.Attack || _planSeq[i] == ActionType.Spell,
+                            PlanCaption(_planSeq[i], bonus, tiles, planSpell, planTarget));
+                    if (_planBlocked != null && i < _planBlocked.Count && _planBlocked[i])
+                        seg.Q<Label>(className: "bh-seg-name")?.AddToClassList("bh-seg-name--blocked");
                     if (carriedIn)
                     {
                         Outline(seg, new Color(0.788f, 0.643f, 0.361f), 2);
@@ -2142,21 +1777,47 @@ namespace PangeaSkirmish
                         seg.style.borderTopColor = seg.style.borderBottomColor = new Color(1f, 1f, 1f, 0.55f);
                         seg.tooltip = $"Interrompida se tomar ≥ {Mathf.CeilToInt(planUnit.stats.MaxHP * Tuning.Get().spellInterruptHpFraction)} de dano antes de terminar. A Mana é gasta mesmo assim.";
                     }
+                    if (warning != null) seg.tooltip = $"{warning}\n{seg.tooltip}";
                     seg.pickingMode = PickingMode.Position;
                     {
                         bool aimOn = _planSched != null && i < _planSched.Count && _planSched[i].IsAimed;
                         bool pw = bonus, am = aimOn; var tp = _planSeq[i]; int cnt = _planSeq.Count;
-                        var segRef = seg;
+                        var segRef = seg; bool locked = carriedIn;
                         // PointerDown (não ClickEvent): o bloco é refeito com frequência e o clique completo se perdia.
                         seg.RegisterCallback<PointerDownEvent>(ev =>
                         {
                             ev.StopPropagation();
                             if (_incPopup != null) { CloseIncrementPopup(); return; }
                             _selectedSeqIndex = idx;
-                            OpenBlockMenu(segRef, idx, tp, pw, am, cnt);
+                            // Mouse: arrastar reordena e soltar no lugar abre o menu. Toque: menu direto (como antes).
+                            if (ev.pointerType == UnityEngine.UIElements.PointerType.mouse && ev.button == 0 && !locked)
+                                BeginStepDrag(idx, ev.position, ev.pointerId, () => OpenBlockMenu(segRef, idx, tp, pw, am, cnt));
+                            else OpenBlockMenu(segRef, idx, tp, pw, am, cnt);
                         });
                     }
+                    if (!carriedIn)
+                    {
+                        var close = new Label("×") { name = "step-remove" };
+                        close.AddToClassList("bh-seg-x");
+                        close.RegisterCallback<PointerDownEvent>(ev =>
+                        {
+                            ev.StopPropagation();
+                            AudioManager.I?.Play(AudioManager.I.sfxUIClick);
+                            CloseIncrementPopup();
+                            OnIncrementPick?.Invoke(idx, 12);
+                        });
+                        seg.Add(close);
+                        if (!MobileHUD.Active)
+                        {
+                            seg.Add(DragGrip());
+                            seg.tooltip += "\nArraste para mudar a ordem.";
+                        }
+                    }
+                    AttachButtonTooltip(seg, seg.tooltip);
                     seg.style.opacity = idx == _selectedSeqIndex ? 1f : 0.82f;
+                    seg.RegisterCallback<PointerEnterEvent>(_ => OnPlanStepHover?.Invoke(idx));
+                    seg.RegisterCallback<PointerLeaveEvent>(_ => OnPlanStepHover?.Invoke(-1));
+                    ApplyLit(seg, idx == _litStep);
                     // Bloco novo entra crescendo do zero e empurra os outros; bloco que ficou mais caro cresce.
                     Put(seg, dd, $"plan:{uid}:{i}:{_planSeq[i]}", true);
                     _seqChips.Add(seg);
@@ -2168,11 +1829,22 @@ namespace PangeaSkirmish
                     var rest = MakeSegment(cols - used, TlEmpty, "", false);
                     rest.tooltip = planFree > 0 ? $"{planFree} {(planFree == 1 ? "ação" : "ações")} livre{(planFree == 1 ? "" : "s")} neste round." : "";
                     ((Label)rest.ElementAt(0)).style.color = new Color(0.55f, 0.62f, 0.80f);
+                    int free = cols - used;
+                    for (int k = 0; k < free; k++)
+                    {
+                        var cell = Overlay(k * 100f / free, (free - 1 - k) * 100f / free);
+                        if (k > 0) { cell.style.borderLeftWidth = 1; cell.style.borderLeftColor = new Color(1f, 1f, 1f, 0.10f); }
+                        var l = new Label(used + k < R ? "livre" : "") { pickingMode = PickingMode.Ignore };
+                        l.AddToClassList("bh-seg-free");
+                        cell.Add(l);
+                        rest.Add(cell);
+                    }
                     track.Add(rest);
                     AnimateGrow(rest, uid + ":rest", cols - used, false);
                     used = cols;
                 }
             }
+            else if (kind == RowKind.Intel) BuildIntelTrack(u, c, track);
             else if (draft != null)
             {
                 // Visão arcana (2026-12-06): rascunho ao vivo (fera pensando / outro jogador montando o plano).
@@ -2261,7 +1933,7 @@ namespace PangeaSkirmish
                     {
                         var l = (Label)rest.ElementAt(0);
                         l.style.color = draftRow ? new Color(0.72f, 0.66f, 1f) : new Color(0.52f, 0.90f, 0.60f);
-                        if (draftRow) l.style.fontSize = Fs(10);
+                        if (draftRow) l.style.fontSize = Fb(13);
                         if (firstSeg && deciding) _rowRefs[u] = new RowRef { seg = rest, label = l, defaultText = restText, baseColor = TlEmpty };
                     }
                     track.Add(rest);
@@ -2299,7 +1971,7 @@ namespace PangeaSkirmish
                     string who = th.by != null ? th.by.unitName : "inimigo";
                     if (who.Length > 9) who = who.Substring(0, 8) + "…";
                     var ml = new Label($"⚠ {who} acerta") { pickingMode = PickingMode.Ignore };
-                    ml.style.position = Position.Absolute; ml.style.top = 3; ml.style.right = 5; ml.style.fontSize = Fs(10);
+                    ml.style.position = Position.Absolute; ml.style.bottom = 2; ml.style.left = 4; ml.style.fontSize = Fb(11);   // embaixo: em cima fica o ×
                     ml.style.whiteSpace = WhiteSpace.NoWrap;
                     ml.style.color = new Color(1f, 0.90f, 0.88f); ml.style.unityFontStyleAndWeight = FontStyle.Bold;
                     ml.style.backgroundColor = new Color(0.62f, 0.16f, 0.14f, 0.95f);
@@ -2308,7 +1980,17 @@ namespace PangeaSkirmish
                     mark.Add(ml);
                     track.Add(mark);
                 }
+            // Na sua fileira, o bloco que atravessa já vem listrado: a linha por cima só riscaria o nome dele.
+            if (planPhase && !casc && cols > R && !isPlanRow)
+                track.Add(RoundDivider(R, cols));
             row.Add(track);
+            if (Phone && planPhase && !isPlanRow)
+            {   // Fileiras dos outros em tamanho de linha fina; a sua continua grande o bastante para o dedo.
+                row.AddToClassList("bh-tick-row--other");
+                name.style.fontSize = 13;
+                track.Query<Label>().ForEach(l => l.style.fontSize = 12);
+                row.style.marginBottom = 1;
+            }
             _rowEls[uidN] = row;
             ApplyRowEvent(u);
             return row;
@@ -2430,7 +2112,7 @@ namespace PangeaSkirmish
             var div = new VisualElement { pickingMode = PickingMode.Ignore, name = "round-divider" };
             div.style.position = Position.Absolute; div.style.top = -2; div.style.bottom = -2;
             div.style.left = Length.Percent(R * 100f / cols); div.style.width = 3; div.style.marginLeft = -2;
-            div.style.backgroundColor = new Color(0.36f, 0.22f, 0.08f);
+            div.style.backgroundColor = new Color(0.90f, 0.74f, 0.40f);   // dourado: aqui acaba o round
             div.style.borderTopLeftRadius = div.style.borderTopRightRadius = div.style.borderBottomLeftRadius = div.style.borderBottomRightRadius = 1;
             return div;
         }
@@ -2480,51 +2162,39 @@ namespace PangeaSkirmish
             }
         }
 
-        /// <summary>Stamina como pips: dourado = livre após o plano, vazado = reservado pelo plano, apagado = gasto.</summary>
-        private void BuildPips(Unit u)
-        {
-            _pipsRow.Clear();
-            if (u == null) return;
-            var lab = new Label("Stamina") { pickingMode = PickingMode.Ignore };
-            lab.style.fontSize = Fs(10); lab.style.color = new Color(0.561f, 0.447f, 0.247f); lab.style.marginRight = 5;
-            _pipsRow.Add(lab);
-            int max = u.stats.MaxStamina, free = Mathf.Clamp(u.remainingBAP, 0, max), have = Mathf.Clamp(u.currentStamina, 0, max);
-            for (int i = 0; i < max; i++)
-            {
-                var p = new VisualElement { pickingMode = PickingMode.Ignore };
-                p.style.width = 9; p.style.height = 9; p.style.marginRight = 2;
-                p.style.borderTopLeftRadius = p.style.borderTopRightRadius = p.style.borderBottomLeftRadius = p.style.borderBottomRightRadius = 2;
-                var gold = new Color(1f, 0.80f, 0.33f);
-                if (i < free) p.style.backgroundColor = gold;
-                else if (i < have)
-                {
-                    p.style.borderTopWidth = p.style.borderBottomWidth = p.style.borderLeftWidth = p.style.borderRightWidth = 1;
-                    p.style.borderTopColor = p.style.borderBottomColor = p.style.borderLeftColor = p.style.borderRightColor = gold;
-                }
-                else p.style.backgroundColor = new Color(0.23f, 0.29f, 0.48f);
-                _pipsRow.Add(p);
-            }
-        }
-
-        /// <summary>Linha de prévia do plano: dano e chance de acerto do primeiro ataque.</summary>
+        /// <summary>Embaixo da fila, em âmbar: o motivo de cada passo com aviso. Como o round termina está no cartão.</summary>
         private void UpdatePreviewLine(Unit u)
         {
             if (_previewLine == null) return;
-            if (u == null || u.plannedAttacks.Count == 0) { _previewLine.text = ""; return; }
-            var a = u.plannedAttacks[0];
-            int n = u.plannedAttacks.Count;
-            int total = 0;
-            if (_planSched != null)
-                foreach (var sa in _planSched)
-                    if (sa.Type == ActionType.Attack) total += ExpectedDamage(u, sa.IsBonus, sa.IsAimed);
-            string who = a.TargetUnit != null ? a.TargetUnit.unitName : "o alvo";
-            string hit = "";
-            if (a.TargetUnit != null)
+            var sb = new System.Text.StringBuilder();
+            const int maxWarnings = 2;
+            int shown = 0, more = 0;
+            for (int i = 0; _planWarnings != null && i < _planWarnings.Count; i++)
             {
-                float c = u.stats.CritChance; float h = Mathf.Clamp01(c + (1f - c) * u.EffectiveHitChance);
-                hit = $" • {Mathf.RoundToInt(h * 100f)}% de acerto";
+                if (string.IsNullOrEmpty(_planWarnings[i])) continue;
+                if (shown == maxWarnings) { more++; continue; }
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append($"<size={Fs(19)}px><color=#ffaa46>Passo {i + 1}: {_planWarnings[i]}</color></size>");
+                shown++;
             }
-            _previewLine.text = $"Plano: {n} ataque{(n > 1 ? "s" : "")} em {who} • ~{total} de dano no total{hit}";
+            if (more > 0) sb.Append($"<size={Fs(19)}px><color=#ffaa46>  (+{more})</color></size>");
+            _previewLine.text = sb.ToString();
+            _previewLine.style.display = u != null && sb.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        /// <summary>Nome curto que vai dentro do bloco do plano.</summary>
+        private static string PlanCaption(ActionType t, bool bonus, int tiles, SpellDef spell, Unit target)
+        {
+            if (t == ActionType.Spell) return spell != null ? spell.displayName + (target != null ? " · " + target.unitName : "") : "Magia";
+            switch (t)
+            {
+                case ActionType.Move:        return bonus ? "Passo rápido" : tiles > 0 ? $"Andar {tiles}" : "Andar";
+                case ActionType.Attack:      return (bonus ? "Golpe forte" : "Atacar") + (target != null ? " · " + target.unitName : "");
+                case ActionType.Concentrate: return "Concentrar";
+                case ActionType.Breathe:     return "Respirar";
+                case ActionType.UseItem:     return "Poção";
+                default:                     return "Esperar";
+            }
         }
 
         private static Color SegColor(ActionType t, bool bonus) =>
@@ -2606,7 +2276,7 @@ namespace PangeaSkirmish
         /// Troca o texto do bloco por ícone: o ícone fica na 1ª casa (ao lado das divisórias, nunca em cima),
         /// uma divisória por tick e, em ataque/magia, a última casa clara com o impacto (é ali que resolve).
         /// </summary>
-        private static void Iconize(VisualElement seg, int ticks, string tip, string icon, bool power = false, bool resolves = false)
+        private static void Iconize(VisualElement seg, int ticks, string tip, string icon, bool power = false, bool resolves = false, string caption = null)
         {
             ticks = Mathf.Max(1, ticks);
             if (seg.childCount > 0 && seg.ElementAt(0) is Label l) { l.text = ""; l.style.display = DisplayStyle.None; }
@@ -2618,7 +2288,7 @@ namespace PangeaSkirmish
                 dv.style.left = Length.Percent(k * 100f / ticks); dv.style.backgroundColor = new Color(1f, 1f, 1f, 0.18f);
                 seg.Add(dv);
             }
-            if (resolves)
+            if (resolves && caption == null)
             {
                 var last = Overlay((ticks - 1) * 100f / ticks, 0f);
                 last.style.backgroundColor = new Color(1f, 1f, 1f, 0.14f);
@@ -2626,9 +2296,18 @@ namespace PangeaSkirmish
                 last.Add(hit);
                 seg.Add(last);
             }
-            var box = Overlay(0f, 100f - 100f / ticks);
+            var box = Overlay(0f, caption != null ? 0f : 100f - 100f / ticks);   // com nome, usa o bloco inteiro
             box.style.flexDirection = FlexDirection.Row; box.style.alignItems = Align.Center; box.style.justifyContent = Justify.Center;
-            if (!string.IsNullOrEmpty(icon)) box.Add(IconImage(icon, 20));
+            if (!string.IsNullOrEmpty(icon)) box.Add(IconImage(icon, caption != null ? 28 : 20));
+            if (caption != null)
+            {
+                var name = new Label(caption) { pickingMode = PickingMode.Ignore };
+                name.AddToClassList("bh-seg-name");
+                name.style.color = seg.style.backgroundColor.value.grayscale > 0.6f
+                                 ? new Color(0.102f, 0.071f, 0.047f) : Color.white;
+                box.Add(name);
+                seg.userData = (icon, caption);
+            }
             if (power) { var pw = IconImage("power", 13); pw.style.marginLeft = 2; box.Add(pw); }
             seg.Add(box);
         }
@@ -2672,7 +2351,7 @@ namespace PangeaSkirmish
             var l = new Label(text) { pickingMode = PickingMode.Ignore };
             l.style.paddingLeft = 6; l.style.paddingRight = 6;
             l.style.paddingTop = 2; l.style.paddingBottom = 2;
-            l.style.fontSize = Fs(12); l.style.whiteSpace = WhiteSpace.NoWrap; l.style.overflow = Overflow.Hidden;
+            l.style.fontSize = Fb(14); l.style.whiteSpace = WhiteSpace.NoWrap; l.style.overflow = Overflow.Hidden;
             l.style.unityTextAlign = TextAnchor.MiddleCenter; l.style.textOverflow = TextOverflow.Ellipsis;
             l.style.unityFontStyleAndWeight = strong ? FontStyle.Bold : FontStyle.Normal;
             l.style.color = (color.r + color.g + color.b) > 1.9f ? new Color(0.102f, 0.071f, 0.047f) : Color.white;
@@ -2833,8 +2512,8 @@ namespace PangeaSkirmish
             _tooltipGo.BringToFront();
             _tooltipTxt.text = text;
             _tooltipGo.style.display = DisplayStyle.Flex;
-            float w = _tooltipGo.layout.width > 0 ? _tooltipGo.layout.width : 260f;
-            float h = _tooltipGo.layout.height > 0 ? _tooltipGo.layout.height : 60f;
+            float w = (_tooltipGo.layout.width > 0 ? _tooltipGo.layout.width : 260f) * UI.HudScale.Factor;
+            float h = (_tooltipGo.layout.height > 0 ? _tooltipGo.layout.height : 60f) * UI.HudScale.Factor;
             var root = el.panel != null ? el.panel.visualTree : null;
             float boundW = (root != null && root.layout.width > 0) ? root.layout.width : Screen.width;
             float boundH = (root != null && root.layout.height > 0) ? root.layout.height : Screen.height;
@@ -3003,6 +2682,7 @@ namespace PangeaSkirmish
             {
                 _invPanel = new VisualElement { name = "inventory" };
                 _invPanel.AddToClassList("bh-inv");
+                UI.HudScale.Shrink(_invPanel, 50, 50);
                 (Root.Q<VisualElement>("root") ?? Root).Add(_invPanel);
             }
             _invPanel.Clear();
@@ -3114,6 +2794,7 @@ namespace PangeaSkirmish
             {
                 _lootPanel = new VisualElement { name = "loot-rolls" };
                 _lootPanel.AddToClassList("bh-loot");
+                UI.HudScale.Shrink(_lootPanel, 50, 50);
                 (Root.Q<VisualElement>("root") ?? Root).Add(_lootPanel);
             }
             _lootPanel.Clear();
@@ -3224,10 +2905,10 @@ namespace PangeaSkirmish
             {
                 var parent = _reactionMenu.parent;
                 if (HudLayout.IsCustom(_reactionMenu)) return;   // o jogador posicionou: não mexe
-                if (parent == null || _actionBar == null || _actionBar.resolvedStyle.display == DisplayStyle.None) return;
-                float top = _actionBar.worldBound.yMin, pb = parent.worldBound.yMax;
+                if (parent == null || _dockBox == null || !DockPlanning) return;
+                float top = _dockBox.worldBound.yMin, pb = parent.worldBound.yMax;
                 if (float.IsNaN(top) || top <= 0f) return;
-                float H = parent.layout.height, h = _reactionMenu.layout.height;
+                float H = parent.layout.height, h = _reactionMenu.layout.height * UI.HudScale.Factor;
                 float bottom = pb - top + H * 0.01f;
                 // Tela baixa (celular deitado): não cabe acima da grade; fica na frente dela, sem sair pelo topo.
                 if (!float.IsNaN(h) && h > 0f) bottom = Mathf.Min(bottom, Mathf.Max(H * 0.01f, H - h - H * 0.01f));
@@ -3317,17 +2998,15 @@ namespace PangeaSkirmish
 
         private void BuildLeaveButton(VisualElement r)
         {
-            // 2026-12-01: dentro da barra do topo (fase + tempo). Antes ficava solto no canto e, com a barra
-            // arrastada para a esquerda (Alt), um ficava por cima do outro.
-            var topbar = r.Q<VisualElement>("topbar");
+            // No canto superior direito, ao lado da bússola: a placa do round fica só com o round e o tempo.
             _leaveRoot = r.Q<VisualElement>("root") ?? r;
             _leaveButton = new Button(ShowLeaveConfirm) { text = "Sair", name = "btn-leave" };
             _leaveButton.AddToClassList(UIHelper.NoFitClass);
             _leaveButton.AddToClassList("bh-leave-btn");
-            // Sandbox e tutorial já saem pelo próprio menu (Esc).
-            if (SandboxLauncher.Active || TutorialSession.Active) _leaveButton.style.display = DisplayStyle.None;
-            if (topbar != null) topbar.Insert(0, _leaveButton);
-            else { _leaveButton.style.position = Position.Absolute; _leaveRoot.Add(_leaveButton); }
+            // Sandbox e tutorial já saem pelo próprio menu (Esc); no celular há o Voltar.
+            if (SandboxLauncher.Active || TutorialSession.Active || MobileHUD.Active) _leaveButton.style.display = DisplayStyle.None;
+            UI.HudScale.Shrink(_leaveButton, 100, 0);
+                        _leaveRoot.Add(_leaveButton);
         }
 
         private void ShowLeaveConfirm()
@@ -3340,6 +3019,7 @@ namespace PangeaSkirmish
             s.backgroundColor = new Color(0.039f, 0.031f, 0.024f, 0.75f); s.alignItems = Align.Center; s.justifyContent = Justify.Center;
             UI.PangeaKit.Popup(_leaveConfirm);
             var box = new VisualElement(); box.AddToClassList("kit-box");
+            UI.HudScale.Shrink(box, 50, 50);
             box.style.width = Length.Percent(34); box.style.minWidth = 340;
             var t = new Label("SAIR DA PARTIDA?"); t.AddToClassList("kit-title2");
             var sub = new Label("A partida não continua para você. Conte o que achou antes de sair — o registro da partida vai junto.");
@@ -3392,21 +3072,6 @@ namespace PangeaSkirmish
             _endRestartButton.clickable = new Clickable(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); restart?.Invoke(); });
             _endRestartButton.style.display = restart != null ? DisplayStyle.Flex : DisplayStyle.None;
             if (!string.IsNullOrEmpty(hint) && _endText != null && !_endText.text.Contains(hint)) _endText.text += "\n" + hint;
-        }
-
-        // ── MULTIPLAYER: aguardando posicionamento ──
-        public void ShowWaitingForPlacement()
-        {
-            if (_mpWaitingOverlay == null) return;
-            _mpWaitingOverlay.style.display = DisplayStyle.Flex;
-        }
-        public void SetWaitingText(string s) { if (_mpWaitingText != null) _mpWaitingText.text = s; }
-        /// <summary>Botão de desfazer a confirmação dentro do aviso de espera (só entre rounds, em MP).</summary>
-        public void SetUndoConfirmVisible(bool v) { if (_undoConfirmButton != null) _undoConfirmButton.style.display = v ? DisplayStyle.Flex : DisplayStyle.None; }
-        public void HideWaitingForPlacement()
-        {
-            if (_mpWaitingOverlay != null) _mpWaitingOverlay.style.display = DisplayStyle.None;
-            SetUndoConfirmVisible(false);
         }
     }
 }

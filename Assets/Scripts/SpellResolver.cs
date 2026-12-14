@@ -363,7 +363,7 @@ namespace PangeaSkirmish
                 if (shareCells > 0)
                     foreach (var ally in all)
                     {
-                        if (ally == null || ally == caster || ally.IsDead || ally.team != caster.team) continue;
+                        if (ally == null || ally == caster || ally.IsDead || !ally.IsSameSide(caster)) continue;
                         if (GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, ally.anchor, ally.stats.Footprint) > shareCells) continue;
                         ApplyPrep(caster, ally, s, $"  ↳ {ally.unitName}", log);
                     }
@@ -373,17 +373,18 @@ namespace PangeaSkirmish
             {
                 case SpellEffect.Leap:
                 {
-                    // Dash (2026-12-08): anda em linha reta na direção do alvo, até o alcance. Para antes de obstáculo.
+                    // Dash (2026-12-08): anda em linha reta até o alvo (2026-12-13: em qualquer ângulo, não só nas
+                    // 8 direções), até o alcance. Para antes de obstáculo.
                     // Se um inimigo bloquear, para na célula antes dele e o empurra 2 células (médio) na mesma direção (sem dano).
                     // A âncora só muda ao fim do trajeto (DashTo, sem teleporte): o corpo anda junto com a animação.
                     var from = caster.anchor;
-                    var dir = new Vector2Int(System.Math.Sign(ps.TargetTile.x - from.x), System.Math.Sign(ps.TargetTile.y - from.y));
+                    var dir = DashPushDir(from, ps.TargetTile);   // para onde o bloqueador é empurrado
                     if (dir == Vector2Int.zero) { log.Add($"{head}: <color=#6f6a5e>sem direção</color>"); return log; }
                     int fpD = caster.stats.Footprint, reachD = Reach(caster, s);
                     var end = from; Unit blocker = null;
-                    for (int step = 0; step < 64; step++)
+                    for (int step = 1; step <= 64; step++)
                     {
-                        var next = end + dir;
+                        var next = DashCell(from, ps.TargetTile, step);
                         if (GridManager.FootprintGap(from, fpD, next, fpD) > reachD) break;
                         blocker = null;
                         foreach (var e in all)
@@ -400,12 +401,12 @@ namespace PangeaSkirmish
                     // Empurrão do bloqueio: médio (2 células). A animação (RoundManager.PlayPendingPushes) faz o alvo deslizar.
                     // Impacto: dano no inimigo que bloqueia, no contato (a animação chama isto antes do empurrão).
                     int impactLvl = s.BoostLevel(SpellBoost.Impact);
-                    if (impactLvl > 0 && blocker != null && blocker.team != caster.team)
+                    if (impactLvl > 0 && blocker != null && !blocker.IsSameSide(caster))
                     {
                         var hit = blocker;
                         PendingImpact = () => { var l = new List<string>(); DashImpact(caster, hit, l); return l; };
                     }
-                    if (blocker != null && blocker.team != caster.team)
+                    if (blocker != null && !blocker.IsSameSide(caster))
                     {
                         int pushedDash = Shove(blocker, dir, PushMedium, caster, all, grid, field);
                         log.Add(pushedDash > 0 ? $"  ↳ {blocker.unitName} empurrado {pushedDash} célula(s)" : $"  ↳ {blocker.unitName} não cabe atrás e fica no lugar");
@@ -941,6 +942,26 @@ namespace PangeaSkirmish
         /// <summary>Empurrão fraco / médio / forte, em células. O Dash usa o médio.</summary>
         public const int PushWeak = 1, PushMedium = 2, PushStrong = 3;
         public const int DashPushCells = PushMedium;
+
+        /// <summary>Célula do passo <paramref name="step"/> do Dash na reta from→target (no passo Chebyshev(from,
+        /// target) é o próprio alvo; depois segue a mesma reta). Só inteiros: igual em toda máquina do lockstep.
+        /// Jogo, simulador da IA e prévia do planejamento usam esta conta.</summary>
+        public static Vector2Int DashCell(Vector2Int from, Vector2Int target, int step)
+        {
+            var d = target - from;
+            int n = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
+            if (n == 0) return from;
+            int Axis(int v) => System.Math.Sign(v) * ((2 * Mathf.Abs(v) * step + n) / (2 * n));
+            return from + new Vector2Int(Axis(d.x), Axis(d.y));
+        }
+
+        /// <summary>Direção do empurrão do Dash: a das 8 mais próxima do ângulo da reta.</summary>
+        public static Vector2Int DashPushDir(Vector2Int from, Vector2Int target)
+        {
+            var d = target - from;
+            int ax = Mathf.Abs(d.x), ay = Mathf.Abs(d.y);
+            return new Vector2Int(2 * ax < ay ? 0 : System.Math.Sign(d.x), 2 * ay < ax ? 0 : System.Math.Sign(d.y));
+        }
 
         /// <summary>Força do empurrão de uma magia com pushTiles, dada a INT de quem conjura. Rajada (Push): 1 com INT 0–7,
         /// 2 com INT 8–15, 3 com INT 16+. As demais usam o pushTiles delas. Jogo e simulador usam esta mesma regra.</summary>

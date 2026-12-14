@@ -364,6 +364,8 @@ namespace PangeaSkirmish
         public int        Boosts;
         /// <summary>Muralha (2026-11-29): âncoras dos blocos 2×2 de terreno planejados (null nas outras magias).</summary>
         public List<Vector2Int> Pieces;
+        /// <summary>Planejamento: onde quem conjura para, quando difere de TargetTile (Dash que empurra). Não vai pela rede.</summary>
+        public Vector2Int? PlanEnd;
         public SpellDef   Def => SpellBoosts.Apply(SpellCatalog.Get(SpellId), Boosts);
     }
 
