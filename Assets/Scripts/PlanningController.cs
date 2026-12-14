@@ -138,6 +138,9 @@ namespace PangeaSkirmish
             _hud.OnIncrementPick = OnBlockAction;
             _hud.OnSpellCast = OnSpellCast;
             _hud.OnPostureSet = SetPosture;
+            _hud.OnTouchPlace = Place;
+            _hud.OnTouchCancel = CancelPending;
+            _hud.OnPhoneDisarm = () => { if (_active) SetMode(PlanMode.Idle); };
             _hud.OnPlanStepHover = i => _barHover = i;
             _hud.OnPlanStepMove = (from, to) => { if (_active && _controlled != null) SwapAction(from, to); };
             _hud.OnSwingToggle = () => { if (_active && _mode == PlanMode.AttackUnitPicking) { ToggleSwing(); RefreshDock(); } };
@@ -152,6 +155,8 @@ namespace PangeaSkirmish
         {
             FlushPendingWall();   // confirmar sem Esc não perde a Muralha que estava sendo montada (2026-11-30)
             ArmedForTouch = false;
+            _hasPending = false; _placeRequested = false;
+            if (_hud != null) _hud.SetTouchBar(false, false, false);
             ClearProjection();
             _active = false;
             _mode   = PlanMode.Idle;
@@ -193,11 +198,10 @@ namespace PangeaSkirmish
         {
             if (!_active || _controlled == null) return;
 
-            // Repetir a tecla desarma (o giro é o R ou o chip da doca). No toque, até a etapa 14, repetir ainda gira.
+            // Repetir a tecla desarma (o giro é o R, o chip da doca ou o ↻ da barra de toque).
             if (_mode == PlanMode.AttackUnitPicking)
             {
-                if (MobileHUD.Active) ToggleSwing();
-                else SetMode(PlanMode.Idle);
+                SetMode(PlanMode.Idle);
                 return;
             }
 
@@ -852,13 +856,13 @@ namespace PangeaSkirmish
         /// <summary>Hover da mira de ataque: forma real do golpe, etiqueta no chão e clique.</summary>
         private void UpdateAttackPreview()
         {
-            if (PointerOverUI()) { HoverTarget(null); ShowAttackIdle(); return; }
+            if (AimOverUI()) { HoverTarget(null); ShowAttackIdle(); return; }
 
             var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
             var weapon = WeaponCatalog.Get(_controlled.weaponId);
             var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
 
-            var hovered = HitUnitWithCollider();
+            var hovered = AimUnit();
             if (hovered != null && !hovered.IsDead && hovered.team != _controlled.team)
             {
                 HoverTarget(hovered);
@@ -872,7 +876,7 @@ namespace PangeaSkirmish
                 var p = PlanPreview.AttackUnit(weapon, from, fp, _controlled.EffectiveAttackRange, _controlled.swingVertical,
                                                bodies, me, idx, _controlled.stats.ShapeTiles);
                 DrawAttackShape(p);
-                if (!PointerInput.ClickThisFrame) return;
+                if (!AimClicked) return;
                 CommitAttackUnit(hovered);
                 var keys = Keyboard.current;
                 if (keys != null && keys.shiftKey.isPressed)
@@ -883,7 +887,7 @@ namespace PangeaSkirmish
             }
 
             HoverTarget(null);
-            var cell = HitCell();
+            var cell = AimCell();
             if (!cell.HasValue) { ShowAttackIdle(); return; }
 
             if (_attackable.Contains(cell.Value))
@@ -891,7 +895,7 @@ namespace PangeaSkirmish
                 var p = PlanPreview.Attack(weapon, from, fp, cell.Value, _controlled.swingVertical, false,
                                            bodies, me, _controlled.stats.ShapeTiles);
                 DrawAttackShape(p);
-                if (!PointerInput.ClickThisFrame) return;
+                if (!AimClicked) return;
                 CommitAttackTile(cell.Value);
                 if (!p.Good) WarnAttack(p);
                 return;
@@ -902,7 +906,7 @@ namespace PangeaSkirmish
             _overlay.Clear(OverlayLayer.Preview);
             AddPreviewFoot(cell.Value, 1, bad, 0.5f);
             Marks?.ShowTag(cell.Value, 1, PlanPreview.OutOfBandLabel, PlanFieldMarks.TagKind.Bad);
-            if (PointerInput.ClickThisFrame)
+            if (AimClicked)
                 _hud.ShowPlanNote($"{PlanPreview.OutOfBandLabel}: clique no inimigo ou num tile da faixa vermelha.");
         }
 
@@ -1077,6 +1081,7 @@ namespace PangeaSkirmish
         private void HandleBack()
         {
             if (_hud.CloseOpenPopup()) { BackHandledFrame = Time.frameCount; return; }
+            if (_hasPending) { CancelPending(); BackHandledFrame = Time.frameCount; return; }
             if (_mode == PlanMode.Idle)
             {
                 if (!SandboxLauncher.Active) _hud.GoBack();   // na Sandbox o Esc sem nada armado abre o menu da sala
@@ -1429,6 +1434,7 @@ namespace PangeaSkirmish
 
         private void SetMode(PlanMode mode)
         {
+            _hasPending = false; _placeRequested = false; _pendingUnit = null;   // trocar de ação descarta a prévia do toque
             // Saiu da mira da Muralha por qualquer caminho (outra ação, confirmar): os blocos escolhidos entram no plano.
             if (_mode == PlanMode.SpellTilePicking && mode != PlanMode.SpellTilePicking) FlushPendingWall();
             // Ao sair da mira de unidade (cancelar, confirmar ou trocar de modo),
@@ -1494,6 +1500,7 @@ namespace PangeaSkirmish
             // Celular (2026-11-15): com ação armada, o toque no alvo mostra a prévia e o ✓ confirma.
             ArmedForTouch = _active && _mode != PlanMode.Idle;
             AimingAttacker = _active && _mode == PlanMode.AttackUnitPicking ? _controlled : null;
+            RefreshTouchBar();
             if (!_active || !PointerInput.Available) return;
             // Sandbox: com o menu da sala aberto, o mapa não recebe nada.
             if (SandboxLauncher.MenuOpen) return;
@@ -1501,6 +1508,7 @@ namespace PangeaSkirmish
             if (PointerInput.BackThisFrame) { HandleBack(); return; }
             if (HandlePlanKeys()) return;
             UpdateStepHover();
+            UpdateTouchAim();
 
             // Sem nada armado o clique no campo só avisa; hover em inimigo revela o alcance dele.
             if (_mode == PlanMode.Idle) { UpdateEnemyRangeHover(); WarnIdleClick(); }
@@ -1517,7 +1525,7 @@ namespace PangeaSkirmish
             {
                 // Muralha (2026-11-30): o bloco 2×2 nasce na célula sob o mouse. A mira normal centraliza pelo corpo
                 // de quem conjura, e com um corpo grande o bloco saía tiles acima/à esquerda do cursor.
-                var cell = HitCell();
+                var cell = AimCell();
                 bool ok = cell.HasValue && _grid.IsAnchorInBounds(cell.Value, SpellResolver.WallSize) &&
                           GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, cell.Value, SpellResolver.WallSize)
                               <= SpellResolver.Reach(_controlled, _pendingSpell);
@@ -1529,12 +1537,12 @@ namespace PangeaSkirmish
                         if (_wallHoverEnd != cell.Value) { _wallHoverEnd = cell.Value; ShowWallMarks(WallLine(_wallStart.Value, cell.Value)); }
                     }
                     else ShowSpellCursorCells(cell.Value, null);
-                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI()) AddWallPiece(cell.Value);
+                    if (AimClicked) { AddWallPiece(cell.Value); CancelPending(); }
                 }
                 else
                 {
                     ClearCursorShape();
-                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI())
+                    if (AimClicked)
                         _hud.ShowPlanNote($"{_pendingSpell.displayName}: fora de alcance ({SpellResolver.Reach(_controlled, _pendingSpell)} células a partir de onde você vai estar). Esc termina.");
                 }
             }
@@ -1548,21 +1556,21 @@ namespace PangeaSkirmish
                 // exato; clicar no corpo de um inimigo podia não fazer nada).
                 // 2026-11-29: unidade fora do alcance também vale como alvo; a magia sai no ponto ao alcance
                 // mais próximo dela (SpellResolver.AimCenter).
-                var hovered = HitAnchor();
-                var overUnit = HitUnitWithCollider();
+                var hovered = AimAnchor();
+                var overUnit = AimUnit();
                 if (overUnit != null && (overUnit.IsDead || overUnit == _controlled)) overUnit = null;
                 if (overUnit != null) hovered = overUnit.anchor;
                 bool valid = hovered.HasValue && (_attackable.Contains(hovered.Value) || overUnit != null);
                 if (valid)
                 {
                     ShowSpellCursorCells(hovered.Value, overUnit);
-                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI()) CommitSpellTile(hovered.Value, overUnit);
+                    if (AimClicked) CommitSpellTile(hovered.Value, overUnit);
                 }
                 else
                 {
                     ClearCursorShape();
                     // Clique fora do alcance não é silencioso: diz o porquê e mantém a mira aberta.
-                    if (PointerInput.ClickThisFrame && !_hud.IsPointerOverUI() && _pendingSpell != null)
+                    if (AimClicked && _pendingSpell != null)
                         _hud.ShowPlanNote($"{_pendingSpell.displayName}: fora de alcance ({SpellResolver.Reach(_controlled, _pendingSpell)} células a partir de onde você vai estar). Esc cancela.");
                 }
             }
@@ -1570,6 +1578,7 @@ namespace PangeaSkirmish
             {
                 UpdateQuickStepPreview();
             }
+            _placeRequested = false;   // o ✓ vale por um frame
         }
 
         // ------------------------------------------------------------------ PRÉVIA NO CHÃO (spec §2)
@@ -1592,7 +1601,7 @@ namespace PangeaSkirmish
 
         private void UpdateMovePreview()
         {
-            if (PointerOverUI()) { ClearPreview(); return; }
+            if (AimOverUI()) { ClearPreview(); return; }
             var target = MoveTargetAnchor();
             if (!target.HasValue) { ClearPreview(); return; }
 
@@ -1617,7 +1626,7 @@ namespace PangeaSkirmish
                               : over ? PlanFieldMarks.TagKind.Warn : PlanFieldMarks.TagKind.Ok);
             }
 
-            if (!PointerInput.ClickThisFrame) return;
+            if (!AimClicked) return;
             if (!p.CanCommit) { _hud.ShowPlanNote(p.Label); return; }
             int retarget = _retargetIdx;
             if (retarget >= 0) { SetMode(PlanMode.Idle); RetargetMove(retarget, to); }
@@ -1628,19 +1637,19 @@ namespace PangeaSkirmish
         /// <summary>Destino de Dash/Passo do vento sob o cursor: o corpo de uma unidade mira o centro dela.</summary>
         private Vector2Int? MoveSpellTargetAnchor()
         {
-            var over = HitUnitWithCollider();
+            var over = AimUnit();
             if (over != null && over != _controlled && !over.IsDead)
             {
                 int fp = _controlled.stats.Footprint, ofp = over.stats.Footprint;
                 var centered = new Vector2Int(over.anchor.x + (ofp - fp) / 2, over.anchor.y + (ofp - fp) / 2);
                 if (_attackable.Contains(centered)) return centered;
             }
-            return HitAnchor();
+            return AimAnchor();
         }
 
         private void UpdateMoveSpellPreview()
         {
-            if (PointerOverUI()) { ClearPreview(); return; }
+            if (AimOverUI()) { ClearPreview(); return; }
             var target = MoveSpellTargetAnchor();
             if (!target.HasValue) { ClearPreview(); return; }
 
@@ -1678,7 +1687,7 @@ namespace PangeaSkirmish
                               : warn ? PlanFieldMarks.TagKind.Warn : PlanFieldMarks.TagKind.Ok);
             }
 
-            if (!PointerInput.ClickThisFrame) return;
+            if (!AimClicked) return;
             if (!p.CanCommit) { _hud.ShowPlanNote($"{s.displayName}: {p.Label}"); return; }
             CommitMoveSpell(s, p);
         }
@@ -1695,8 +1704,8 @@ namespace PangeaSkirmish
 
         private void UpdateQuickStepPreview()
         {
-            if (PointerOverUI()) { ClearPreview(); return; }
-            var target = HitAnchor();
+            if (AimOverUI()) { ClearPreview(); return; }
+            var target = AimAnchor();
             if (!target.HasValue) { ClearPreview(); return; }
 
             var from = _controlled.plannedAnchor;
@@ -1713,7 +1722,7 @@ namespace PangeaSkirmish
                 Marks.ShowTag(to, fp, ok ? "Passo extra: 1 célula" : "O passo extra é só ao lado do destino",
                               ok ? PlanFieldMarks.TagKind.Ok : PlanFieldMarks.TagKind.Bad);
             }
-            if (PointerInput.ClickThisFrame && ok) CommitQuickStep(to);
+            if (AimClicked && ok) CommitQuickStep(to);
         }
 
         // ------------------------------------------------------------------ SYNC UI
@@ -1747,6 +1756,7 @@ namespace PangeaSkirmish
                          : "Passe o mouse num bloco para ver o passo no campo; arraste para mudar a ordem. Enter confirma.";
                     break;
             }
+            if (TouchAim && _mode != PlanMode.Idle) text = text.Replace("clique", "toque") + " ✓ põe na fila.";
             _hud.SetPlanStatus(text, warn);
             _hud.SetDockChips(_mode == PlanMode.AttackUnitPicking, _controlled.swingVertical, _mode != PlanMode.Idle);
         }
@@ -1851,6 +1861,11 @@ namespace PangeaSkirmish
         private Vector2Int? HitAnchor()
         {
             if (_cam == null || !_grid.ScreenToGround(_cam, PointerInput.Position, out var world)) return null;
+            return AnchorAt(world);
+        }
+
+        private Vector2Int AnchorAt(Vector3 world)
+        {
             // O cursor fica no CENTRO do footprint. Pela coordenada contínua: com corpo par (4x4) o centro cai
             // num canto entre células, e arredondar a célula antes deslocava a pegada meia célula.
             int fp = _controlled != null ? _controlled.stats.Footprint : AttributeStats.DefaultFootprint;
@@ -1866,14 +1881,14 @@ namespace PangeaSkirmish
         /// </summary>
         private Vector2Int? MoveTargetAnchor()
         {
-            var over = HitUnitWithCollider();
+            var over = AimUnit();
             if (over != null && over != _controlled && !over.IsDead && Tuning.Get().unitsOverlapInAction)
             {
                 int fp = _controlled.stats.Footprint, ofp = over.stats.Footprint;
                 var centered = new Vector2Int(over.anchor.x + (ofp - fp) / 2, over.anchor.y + (ofp - fp) / 2);
                 if (_reachable.Contains(centered)) return centered;
             }
-            return HitAnchor();
+            return AimAnchor();
         }
 
         private List<Unit> BlockerUnits(Unit self)

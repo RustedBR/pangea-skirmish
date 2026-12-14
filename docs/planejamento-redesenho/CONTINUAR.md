@@ -98,7 +98,15 @@ Arquivos desta pasta:
 - Vida no cartão (2026-12-14, escolha do Marcus): planejando, "agora → fim" com o ganho de máximo da postura,
   as poções e o desconto dos golpes/magias inimigos já conhecidos (`EnemyIntel.ExpectedDamage`, estimativa em
   cheio; não conta esquiva, bloqueio, barreira nem você sair do lugar). Mostra "(golpes −N)". 239 EditMode.
-- Etapas 14 a 16: não começadas (14 e 15 são do celular).
+- Etapa 14 (2026-12-14): no toque a mira fica presa ao ponto do mapa (`PlanningController.Touch.cs`): tocar cria a
+  prévia, "✓ Pôr" ou 2º toque no mesmo ponto põe na fila, "× Cancelar" descarta, "↻" gira (`BattleHUD.TouchBar.cs`).
+  `PointerInput.TapThisFrame`; o "✓ Confirmar" flutuante saiu. Arrasto que começa na HUD não move a câmera.
+- Etapa 15 (2026-12-14): layout de celular (`BattleHUD.Phone.cs` + bloco `.bh-mobile` no fim do USS):
+  [Ações ▴ / × Sair][fila][Desfazer][Confirmar], folha com os 6 slots, ◀ Remover ▶ no bloco, cartão compacto,
+  posturas em 2 colunas, dica em pílula sob a placa, Desconfirmar e Voltar/Tela cheia no topo direito.
+  Conferido por render fora do Play; NÃO testado em toque (testar no Device Simulator ou `?mobile=1`).
+  `TouchInputTests` (PlayMode) ajustado e não rodado. Commitado sem teste em toque, a pedido do Marcus.
+- Etapa 16: não começada. Sobrou para ela unificar as regras repetidas `.bh-mobile` / `.pg-mobile`.
 - Como ver a doca sem Play: UIDocument oculto com PanelSettings apontando para uma RenderTexture, BattleHUD
   adicionado em modo de edição e `RebuildTickRowsNow` por reflexão.
 

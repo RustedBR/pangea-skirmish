@@ -33,6 +33,7 @@ namespace PangeaSkirmish
             _chipSwing?.RegisterCallback<ClickEvent>(_ => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); OnSwingToggle?.Invoke(); });
             _chipEsc?.RegisterCallback<ClickEvent>(_ => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); PointerInput.RequestBack(); });
             UIHelper.PointerOverHud = IsPointerOverUI;   // a câmera não dá zoom nem pan por cima da HUD
+            UIHelper.ScreenPointOverHud = IsScreenPointOverHud;
             BindUnitCard(r);
             SetDockPlanning(false);
         }
@@ -79,6 +80,7 @@ namespace PangeaSkirmish
                 _chipSwing.style.display = swing ? DisplayStyle.Flex : DisplayStyle.None;
             }
             if (_chipEsc != null) _chipEsc.style.display = esc ? DisplayStyle.Flex : DisplayStyle.None;
+            _dockArmed = esc;
         }
 
         // ── ARRASTAR UM PASSO PARA OUTRA POSIÇÃO ──

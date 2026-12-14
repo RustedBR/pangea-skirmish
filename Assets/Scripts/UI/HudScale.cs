@@ -13,7 +13,7 @@ namespace PangeaSkirmish.UI
         public static float Factor => Of(Tuning.Get().hudScalePercent);
 
         /// <summary>Fator de um painel com tamanho próprio (placa, bússola, ficha).</summary>
-        public static float Of(int percent) => MobileHUD.Active ? 1f : Mathf.Clamp(percent, 40, 125) / 100f;
+        public static float Of(int percent) => MobileHUD.Active || PangeaScreen.ForceMobileClass ? 1f : Mathf.Clamp(percent, 40, 125) / 100f;
 
         /// <summary>Encolhe o painel em volta da âncora (% dele: 0,0 = canto de cima à esquerda).</summary>
         public static void Shrink(VisualElement el, int originX, int originY) =>

@@ -733,8 +733,6 @@
 .bh-uc-text { position: absolute; left: 0; right: 0; top: 0; bottom: 0; margin: 0; padding: 0 8px; font-size: 16px;
   -unity-font-style: bold; -unity-text-align: middle-left; color: rgb(255, 255, 255); }
 .bh-minilog { top: 25%; }
-/* No celular o canto de cima é dos botões Voltar e Tela cheia: o cartão fica logo abaixo. */
-.pg-mobile .bh-unit-card { top: 13%; width: 22%; }
 
 /* Etapa 10: placa do round no topo central, faixa de confirmado logo abaixo e Sair no canto. */
 .bh-root .bh-topbar { top: 0.6%; left: 50%; right: auto; translate: -50% 0; margin-left: 0; margin-right: 0; width: auto; min-width: 24%; max-width: 46%; height: 62px; padding: 0 46px;
@@ -837,3 +835,45 @@
 .bh-posture-effect { flex-grow: 1; flex-shrink: 1; width: 0; font-size: 15px; color: rgb(205, 191, 160); white-space: normal; -unity-text-align: middle-left; }
 .bh-mobile .bh-posture-menu { width: 44%; max-width: none; }
 .bh-mobile .bh-posture-opt { min-height: 44px; }
+
+/* ---- TOQUE: barra da prévia pendente (etapa 14) ---- */
+.bh-touchbar { position: absolute; left: 0; right: 0; bottom: 24%; flex-direction: row; justify-content: center; align-items: center; }
+.bh-touch-btn { min-height: 48px; min-width: 14%; margin-left: 0.5%; margin-right: 0.5%; padding: 4px 16px; font-size: 18px;
+    -unity-font-style: bold; border-width: 2px; border-radius: 6px; border-color: rgb(31, 22, 16); }
+.bh-touch-swing { background-color: rgb(232, 214, 180); color: rgb(31, 22, 16); }
+.bh-touch-place { background-color: rgb(232, 170, 45); color: rgb(31, 22, 16); min-width: 18%; }
+.bh-touch-cancel { background-color: rgb(155, 42, 32); color: rgb(248, 238, 220); }
+
+/* ---- CELULAR EM PAISAGEM (etapa 15): [Ações][fila][Desfazer][Confirmar], folha de ações, cartão compacto. ---- */
+.bh-mobile .bh-dock-box--planning { width: 100%; padding: 4px 6px; }
+.bh-mobile .bh-dock-main { align-items: stretch; }
+.bh-mobile .bh-phone-actions { width: 11%; flex-grow: 0; flex-shrink: 0; flex-basis: auto; min-height: 56px; height: auto; margin: 0 6px 0 0; font-size: 17px; white-space: normal; }
+.bh-root .bh-actbtn.bh-phone-actions--armed { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); }
+/* a folha abre por cima da doca; escondida por visibility porque o C# escreve display nos slots */
+.bh-mobile .bh-dock-slots { position: absolute; left: 0; bottom: 100%; width: 36%; margin-bottom: 8px; padding: 6px;
+  visibility: hidden; background-color: rgb(30, 31, 35); border-width: 2px; border-color: rgb(201, 164, 92); border-radius: 6px; }
+.bh-mobile .bh-dock-box--sheet .bh-dock-slots { visibility: visible; }
+.bh-mobile .bh-dock-actions { width: 26%; flex-direction: row-reverse; align-items: stretch; margin-left: 6px; }
+.bh-mobile .bh-dock-actions .bh-act-confirm { width: 62%; height: auto; min-height: 56px; margin: 0 0 0 6px; }
+.bh-mobile .bh-dock-actions-row { width: 36%; }
+.bh-mobile .bh-dock-actions-row .bh-actbtn { height: auto; min-height: 56px; }
+.bh-mobile .bh-dock-actions .bh-act-clear { position: absolute; visibility: hidden; }
+.bh-mobile .bh-dock-chip { position: absolute; visibility: hidden; }
+.bh-phone-hint { display: flex; position: absolute; left: 24%; right: 24%; top: 13%; min-height: 0; justify-content: center; }
+.bh-phone-hint .bh-dock-status { flex-grow: 0; font-size: 14px; padding: 4px 14px; -unity-text-align: middle-center;
+  background-color: rgba(20, 14, 9, 0.88); border-width: 1px; border-color: rgb(87, 69, 38); border-radius: 14px; }
+.bh-root .bh-phone-unconfirm { position: absolute; right: 1%; top: 14%; margin: 0; height: 44px; }
+.bh-mobile .bh-unit-card { left: 0.8%; top: 1.5%; width: 23%; padding: 5px 7px; }
+.bh-mobile .bh-uc-head { margin-bottom: 2px; }
+.bh-mobile .bh-uc-frame { width: 22%; height: 52px; margin-right: 6px; }
+.bh-mobile .bh-uc-name { font-size: 15px; }
+.bh-mobile .bh-uc-initial { font-size: 22px; }
+.bh-root.bh-mobile .bh-uc-posture, .bh-mobile .bh-root .bh-uc-posture { font-size: 13px; min-height: 40px; margin-top: 2px; }
+.bh-mobile .bh-uc-bar { height: 18px; margin-top: 3px; }
+.bh-mobile .bh-uc-text { font-size: 12px; padding: 0 5px; }
+.bh-mobile .bh-minilog { top: 44%; }
+/* posturas em duas colunas */
+.bh-mobile .bh-posture-menu { flex-direction: row; flex-wrap: wrap; width: 56%; min-width: 0; max-width: none; padding: 8px; }
+.bh-mobile .bh-posture-opt { width: 49%; margin: 0.5%; min-height: 48px; padding: 3px 6px; }
+.bh-mobile .bh-posture-name { font-size: 14px; }
+.bh-mobile .bh-posture-effect { font-size: 12px; }

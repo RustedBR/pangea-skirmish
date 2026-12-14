@@ -7,7 +7,7 @@ namespace PangeaSkirmish
     /// <summary>
     /// Ajustes de celular (GDD-022), ativos só em navegador de celular (ou com ?mobile=1 na URL,
     /// para testar no desktop): UI maior, aviso para girar o aparelho em retrato, botões de toque
-    /// (Voltar = Esc, tela cheia, ✓ Confirmar) e qualidade/fps mais leves.
+    /// (Voltar = Esc, tela cheia) e qualidade/fps mais leves.
     /// Feito em UI Toolkit, no tema do jogo (2026-11-14; antes era IMGUI, fora da identidade visual).
     /// </summary>
     public class MobileHUD : MonoBehaviour
@@ -20,7 +20,7 @@ namespace PangeaSkirmish
         public static readonly Vector2Int MobileReference = new Vector2Int(960, 540);
 
         private UIDocument _doc;
-        private Button _back, _full, _confirm;
+        private Button _back, _full;
         private VisualElement _portrait;
         private bool _askedFullscreen;
 
@@ -119,10 +119,6 @@ namespace PangeaSkirmish
             _back.style.left = Length.Percent(1); _back.style.top = Length.Percent(2); _back.style.width = Length.Percent(11);
             _full = Make("Tela cheia", "mobile-full", () => WebBridge.RequestFullscreen());   // "⛶" não existe na fonte do WebGL: botão vazio
             _full.style.left = Length.Percent(12.5f); _full.style.top = Length.Percent(2); _full.style.width = Length.Percent(11);
-            _confirm = Make("✓ Confirmar", "mobile-confirm", () => PointerInput.RequestConfirm());
-            _confirm.AddToClassList("pg-button--primary");
-            _confirm.style.right = Length.Percent(1); _confirm.style.top = Length.Percent(42); _confirm.style.width = Length.Percent(16); _confirm.style.height = Length.Percent(10);
-            _confirm.style.fontSize = 22;
 
             _portrait = new VisualElement { name = "mobile-portrait" };
             _portrait.style.position = Position.Absolute;
@@ -155,18 +151,30 @@ namespace PangeaSkirmish
             if (Time.frameCount % 10 == 0 || _screenHasBack == null) _screenHasBack = ScreenHasOwnBack();
             Show(_back, !portrait && _screenHasBack == false);
             Show(_full, !portrait && !WebBridge.IsFullscreen);
-            // ✓ só no planejamento, com ação escolhida e o alvo tocado (prévia na tela) — 2026-11-15.
-            Show(_confirm, !portrait && PlanningController.ArmedForTouch && PointerInput.HasPendingTap);
+            PlaceButtons(BattleHUD.PhoneBattle);
 
             bool over = portrait;
             var panel = _doc != null && _doc.rootVisualElement != null ? _doc.rootVisualElement.panel : null;
             if (!over && panel != null && PointerInput.Available)
             {
                 var p = UIHelper.ScreenToPanel(panel, PointerInput.Position);
-                foreach (var b in new[] { _back, _full, _confirm })
+                foreach (var b in new[] { _back, _full })
                     if (b != null && b.resolvedStyle.display == DisplayStyle.Flex && b.worldBound.Contains(p)) { over = true; break; }
             }
             PointerOver = over;
+        }
+
+        private bool? _buttonsRight;
+
+        /// <summary>No combate o topo esquerdo é do cartão da unidade: Voltar e Tela cheia vão para a direita.</summary>
+        private void PlaceButtons(bool right)
+        {
+            if (_buttonsRight == right || _back == null || _full == null) return;
+            _buttonsRight = right;
+            _back.style.left = right ? StyleKeyword.Auto : (StyleLength)Length.Percent(1);
+            _back.style.right = right ? (StyleLength)Length.Percent(8) : StyleKeyword.Auto;
+            _full.style.left = right ? StyleKeyword.Auto : (StyleLength)Length.Percent(12.5f);
+            _full.style.right = right ? (StyleLength)Length.Percent(19.5f) : StyleKeyword.Auto;
         }
 
         private bool? _screenHasBack;

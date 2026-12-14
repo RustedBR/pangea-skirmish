@@ -165,7 +165,7 @@ namespace PangeaSkirmish
         protected override void Bind()
         {
             // Celular (2026-11-14): classe para layout de toque (intenções à esquerda, botões maiores).
-            if (MobileHUD.Active) Root?.AddToClassList("bh-mobile");
+            if (Phone) Root?.AddToClassList("bh-mobile");
             // Tela mais quadrada que 16:9 (tablet 4:3, janela estreita): painéis laterais ficam mais largos, senão a
             // grade de ações e o ROUND encolhem a ponto de os rótulos não caberem (2026-11-15).
             Root?.RegisterCallback<GeometryChangedEvent>(_ =>
@@ -306,12 +306,20 @@ namespace PangeaSkirmish
             if (Root == null || Root.panel == null) return false;
             HookUiPointerDown();
             if (!PointerInput.Available) return false;
-            Vector2 screen = PointerInput.Position;
-            Vector2 local = UIHelper.ScreenToPanel(Root.panel, screen);
+            Vector2 local = UIHelper.ScreenToPanel(Root.panel, PointerInput.Position);
             // O menu de bloco fica ACIMA da barra, fora da área dela: o Pick não o enxerga.
             if (_incPopup != null && _incPopup.worldBound.Contains(local)) return true;
             // O mesmo toque que a HUD consumiu não pode vazar para o mapa (o menu some ao clicar).
             if (Mathf.Abs(Time.frameCount - _uiDownFrame) <= 1) return true;
+            return IsHudAt(local);
+        }
+
+        /// <summary>O ponto da tela cai na HUD? Não lê o PointerInput (o toque consulta isto enquanto é lido).</summary>
+        public bool IsScreenPointOverHud(Vector2 screen) =>
+            Root != null && Root.panel != null && IsHudAt(UIHelper.ScreenToPanel(Root.panel, screen));
+
+        private bool IsHudAt(Vector2 local)
+        {
             var picked = Root.panel.Pick(local);
             // O UXML tem um "root" de tela inteira dentro do contêiner do documento: ele não é
             // UI clicável. Sem esta exceção o cursor estaria SEMPRE "sobre a HUD" e todo
@@ -446,6 +454,7 @@ namespace PangeaSkirmish
         private void LateUpdate()
         {
             UpdateStepDrag();
+            UpdatePhoneLayout();
             if (Time.unscaledTime >= _cardNextRefresh) RefreshUnitCard();
             UpdateAutoFade();
             // 2026-12-05: a reação escolhida pelo teclado (1..n) vale também na batalha, não só no planejamento.
@@ -525,6 +534,7 @@ namespace PangeaSkirmish
         // ── INSPEÇÃO COM ÍCONES (2026-11-13): compacta por padrão, expande para a ficha inteira ──
         private void OnDestroy()
         {
+            PhoneBattle = false;
             ReleasePointerOverHud();
             // A prévia 3D do retrato vive fora da HUD: sem isto ficava órfã na cena.
             if (_unitPreview != null) Destroy(_unitPreview.gameObject);
@@ -910,11 +920,12 @@ namespace PangeaSkirmish
             return label == "0" ? Key.Digit0 : (Key?)null;
         }
 
-        public bool HasOpenPopup => _incPopup != null;
+        public bool HasOpenPopup => _incPopup != null || _sheetOpen;
 
         /// <summary>Fecha a janela aberta (tela de magias, incremento). Devolve true se havia uma: o Esc para nela.</summary>
         public bool CloseOpenPopup()
         {
+            if (_sheetOpen) { SetSheet(false); return true; }
             if (_incPopup == null) return false;
             CloseIncrementPopup();
             return true;
@@ -1090,7 +1101,7 @@ namespace PangeaSkirmish
         {
             CloseIncrementPopup();
             // No PC, remover é o × e reordenar é arrastar: só ataques e andadas ainda têm o que escolher.
-            if (!MobileHUD.Active && type != ActionType.Attack && type != ActionType.Move) return;
+            if (!Phone && type != ActionType.Attack && type != ActionType.Move) return;
             if (_ticksBar == null) return;
             var pop = new VisualElement();
             var ps = pop.style;
@@ -1117,9 +1128,25 @@ namespace PangeaSkirmish
                 Opt(1, $"{(aimOn ? "✔ " : "")}◎ Mirar  (−{Tuning.Get().staminaAim} Stamina)", aimOn, true);
             }
             if (type == ActionType.Move) Opt(13, "⌖ Mudar destino", false, true);
-            if (MobileHUD.Active) Opt(10, "◀ Mover para antes", false, idx > 0);
-            if (MobileHUD.Active) Opt(11, "▶ Mover para depois", false, idx < count - 1);
-            if (MobileHUD.Active) Opt(12, "✕ Remover", false, true);
+            if (Phone)
+            {
+                // No toque: ◀ Remover ▶ numa linha (arrastar é difícil com o dedo).
+                var row = new VisualElement(); row.style.flexDirection = FlexDirection.Row; row.style.marginBottom = 5;
+                void Cell(int kind, string text, bool enabled, int grow)
+                {
+                    var b = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); CloseIncrementPopup(); OnIncrementPick?.Invoke(idx, kind); }) { text = text };
+                    b.AddToClassList("bh-intent-btn");
+                    b.style.flexGrow = grow; b.style.flexBasis = 0; b.style.height = 48; b.style.fontSize = 16;
+                    b.style.marginLeft = b.style.marginRight = 2; b.style.marginBottom = 0;
+                    b.SetEnabled(enabled);
+                    if (!enabled) b.style.opacity = 0.45f;
+                    row.Add(b);
+                }
+                Cell(10, "◀", idx > 0, 1);
+                Cell(12, "Remover", true, 2);
+                Cell(11, "▶", idx < count - 1, 1);
+                pop.Add(row);
+            }
             var close = new Button(CloseIncrementPopup) { text = "Fechar" };
             close.AddToClassList("bh-intent-btn"); close.style.marginLeft = close.style.marginRight = 0;
             close.style.height = 30; close.style.fontSize = 12; close.style.marginTop = 2;
@@ -1357,7 +1384,7 @@ namespace PangeaSkirmish
             for (int k = 0; k < cols; k++)
             {
                 bool next = k >= R, past = k < nowCol, now = k == nowCol && !planPhase;
-                string colName = planPhase && !casc ? (next ? $"↷ {k - R + 1}" : $"AÇÃO {k + 1}") : (casc ? k + 1 : _tlTick - inRound + k + 1).ToString();
+                string colName = planPhase && !casc ? (next ? $"↷ {k - R + 1}" : (Phone ? $"{k + 1}" : $"AÇÃO {k + 1}")) : (casc ? k + 1 : _tlTick - inRound + k + 1).ToString();
                 var rl = new Label(colName) { pickingMode = PickingMode.Ignore };   // tick global (sem "próx")
                 rl.style.flexGrow = 1; rl.style.flexBasis = 0; rl.style.fontSize = Fb(16); rl.style.height = MobileHUD.Active ? 28 : 30;
                 rl.style.unityTextAlign = TextAnchor.MiddleCenter; rl.style.marginRight = 0;

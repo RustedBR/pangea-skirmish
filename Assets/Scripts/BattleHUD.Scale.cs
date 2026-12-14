@@ -9,7 +9,7 @@ namespace PangeaSkirmish
         // Posições do PC: classe "bh-pc" no fim do BattleHUD.uss (o layout que o Marcus montou na tela dele).
         private void ApplyHudScale(VisualElement r)
         {
-            if (!MobileHUD.Active) r.AddToClassList("bh-pc");
+            if (!Phone) r.AddToClassList("bh-pc");
             var T = Tuning.Get();
             HudScale.Shrink(r.Q<VisualElement>("topbar"), 50, 0, T.hudScalePlatePercent);
             HudScale.Shrink(r.Q<VisualElement>("compass"), 100, 0, T.hudScaleCornerPercent);
