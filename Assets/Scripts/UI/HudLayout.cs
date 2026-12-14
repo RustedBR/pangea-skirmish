@@ -360,7 +360,7 @@ namespace PangeaSkirmish.UI
         public static readonly string[] AllIds =
         {
             "battle.actions", "battle.ticks", "battle.intents", "battle.choice", "battle.spells", "battle.inspect", "tutorial.card",
-            "battle.unitcard", "battle.topbar", "battle.compass", "battle.spells.radial",
+            "battle.unitcard", "battle.topbar", "battle.compass", "battle.spells.drawer",
         };
 
         /// <summary>Opções › "Restaurar layout da HUD": apaga as posições e tamanhos salvos de TODOS os painéis.

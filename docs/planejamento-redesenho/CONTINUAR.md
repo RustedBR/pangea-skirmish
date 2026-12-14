@@ -1,6 +1,18 @@
-# Redesenho do planejamento: onde paramos (2026-12-13, etapa 10 feita)
+# Redesenho do planejamento: onde paramos (2026-12-13, etapas 1 a 10 commitadas)
 
-Branch `rusted`. Nada foi commitado. Arquivos desta pasta:
+Estado conferido por `git` em 2026-12-13 (não por memória de agente):
+- Branch `rusted`, commitada e enviada: `7881ebb` (etapas 1 a 10 + HUD 25% menor) e `7d30205`
+  (fantasmas do planejamento sobem com a expansão; `PangeaPanelSettings` sem textura órfã).
+- PR aberta: <https://github.com/RustedBR/pangea-skirmish/pull/123> (base `master`), 88 arquivos, +9127/−1440,
+  MERGEABLE. A branch está 1 commit atrás do `master` (merge da #121).
+- Na árvore suja sobraram só `Assets/Scenes/Battle.unity`, `Assets/Scenes/MainMenu.unity` e
+  `InitTestScene9a073bd6-2323-4555-9db5-929726e5a7da.unity` (+`.meta`), este último lixo de teste.
+- Unity do projeto: **6000.6.6f1** (`ProjectSettings/ProjectVersion.txt`, commit `c35ab37`).
+  `docs/engine-reference/unity/VERSION.md` e o `AGENTS.md` ainda dizem 6000.5.1f1.
+- 204 métodos `[Test]` no EditMode (233 casos com os parametrizados). PlayMode (11 arquivos) não roda
+  desde antes das etapas 7 a 10.
+
+Arquivos desta pasta:
 - `redesign-spec.md`: especificação aprovada pelo Marcus.
 - `plan-final.md`: regras, correções e decisões do plano de 16 etapas (os caminhos /tmp citados nele agora estão aqui).
 - `mapplan.json`: mapa do código, as 16 etapas (`plan.stages`) e a crítica (`critique`).
@@ -63,9 +75,50 @@ Branch `rusted`. Nada foi commitado. Arquivos desta pasta:
   `BattleHUD.Scale.cs`). Painel novo da batalha precisa de `UI.HudScale.Shrink`; conta com `layout.width/height`
   precisa multiplicar por `HudScale.Factor`. No celular fica em 100%. **Falta testar em jogo** (dicas, arraste,
   janela de reação, magias, inventário).
-- Etapas 11 a 16: não começadas. A próxima é a 11 (ver `mapplan.json`, `plan.stages`).
+- Etapa 11 (`EnemyIntel.AttackTick`, linha `ataca você na ação N` / `alcança você` na placa do inimigo):
+  feita, compila, 237 testes EditMode (4 novos em `EnemyIntelTests`); placa renderizada fora do Play nas duas
+  frases. O aviso do planejamento (`BuildPlanHints`) deixou de ler os rascunhos e passou a usar o
+  `EnemyIntel`, com a **ação do round** (antes somava `_tlTick`, tick global, e não batia com o "AÇÃO n" da
+  régua). A placa só mostra durante o planejamento (`PlanningController.ControlledUnit`). **Falta o Marcus
+  testar** (o cenário Batalha grande serve; `Fera`/`Atacante` com Visão arcana mostram o número).
+- Etapa 12 (2026-12-14, `BattleHUD.SpellDrawer.cs`): a janela radial saiu; gaveta à direita com 6 elementos,
+  cartão, incrementos e Cancelar / Pôr na fila. O botão Magia fica aceso com a gaveta ou a mira aberta; armar outra
+  ação fecha a gaveta. Saíram `OnSpellPick`, `ShowSpellBoostMenu` e os estilos `.bh-sr-*`; o teste PlayMode virou
+  `SpellDrawer_ReachesEverySpell_AndKeepsItsSize`. A prévia do Dash já vinha da etapa 3.
+  Retorno do Marcus no mesmo dia: a gaveta estreita empurrava os incrementos para uma rolagem. Agora são duas
+  colunas sem rolagem (desenhada fora do Play nas 21 magias em 2560×878 e 1280×720; 237 EditMode passando).
+  Também: o cenário Batalha grande passou a publicar o pensamento das IAs (`DraftStream`), que aparece na linha do
+  tempo com Visão arcana; e `EnemyIntel.AttackTick` voltou a ler o rascunho quando há Visão (tinha saído na etapa 11).
+  **Falta o Marcus testar.** Não feito: áreas de magia na camada `Preview` do `GroundOverlay`.
+- Etapa 13 (2026-12-14): o botão "Postura: X ▾" do cartão abre a lista das 7 (`TogglePostureMenu`, nome
+  `posture-menu`, fecha com Esc); `PlanningController.SetPosture`. Saíram o botão da doca, `CyclePosture`, o
+  Shift para voltar e `dock-stance`. A lição do tutorial aponta para `unit-card-posture`, e o cartão aparece no
+  tutorial quando a lição permite postura. 237 EditMode; desenhado fora do Play. **Falta o Marcus testar**
+  (inclusive a lição de postura do tutorial). Em 2026-12-14 ele confirmou que a gaveta e a decisão das IAs funcionam.
+- Vida no cartão (2026-12-14, escolha do Marcus): planejando, "agora → fim" com o ganho de máximo da postura,
+  as poções e o desconto dos golpes/magias inimigos já conhecidos (`EnemyIntel.ExpectedDamage`, estimativa em
+  cheio; não conta esquiva, bloqueio, barreira nem você sair do lugar). Mostra "(golpes −N)". 239 EditMode.
+- Etapas 14 a 16: não começadas (14 e 15 são do celular).
 - Como ver a doca sem Play: UIDocument oculto com PanelSettings apontando para uma RenderTexture, BattleHUD
   adicionado em modo de edição e `RebuildTickRowsNow` por reflexão.
+
+## Pendências abertas (2026-12-13)
+1. ~~**Janela de magias torta**~~ — **feito em 2026-12-13.** Pedido literal do Marcus às 00:34 de 14/12 (UTC):
+   "A janela de magia nao ficou legal, precisa ser redimensionada". Causa: `OpenSpellMenu` aplicava
+   `HudScale.Shrink(pop, 50, 100)` sobre um `.bh-sr` de 92%×76%; a moldura continuava com 2195 px de largura
+   de layout para um conteúdo de ~960 px, com a roda presa em 274 px e um vazio grande no meio.
+   Correção: o painel saiu da redução geral (é modal), o USS ganhou `max-width: 1020px`, `max-height: 560px`,
+   `left/top: 50%` + `translate: -50% -50%` (centraliza sem depender de resolução) e as colunas laterais
+   passaram de 27% para 300 px fixos. Renderizado fora do Play em 2560×878, 1280×720 e 844×390 (celular
+   mantém 96%×80% embaixo, como antes, via `.bh-mobile .bh-sr`). 233 testes EditMode passando.
+   **Fonte interna não foi mexida** (12–13 px, como era): se ele achar pequena, é outro pedido.
+   A etapa 12 trocou essa janela pela gaveta; o ajuste não vale mais.
+2. **Rodada de teste em jogo** das etapas 3 a 10, do HUD 75% e das fontes novas. Nada disso foi visto em Play.
+   O cenário `Pangea Skirmish > Project > Cenário: Batalha grande` existe para isso e nunca foi jogado.
+3. **PlayMode nunca rodado** desde a etapa 7. `UiLayoutTests` depende de `#ticks-*`, `spell-menu` e
+   `spell-el-*`, que a etapa 12 mexe; `TouchInputTests` depende da semântica que a etapa 14 muda.
+4. **Etapas 11 a 16.**
+5. **Sujeira**: duas cenas e o `InitTestScene*` na árvore; versão do Unity divergente nos docs.
 
 ## Decisões da etapa 3
 - 2026-12-13: o Marcus gostou do hover e pediu o Dash mais permissivo. Agora ele vai em linha reta em QUALQUER
@@ -76,8 +129,12 @@ Branch `rusted`. Nada foi commitado. Arquivos desta pasta:
 
 ## Cuidados
 - Não commitar nem fazer push sem perguntar.
-- Quem testa no jogo é o Marcus: não entrar em Play nem mexer no mouse/Game view.
-- Não tocar em `GridAnchored.cs`, `GridManager.Expansion.cs`, `Battle.unity`, `MainMenu.unity`,
-  `PangeaPanelSettings.asset` e `InitTestScene*`: são mudanças de outra conversa.
+- Quem testa no jogo é o Marcus: não entrar em Play nem mexer no mouse/Game view. Rodar PlayMode é exceção
+  e precisa da autorização dele na hora.
+- `GridAnchored.cs`, `GridManager.Expansion.cs` e `PangeaPanelSettings.asset` **já estão no commit** (`7d30205`);
+  a trava antiga de "não tocar" não vale mais. Restam fora do commit só as duas cenas e o `InitTestScene*`,
+  que são lixo de teste e não devem ser commitados.
 - `PangeaPanelSettings.asset` foi regravado pelo Unity durante um Play (2 linhas diferem do HEAD:
-  `m_TargetTexture` e `m_Scale`). Conferir antes de qualquer commit.
+  `m_TargetTexture` e `m_Scale`); esse estado foi o commitado. Se voltar a diferir, é o Unity reescrevendo.
+- A escala da HUD (`hudScalePercent` = 75) encolhe também as fontes: os 19px escolhidos pelo Marcus viram ~14px.
+  Se ele reclamar de leitura, a correção é fonte fixa com painel escalado, não aumentar o número do tuning.

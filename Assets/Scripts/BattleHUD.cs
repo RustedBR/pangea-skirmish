@@ -97,8 +97,6 @@ namespace PangeaSkirmish
         [Obsolete("Migrado para UI Toolkit: o PangeaScreen carrega o UXML automaticamente.")]
         public void Build(Canvas canvas) { }
 
-        /// <summary>Jogador escolheu uma magia no menu (id do SpellCatalog).</summary>
-        public Action<string> OnSpellPick;
         private Unit _spellMenuUnit;
 
         /// <summary>Unidade cujo catálogo de magias a tela de magias mostra.</summary>
@@ -107,18 +105,7 @@ namespace PangeaSkirmish
             _spellMenuUnit = u;
         }
 
-        public void ToggleSpellMenu()
-        {
-            if (_incPopup != null && _incPopup.name == "spell-menu") { CloseIncrementPopup(); return; }
-            OpenSpellMenu();
-        }
-
-        /// <summary>
-        /// Catálogo de magias (GDD-019 §6): dois grupos (Física em Stamina, Elemental em Mana).
-        /// Cada linha mostra nome, montagem, custo, ticks com a DEX atual e alcance/área;
-        /// o hover escreve o efeito na linha de baixo. Linhas que não cabem ficam apagadas com o motivo.
-        /// </summary>
-        /// <summary>Grupos da tela de magias (2026-11-14): por elemento; pares entram no grupo do 1º elemento.</summary>
+        /// <summary>Sprite de cada elemento na gaveta de magia.</summary>
         private static readonly (SpellElement el, string icon)[] SpellGroups =
         {
             (SpellElement.Fire, "burn"), (SpellElement.Water, "soaked"), (SpellElement.Earth, "stone"),
@@ -130,15 +117,7 @@ namespace PangeaSkirmish
             return "cast";
         }
 
-        private static string Fold(string t) => UIHelper.Fold(t);
-
-        /// <summary>
-        /// Catálogo de magias (2026-11-14): grade de blocos pequenos agrupada por elemento, com busca por nome
-        /// ou elemento. Cada bloco: sprite do elemento, nome, custo e ticks (pares mostram o 2º elemento).
-        /// A descrição fica numa faixa de altura fixa embaixo: antes ela crescia com o texto e, como o painel
-        /// é ancorado embaixo, empurrava a tela inteira para cima.
-        /// </summary>
-        /// <summary>Jogador conjurou no menu radial: id da magia + incrementos (flags de SpellBoost).</summary>
+        /// <summary>Jogador pôs a magia na fila pela gaveta: id + incrementos (flags de SpellBoost).</summary>
         public Action<string, int> OnSpellCast;
 
         /// <summary>Dano/cura da magia para a linha "Dano" (já com os incrementos).</summary>
@@ -181,269 +160,6 @@ namespace PangeaSkirmish
             foreach (var (w, sym, hex) in EffectTags)
                 text = System.Text.RegularExpressions.Regex.Replace(text, $@"(?<![\wÀ-ÿ<#]){w}(?![\wÀ-ÿ])", $"<color={hex}><b>{sym}{w}</b></color>");
             return TextIcons.Apply(text);   // 2026-12-02: emoji → <sprite> antes de chegar ao TMP
-        }
-
-        private static readonly SpellElement[] WheelOrder =
-            { SpellElement.Magic, SpellElement.Air, SpellElement.Fire, SpellElement.Physical, SpellElement.Earth, SpellElement.Water };
-
-        /// <summary>
-        /// Menu de magias radial (2026-11-29, mockup aprovado pelo Marcus): à esquerda as informações em caixa
-        /// de tamanho fixo (o texto não mexe na caixa), no centro o círculo dos elementos (até 2; Física sozinha
-        /// abre as 4 técnicas no meio), à direita os incrementos. Mesmas magias e efeitos do catálogo.
-        /// Tamanhos e posições em % da tela/do painel.
-        /// </summary>
-        private void OpenSpellMenu()
-        {
-            if (_actionTip != null) _actionTip.style.display = DisplayStyle.None;
-            CloseIncrementPopup();
-            var u = _spellMenuUnit;
-            if (_ticksBar == null || u == null) return;
-            var pop = new VisualElement { name = "spell-menu" };
-            pop.AddToClassList("bh-window"); pop.AddToClassList("bh-spellmenu"); pop.AddToClassList("bh-sr");
-            UI.HudScale.Shrink(pop, 50, 100);
-            HudLayout.Register(pop, "battle.spells.radial");   // chave nova: a posição salva do menu antigo não serve
-
-            var sel = new List<SpellElement>();
-            SpellDef phys = null; int flags = 0;
-
-            // ── esquerda: informações ──
-            var left = new VisualElement(); left.AddToClassList("bh-sr-col"); left.AddToClassList("bh-sr-info");
-            var lt = new Label("INFORMAÇÕES"); lt.AddToClassList("bh-sr-head"); left.Add(lt);
-            // Linhas com o sprite do jogo (2026-11-29, mockup do Marcus): Dano, Custo, Duração, Alcance, Interrompível.
-            var rows = new Dictionary<string, Label>();
-            foreach (var (key, icon) in new[] { ("Dano", "dmg"), ("Custo", "mana"), ("Duração", "wait"), ("Alcance", "range"), ("Interrompível", "warn") })
-            {
-                var r = new VisualElement(); r.AddToClassList("bh-sr-row");
-                var ri = new VisualElement { pickingMode = PickingMode.Ignore }; ri.AddToClassList("bh-sr-row-icon");
-                var rtex = IconTex(icon); if (rtex != null) ri.style.backgroundImage = new StyleBackground(rtex);
-                var k = new Label(key); k.AddToClassList("bh-sr-key");
-                var v = new Label("—"); v.AddToClassList("bh-sr-val");
-                r.Add(ri); r.Add(k); r.Add(v); left.Add(r); rows[key] = v;
-            }
-            var eh = new Label("EFEITO"); eh.AddToClassList("bh-sr-sub"); left.Add(eh);
-            var effScroll = new ScrollView(ScrollViewMode.Vertical); effScroll.AddToClassList("bh-sr-effect");
-            // rich text desde a criação: TagEffect já devolve <sprite>/<color> prontos (sem emoji).
-            var eff = new Label { enableRichText = true }; eff.AddToClassList("bh-sr-effect-text"); effScroll.Add(eff); left.Add(effScroll);
-
-            // ── centro: radial ──
-            var mid = new VisualElement(); mid.AddToClassList("bh-sr-col"); mid.AddToClassList("bh-sr-mid");
-            var title = new Label(); title.AddToClassList("bh-sr-title"); mid.Add(title);
-            var wheel = new VisualElement(); wheel.AddToClassList("bh-sr-wheel"); mid.Add(wheel);
-            // O círculo é quadrado: lado = o menor entre a largura da coluna e 70% da altura dela.
-            // (KeepAspect derivava a altura da largura, e a coluna centralizada dava largura 0.)
-            mid.RegisterCallback<GeometryChangedEvent>(_ =>
-            {
-                var r = mid.layout;
-                float side = Mathf.Max(0f, Mathf.Min(r.width, r.height * 0.66f));
-                if (Mathf.Abs(wheel.resolvedStyle.width - side) > 0.5f) { wheel.style.width = side; wheel.style.height = side; }
-            });
-            var ring = new VisualElement { pickingMode = PickingMode.Ignore }; ring.AddToClassList("bh-sr-ring"); wheel.Add(ring);
-            var elBtns = new Dictionary<SpellElement, Button>();
-            for (int i = 0; i < WheelOrder.Length; i++)
-            {
-                var el = WheelOrder[i];
-                float ang = (-90f + i * 60f) * Mathf.Deg2Rad;
-                var btn = new Button { name = "spell-el-" + el };
-                btn.AddToClassList("bh-sr-el");
-                btn.style.left = Length.Percent(50f + 40f * Mathf.Cos(ang) - 11.25f);
-                btn.style.top = Length.Percent(50f + 40f * Mathf.Sin(ang) - 11.25f);
-                var col = ElementInfo.Color(el);
-                btn.style.borderTopColor = btn.style.borderBottomColor = btn.style.borderLeftColor = btn.style.borderRightColor = col;
-                var ic = new VisualElement { pickingMode = PickingMode.Ignore }; ic.AddToClassList("bh-sr-el-icon");
-                var tx = IconTex(SpellIcon(el)); if (tx != null) ic.style.backgroundImage = new StyleBackground(tx);
-                var nm = new Label(el == SpellElement.Physical ? "Física" : ElementInfo.Name(el)) { pickingMode = PickingMode.Ignore };
-                nm.AddToClassList("bh-sr-el-name"); nm.style.color = Color.Lerp(col, Color.white, 0.25f);
-                btn.Add(ic); btn.Add(nm);
-                wheel.Add(btn); elBtns[el] = btn;
-            }
-            var disk = new VisualElement(); disk.AddToClassList("bh-sr-disk"); wheel.Add(disk);
-            var diskText = new Label(); diskText.AddToClassList("bh-sr-disk-text"); disk.Add(diskText);
-            var physGrid = new VisualElement(); physGrid.AddToClassList("bh-sr-phys"); disk.Add(physGrid);
-            var physBtns = new List<(SpellDef s, Button b)>();
-            foreach (var sp in SpellCatalog.All())
-            {
-                if (!sp.IsPhysical) continue;
-                var spc = sp;
-                var pb = new Button { text = sp.displayName, name = "spell-" + sp.id }; pb.AddToClassList("bh-sr-physbtn");
-                physGrid.Add(pb); physBtns.Add((spc, pb));
-            }
-            var hint = new Label(); hint.AddToClassList("bh-sr-hint"); mid.Add(hint);
-            var actions = new VisualElement(); actions.AddToClassList("bh-sr-actions"); mid.Add(actions);
-            var cancel = new Button(CloseIncrementPopup) { text = "Cancelar" }; cancel.AddToClassList("bh-intent-btn"); cancel.AddToClassList("bh-sr-act");
-            var cast = new Button { text = "Conjurar", name = "spell-cast" }; cast.AddToClassList("bh-intent-btn"); cast.AddToClassList("bh-sr-act"); cast.AddToClassList("bh-sr-cast");
-            actions.Add(cancel); actions.Add(cast);
-
-            // ── direita: incrementos ──
-            var right = new VisualElement(); right.AddToClassList("bh-sr-col"); right.AddToClassList("bh-sr-boosts");
-            var rt = new Label("INCREMENTOS"); rt.AddToClassList("bh-sr-head"); right.Add(rt);
-            // 2026-12-01 (mockup aprovado): só os incrementos que a magia aceita, cada um com nível (−/+),
-            // pagos em Stamina (Físicas) ou Mana (as outras); o incremento da combinação fica embaixo, em "DA COMBINAÇÃO".
-            var boostEmpty = new Label("Escolha uma magia para ver os incrementos dela."); boostEmpty.AddToClassList("bh-sr-boost-empty"); right.Add(boostEmpty);
-            var boostList = new VisualElement(); right.Add(boostList);
-            var comboHead = new Label("DA COMBINAÇÃO"); comboHead.AddToClassList("bh-sr-sub"); right.Add(comboHead);
-            var comboList = new VisualElement(); right.Add(comboList);
-            var boostRows = new List<(SpellBoost b, VisualElement row, Label name, Label desc, VisualElement pips, Label cost, Button minus, Button plus)>();
-            SpellDef rowsFor = null;
-            // enableRichText desde a criação: o texto já chega com <sprite>/<color> (TextIcons.Apply),
-            // então o TextIcons.LateUpdate não teria emoji para detectar e ligar o rich text depois.
-            var res = new Label { pickingMode = PickingMode.Ignore, enableRichText = true }; res.AddToClassList("bh-sr-res");
-            // cor e fundo explícitos (contraste garantido: claro sobre grafite, não depende da herança do tema)
-            res.style.color = new Color(237 / 255f, 230 / 255f, 214 / 255f); res.style.backgroundColor = new Color(31 / 255f, 34 / 255f, 39 / 255f);
-            right.Add(res);
-
-            var body = new VisualElement(); body.AddToClassList("bh-sr-body");
-            body.Add(left); body.Add(mid); body.Add(right);
-            pop.Add(body);
-
-            SpellDef Current()
-            {
-                if (sel.Count == 0) return null;
-                foreach (var sp in SpellCatalog.All())
-                {
-                    if (sp.elements == null || sp.elements.Length != sel.Count) continue;
-                    bool all = true;
-                    foreach (var e in sel) if (System.Array.IndexOf(sp.elements, e) < 0) { all = false; break; }
-                    if (all) return sp;
-                }
-                return null;
-            }
-
-            void Refresh()
-            {
-                var baseDef = Current();
-                bool isPhys = false;
-                foreach (var kv in elBtns)
-                {
-                    bool on = sel.Contains(kv.Key);
-                    kv.Value.EnableInClassList("bh-sr-el--on", on);
-                    kv.Value.style.backgroundColor = on ? (StyleColor)Color.Lerp(ElementInfo.Color(kv.Key), Color.black, 0.35f) : new StyleColor(StyleKeyword.Null);
-                }
-                foreach (var (ps, pb) in physBtns) pb.EnableInClassList("bh-sr-physbtn--on", ps == phys);
-                physGrid.style.display = isPhys ? DisplayStyle.Flex : DisplayStyle.None;
-                diskText.style.display = isPhys ? DisplayStyle.None : DisplayStyle.Flex;
-
-                if (baseDef == null) flags = 0;
-                else flags = SpellBoosts.Clamp(baseDef, flags);
-                var cur = baseDef != null ? SpellBoosts.Apply(baseDef, flags) : null;
-
-                var dcol = sel.Count > 0 ? ElementInfo.Color(sel[0]) : new Color(0.345f, 0.275f, 0.153f);
-                disk.style.borderTopColor = disk.style.borderBottomColor = disk.style.borderLeftColor = disk.style.borderRightColor = dcol;
-                title.text = baseDef != null ? baseDef.displayName : (isPhys ? "Escolha a técnica física" : "Escolha os elementos");
-                title.style.color = baseDef != null ? Color.Lerp(dcol, Color.white, 0.2f) : new Color(0.6f, 0.58f, 0.52f);
-                diskText.text = baseDef != null ? baseDef.displayName : (sel.Count > 0 ? "Combinação sem magia" : "Nenhum elemento");
-
-                bool ok = false; string why = null;
-                if (cur != null)
-                {
-                    ok = u.CanFitSpell(cur, out why);
-                    int ticks = TickRules.Duration(u, ActionType.Spell, false, cur);
-                    int nBoost = 0; foreach (var bo in SpellBoosts.All) nBoost += SpellBoosts.Level(flags, bo);
-                    var white = new Color(0.965f, 0.906f, 0.761f);
-                    rows["Dano"].text = SpellDamageText(u, cur); rows["Dano"].style.color = white;
-                    rows["Custo"].text = cur.CostText;
-                    rows["Custo"].style.color = nBoost == 0 ? new Color(0.50f, 0.83f, 0.50f) : nBoost == 1 ? new Color(0.95f, 0.79f, 0.30f) : new Color(0.91f, 0.42f, 0.37f);
-                    rows["Duração"].text = SpellDurationText(cur); rows["Duração"].style.color = white;
-                    rows["Alcance"].text = cur.range > 0 ? $"{SpellResolver.Reach(u, cur)} células" + (cur.area > 0 ? $" · área {cur.area}" : "") : (cur.range == 0 ? "Em si" : "Especial");
-                    rows["Alcance"].style.color = white;
-                    rows["Interrompível"].text = cur.IsPhysical ? "Não" : $"{SpellResolver.InterruptThreshold(u)}+ de dano";
-                    rows["Interrompível"].style.color = cur.IsPhysical ? new Color(0.91f, 0.42f, 0.37f) : new Color(0.50f, 0.83f, 0.50f);
-                    eff.text = TagEffect(SpellResolver.Describe(u, cur));
-                    foreach (var bo in SpellBoosts.All)   // incrementos escolhidos, em amarelo (2026-12-01)
-                    {
-                        int lvE = SpellBoosts.Level(flags, bo);
-                        if (lvE > 0) eff.text += $"\n<color=#f2c94c>{SpellBoosts.Name(baseDef, bo)}{(SpellBoosts.MaxLevel(baseDef, bo) > 1 ? $" {lvE}" : "")}: {SpellBoosts.Desc(baseDef, bo)}</color>";
-                    }
-                }
-                else
-                {
-                    foreach (var v in rows.Values) { v.text = "—"; v.style.color = new Color(0.6f, 0.58f, 0.52f); }
-                    eff.text = "Escolha um ou dois elementos no círculo para ver a magia.";
-                }
-                hint.text = cur == null ? "Escolha até 2 elementos."
-                          : ok ? "Pronto para conjurar." : $"<color=#e0766b>Não cabe: {why}.</color>";
-                cast.text = cur != null ? $"Conjurar · {cur.CostText}" : "Conjurar";
-                cast.SetEnabled(cur != null && ok);
-
-                if (rowsFor != baseDef) { rowsFor = baseDef; BuildBoostRows(baseDef); }
-                boostEmpty.style.display = baseDef == null ? DisplayStyle.Flex : DisplayStyle.None;
-                bool hasCombo = false;
-                foreach (var (bo, row, nameL, descL, pips, costL, minus, plus) in boostRows)
-                {
-                    int lv = SpellBoosts.Level(flags, bo), max = SpellBoosts.MaxLevel(baseDef, bo);
-                    if (bo == SpellBoost.Element) hasCombo = true;
-                    row.EnableInClassList("bh-sr-boost--on", lv > 0);
-                    for (int i = 0; i < pips.childCount; i++) pips[i].EnableInClassList("bh-sr-pip--on", i < lv);
-                    costL.text = $"{SpellBoosts.Cost(baseDef, bo)} {(baseDef.IsPhysical ? "St" : "Mn")}/nv";
-                    minus.SetEnabled(lv > 0);
-                    plus.SetEnabled(lv < max && u.CanFitSpell(SpellBoosts.Apply(baseDef, SpellBoosts.WithLevel(flags, bo, lv + 1)), out _));
-                }
-                comboHead.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
-                res.text = TextIcons.Apply($"<color=#6fb6ff>✦ {u.AvailableMana}</color>   <color=#e8c25a>❂ {u.remainingBAP}</color>");
-            }
-
-            foreach (var kv in elBtns)
-            {
-                var el = kv.Key;
-                kv.Value.clicked += () =>
-                {
-                    AudioManager.I?.Play(AudioManager.I.sfxUIClick);
-                    if (sel.Contains(el)) sel.Remove(el);
-                    else if (sel.Count < 2) sel.Add(el);
-                    else sel[1] = el;
-                    phys = null; Refresh();
-                };
-            }
-            foreach (var (ps, pb) in physBtns) { var cap = ps; pb.clicked += () => { phys = cap; Refresh(); }; }
-            void BuildBoostRows(SpellDef def)
-            {
-                boostList.Clear(); comboList.Clear(); boostRows.Clear();
-                if (def == null) return;
-                foreach (var bo in SpellBoosts.All)
-                {
-                    int max = SpellBoosts.MaxLevel(def, bo);
-                    if (max <= 0) continue;
-                    var cap = bo;
-                    var row = new VisualElement(); row.AddToClassList("bh-sr-boost");
-                    var ic = new VisualElement { pickingMode = PickingMode.Ignore }; ic.AddToClassList("bh-sr-boost-icon");
-                    var tex = IconTex(SpellBoosts.IconName(def, bo)); if (tex != null) ic.style.backgroundImage = new StyleBackground(tex);
-                    var txt = new VisualElement { pickingMode = PickingMode.Ignore }; txt.AddToClassList("bh-sr-boost-txt");
-                    var nameL = new Label(SpellBoosts.Name(def, bo)); nameL.AddToClassList("bh-sr-boost-name");
-                    if (bo == SpellBoost.Element) nameL.style.color = Color.Lerp(ElementInfo.Color(SpellBoosts.ElementOf(def).element), Color.white, 0.3f);
-                    var descL = new Label(SpellBoosts.Desc(def, bo)); descL.AddToClassList("bh-sr-boost-desc");
-                    txt.Add(nameL); txt.Add(descL);
-                    var pips = new VisualElement { pickingMode = PickingMode.Ignore }; pips.AddToClassList("bh-sr-pips");
-                    for (int i = 0; i < max; i++) { var p = new VisualElement(); p.AddToClassList("bh-sr-pip"); if (bo == SpellBoost.Element) p.AddToClassList("bh-sr-pip--combo"); pips.Add(p); }
-                    var costL = new Label(); costL.AddToClassList("bh-sr-boost-cost");
-                    var minus = new Button { text = "−" }; minus.AddToClassList("bh-sr-lv"); minus.AddToClassList(UIHelper.NoFitClass);
-                    var plus = new Button { text = "+" }; plus.AddToClassList("bh-sr-lv"); plus.AddToClassList(UIHelper.NoFitClass);
-                    minus.clicked += () => { flags = SpellBoosts.WithLevel(flags, cap, SpellBoosts.Level(flags, cap) - 1); AudioManager.I?.Play(AudioManager.I.sfxUIClick); Refresh(); };
-                    plus.clicked += () =>
-                    {
-                        var bd = Current(); if (bd == null) return;
-                        int lv = SpellBoosts.Level(flags, cap);
-                        if (lv >= SpellBoosts.MaxLevel(bd, cap)) return;
-                        int next = SpellBoosts.WithLevel(flags, cap, lv + 1);
-                        if (!u.CanFitSpell(SpellBoosts.Apply(bd, next), out string why2)) { ShowPlanNote($"{SpellBoosts.Name(bd, cap)}: {why2}"); return; }
-                        flags = next; AudioManager.I?.Play(AudioManager.I.sfxUIClick); Refresh();
-                    };
-                    row.Add(ic); row.Add(txt); row.Add(pips); row.Add(costL); row.Add(minus); row.Add(plus);
-                    (bo == SpellBoost.Element ? comboList : boostList).Add(row);
-                    boostRows.Add((bo, row, nameL, descL, pips, costL, minus, plus));
-                }
-            }
-
-            cast.clicked += () =>
-            {
-                var bd = Current(); if (bd == null) return;
-                int f = flags;
-                AudioManager.I?.PlayNamed("sfx_spell_pick", AudioManager.I.sfxUIClick);
-                CloseIncrementPopup();
-                if (OnSpellCast != null) OnSpellCast(bd.id, f); else OnSpellPick?.Invoke(bd.id);
-            };
-
-            Refresh();   // abre sem nenhum elemento marcado
-            (Root.Q<VisualElement>("root") ?? Root).Add(pop);
-            _incPopup = pop;
         }
 
         protected override void Bind()
@@ -1240,7 +956,6 @@ namespace PangeaSkirmish
             if (_confirmButton != null) _confirmButton.style.display = TutorialHud.AllowsRound("confirm") ? DisplayStyle.Flex : DisplayStyle.None;
             if (_undoButton != null)    _undoButton.style.display    = TutorialHud.AllowsRound("undo")    ? DisplayStyle.Flex : DisplayStyle.None;
             if (_clearButton != null)   _clearButton.style.display   = TutorialHud.AllowsRound("clear")   ? DisplayStyle.Flex : DisplayStyle.None;
-            if (_stanceRow != null)     _stanceRow.style.display     = _stanceRow.childCount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
         public bool IsPromptVisible             { get { if (_promptPanel == null) return false; return _promptPanel.style.display == DisplayStyle.Flex; } }
 
@@ -1367,7 +1082,7 @@ namespace PangeaSkirmish
 
         private void CloseIncrementPopup()
         {
-            if (_incPopup != null) { _incPopup.RemoveFromHierarchy(); _incPopup = null; }
+            if (_incPopup != null) { _incPopup.RemoveFromHierarchy(); _incPopup = null; _spellDrawerRefresh = null; }
         }
 
         /// <summary>Menu de um bloco do plano: editar (destino, ordem, remover) e incrementar.</summary>
@@ -1481,23 +1196,20 @@ namespace PangeaSkirmish
                     at += d;
                 }
 
-            // Com Visão arcana: o ataque planejado contra você, na ação em que sai.
+            // Etapa 11: a ameaça conhecida vem do EnemyIntel (a fila do inimigo, a mesma fonte da fileira dele),
+            // com a AÇÃO DO ROUND — a numeração das colunas da linha do tempo. Antes lia os rascunhos e mostrava
+            // o tick global, que não bate com o "AÇÃO n" da régua.
             var seen = new HashSet<Unit>();
-            if (me.HasPlanningVision)
-                foreach (var o in _tlUnits)
-                {
-                    if (o == null || o.IsDead || !o.IsHostileTo(me) || !_drafts.TryGetValue(UnitRegistry.GetId(o), out var draft) || draft == null) continue;
-                    int end = o.carriedTicks;
-                    foreach (var b in draft.Blocks)
-                    {
-                        if (!b.Carried) end += b.Ticks;
-                        if (b.Type != ActionType.Attack || b.TargetUnitId != UnitRegistry.GetId(me)) continue;
-                        string before = spell != null && end <= spellTick ? $" antes de {spell.displayName} sair" : "";
-                        AddHint($"Ação {_tlTick + end}: {o.unitName} ataca você{before}", danger);
-                        seen.Add(o);
-                        break;
-                    }
-                }
+            bool seeAll = me.HasPlanningVision && Tuning.Get().visionShowsPlanning;
+            foreach (var o in _tlUnits)
+            {
+                if (o == null || o.IsDead || !o.IsHostileTo(me)) continue;
+                int tick = EnemyIntel.AttackTick(o, me, seeAll);
+                if (tick <= 0) continue;
+                string before = spell != null && tick <= spellTick ? $" antes de {spell.displayName} sair" : "";
+                AddHint($"Ação {tick}: {o.unitName} ataca você{before}", danger);
+                seen.Add(o);
+            }
 
             var reach = new List<string>();
             foreach (var o in _tlUnits)

@@ -453,7 +453,7 @@ namespace PangeaSkirmish
             L.Add(reaction);
 
             var posture = new TutorialLesson("posture", 4, "Postura", "Postura",
-                "A <b>Postura</b> é a sua defesa planejada para o round inteiro. Troque a postura (clique no botão; Shift volta) e veja o efeito na dica do botão.", "", "abtn-posture");
+                "A <b>Postura</b> é a sua defesa planejada para o round inteiro. Troque a postura (clique em \"Postura\" no cartão da sua unidade e escolha na lista).", "", "unit-card-posture");
             posture.setup = () => { if (d.PlayerUnit != null) d.PlayerUnit.plannedPosture = Posture.Neutral; d.Planner?.RebuildActionBar(); };
             posture.gate = () => d.PlayerUnit != null && d.PlayerUnit.plannedPosture != Posture.Neutral;
             posture.feedbackFn = () => d.PlayerUnit != null ? $"Postura <b>{PostureRules.Name(d.PlayerUnit.plannedPosture)}</b> escolhida. Ela vale a partir do próximo round que você confirmar." : null;

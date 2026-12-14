@@ -18,6 +18,10 @@ namespace PangeaSkirmish
         /// <summary>A batalha em andamento é este cenário: todos são hostis a todos.</summary>
         public static bool Running { get; private set; }
 
+        /// <summary>Unidade planejada pela IA neste cenário (ganha fileira de rascunho com Visão arcana).</summary>
+        public static bool IsBot(Unit u) => Running && u != null && _botSet.Contains(u);
+        static readonly HashSet<Unit> _botSet = new HashSet<Unit>();
+
         public static void Stop()
         {
             Running = false;
@@ -73,6 +77,8 @@ namespace PangeaSkirmish
             Pending = false;
             Running = true;
             _bots.Clear();
+            _botSet.Clear();
+            DraftStream.Reset();
             CancelThinking();
             _seed = System.Environment.TickCount;
 
@@ -116,6 +122,7 @@ namespace PangeaSkirmish
             UnitRegistry.Register(id, u);
             units.Add(u);
             _bots.Add(u);
+            _botSet.Add(u);
         }
 
         /// <summary>
@@ -137,7 +144,10 @@ namespace PangeaSkirmish
                 try
                 {
                     var state = SimState.Capture(units, grid, round, _seed + (int)UnitRegistry.GetId(bot));
-                    ai = new AiDirector(state, AiConfig.ForTier(Tier)) { PacePlayback = false };
+                    // Com host, a IA reproduz o pensamento aos poucos; a barra mostra com Visão arcana, como no multiplayer.
+                    ai = new AiDirector(state, AiConfig.ForTier(Tier)) { PacePlayback = host != null };
+                    var director = ai;
+                    director.Snapshot += (drafts, locked) => Publish(director, drafts);
                 }
                 catch (System.Exception e) { Debug.LogWarning($"[Batalha] IA de {bot.unitName} não começou: {e}"); }
                 finally
@@ -151,10 +161,17 @@ namespace PangeaSkirmish
             }
         }
 
+        static void Publish(AiDirector director, List<PlanDraft> drafts)
+        {
+            if (director.Cancelled || drafts == null) return;
+            foreach (var d in drafts) if (d != null && d.RoundNum == director.RoundNum) DraftStream.Accept(d);
+        }
+
         /// <summary>Fechamento do round: espera até 4 s quem ainda pensa e põe os planos nas unidades.</summary>
         public static IEnumerator ApplyPlans(List<Unit> units, GridManager grid)
         {
             if (!Running) yield break;
+            foreach (var t in _thinking) if (t.ai != null) t.ai.Hurry = true;   // plano fechado: a reprodução anda mais rápido
             float until = Time.realtimeSinceStartup + 4f;
             while (Time.realtimeSinceStartup < until && _thinking.Exists(t => t.ai != null && !t.ai.Done && !t.ai.Cancelled))
                 yield return null;

@@ -231,12 +231,13 @@ namespace PangeaSkirmish
         public (int hp, int mana, int stamina) ProjectCard()
         {
             var p = ProjectPlan(true);
-            int maxHp = PlanMaxHP, hp = currentHP, m = 0, s = 0;
+            int maxHp = PlanMaxHP, hp = PlanStartHP, m = 0, s = 0;   // o ganho de máximo da postura entra na Vida
             foreach (var a in actionSequence)
                 if (a.Type == ActionType.UseItem && a.Index < plannedItems.Count)
                     Loot.PotionGain(plannedItems[a.Index], maxHp, 0, 0, ref hp, ref m, ref s);
             return (hp, p.manaEnd, p.staminaEnd);
         }
+        public int PlanStartHP { get { PlanMaterializer.PlannedStats(this, plannedPosture, out _, out _, out int hp); return hp; } }
         public int PlanStartMana { get { PlanBase(out int m, out _); return m; } }
         public int PlanStartStamina { get { PlanBase(out _, out int s); return s; } }
 

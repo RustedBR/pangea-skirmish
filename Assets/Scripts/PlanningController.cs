@@ -38,7 +38,14 @@ namespace PangeaSkirmish
         public static bool ArmedForTouch { get; private set; }
         /// <summary>Quem está mirando um golpe (Atacar unidade): a placa do inimigo sob o mouse mostra a prévia do dano.</summary>
         public static Unit AimingAttacker { get; private set; }
-        private void OnDestroy() { if (AimingAttacker == _controlled) AimingAttacker = null; }
+        /// <summary>Unidade que este cliente comanda enquanto o planejamento está aberto. As placas dos inimigos
+        /// leem daqui quem é "você" para o aviso de ameaça (etapa 11); fora do planejamento fica nulo.</summary>
+        public static Unit ControlledUnit { get; private set; }
+        private void OnDestroy()
+        {
+            if (AimingAttacker == _controlled) AimingAttacker = null;
+            if (ControlledUnit == _controlled) ControlledUnit = null;
+        }
         /// <summary>Jogador no meio de montar a jogada (intenção armada ou prévia na tela): o relógio de decisão pausa.</summary>
         /// <summary>Planejamento aberto (Sandbox: o Esc fora dele é do menu da sala).</summary>
         public bool IsActive => _active;
@@ -110,6 +117,7 @@ namespace PangeaSkirmish
         {
             _controlled = controlled;
             _active     = controlled != null && !controlled.IsDead;
+            ControlledUnit = _active ? controlled : null;
             if (!_active) return;
 
             _mode = PlanMode.Idle;
@@ -128,8 +136,8 @@ namespace PangeaSkirmish
             _hud.BindClear(OnClearClick);
             _hud.OnSeqChipToggled = OnSeqChipToggled;
             _hud.OnIncrementPick = OnBlockAction;
-            _hud.OnSpellPick = OnSpellPick;
             _hud.OnSpellCast = OnSpellCast;
+            _hud.OnPostureSet = SetPosture;
             _hud.OnPlanStepHover = i => _barHover = i;
             _hud.OnPlanStepMove = (from, to) => { if (_active && _controlled != null) SwapAction(from, to); };
             _hud.OnSwingToggle = () => { if (_active && _mode == PlanMode.AttackUnitPicking) { ToggleSwing(); RefreshDock(); } };
@@ -147,6 +155,7 @@ namespace PangeaSkirmish
             ClearProjection();
             _active = false;
             _mode   = PlanMode.Idle;
+            ControlledUnit = null;
             if (_hud != null) _hud.HidePrompt();
             if (_controlled != null) _controlled.SetSelected(false);
             if (_lastTargetedUnit != null) _lastTargetedUnit.SetTargeted(false);
@@ -443,7 +452,8 @@ namespace PangeaSkirmish
                 // Mirar livre saiu do planejamento (2026-11-29): virou a reação Hit Again.
                 new BattleHUD.ActionBarItem { Id = "spell", Glyph = "◈", Icon = "act_spell", Key = "3", Name = "Magia",
                     Tip = () => $"Abre o catálogo. Física: metade Mana, metade Stamina. Elemental: Mana. Mana {_controlled.AvailableMana}, Stamina {_controlled.remainingBAP}.",
-                    OnClick = _ => _hud.ToggleSpellMenu() },
+                    Active = () => _hud.SpellDrawerOpen || _mode == PlanMode.SpellTilePicking,
+                    OnClick = _ => OnSpellClick() },
                 null,
                 new BattleHUD.ActionBarItem { Id = "concentrate", Glyph = "✦", Icon = "act_concentrate", Key = "4", Name = "Concentrar",
                     Tip = () => $"Parado, recupera <b>+{_controlled.stats.ConcentrateMana} Mana</b>. {Ticks(ActionType.Concentrate)}. Shift: até encher a fila ou a Mana.",
@@ -465,13 +475,6 @@ namespace PangeaSkirmish
                     Enabled = () => _controlled.CanFit(ActionType.Wait),
                     Badge = () => { int n = CountPlanned(ActionType.Wait); return n > 0 ? "×" + n : ""; },
                     OnClick = fill => AddRepeat(OnWaitClick, ActionType.Wait, fill) },
-                null,
-                new BattleHUD.ActionBarItem { Id = "posture", Key = "", Name = "Postura",
-                    Glyph = "○", GlyphFn = () => PostureRules.Glyph(_controlled.plannedPosture), IconFn = () => "p_" + _controlled.plannedPosture.ToString().ToLowerInvariant(),
-                    Tip = () => PostureTip(),
-                    Badge = () => PostureRules.Name(_controlled.plannedPosture),
-                    Active = () => _controlled.plannedPosture != Posture.Neutral,
-                    OnClick = back => CyclePosture(back ? -1 : +1) },
                 // Reação padrão saiu (2026-11-29): reações v2 não têm reação padrão.
             };
             // Esperar saiu da barra por enquanto (2026-11-30); o tutorial ainda usa nas lições de tick/Interpor.
@@ -505,25 +508,13 @@ namespace PangeaSkirmish
             }
         }
 
-        private string PostureTip()
+        /// <summary>Postura do plano (lista do cartão da unidade): vale para o round inteiro que está sendo planejado.</summary>
+        public void SetPosture(Posture posture)
         {
-            var sb = new System.Text.StringBuilder();
-            sb.Append("Bônus de atributo com troca, vale a partir deste plano. Ganho de máximo (Vida, Mana, Stamina) entra também no atual; ao trocar, o atual só é cortado se passar do máximo. Shift volta.\n");
-            foreach (var p in PostureRules.All)
-            {
-                bool cur = p == _controlled.plannedPosture;
-                sb.Append(cur ? "<color=#8f5a0c>▶ " : "<color=#5f6072>   ").Append(PostureRules.Glyph(p)).Append(' ')
-                  .Append(PostureRules.Name(p)).Append(": ").Append(PostureRules.Effect(p)).Append("</color>\n");
-            }
-            return sb.ToString().TrimEnd();
-        }
-
-        private void CyclePosture(int dir)
-        {
-            int i = System.Array.IndexOf(PostureRules.All, _controlled.plannedPosture);
-            int n = PostureRules.All.Length;
-            _controlled.plannedPosture = PostureRules.All[((i < 0 ? 0 : i) + dir + n) % n];
-            _hud.LogAction($"{_controlled.unitName}: postura {PostureRules.Name(_controlled.plannedPosture)} ({PostureRules.Effect(_controlled.plannedPosture)})", _controlled);
+            if (!_active || _controlled == null || _controlled.plannedPosture == posture) return;
+            if (TutorialHud.Active && TutorialHud.Actions != null && !TutorialHud.Actions.Contains("posture")) return;
+            _controlled.plannedPosture = posture;
+            _hud.LogAction($"{_controlled.unitName}: postura {PostureRules.Name(posture)} ({PostureRules.Effect(posture)})", _controlled);
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);   // Mana/Stamina do plano mudam com a postura
             RedrawPlan();   // a postura muda Mana/Stamina e aparece no rascunho (Visão arcana)
         }
@@ -1156,62 +1147,24 @@ namespace PangeaSkirmish
         // ---------------------------------------------------------------- MAGIA (GDD-019)
         private SpellDef _pendingSpell;
 
-        /// <summary>Jogador escolheu uma magia no menu da HUD: primeiro os incrementos (GDD-023),
-        /// depois sem alvo → entra direto; com alvo → escolhe tile.</summary>
-        private void OnSpellPick(string spellId)
+        /// <summary>Botão Magia (tecla 3): desarma o que estiver armado e abre ou fecha a gaveta.</summary>
+        private void OnSpellClick()
         {
-            if (!_active || _controlled == null) return;
-            var s = SpellCatalog.Get(spellId);
-            if (s == null) { Debug.LogWarning($"[Plano] magia desconhecida: {spellId}"); return; }
-            if (!_controlled.CanFitSpell(s, out string why0))
+            if (_mode != PlanMode.Idle)
             {
-                _hud.ShowPlanNote($"{s.displayName}: {why0}"); return;
+                if (_mode == PlanMode.SpellTilePicking) FlushPendingWall();
+                _pendingSpell = null; _quickStepActionIndex = -1;
+                SetMode(PlanMode.Idle);
             }
-            bool anyBoost = false;
-            foreach (var b in SpellBoosts.All) if (SpellBoosts.Allowed(s, b)) { anyBoost = true; break; }
-            if (anyBoost) ShowSpellBoostMenu(s, 0);
-            else ContinueSpellPick(s);
+            _hud.ToggleSpellMenu();
         }
 
-        /// <summary>Menu radial (2026-11-29): magia e incrementos já escolhidos no próprio menu.</summary>
         private void OnSpellCast(string spellId, int flags)
         {
             if (!_active || _controlled == null) return;
             var s = SpellCatalog.Get(spellId);
             if (s == null) { Debug.LogWarning($"[Plano] magia desconhecida: {spellId}"); return; }
             ContinueSpellPick(SpellBoosts.Apply(s, flags));
-        }
-
-        /// <summary>Menu de incrementos da magia: cada toque liga/desliga um incremento; "Conjurar" segue para o alvo.</summary>
-        private void ShowSpellBoostMenu(SpellDef baseDef, int flags)
-        {
-            var cur = SpellBoosts.Apply(baseDef, flags);
-            var opts = new List<(string, System.Action)>();
-            foreach (var b in SpellBoosts.All)
-            {
-                if (!SpellBoosts.Allowed(baseDef, b)) continue;
-                var bb = b;
-                int lv = SpellBoosts.Level(flags, b), max = SpellBoosts.MaxLevel(baseDef, b);
-                // Menu antigo (2026-12-01): cada toque sobe um nível; passou do máximo volta a 0.
-                opts.Add(($"{(lv > 0 ? TextIcons.BoxOn : TextIcons.BoxOff)} {SpellBoosts.Icon(b)} {SpellBoosts.Label(baseDef, b)}  <size=12><color=#6b4a1e>nível {lv}/{max} · {SpellBoosts.Cost(baseDef, b)} {baseDef.BoostResource}/nível</color></size>", () =>
-                {
-                    int next = SpellBoosts.WithLevel(flags, bb, lv >= max ? 0 : lv + 1);
-                    if (lv < max && !_controlled.CanFitSpell(SpellBoosts.Apply(baseDef, next), out string why))
-                        _hud.ShowPlanNote($"{SpellBoosts.Label(baseDef, bb)}: {why}");
-                    else flags = next;
-                    ShowSpellBoostMenu(baseDef, flags);
-                }));
-            }
-            opts.Add(($"<b>Conjurar</b>  <size=12><color=#6b4a1e>{cur.CostText} · {TickRules.Duration(_controlled, ActionType.Spell, false, cur)} ação{(TickRules.Duration(_controlled, ActionType.Spell, false, cur) == 1 ? "" : "s")}</color></size>", () =>
-            {
-                _hud.HideReactionMenu();
-                ContinueSpellPick(cur);
-            }));
-            opts.Add(("Cancelar", () => _hud.HideReactionMenu()));
-            string amount = (baseDef.baseAmount > 0f || baseDef.potFactor > 0f) ? $" · ~{SpellResolver.Amount(_controlled, cur)}" : "";
-            _hud.ShowChoiceTitled("INCREMENTAR MAGIA",
-                $"<b>{baseDef.displayName}</b>{amount} · alcance {SpellResolver.Reach(_controlled, cur)}\n<size=12><color=#5f6072>Mana livre {_controlled.AvailableMana}</color></size>",
-                opts.ToArray());
         }
 
         /// <summary>Segue com a magia (já com incrementos): sem alvo entra direto; com alvo abre a mira.</summary>
@@ -1487,6 +1440,7 @@ namespace PangeaSkirmish
             }
             if (mode != PlanMode.AttackUnitPicking) ClearCursorShape();
             _mode = mode;
+            if (mode != PlanMode.Idle && _hud != null) _hud.CloseSpellDrawer();   // armar outra ação fecha a gaveta
             if (mode != PlanMode.MovePicking) _retargetIdx = -1;
             ClearPreview();      // o hover do modo novo redesenha no próximo quadro
             if (mode != PlanMode.MovePicking && mode != PlanMode.SpellTilePicking && mode != PlanMode.QuickStepPicking)

@@ -43,7 +43,7 @@
         </ui:VisualElement>
         <ui:VisualElement class="bh-uc-info" picking-mode="Ignore">
           <ui:Label name="uc-name" class="bh-uc-name" picking-mode="Ignore" />
-          <ui:Label name="uc-posture" class="bh-uc-posture" picking-mode="Ignore" />
+          <ui:Button name="unit-card-posture" class="bh-uc-posture" />
         </ui:VisualElement>
       </ui:VisualElement>
       <ui:VisualElement name="uc-bars" picking-mode="Ignore" />
@@ -85,7 +85,6 @@
             <ui:VisualElement name="ticks-queue" class="bh-ticks-queue" />
           </ui:VisualElement>
           <ui:VisualElement name="dock-actions" class="bh-dock-actions">
-            <ui:VisualElement name="dock-stance" class="bh-stance" />
             <ui:Button name="btn-confirm" text="Confirmar&#10;&lt;size=11&gt;Enter&lt;/size&gt;" class="bh-actbtn bh-act-confirm" />
             <ui:VisualElement name="dock-actions-row" class="bh-dock-actions-row">
               <ui:Button name="btn-undo" text="Desfazer" class="bh-actbtn bh-act-undo" />

@@ -61,4 +61,59 @@ public class EnemyIntelTests
         Assert.AreEqual(1, s.Count);
         Assert.AreEqual(4, s[0].Ticks);
     }
+
+    // ── etapa 11: a ameaça na placa do inimigo ────────────────────────────────────────────────────────
+    [Test]
+    public void AttackTick_CurrentAction_ReportsWhenTheBlowLands()
+    {
+        // fila: golpe de 2 em mim, depois andada. O golpe cai na ação 2 do round.
+        Assert.AreEqual(2, EnemyIntel.AttackTick(_enemy, _me, false));
+    }
+
+    [Test]
+    public void AttackTick_WithoutVision_DoesNotLookPastTheCurrentAction()
+    {
+        _enemy.queue.Clear();
+        _enemy.queue.Add(new QueuedAction { Type = ActionType.Move, Duration = 1 });
+        _enemy.queue.Add(new QueuedAction { Type = ActionType.Attack, Duration = 2, Attack = new PlannedAttack { TargetUnit = _me } });
+        Assert.AreEqual(0, EnemyIntel.AttackTick(_enemy, _me, false), "sem Visão, o 2º bloco é invisível");
+        Assert.AreEqual(3, EnemyIntel.AttackTick(_enemy, _me, true), "com Visão: 1 de andada + 2 do golpe");
+    }
+
+    [Test]
+    public void AttackTick_AnotherTarget_IsNotMyThreat()
+    {
+        var other = TestKit.Unit("Outro", new Vector2Int(30, 10), 4);
+        _enemy.queue[0].Attack = new PlannedAttack { TargetUnit = other };
+        Assert.AreEqual(0, EnemyIntel.AttackTick(_enemy, _me, true));
+        Object.DestroyImmediate(other.gameObject);
+    }
+
+    [Test]
+    public void AttackTick_EmptyQueue_IsZero()
+    {
+        _enemy.queue.Clear();
+        Assert.AreEqual(0, EnemyIntel.AttackTick(_enemy, _me, true));
+        Assert.AreEqual(0, EnemyIntel.AttackTick(null, _me, true));
+    }
+
+    // ── Vida no cartão: golpes conhecidos e ganho da postura ──────────────────────────────────────────
+    [Test]
+    public void ExpectedDamage_CountsKnownBlowOnMe_NotOnOthers()
+    {
+        _me.team = Team.Player; _enemy.team = Team.Enemy;
+        var all = new System.Collections.Generic.List<Unit> { _me, _enemy };
+        Assert.Greater(EnemyIntel.ExpectedDamage(_me, all, false), 0, "golpe em curso mirado em mim");
+        _enemy.queue.Clear();
+        Assert.AreEqual(0, EnemyIntel.ExpectedDamage(_me, all, true), "sem fila não há dano previsto");
+    }
+
+    [Test]
+    public void ProjectCard_IncludesPostureHpGain()
+    {
+        int hp = _me.currentHP, max = _me.stats.MaxHP;
+        _me.plannedPosture = Posture.Defensive;
+        Assert.Greater(_me.PlanMaxHP, max, "Defensiva aumenta o máximo");
+        Assert.AreEqual(hp + _me.PlanMaxHP - max, _me.ProjectCard().hp);
+    }
 }

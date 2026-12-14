@@ -26,7 +26,6 @@ namespace PangeaSkirmish
         {
             _dockBox     = r.Q<VisualElement>("dock-box");
             _actionBar   = r.Q<VisualElement>("dock-slots");
-            _stanceRow   = r.Q<VisualElement>("dock-stance");
             _dockActions = r.Q<VisualElement>("dock-actions");
             _dockStatus  = r.Q<Label>("dock-status");
             _chipSwing   = r.Q<Button>("dock-chip-swing");
@@ -231,7 +230,7 @@ namespace PangeaSkirmish
         }
 
         // ── SLOTS DE AÇÃO ──
-        private VisualElement _actionBar, _stanceRow;
+        private VisualElement _actionBar;
         private Label _actionTip;
         private readonly List<(ActionBarItem item, Button btn, Label badge)> _barButtons = new List<(ActionBarItem, Button, Label)>();
         private readonly Dictionary<ActionBarItem, Label> _barGlyphs = new Dictionary<ActionBarItem, Label>();
@@ -251,7 +250,6 @@ namespace PangeaSkirmish
                 _actionTip.style.display = DisplayStyle.None;
             }
             _actionBar.Clear();
-            _stanceRow?.Clear();
             _barButtons.Clear();
             foreach (var it in items)
             {
@@ -273,7 +271,6 @@ namespace PangeaSkirmish
                 }
                 string shortName = item.Name ?? "";
                 int cut = shortName.IndexOf(" ("); if (cut > 0) shortName = shortName.Substring(0, cut);
-                if (item.Id == "reaction") shortName = "Reação";
                 var cap = new Label(shortName) { pickingMode = PickingMode.Ignore }; cap.AddToClassList("bh-abtn-cap"); UIHelper.FitText(cap);
                 btn.Add(glyph); btn.Add(key); btn.Add(badge); btn.Add(cap);
                 _barGlyphs[item] = glyph;
@@ -287,10 +284,8 @@ namespace PangeaSkirmish
                 });
                 btn.RegisterCallback<PointerEnterEvent>(_ => ShowActionTip(item));
                 btn.RegisterCallback<PointerLeaveEvent>(_ => { if (_actionTip != null) _actionTip.style.display = DisplayStyle.None; });
-                bool stance = item.Id == "posture" || item.Id == "reaction";
-                KeepAspect(btn, stance ? 0.3f : 0.95f);
-                if (stance && _stanceRow != null) { btn.AddToClassList("bh-abtn--stance"); _stanceRow.Add(btn); }
-                else _actionBar.Add(btn);
+                KeepAspect(btn, 0.95f);
+                _actionBar.Add(btn);
                 _barButtons.Add((item, btn, badge));
             }
             RefreshActionBar();
@@ -321,6 +316,7 @@ namespace PangeaSkirmish
         /// <summary>Atualiza habilitado / destacado / rótulos (chamar após mudar o plano).</summary>
         public void RefreshActionBar()
         {
+            _spellDrawerRefresh?.Invoke();   // o plano mudou com a gaveta aberta: custo e "cabe" acompanham
             if (_actionBar == null) return;
             _actionBar.style.display = _actionBarWanted && _barButtons.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             if (!_actionBarWanted && _actionTip != null) _actionTip.style.display = DisplayStyle.None;
