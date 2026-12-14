@@ -1324,6 +1324,27 @@ namespace PangeaSkirmish
             return result;
         }
 
+        /// <summary>
+        /// Planejamento (redesenho 2026-12-13): os mesmos anchors de GetReachableAnchors, com os passos da BFS até
+        /// cada um (o "d de R" da prévia de Andar). Método novo ao lado do antigo, que fica intacto (resolução e IA).
+        /// Com blockerUnits e unitsOverlapInAction desligado, tira os anchors em cima de outra unidade, como o antigo.
+        /// </summary>
+        public Dictionary<Vector2Int, int> GetReachableAnchorDistances(Vector2Int from, int budget, int selfFootprint,
+                                                                       List<Unit> blockerUnits = null)
+        {
+            var dist = ReachSearch.Distances(from, budget, a => IsAnchorInBounds(a, selfFootprint), CanStepBetween);
+            if (blockerUnits == null || Tuning.Get().unitsOverlapInAction) return dist;
+            var blocked = new List<Vector2Int>();
+            foreach (var anchor in dist.Keys)
+                foreach (var u in blockerUnits)
+                {
+                    if (u.anchor == from) continue;
+                    if (FootprintsOverlap(anchor, selfFootprint, u.anchor, u.stats.Footprint)) { blocked.Add(anchor); break; }
+                }
+            foreach (var a in blocked) dist.Remove(a);
+            return dist;
+        }
+
         // Regra (b): pode-se mover de 'from' para 'to' (vizinho adjacente)?
         // Bloqueia se a diferença de altura > maxStepClimb, A MENOS QUE haja
         // rampa direcional ligando os 2 níveis (ponte de altura, Sugestão 2).

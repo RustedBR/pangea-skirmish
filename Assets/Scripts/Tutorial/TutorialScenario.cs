@@ -136,7 +136,7 @@ namespace PangeaSkirmish
             L.Add(undo);
 
             var plan = new TutorialLesson("plan", 1, "Enfileire uma andada", "Planejar movimento",
-                "Use <b>Andar</b> (tecla 1 ou toque) e depois clique num tile da área verde. A andada vira 1 bloco na barra.", "", "abtn-move");
+                "Use <b>Andar</b> (tecla 1 ou toque) e depois clique num tile da área azul. A andada vira 1 bloco na barra.", "", "abtn-move");
             plan.steps = new[] { "Escolher Andar", "Escolher o destino" };
             plan.stepsDone = () => d.PlayerUnit != null && d.PlayerUnit.plannedMoveCount > 0 ? 2 : 0;
             plan.gate = () => d.PlayerUnit != null && d.PlayerUnit.plannedMoveCount > 0;
@@ -238,15 +238,15 @@ namespace PangeaSkirmish
                 return reach.Contains(climbTop);
             };
 
-            // 2.4: penhasco — um mirante alto demais para um passo, sem degrau, fica FORA da área verde.
+            // 2.4: penhasco — um mirante alto demais para um passo, sem degrau, fica FORA da área azul.
             var cliff = new TutorialLesson("cliff", 2, "Altura do terreno", "Terreno: altura máxima por passo",
-                $"Aperte <b>Andar</b> (tecla 1 ou toque) e olhe a área verde. O bloco alto ao lado tem <b>{climbTopH}</b> de altura, e cada passo sobe no máximo <b>{climbMax}</b>.", "", "abtn-move");
+                $"Aperte <b>Andar</b> (tecla 1 ou toque) e olhe a área azul. O bloco alto ao lado tem <b>{climbTopH}</b> de altura, e cada passo sobe no máximo <b>{climbMax}</b>.", "", "abtn-move");
             cliff.setup = () => { ClearPlan(d); climbBuild(false); };
             cliff.onExit = () => climbRestore();
             cliff.gate = () => d.Planner != null && d.Planner.Mode == PlanMode.MovePicking;
             cliff.assertion = () => topInReach() ? $"o bloco de altura {climbTopH} apareceu no alcance sem degrau (GetReachableAnchors não respeitou maxStepClimb)" : null;
             cliff.feedbackFn = () => d.PlayerUnit != null
-                ? $"O bloco de altura <b>{climbTopH}</b> ficou <b>fora</b> da área verde: do chão (altura 0) o passo máximo é {climbMax}. Sua andada alcança até <b>{d.PlayerUnit.EffectiveMoveStep}</b> passos, mas só por caminhos que sobem até {climbMax} por passo."
+                ? $"O bloco de altura <b>{climbTopH}</b> ficou <b>fora</b> da área azul: do chão (altura 0) o passo máximo é {climbMax}. Sua andada alcança até <b>{d.PlayerUnit.EffectiveMoveStep}</b> passos, mas só por caminhos que sobem até {climbMax} por passo."
                 : null;
             L.Add(cliff);
 
@@ -268,7 +268,7 @@ namespace PangeaSkirmish
                 if (d.Grid.CanStepBetween(climbStart, climbTop)) return "o passo direto do chão ao mirante não foi bloqueado";
                 return null;
             };
-            climb.feedbackFn = () => $"Do chão ao mirante a diferença é <b>{climbTopH}</b>, mas pelo degrau cada passo sobe no máximo <b>{climbMax}</b>: o caminho existe e o mirante entrou na área verde. Descer segue a mesma regra.";
+            climb.feedbackFn = () => $"Do chão ao mirante a diferença é <b>{climbTopH}</b>, mas pelo degrau cada passo sobe no máximo <b>{climbMax}</b>: o caminho existe e o mirante entrou na área azul. Descer segue a mesma regra.";
             L.Add(climb);
 
             // ── Colisão (GDD-029): unidades se sobrepõem na ação e se empurram no planejamento; terreno bloqueia ──
@@ -453,7 +453,7 @@ namespace PangeaSkirmish
             L.Add(reaction);
 
             var posture = new TutorialLesson("posture", 4, "Postura", "Postura",
-                "A <b>Postura</b> é a sua defesa planejada para o round inteiro. Troque a postura (tecla 6 ou toque; Shift volta) e veja o efeito na dica do botão.", "", "abtn-posture");
+                "A <b>Postura</b> é a sua defesa planejada para o round inteiro. Troque a postura (clique no botão; Shift volta) e veja o efeito na dica do botão.", "", "abtn-posture");
             posture.setup = () => { if (d.PlayerUnit != null) d.PlayerUnit.plannedPosture = Posture.Neutral; d.Planner?.RebuildActionBar(); };
             posture.gate = () => d.PlayerUnit != null && d.PlayerUnit.plannedPosture != Posture.Neutral;
             posture.feedbackFn = () => d.PlayerUnit != null ? $"Postura <b>{PostureRules.Name(d.PlayerUnit.plannedPosture)}</b> escolhida. Ela vale a partir do próximo round que você confirmar." : null;

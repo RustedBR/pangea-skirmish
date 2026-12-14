@@ -192,7 +192,7 @@ namespace PangeaSkirmish
                 _hud.SetTimerVisible(false);
                 _hud.SetTimerWarning(false);
                 _hud.SetConfirmVisible(false);
-                _hud.SetPhase($"Ação {_globalTick} — Round fechado");
+                _hud.SetPhase(PlateText("FECHADO"));
                 _hud.ShowWaitingForPlacement();
             }
             _hud.SetAiThinking(aiThinking);
@@ -246,7 +246,7 @@ namespace PangeaSkirmish
             // Reações renovam por "round de ticks" (ver AdvanceGlobalTick), não por ponto de decisão.
             if (_round == 1) foreach (var u in _units) if (!u.IsDead) u.ResetReactionsForRound();
             AudioManager.I?.Play(AudioManager.I.sfxRound);
-            _hud.SetPhase($"Ação {_globalTick} — Decisão");
+            _hud.SetPhase(PlateText("PLANEJANDO"));
             _hud.SetTimerVisible(false);
             _hud.SetConfirmVisible(false);
             LogTimeline();
@@ -419,7 +419,7 @@ namespace PangeaSkirmish
                 float cfgTime = RuntimeMultiplayerSession.CurrentConfig.planningTime;
                 planningTime = cfgTime > 0f ? cfgTime : decisionTime;
 
-                _hud.SetPhase($"Ação {_globalTick} — Decisão");
+                _hud.SetPhase(PlateText("PLANEJANDO"));
 
                 // Habilita controle apenas da unidade do jogador local.
                 // Usa o id direto do NGO (RuntimeMultiplayerSession pode ter sido capturado
@@ -447,7 +447,6 @@ namespace PangeaSkirmish
                     _hud.SetTimerVisible(true);
                     _hud.SetTimerWarning(false);
                     _planner.Begin(controlled);
-                    _hud.ShowUnitInfo(controlled);
                     _hud.SetConfirmVisible(true);
                 }
                 else
@@ -475,8 +474,11 @@ namespace PangeaSkirmish
                 return;
             }
 
-            _hud.SetPhase($"Ação {_globalTick} — Decisão");
-            planningTime = SandboxLauncher.Active ? SandboxLauncher.RoundSeconds : decisionTime;   // Sandbox: 30 s por round
+            _hud.SetPhase(PlateText("PLANEJANDO"));
+#if UNITY_EDITOR
+            BattleScenario.StartThinking(this, _units, _grid, _round);
+#endif
+            planningTime = SandboxRules ? SandboxLauncher.RoundSeconds : decisionTime;   // Sandbox: 30 s por round
 
             // Jogador morto ou ocupado: pula direto para a simulação de ticks
             if (_playerUnit != null && !_playerUnit.IsDead && !_playerUnit.CanPlanThisRound)
@@ -499,9 +501,15 @@ namespace PangeaSkirmish
             _hud.SetTimerVisible(true);
             _hud.SetTimerWarning(false);
             _planner.Begin(_playerUnit);
-            _hud.ShowUnitInfo(_playerUnit);
             _hud.SetConfirmVisible(true);
         }
+
+        private const float UndoConfirmMinSeconds = 3f;
+
+        /// <summary>Regras da sala Sandbox (30 s, sem fim). O cenário "Batalha grande" roda nela, mas joga para valer.</summary>
+        private static bool SandboxRules => SandboxLauncher.Active && !BattleScenario.Running;
+
+        private string PlateText(string state) => $"ROUND {_round}  ·  {state}";
 
         private void Update()
         {
@@ -512,21 +520,22 @@ namespace PangeaSkirmish
             if (TutorialSession.Active) return;
             // Pausa o relógio enquanto o jogador monta a jogada, até o teto por ponto de decisão.
             // Sandbox: o round passa a cada 30 s cravados (sem pausa nem tempo extra).
-            float pauseBudget = SandboxLauncher.Active ? 0f : Tuning.Get().planningPauseBudget;
+            float pauseBudget = SandboxRules ? 0f : Tuning.Get().planningPauseBudget;
             if (_planner != null && _planner.IsEngaged && _pauseUsed < pauseBudget && !_waitingLockstep)
             {
                 _pauseUsed += Time.deltaTime;
                 _hud.SetTimer(Mathf.Max(0f, _timer));
-                _hud.SetTimerWarning(false);
+                _hud.SetTimerPaused(true);
                 return;
             }
             _timer -= Time.deltaTime;
+            _hud.SetTimerPaused(false);
             _hud.SetTimer(Mathf.Max(0f, _timer));
 
             if (_timer <= 0f)
             {
                 // Grace period só em SP (MP usa auto-submit via ConfirmPlan)
-                if (!RuntimeMultiplayerSession.IsMultiplayer && !SandboxLauncher.Active
+                if (!RuntimeMultiplayerSession.IsMultiplayer && !SandboxRules
                     && !_gracePeriodUsed
                     && _playerUnit != null && !_playerUnit.IsDead
                     && _playerUnit.remainingAP > 0)
@@ -614,7 +623,7 @@ namespace PangeaSkirmish
             if (RuntimeMultiplayerSession.IsMultiplayer)
             {
                 _waitingLockstep = true;
-                _hud.SetPhase($"Ação {_globalTick} — Aguardando jogadores...");
+                _hud.SetPhase(PlateText("CONFIRMADO"));
                 // 2026-12-05: ainda dá para desfazer a confirmação nesta janela (o host espera
                 // alguns segundos antes de fechar a coleta).
                 _hud.ShowWaitingForPlacement();
@@ -654,8 +663,11 @@ namespace PangeaSkirmish
             if (sync != null) sync.RetractPlan();
 
             _waitingLockstep = false;
+            // Desfez com o relógio zerado: sem uma folga o quadro seguinte confirmaria de novo. Curta, para o
+            // host (planningTime + folga) ainda receber o plano.
+            _timer = Mathf.Max(_timer, UndoConfirmMinSeconds);
             _hud.HideWaitingForPlacement();
-            _hud.SetPhase($"Ação {_globalTick} — Decisão");
+            _hud.SetPhase(PlateText("PLANEJANDO"));
             _hud.SetTimerVisible(true);
             _hud.SetConfirmVisible(true);
             if (_playerUnit != null && !_playerUnit.IsDead) _planner.Begin(_playerUnit);
@@ -721,6 +733,7 @@ namespace PangeaSkirmish
             foreach (var u in _units) if (u.foresightPlans > 0) u.foresightPlans--;
 
 #if UNITY_EDITOR
+            yield return BattleScenario.ApplyPlans(_units, _grid);
             LeapScenario.BeforeCommit(_units);   // cenário de depuração do Salto (só editor)
             DefenseScenario.BeforeCommit(_units);   // cenário de depuração de Interpor/Bloquear/Esquiva (só editor)
 #endif
@@ -770,7 +783,7 @@ namespace PangeaSkirmish
                 if (t > segment * (_units.Count + 4)) { Debug.LogWarning("[Iniciativa] cascata passou do limite de ticks"); break; }
                 UpdateCascadeRelease(segment);
                 _tickStart = Time.time;
-                _hud.SetPhase($"Ação {_globalTick}");
+                _hud.SetPhase(PlateText("RESOLVENDO"));
 
                 // Avança a ação da frente de cada fila; coleta as que TERMINAM neste tick.
                 var movesThisSlot   = new List<(Unit u, Vector2Int dest, bool incr)>();
@@ -1198,7 +1211,7 @@ namespace PangeaSkirmish
             {
                 if (!AnyAlive(Team.Player)) { GameOver("Derrota! Inimigos venceram."); yield break; }
                 // Sandbox: não há inimigos, então "sem inimigos vivos" não é vitória — segue para o próximo round.
-                if (!AnyAlive(Team.Enemy) && !SandboxLauncher.Active) { GameOver("Vitória! Todos os inimigos eliminados."); yield break; }
+                if (!AnyAlive(Team.Enemy) && !SandboxRules) { GameOver("Vitória! Todos os inimigos eliminados."); yield break; }
             }
 
             if (RuntimeMultiplayerSession.IsMultiplayer)
@@ -2035,8 +2048,8 @@ namespace PangeaSkirmish
             }
             var missing = LockstepBattleSync.Instance != null ? LockstepBattleSync.Instance.MissingCharacterNames() : new List<string>();
             _hud.SetWaitingText(_hud.AppendAiThinking(missing.Count > 0
-                ? $"Plano enviado.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", missing)}</b></color>"
-                : "Plano enviado. Aguardando o fechamento do round..."));
+                ? $"Plano confirmado. Aguardando: <b>{string.Join("</b>, <b>", missing)}</b>"
+                : "Plano confirmado. Aguardando o round começar..."));
         }
 
         private float _tickStart;
@@ -2108,7 +2121,7 @@ namespace PangeaSkirmish
         private IEnumerator ResolveMovementSlot(List<(Unit u, Vector2Int dest, bool incr)> moves)
         {
             _phase = RoundPhase.ActionMovement;
-            _hud.SetPhase($"Ação {_globalTick} — Movimento");
+            _hud.SetPhase(PlateText("MOVIMENTO"));
 
             var startAnchors = new Dictionary<Unit, Vector2Int>();
             foreach (var (u, _, _) in moves)
@@ -2387,7 +2400,7 @@ namespace PangeaSkirmish
         private IEnumerator ResolveAttackSlot(List<(Unit u, PlannedAttack atk, bool incr, bool aimed)> attacks)
         {
             _phase = RoundPhase.ActionAttack;
-            _hud.SetPhase($"Ação {_globalTick} — Ataque");
+            _hud.SetPhase(PlateText("ATAQUE"));
 
             // Alvo fora do alcance (2026-12-05): o golpe sai no campo, no alcance máximo na direção dele (sem bônus de mira livre).
             for (int ci = 0; ci < attacks.Count; ci++)
@@ -3733,7 +3746,7 @@ namespace PangeaSkirmish
                 return;
             }
             // Sandbox: sem inimigos, a partida não acaba (sai pelo Esc → Sair da sala).
-            if (SandboxLauncher.Active) { Debug.Log("[Sandbox] GameOver suprimido: " + message); return; }
+            if (SandboxRules) { Debug.Log("[Sandbox] GameOver suprimido: " + message); return; }
             _phase = RoundPhase.GameOver;
             LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: para a busca da IA no fim da batalha
             DraftStream.Reset();
@@ -3858,7 +3871,7 @@ namespace PangeaSkirmish
                     return CountAliveTeams(out _) >= 2;
                 return CountAliveOwners(out _) >= 2;
             }
-            if (SandboxLauncher.Active) return AnyAlive(Team.Player);   // Sandbox: não há inimigos para vencer
+            if (SandboxRules) return AnyAlive(Team.Player);   // Sandbox: não há inimigos para vencer
             return AnyAlive(Team.Player) && AnyAlive(Team.Enemy);
         }
 

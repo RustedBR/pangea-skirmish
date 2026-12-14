@@ -1406,12 +1406,11 @@ namespace PangeaSkirmish
             var cu = S.Units[ci]; var s = it.Def; var c = C;
             int reach = SimRules.SpellReach(c, cu, S.Field, s);
             var from = cu.Anchor;
-            var dir = new Vector2Int(System.Math.Sign(it.TargetTile.x - from.x), System.Math.Sign(it.TargetTile.y - from.y));
-            if (dir == Vector2Int.zero) return;
+            if (it.TargetTile == from) return;
             var end = from; int blocker = -1;
-            for (int step = 0; step < 64; step++)
+            for (int step = 1; step <= 64; step++)
             {
-                var next = end + dir;
+                var next = SpellResolver.DashCell(from, it.TargetTile, step);
                 if (SimRules.Gap(from, cu.Fp, next, cu.Fp) > reach) break;
                 blocker = -1;
                 for (int i = 0; i < S.Count; i++)
@@ -1438,7 +1437,8 @@ namespace PangeaSkirmish
                     int heldI = Mathf.Min(e.PhysBarrier, takenI); e.PhysBarrier -= heldI; takenI -= heldI;
                     if (takenI > 0) TakeDamage(blocker, takenI * 100, 0, ci);
                 }
-                Push(blocker, end, SpellResolver.DashPushCells);
+                // Como no jogo: empurra na direção do Dash (Push tira a direção de "de onde").
+                Push(blocker, S.Units[blocker].Anchor - SpellResolver.DashPushDir(from, it.TargetTile), SpellResolver.DashPushCells);
             }
         }
 

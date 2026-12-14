@@ -375,7 +375,7 @@ public class UiLayoutTests
                 if (Mathf.Abs(Left(tr) - Left(ruler)) > 1f) problems.Add($"[{tag}] faixa começa em {Left(tr):0.0}, régua em {Left(ruler):0.0}");
             var lastRow = rows.Query<VisualElement>("tick-row").ToList();
             var lastName = lastRow.Count > 0 ? lastRow[lastRow.Count - 1].Q<Label>("tick-unit-name") : null;
-            if (lastName == null || !lastName.text.Contains("Escudeiro")) problems.Add($"[{tag}] a fileira do plano não ficou embaixo ({lastName?.text})");
+            if (lastName == null || !lastName.text.Contains("Você")) problems.Add($"[{tag}] a fileira do plano não ficou embaixo ({lastName?.text})");
             if (bar.Query<VisualElement>("draft-block").ToList().Count < 9) problems.Add($"[{tag}] blocos de rascunho faltando");
 
             // Troca: magia trocada no mesmo lugar (crossfade), ataque removido, andada mantida, Concentrar novo.
@@ -392,7 +392,7 @@ public class UiLayoutTests
             if (aTrack == null) problems.Add($"[{tag}] fileira da Fera A sumiu");
             else
             {
-                int cols = Mathf.Max(1, T.ticksPerRound) + Mathf.Clamp(T.tickBarNextRoundTicks, 0, Mathf.Max(1, T.ticksPerRound));
+                int cols = Mathf.Max(1, T.ticksPerRound);   // plano vazio: só as colunas do round
                 var (g, w) = Sums(aTrack);
                 if (Mathf.Abs(g - cols) > 0.3f) problems.Add($"[{tag}] no meio da troca a soma dos blocos é {g:0.00} (colunas {cols})");
                 if (Mathf.Abs(w - aTrack.contentRect.width) > 2f) problems.Add($"[{tag}] no meio da troca as larguras somam {w:0.0} de {aTrack.contentRect.width:0.0}");
@@ -403,7 +403,7 @@ public class UiLayoutTests
             if (aTrack != null)
             {
                 var (g2, _) = Sums(aTrack);
-                int cols = Mathf.Max(1, T.ticksPerRound) + Mathf.Clamp(T.tickBarNextRoundTicks, 0, Mathf.Max(1, T.ticksPerRound));
+                int cols = Mathf.Max(1, T.ticksPerRound);   // plano vazio: só as colunas do round
                 if (Mathf.Abs(g2 - cols) > 0.05f) problems.Add($"[{tag}] depois da troca a soma dos blocos é {g2:0.00} (colunas {cols})");
             }
             ScreenCapture.CaptureScreenshot($"Temp/drafts_{tag}.png");

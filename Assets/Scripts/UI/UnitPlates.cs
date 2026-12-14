@@ -166,7 +166,8 @@ namespace PangeaSkirmish
                 Vector2 pos = RuntimePanelUtils.CameraTransformWorldToPanel(_layer.panel, w, cam);
                 p.root.style.display = DisplayStyle.Flex;
                 p.root.style.left = pos.x; p.root.style.top = pos.y - 8f * scale;   // espaço para a ponta
-                p.root.style.scale = new Scale(new Vector3(scale, scale, 1f));
+                float shown = scale * UI.HudScale.Factor;
+                p.root.style.scale = new Scale(new Vector3(shown, shown, 1f));
                 visible++;
 
                 // aberta com o mouse por cima ou selecionada

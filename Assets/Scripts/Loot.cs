@@ -83,6 +83,18 @@ namespace PangeaSkirmish
             return "";
         }
 
+        /// <summary>O que um consumível devolve (poção ou elixir). Conta pura: o jogo e o "fim do plano" usam a mesma.</summary>
+        public static void PotionGain(string id, int maxHp, int maxMana, int maxStamina, ref int hp, ref int mana, ref int stamina)
+        {
+            if (!IsInstant(id) && !IsPotion(id)) return;
+            switch (Kind(id))
+            {
+                case "mana":    mana = Mathf.Min(maxMana, mana + Mathf.CeilToInt(maxMana * 0.5f)); break;
+                case "stamina": stamina = maxStamina; break;
+                default:        hp = Mathf.Min(maxHp, hp + Mathf.CeilToInt(maxHp * 0.5f)); break;
+            }
+        }
+
         /// <summary>Atributo ou consumível: aplica na unidade. true = teve efeito.</summary>
         public static bool ApplyEffect(Unit u, string id)
         {
@@ -96,12 +108,7 @@ namespace PangeaSkirmish
                 return true;
             }
             if (!IsInstant(id) && !IsPotion(id)) return false;
-            switch (Kind(id))
-            {
-                case "mana":    u.currentMana = Mathf.Min(u.stats.MaxMana, u.currentMana + Mathf.CeilToInt(u.stats.MaxMana * 0.5f)); break;
-                case "stamina": u.currentStamina = u.stats.MaxStamina; break;
-                default:        u.currentHP = Mathf.Min(u.stats.MaxHP, u.currentHP + Mathf.CeilToInt(u.stats.MaxHP * 0.5f)); break;
-            }
+            PotionGain(id, u.stats.MaxHP, u.stats.MaxMana, u.stats.MaxStamina, ref u.currentHP, ref u.currentMana, ref u.currentStamina);
             return true;
         }
 

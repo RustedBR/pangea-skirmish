@@ -21,7 +21,7 @@ namespace PangeaSkirmish.UI
         private const float SnapEdgeRange = 0.05f;   // puxada das bordas (esquerda/direita/topo/base), fração do eixo      // idem na altura
         private const float MinScale = 0.4f;
         private const float MaxScale = 1.25f;
-        private const string KeyPrefix = "hud.layout.";
+        private const string KeyPrefix = "hud.layout.v2.";   // v2: o padrão novo (2026-12-13); posições antigas não valem
 
         private class State
         {
@@ -29,6 +29,7 @@ namespace PangeaSkirmish.UI
             public string Id;
             public bool Custom;                      // já saiu do lugar do USS
             public float LeftFrac, TopFrac, Scale = 1f;
+            public float Base = 1f;                  // redução geral da HUD (HudScale), sob o tamanho escolhido
             // arrasto
             public bool Dragging, Resizing;
             public Vector2 PointerStart, TopLeftStart;
@@ -58,6 +59,7 @@ namespace PangeaSkirmish.UI
             var os = el.style;
             st.OPosition = os.position; st.OLeft = os.left; st.OTop = os.top; st.ORight = os.right; st.OBottom = os.bottom;
             st.OTranslate = os.translate; st.OOrigin = os.transformOrigin; st.OScale = os.scale;
+            if (os.scale.keyword == StyleKeyword.Undefined) st.Base = os.scale.value.value.x;
             States.Add(el, st);
 
             el.RegisterCallback<PointerDownEvent>(e => OnDown(st, e), TrickleDown.TrickleDown);
@@ -94,7 +96,7 @@ namespace PangeaSkirmish.UI
                 var parent = st.El.parent; if (parent == null) return;
                 st.Resizing = true; st.PointerId = e.pointerId;
                 st.PointerStart = e.position; st.ScaleStart = st.Scale;
-                st.WidthStart = Mathf.Max(20f, st.El.layout.width * st.Scale);
+                st.WidthStart = Mathf.Max(20f, st.El.layout.width * st.Scale * st.Base);
                 var vis = VisualRect(st);
                 st.AnchorRight = vis.center.x > parent.layout.width * 0.5f;
                 st.AnchorBottom = vis.center.y > parent.layout.height * 0.5f;
@@ -108,7 +110,7 @@ namespace PangeaSkirmish.UI
                 var parent = st.El.parent; if (parent == null) return;
                 float dx = ((Vector2)e.position).x - st.PointerStart.x;
                 float s = Mathf.Clamp(st.ScaleStart * (st.WidthStart + dx) / st.WidthStart, MinScale, MaxScale);
-                float w = st.El.layout.width, h = st.El.layout.height;
+                float w = st.El.layout.width * st.Base, h = st.El.layout.height * st.Base;
                 // Mantém fixo o canto mais próximo da borda da tela.
                 float left = st.TopLeftStart.x + (st.AnchorRight ? w * (st.ScaleStart - s) : 0f);
                 float top  = st.TopLeftStart.y + (st.AnchorBottom ? h * (st.ScaleStart - s) : 0f);
@@ -192,7 +194,7 @@ namespace PangeaSkirmish.UI
         }
 
         // ── Geometria ─────────────────────────────────────────────────────────
-        private static Vector2 VisualSize(State st) => new Vector2(st.El.layout.width * st.Scale, st.El.layout.height * st.Scale);
+        private static Vector2 VisualSize(State st) => new Vector2(st.El.layout.width, st.El.layout.height) * (st.Scale * st.Base);
 
         private static Rect VisualRect(State st)
         {
@@ -315,7 +317,7 @@ namespace PangeaSkirmish.UI
             s.bottom = StyleKeyword.Auto;
             s.translate = new Translate(0, 0);
             s.transformOrigin = new TransformOrigin(Length.Percent(0), Length.Percent(0));
-            s.scale = new Scale(new Vector3(st.Scale, st.Scale, 1f));
+            s.scale = new Scale(new Vector3(st.Scale * st.Base, st.Scale * st.Base, 1f));
         }
 
         private static void Reset(State st)
@@ -358,6 +360,7 @@ namespace PangeaSkirmish.UI
         public static readonly string[] AllIds =
         {
             "battle.actions", "battle.ticks", "battle.intents", "battle.choice", "battle.spells", "battle.inspect", "tutorial.card",
+            "battle.unitcard", "battle.topbar", "battle.compass", "battle.spells.radial",
         };
 
         /// <summary>Opções › "Restaurar layout da HUD": apaga as posições e tamanhos salvos de TODOS os painéis.

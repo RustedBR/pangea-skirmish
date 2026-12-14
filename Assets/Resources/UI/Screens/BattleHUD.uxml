@@ -3,7 +3,7 @@
   <Style src="BattleHUD.uss" />
   <ui:VisualElement name="root" class="pg-theme bh-root" picking-mode="Ignore">
 
-    <!-- TOPO: fase + timer (texto centralizado) -->
+    <!-- TOPO: placa do round (fase + tempo). -->
     <ui:VisualElement name="topbar" class="bh-window bh-topbar">
       <ui:Label name="phase-text" text="" class="bh-phase" />
       <ui:Label name="timer-text" text="" class="bh-timer" />
@@ -33,6 +33,22 @@
 
     <!-- INSPEÇÃO DA UNIDADE (reformulação): bolha compacta sob demanda — aparece quando
          o jogador clica numa unidade e some ao clicar fora. Substitui o painel de status fixo. -->
+    <!-- CARTÃO DA UNIDADE (redesenho, etapa 9): retrato, nome, postura e Vida/Mana/Stamina. -->
+    <ui:VisualElement name="unit-card" class="bh-window bh-unit-card">
+      <ui:VisualElement class="bh-uc-head" picking-mode="Ignore">
+        <ui:VisualElement class="bh-uc-frame" picking-mode="Ignore">
+          <ui:VisualElement name="uc-face" class="bh-uc-face" picking-mode="Ignore">
+            <ui:Label name="uc-initial" class="bh-uc-initial" picking-mode="Ignore" />
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="bh-uc-info" picking-mode="Ignore">
+          <ui:Label name="uc-name" class="bh-uc-name" picking-mode="Ignore" />
+          <ui:Label name="uc-posture" class="bh-uc-posture" picking-mode="Ignore" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+      <ui:VisualElement name="uc-bars" picking-mode="Ignore" />
+    </ui:VisualElement>
+
     <ui:VisualElement name="inspect-panel" class="bh-window bh-inspect">
       <ui:VisualElement name="inspect-content" class="bh-inspect-content">
         <ui:VisualElement class="bh-inspect-head">
@@ -45,35 +61,44 @@
               <ui:VisualElement name="hp-fill" class="bh-hp-fill" />
             </ui:VisualElement>
             <ui:Label name="hp-text" text="" class="bh-hp-text" />
-            <ui:Label name="ap-text" text="" class="bh-ap-text" />
           </ui:VisualElement>
         </ui:VisualElement>
         <ui:Label name="stats-text" text="" class="bh-stats-text" />
       </ui:VisualElement>
     </ui:VisualElement>
 
-    <!-- BARRA DE TICKS (GDD-016 §7): track proporcional ao custo + chips da fila.
-         Substitui o seq-bar de chips fixos de 90px. -->
-    <ui:VisualElement name="ticks-bar" class="bh-window bh-ticks">
-      <ui:Label name="ticks-label" text="FILA — TEMPO" class="bh-ticks-label" />
-      <ui:VisualElement name="ticks-track" class="bh-ticks-track" />
-      <ui:VisualElement name="ticks-queue" class="bh-ticks-queue" />
+    <!-- DOCA ÚNICA (redesenho, etapa 7): linha de status, ações 3x2, fila e Confirmar/Desfazer/Limpar.
+         Fora do planejamento sobra só a fila, sem a moldura da doca. -->
+    <ui:VisualElement name="plan-dock" class="bh-dock" picking-mode="Ignore">
+      <ui:VisualElement name="dock-box" class="bh-dock-box" picking-mode="Ignore">
+        <ui:VisualElement name="dock-status-row" class="bh-dock-status-row">
+          <ui:Label name="dock-status" class="bh-dock-status" />
+          <ui:Button name="dock-chip-swing" class="bh-dock-chip" focusable="false" />
+          <ui:Button name="dock-chip-esc" text="Esc cancela" class="bh-dock-chip" focusable="false" />
+        </ui:VisualElement>
+        <ui:VisualElement name="dock-main" class="bh-dock-main" picking-mode="Ignore">
+          <ui:VisualElement name="dock-slots" class="bh-dock-slots" />
+          <!-- BARRA DE TICKS (GDD-016 §7): track proporcional ao custo + chips da fila. -->
+          <ui:VisualElement name="ticks-bar" class="bh-window bh-ticks">
+            <ui:Label name="ticks-label" text="FILA — TEMPO" class="bh-ticks-label" />
+            <ui:VisualElement name="ticks-track" class="bh-ticks-track" />
+            <ui:VisualElement name="ticks-queue" class="bh-ticks-queue" />
+          </ui:VisualElement>
+          <ui:VisualElement name="dock-actions" class="bh-dock-actions">
+            <ui:VisualElement name="dock-stance" class="bh-stance" />
+            <ui:Button name="btn-confirm" text="Confirmar&#10;&lt;size=11&gt;Enter&lt;/size&gt;" class="bh-actbtn bh-act-confirm" />
+            <ui:VisualElement name="dock-actions-row" class="bh-dock-actions-row">
+              <ui:Button name="btn-undo" text="Desfazer" class="bh-actbtn bh-act-undo" />
+              <ui:Button name="btn-clear" text="Limpar" class="bh-actbtn bh-act-clear" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+        </ui:VisualElement>
+      </ui:VisualElement>
     </ui:VisualElement>
 
-    <!-- PAINEL DE INTENÇÕES (reformulação): substitui o menu cascata de comandos.
-         1-3 armam intenção (mesmas teclas), 4-5 reservadas (dim). -->
-    <ui:VisualElement name="intents-panel" class="bh-window bh-intents">
-      <ui:Label text="ROUND" class="bh-title" />
-      <ui:Button name="btn-intent-1" text="1 · Investir" class="bh-intent-btn" />
-      <ui:Button name="btn-intent-2" text="2 · Golpear e recuar" class="bh-intent-btn" />
-      <ui:Button name="btn-intent-3" text="3 · Recuar" class="bh-intent-btn" />
-      <ui:Button name="btn-intent-4" text="4 · Manter distância" class="bh-intent-btn bh-intent-dim" />
-      <ui:Button name="btn-intent-5" text="5 · Proteger" class="bh-intent-btn bh-intent-dim" />
-      <ui:VisualElement name="intents-actions" class="bh-intents-actions">
-        <ui:Button name="btn-confirm" text="Confirmar" class="bh-actbtn bh-act-confirm" />
-        <ui:Button name="btn-undo" text="Desfazer" class="bh-actbtn" />
-        <ui:Button name="btn-clear" text="Limpar" class="bh-actbtn bh-act-clear" />
-      </ui:VisualElement>
+    <!-- Dica ao passar o mouse (botões e blocos da fila). -->
+    <ui:VisualElement name="log-tooltip" class="bh-window bh-tooltip" picking-mode="Ignore">
+      <ui:Label name="tooltip-txt" class="bh-tooltip-txt" picking-mode="Ignore" />
     </ui:VisualElement>
 
     <!-- REACTION MENU (modal central — não colide com mais nada) -->
@@ -104,7 +129,7 @@
     <!-- OVERLAY MULTIPLAYER: aguardando posicionamento -->
     <ui:VisualElement name="mp-waiting" class="bh-mp-waiting">
       <ui:Label name="mp-waiting-text" text="Aguardando jogadores posicionarem..." class="bh-mp-waiting-text" />
-      <ui:Button name="btn-undo-confirm" text="Desfazer confirmação" class="bh-confirm-btn bh-undo-confirm" />
+      <ui:Button name="btn-undo-confirm" text="Desconfirmar" class="bh-confirm-btn bh-undo-confirm" />
     </ui:VisualElement>
 
   </ui:VisualElement>

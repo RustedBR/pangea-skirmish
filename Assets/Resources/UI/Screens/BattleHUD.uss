@@ -101,7 +101,6 @@
 .bh-hp-bg { width: 100%; height: 10px; background-color: rgb(20, 14, 9); border-radius: 4px; margin-top: 3px; }
 .bh-hp-fill { width: 100%; height: 100%; background-color: rgb(90, 220, 120); border-radius: 4px; }
 .bh-hp-text { font-size: 10px; color: var(--pg-text-dim, rgb(185, 169, 138)); -unity-text-align: middle-center; margin-top: 2px; }
-.bh-ap-text { font-size: 11px; color: var(--pg-gold, rgb(255, 204, 85)); -unity-text-align: middle-center; }
 .bh-stats-text { font-size: 10px; color: var(--pg-text, white); white-space: normal; -unity-text-align: middle-center; margin-top: 4px; line-height: 1.5; }
 
 /* BARRA DE TICKS (GDD-016 §7) — track proporcional ao custo + chips da fila */
@@ -145,10 +144,6 @@
 .bh-tooltip-txt { font-size: 12px; color: var(--pg-text, white); white-space: normal; }
 
 /* PAINEL DE INTENÇÕES — direita, substitui o menu cascata */
-.bh-intents {
-  position: absolute; right: 0.6%; bottom: 1.1%; width: 14.4%;
-  flex-direction: column; gap: 5px;
-}
 .bh-intent-btn {
   margin: 0; padding: 0 6px; min-width: 0;
   height: 34px; border-radius: 6px; cursor: pointer;
@@ -160,7 +155,6 @@
 .bh-intent-btn:hover { background-color: rgb(201, 164, 92); color: #1B1408; }
 .bh-intent-btn.armed { background-color: rgb(201, 164, 92); border-color: rgb(201, 164, 92); color: #1B1408; -unity-font-style: bold; }
 .bh-intent-dim { opacity: 0.45; }
-.bh-intents-actions { flex-direction: row; gap: 5px; margin-top: 2px; }
 .bh-actbtn {
   margin: 0; padding: 0 4px; min-width: 0; flex-shrink: 1; flex-basis: 0;
   flex-grow: 1; height: 32px; border-radius: 6px; border-width: 1px;
@@ -219,11 +213,6 @@
 .bh-undo-confirm { margin-top: 8px; height: 36px; font-size: 13px; background-color: rgb(120, 80, 30); border-color: rgb(200, 160, 90); display: none; }
 
 /* BARRA DE AÇÕES (GDD-020 §9) — ícones com tecla, acima da barra de ticks */
-.bh-abar {
-  position: absolute; left: 50%; bottom: 120px; translate: -50% 0;
-  flex-direction: row; align-items: center; padding: 5px 6px; display: none;
-}
-.bh-abar-sep { width: 1px; height: 40px; background-color: rgb(124, 98, 54); margin: 0 5px; }
 .bh-abtn {
   width: 54px; height: 50px; margin: 0 2px; padding: 0;
   background-color: rgb(44, 30, 16); border-radius: 6px;
@@ -277,6 +266,24 @@
 /* PLACAS DE VIDA NA TELA (2026-11-13; container compacto/aberto 2026-12-05) — presas acima de cada unidade.
    Largura em % da tela (com mínimo para caber o texto); fonte e detalhes finos em px. */
 .up-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+/* Planejamento: linha tracejada e etiqueta da prévia no campo (PlanFieldMarks) */
+.pf-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.pf-tag {
+  position: absolute; white-space: nowrap; -unity-text-align: middle-center;
+  font-size: 14px; -unity-font-style: bold; padding: 3px 10px; border-radius: 5px;
+  border-width: 1px; color: rgb(244, 234, 208);
+}
+.pf-tag--ok { background-color: rgba(20, 40, 80, 0.95); border-color: rgb(143, 184, 255); }
+.pf-tag--bad { background-color: rgba(110, 24, 18, 0.95); border-color: rgb(255, 106, 80); }
+.pf-tag--warn { background-color: rgba(110, 70, 20, 0.95); border-color: rgb(255, 210, 122); }
+
+/* Chip numerado de um passo da fila (tamanho em % da tela, posto pelo PlanFieldMarks). */
+.pf-chip {
+  position: absolute; margin: 0; padding: 0; -unity-text-align: middle-center;
+  -unity-font-style: bold; color: rgb(255, 255, 255);
+  border-width: 2px; border-color: rgb(255, 255, 255);
+}
+
 .up-plate {
   position: absolute; width: 11%; min-width: 190px; translate: -50% -100%; transform-origin: 50% 100%;
   padding: 4px 5px 5px 5px; border-radius: 6px;
@@ -338,10 +345,6 @@
 
 /* DOIS POLEGARES (2026-11-14, celular e PC): ações em grade no canto inferior esquerdo; no direito,
    Postura/Reação, atalhos recolhidos e Confirmar grande. A fila de ticks fica no meio. */
-.bh-abar {
-  left: 0.6%; bottom: 2.8%; translate: 0 0; width: 14.4%;   /* acima do botão LOG; altura segue os botões */
-  flex-direction: row; flex-wrap: wrap; align-items: flex-start; padding: 8px;
-}
 .bh-abtn { width: 30%; margin: 1.5%; }   /* altura = proporção da largura (KeepAspect no C#) */
 .bh-abtn-icon { top: 12px; width: 28px; height: 28px; }
 .bh-abtn-cap {
@@ -354,21 +357,17 @@
 .bh-minilog { top: 7.0%; bottom: auto; }      /* canto superior esquerdo: embaixo ficam a grade e os menus */
 .bh-reaction { bottom: 19.8%; }                /* menus de escolha abrem acima da grade de ações */
 
-.bh-intents { width: 14.4%; gap: 6px; }
 .bh-stance { flex-direction: row; }
 .bh-abtn--stance { flex-grow: 1; flex-basis: 0; width: auto; }
 .bh-abtn--stance .bh-abtn-badge { position: absolute; top: auto; bottom: 16px; left: 0; right: 0; font-size: 11px; -unity-text-align: middle-center; }
 .bh-abtn--stance .bh-abtn-icon { top: 6px; width: 24px; height: 24px; }
 .bh-intent-shortcut { display: none; }
 .bh-intents--open .bh-intent-shortcut { display: flex; }
-.bh-intents-actions { flex-wrap: wrap; }
 .bh-act-confirm { flex-basis: 100%; height: 50px; font-size: 18px; margin-bottom: 5px; }
 
 /* CELULAR: classe .bh-mobile no root quando MobileHUD está ativo. Tudo maior, sem a faixa de dica. */
-.bh-mobile .bh-abar { width: 24%; }
 .bh-mobile .bh-abtn-cap { font-size: 12px; }
 .bh-mobile .bh-abar-tip { width: 20%; font-size: 14px; }
-.bh-mobile .bh-intents { width: 20%; gap: 8px; }
 .bh-mobile .bh-intent-btn { height: 48px; font-size: 17px; }
 .bh-mobile .bh-actbtn { height: 48px; font-size: 16px; }
 .bh-mobile .bh-act-confirm { height: 64px; font-size: 22px; }
@@ -464,9 +463,7 @@
 .bh-ichip-text { font-size: 11px; }
 
 /* TELA ESTREITA (2026-11-15): mais quadrada que 16:9 (tablet, janela). Painéis laterais mais largos. */
-.bh-narrow .bh-abar { width: 24%; }
 .bh-narrow .bh-abar-tip { width: 24%; }
-.bh-narrow .bh-intents { width: 24%; }
 .bh-narrow .bh-inspect { width: 24%; }
 
 /* Tela de reação v3 (2026-11-29): todos veem; o hover de quem escolhe aparece para todos. */
@@ -639,7 +636,6 @@
 /* ---- CELULAR: status / inspeção / placas de unidade (fontes legíveis; classe pg-mobile) ---- */
 .pg-mobile .bh-unit-name { font-size: 15px; }
 .pg-mobile .bh-hp-text { font-size: 13px; }
-.pg-mobile .bh-ap-text { font-size: 13px; }
 .pg-mobile .bh-stats-text { font-size: 13px; }
 .pg-mobile .bh-ibar { margin-top: 3px; }
 .pg-mobile .bh-ibar-text { font-size: 13px; min-width: 40px; }
@@ -679,7 +675,6 @@
 .pg-mobile .bh-abtn-badge, .pg-mobile .bh-abtn-key { font-size: 12px; }
 .pg-mobile .bh-abtn--stance .bh-abtn-badge { font-size: 13px; }
 .pg-mobile .bh-abtn-glyph { font-size: 22px; }
-.pg-mobile .bh-intents { max-height: 97%; gap: 4px; }
 .pg-mobile .bh-intent-btn { height: 38px; font-size: 16px; padding: 0 4px; }
 .pg-mobile .bh-actbtn { height: 38px; font-size: 16px; }
 .pg-mobile .bh-act-confirm { height: 46px; font-size: 20px; margin-bottom: 2px; }
@@ -716,3 +711,157 @@
 .bh-root .bh-actbtn:disabled { -unity-background-image-tint-color: rgb(120, 120, 120); background-color: rgba(0, 0, 0, 0); }
 .bh-root .bh-actbtn.bh-act-clear { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); }
 .bh-root .bh-actbtn.bh-act-confirm { background-image: url("../PangeaDark/Frames/ui-btn-amber-plaque.png"); }
+
+/* DOCA ÚNICA (redesenho do planejamento, etapa 7). Fica no fim do arquivo para valer sobre as regras
+   antigas da barra de ticks (PC, celular e tela estreita). Larguras em % da tela. */
+.bh-dock { position: absolute; left: 0; right: 0; bottom: 1.1%; flex-direction: column; align-items: center; }
+.bh-dock-box { width: 100%; flex-direction: column; align-items: center; }
+.bh-dock-box--planning { width: 83%; align-items: stretch; padding: 6px 10px 8px 10px; }
+.bh-dock-main { flex-direction: row; align-items: flex-end; justify-content: center; width: 100%; }
+.bh-dock .bh-ticks { position: relative; left: 0; bottom: 0; translate: 0 0; }
+.bh-dock-box--planning .bh-ticks { width: auto; flex-grow: 1; flex-shrink: 1; flex-basis: 0; }
+
+.bh-dock-status-row { display: none; flex-direction: row; align-items: center; min-height: 24px; margin-bottom: 4px; }
+.bh-dock-box--planning .bh-dock-status-row { display: flex; }
+.bh-dock-status { flex-grow: 1; flex-shrink: 1; font-size: 13px; color: rgb(205, 191, 160); white-space: normal;
+  -unity-text-align: middle-left; padding: 0; margin: 0; }
+.bh-dock-status--warn { color: rgb(255, 170, 70); -unity-font-style: bold; }
+.bh-dock-chip { display: none; flex-shrink: 0; height: 22px; margin: 0 0 0 6px; padding: 0 10px; font-size: 12px;
+  color: rgb(246, 231, 194); background-color: rgb(24, 74, 74); border-width: 1px; border-radius: 11px;
+  border-color: rgb(90, 170, 165); -unity-text-align: middle-center; cursor: pointer; }
+.bh-dock-chip:hover { border-color: rgb(240, 217, 168); }
+
+.bh-dock-slots { display: none; width: 19%; flex-shrink: 0; flex-direction: row; flex-wrap: wrap;
+  align-content: flex-start; margin-right: 0.8%; }
+.bh-dock-actions { display: none; width: 14%; flex-shrink: 0; flex-direction: column; margin-left: 0.8%; }
+.bh-dock-actions-row { flex-direction: row; }
+.bh-dock-actions .bh-actbtn { margin: 0 2px; }
+.bh-dock-actions .bh-act-confirm { flex-basis: auto; flex-grow: 0; height: 56px; font-size: 18px; margin-bottom: 5px; }
+.bh-dock-actions-row .bh-actbtn { flex-grow: 1; flex-basis: 0; }
+.bh-dock-actions .bh-act-undo { background-color: rgb(24, 74, 74); border-color: rgb(90, 170, 165); color: rgb(226, 244, 240); }
+.bh-dock-actions .bh-act-clear { background-color: rgb(92, 28, 24); border-color: rgb(226, 87, 74); color: rgb(255, 224, 218); }
+.bh-dock-actions .bh-act-undo:hover, .bh-dock-actions .bh-act-clear:hover { border-color: rgb(240, 217, 168); }
+.bh-dock-actions .bh-stance { margin-bottom: 4px; }
+
+/* dica do botão: em cima da doca (a posição é posta pelo BattleHUD) */
+.bh-abar-tip { translate: 0 0; }
+
+.bh-narrow .bh-dock-box--planning { width: 99%; }
+.bh-narrow .bh-dock-slots { width: 22%; }
+.bh-narrow .bh-dock-actions { width: 16%; }
+.bh-mobile .bh-dock-box--planning { width: 100%; }
+.bh-mobile .bh-dock-slots { width: 24%; }
+.bh-mobile .bh-dock-actions { width: 18%; }
+
+/* A fila ocupa a altura toda da doca (2026-12-13: sobrava um vazio em cima dela) e as letras cresceram. */
+.bh-tick-track { height: 32px; }
+.bh-tick-track--compact { height: 22px; }
+.bh-seg-name { flex-shrink: 1; min-width: 0; margin: 0 0 0 6px; padding: 0; font-size: 15px; -unity-font-style: normal;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bh-seg-name--blocked { -unity-font-style: bold-and-italic; }
+.bh-dock-box--planning .bh-ticks { align-self: stretch; }
+.bh-dock-box--planning #ticks-rows { flex-grow: 1; justify-content: center; }
+.bh-dock-box--planning .bh-tick-row { flex-grow: 1; flex-shrink: 0; max-height: 56px; }
+.bh-dock-box--planning .bh-tick-row--plan { flex-grow: 2; max-height: 96px; }
+.bh-dock-box--planning .bh-tick-track { height: auto; min-height: 32px; }
+.bh-dock-box--planning .bh-tick-row--plan .bh-tick-track { min-height: 46px; }
+.bh-dock-box--planning .bh-tick-track--compact { min-height: 24px; }
+
+.bh-dock .bh-abtn-cap { font-size: 14px; }
+.bh-dock .bh-abtn-key { font-size: 13px; }
+.bh-dock .bh-abtn-badge { font-size: 13px; }
+.bh-dock .bh-abtn--stance .bh-abtn-badge { font-size: 14px; }
+.bh-dock-status { font-size: 19px; }
+.bh-dock-status-row { min-height: 32px; }
+.bh-dock-chip { font-size: 14px; height: 26px; border-radius: 13px; }
+.bh-dock-actions .bh-act-confirm { font-size: 22px; height: 62px; }
+.bh-dock-actions-row .bh-actbtn { font-size: 15px; height: 36px; }
+.bh-dock .bh-abtn-icon { width: 44%; height: 44%; top: 25%; }
+.bh-dock .bh-abtn--stance .bh-abtn-icon { width: 20px; height: 20px; top: 4px; }
+.bh-dock .bh-abtn--stance .bh-abtn-badge { bottom: 18px; }
+
+/* Etapa 8: × de cada passo, casas "livre" e dica por cima de tudo. */
+.bh-seg-x { position: absolute; top: 1px; right: 3px; width: 18px; height: 18px; margin: 0; padding: 0; font-size: 15px;
+  -unity-text-align: middle-center; -unity-font-style: bold; color: rgb(255, 255, 255); background-color: rgba(0, 0, 0, 0.35);
+  border-radius: 9px; cursor: pointer; }
+.bh-seg-x:hover { background-color: rgb(180, 45, 36); }
+.bh-seg-free { flex-grow: 1; margin: 0; padding: 0; font-size: 14px; -unity-text-align: middle-center; color: rgb(140, 158, 204); }
+.bh-tooltip { width: auto; max-width: 30%; min-height: 0; padding: 8px 12px; }
+.bh-tooltip-txt, .pg-mobile .bh-tooltip-txt { font-size: 19px; }
+
+/* Arrastar um passo: a cópia segue o cursor, a barra dourada mostra onde ela cai. */
+.bh-drag-ghost { position: absolute; flex-direction: row; align-items: center; justify-content: center; overflow: hidden;
+  border-width: 2px; border-color: rgb(255, 255, 255); border-radius: 5px; opacity: 0.92; }
+.bh-drag-mark { position: absolute; width: 6px; background-color: rgb(255, 214, 110); border-radius: 3px; }
+.bh-seg-grip { position: absolute; top: 4px; left: 4px; width: 10px; flex-direction: row; flex-wrap: wrap; opacity: 0.75; }
+.bh-seg-grip-dot { width: 3px; height: 3px; margin: 1px; border-radius: 2px; background-color: rgb(255, 255, 255); }
+
+/* Etapa 9: cartão da unidade no canto superior esquerdo. O histórico desce para baixo dele. */
+.bh-unit-card { position: absolute; left: 0.8%; top: 1.5%; width: 19%; padding: 10px 12px; display: none; }
+.bh-uc-head { flex-direction: row; align-items: center; margin-bottom: 6px; }
+.bh-uc-frame { width: 26%; height: 86px; flex-shrink: 0; margin-right: 10px;
+  background-image: url("../PangeaDark/Frames/ui-frame-portrait.png"); -unity-background-scale-mode: stretch-to-fill; }
+.bh-uc-face { position: absolute; left: 11%; top: 11%; right: 11%; bottom: 11%; -unity-background-scale-mode: scale-and-crop; }
+.bh-uc-initial { flex-grow: 1; margin: 0; padding: 0; font-size: 36px; -unity-text-align: middle-center; color: rgb(240, 217, 168); }
+.bh-uc-info { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.bh-uc-name { margin: 0; padding: 0; font-size: 21px; -unity-font-style: bold; color: rgb(246, 231, 194);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bh-uc-posture { margin: 4px 0 0 0; padding: 0; font-size: 16px; color: rgb(205, 191, 160); }
+.bh-uc-bar { height: 26px; margin-top: 4px; background-color: rgb(20, 14, 9); border-radius: 4px; overflow: hidden; }
+.bh-uc-fill { position: absolute; left: 0; top: 0; bottom: 0; }
+.bh-uc-text { position: absolute; left: 0; right: 0; top: 0; bottom: 0; margin: 0; padding: 0 8px; font-size: 16px;
+  -unity-font-style: bold; -unity-text-align: middle-left; color: rgb(255, 255, 255); }
+.bh-minilog { top: 25%; }
+/* No celular o canto de cima é dos botões Voltar e Tela cheia: o cartão fica logo abaixo. */
+.pg-mobile .bh-unit-card { top: 13%; width: 22%; }
+
+/* Etapa 10: placa do round no topo central, faixa de confirmado logo abaixo e Sair no canto. */
+.bh-root .bh-topbar { top: 0.6%; left: 50%; right: auto; translate: -50% 0; margin-left: 0; margin-right: 0; width: auto; min-width: 24%; max-width: 46%; height: 62px; padding: 0 46px;
+  align-self: center; justify-content: center; background-color: rgba(0, 0, 0, 0);
+  background-image: url("../PangeaDark/Frames/plate-player-a.png"); -unity-background-scale-mode: stretch-to-fill;
+  border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; }
+.bh-root .bh-phase { flex-grow: 0; font-size: 21px; letter-spacing: 1px; white-space: nowrap; color: rgb(246, 231, 194);
+  -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); }
+.bh-root .bh-timer { font-size: 22px; margin-left: 16px; white-space: nowrap;
+  -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); }
+.bh-root .bh-mp-waiting { top: 72px; bottom: auto; left: 25%; right: 25%; min-height: 46px; padding: 6px 28px;
+  flex-direction: row; background-color: rgba(0, 0, 0, 0);
+  background-image: url("../PangeaDark/Frames/ui-row-frame.png");
+  -unity-slice-left: 60; -unity-slice-right: 60; -unity-slice-top: 60; -unity-slice-bottom: 60; -unity-slice-scale: 0.17px; }
+.bh-root .bh-mp-waiting-text { flex-shrink: 1; font-size: 19px; }
+.bh-root .bh-undo-confirm { flex-shrink: 0; margin: 0 0 0 16px; height: 34px; padding: 0 18px; font-size: 15px; }
+.bh-root .bh-leave-btn { position: absolute; top: 1.2%; right: 5.6%; margin: 0; padding: 4px 18px; font-size: 16px; }
+.pg-mobile .bh-topbar { min-width: 30%; }
+
+/* 2026-12-13: layout padrão do PC, copiado da tela do Marcus (placa à esquerda do centro, bússola e ficha no
+   canto de cima à direita, cartão no canto de baixo à esquerda). No celular nada disto vale. */
+.bh-pc .bh-topbar { left: 23%; }
+.bh-pc .bh-mp-waiting { left: 23%; right: auto; translate: -50% 0; width: auto; min-width: 30%; top: 46px; }
+.bh-pc .bh-compass { right: 15.2%; }
+.bh-pc.bh-narrow .bh-compass { right: 24%; }
+.bh-pc .bh-leave-btn { right: 19.9%; }
+.bh-pc.bh-narrow .bh-leave-btn { right: 28.7%; }
+.bh-pc .bh-inspect { left: auto; top: 0.6%; right: 0.6%; }
+.bh-pc .bh-unit-card { left: 0.6%; top: auto; bottom: 0.6%; }
+.bh-pc .bh-minilog { top: 7%; }
+
+/* Fontes maiores no PC: ficha, botões de ação e cartão de Vida/Mana/Stamina. */
+.bh-pc .bh-inspect .bh-unit-name { font-size: 18px; }
+.bh-pc .bh-inspect .bh-hp-text, .bh-pc .bh-inspect .bh-stats-text { font-size: 15px; }
+.bh-pc .bh-inspect .bh-ibar-text { font-size: 16px; min-width: 60px; }
+.bh-pc .bh-inspect .bh-ichip-text, .bh-pc .bh-inspect .bh-ihint { font-size: 15px; }
+.bh-pc .bh-inspect .bh-ichip-icon { width: 18px; height: 18px; }
+.bh-pc .bh-inspect .bh-itoggle-text { font-size: 13px; }
+.bh-pc .bh-dock .bh-abtn-cap { font-size: 18px; }
+.bh-pc .bh-dock .bh-abtn-key, .bh-pc .bh-dock .bh-abtn-badge { font-size: 16px; }
+.bh-pc .bh-dock .bh-abtn--stance .bh-abtn-badge { font-size: 18px; }
+.bh-pc .bh-dock-chip { font-size: 17px; height: 30px; border-radius: 15px; }
+.bh-pc .bh-dock-actions .bh-act-confirm { font-size: 28px; }
+.bh-pc .bh-dock-actions-row .bh-actbtn { font-size: 19px; }
+.bh-pc .bh-seg-name { font-size: 20px; }
+.bh-pc .bh-seg-free { font-size: 19px; }
+.bh-pc .bh-seg-x { font-size: 18px; width: 20px; height: 20px; border-radius: 10px; }
+.bh-pc .bh-uc-name { font-size: 27px; }
+.bh-pc .bh-uc-posture { font-size: 21px; }
+.bh-pc .bh-uc-bar { height: 32px; }
+.bh-pc .bh-uc-text { font-size: 21px; }

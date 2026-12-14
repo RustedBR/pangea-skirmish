@@ -88,13 +88,9 @@ namespace PangeaSkirmish
         [Tooltip("Mira livre (tile a tile): multiplicador de dano e bônus de acerto.")]
         public float freeAimDamageMult = 1f;
         public float freeAimHitBonus = 0.15f;
-        [Tooltip("Projeção do turno: contorno do alcance de ataque e preenchimento da área de uma andada.")]
-        public Color attackOutlineColor = new Color(0.95f, 0.30f, 0.26f, 0.62f);
+        [Tooltip("Projeção do turno: preenchimento da área de uma andada.")]
         public Color moveFillColor = new Color(0.32f, 0.58f, 1f, 0.20f);
-        [Tooltip("Tiles que o golpe vai pegar (prévia da forma).")]
-        public Color shapePreviewColor = new Color(1f, 0.55f, 0.20f, 0.60f);
-        [Tooltip("Opacidade dos fantasmas 3D: paradas intermediárias e destino final.")]
-        public float ghostAlphaStop = 0.28f;
+        [Tooltip("Opacidade da silhueta 3D na parada final do plano.")]
         public float ghostAlphaFinal = 0.5f;
         [Tooltip("Quanto tempo a marca no chão de um golpe e de uma magia fica na tela (s).")]
         public float attackMarkSeconds = 1.9f;
@@ -434,8 +430,6 @@ namespace PangeaSkirmish
         public float battleLabelStackSpacing = 0.9f;
         [Tooltip("Raio (unidades) para considerar labels 'no mesmo lugar' e empilhar.")]
         public float battleLabelStackRadius = 2.0f;
-        [Tooltip("Espaço vertical entre ghosts numerados da sequência de ações.")]
-        public float seqStackSpacing = 1.2f;
 
         [Header("═══ LABELS: ESTILO ═══")]
         [Tooltip("Largura reservada por caractere no fundo do label. Maior = fundo mais largo por letra.")]
@@ -475,26 +469,44 @@ namespace PangeaSkirmish
         // ═════════════════════════ PLANEJAMENTO: CORES & GHOSTS ═════════════════════════
 
         [Header("═══ PLANEJAMENTO: CORES & GHOSTS ═══")]
-        [Tooltip("Cor/alpha do ghost branco em cada waypoint de movimento confirmado.")]
-        public Color moveGhostColor = new Color(1f, 1f, 1f, 0.30f);
-        [Tooltip("Cor do destaque vermelho na unidade alvo durante a mira.")]
-        public Color unitTargetColor = new Color(0.80f, 0.10f, 0.10f);
-        [Tooltip("Cor dos tiles atacáveis no modo Atacar Tile.")]
-        public Color tileTargetColor = new Color(0.35f, 0.85f, 0.95f);
         [Tooltip("Cor/alpha do ghost marcando tile de ataque confirmado.")]
         public Color tileTargetGhostColor = new Color(0.35f, 0.85f, 0.95f, 0.45f);
-        [Tooltip("Cor/alpha do cursor-ghost que segue o mouse ao escolher destino.")]
-        public Color cursorGhostColor = new Color(1f, 1f, 0.6f, 0.45f);
-        [Tooltip("Fundo dos rótulos numerados de MOVIMENTO na sequência planejada.")]
-        public Color seqLabelMoveColor = new Color(0.10f, 0.23f, 0.36f);
-        [Tooltip("Fundo dos rótulos numerados de ATAQUE na sequência planejada.")]
-        public Color seqLabelAttackColor = new Color(0.36f, 0.10f, 0.10f);
-        [Tooltip("Altura base (unidades) do rótulo de sequência acima do ghost.")]
-        public float seqLabelBaseHeight = 0.7f;
         [Tooltip("Cor/alpha do losango do cursor de passo rápido.")]
         public Color stepGhostColor = new Color(1f, 0.90f, 0.35f, 0.55f);
         [Tooltip("Escala do ghost do passo rápido relativa ao footprint.")]
         public float stepGhostScale = 0.95f;
+        [Tooltip("Contorno externo da área de Andar (o preenchimento é moveFillColor).")]
+        public Color planMoveEdgeColor = new Color(0.812f, 0.878f, 1f, 0.95f);
+        [Tooltip("Preenchimento da área de Dash, Salto e Passo do vento.")]
+        public Color planDashFillColor = new Color(0.541f, 0.388f, 0.788f, 0.40f);
+        [Tooltip("Contorno externo da área de Dash, Salto e Passo do vento.")]
+        public Color planDashEdgeColor = new Color(0.878f, 0.816f, 1f, 0.95f);
+        [Tooltip("Largura do contorno no chão, em fração da célula.")]
+        public float planOverlayEdgeWidth = 0.08f;
+        [Tooltip("Período do contorno tracejado no chão, em células.")]
+        public float planDashPeriod = 0.5f;
+        [Tooltip("Prévia sob o cursor: pegada válida.")]
+        public Color planPreviewOkColor = new Color(0.890f, 0.929f, 1f, 1f);
+        [Tooltip("Prévia sob o cursor: não pode ir ali.")]
+        public Color planInvalidColor = new Color(1f, 0.416f, 0.314f, 1f);
+        [Tooltip("Prévia sob o cursor: pode, mas com aviso (em cima de alguém, Dash curto).")]
+        public Color planWarnColor = new Color(1f, 0.824f, 0.478f, 1f);
+        [Tooltip("Preenchimento da pegada de prévia (o contorno é a cor cheia).")]
+        public float planPreviewFillAlpha = 0.33f;
+        [Tooltip("Faixa de Atacar armado: preenchimento e contorno.")]
+        public Color planAttackFillColor = new Color(1f, 0.416f, 0.314f, 0.20f);
+        public Color planAttackEdgeColor = new Color(1f, 0.69f, 0.627f, 1f);
+        [Tooltip("Forma do golpe sob o cursor: pega só inimigo / não pega inimigo ou pega aliado.")]
+        public Color planShapeGoodColor = new Color(1f, 0.353f, 0.235f, 0.55f);
+        public Color planShapeWarnColor = new Color(1f, 0.745f, 0.353f, 0.40f);
+        [Tooltip("Pegada do inimigo com Atacar armado: ao alcance / fora (o contorno de fora é o âmbar, tracejado).")]
+        public Color planTargetInColor = new Color(1f, 0.353f, 0.235f, 0.45f);
+        public Color planTargetOutColor = new Color(0.47f, 0.47f, 0.47f, 0.25f);
+        [Tooltip("Chips dos passos na fila: Respirar, Poção, passo com aviso e a altura em % da tela.")]
+        public Color planChipBreatheColor = new Color(0.69f, 0.541f, 0.173f);
+        public Color planChipPotionColor = new Color(0.31f, 0.604f, 0.361f);
+        public Color planChipWarnColor = new Color(0.69f, 0.478f, 0.188f);
+        public float planChipSizePct = 3f;
 
         // ═════════════════════════ GRID & CENÁRIO ═════════════════════════
 
@@ -570,8 +582,16 @@ namespace PangeaSkirmish
         [Tooltip("Cor do chip 'Atacar' bônus (BAP).")]
         public Color seqChipAttackBonusColor = new Color(0.95f, 0.50f, 0.08f);
         [Range(0f, 1f)] public float seqChipSelectedLighten = 0.4f;
+        [Tooltip("Tamanho da HUD da batalha em % (100 = o desenho original). Não vale no celular.")]
+        public int hudScalePercent = 75;
+        [Tooltip("Tamanho da placa do round em %.")]
+        public int hudScalePlatePercent = 53;
+        [Tooltip("Tamanho da bússola e da ficha de inspeção em %.")]
+        public int hudScaleCornerPercent = 94;
         [Tooltip("Cor normal do timer de fase.")]
         public Color timerNormalColor = new Color(1f, 0.9f, 0.55f);
+        [Tooltip("A partir de quantos segundos restantes o timer da placa fica vermelho.")]
+        public int timerWarningSeconds = 10;
         [Tooltip("Cor do timer quando o tempo está acabando.")]
         public Color timerWarningColor = new Color(1f, 0.35f, 0.35f);
         [Tooltip("Cor do indicador de câmera em modo Auto.")]
@@ -746,6 +766,8 @@ namespace PangeaSkirmish
         [Tooltip("Visão arcana no planejamento mostra o que as unidades estão preparando; as feras mostram o plano previsto pela própria IA.")]
         public bool visionShowsPlanning = true;
         [Tooltip("Quantas ações do PRÓXIMO round aparecem depois da linha do round (0 = só o round atual).")]
+        /// <summary>Fileiras de inimigos (os mais próximos) na linha do tempo ao planejar; o resto vira "+N".</summary>
+        public int tickBarPlanEnemyRows = 2;
         public int tickBarNextRoundTicks = 2;
         [Tooltip("Marca com ↷ as ações que passam da linha do round, que vieram do round anterior ou que uma reação atrasou.")]
         public bool tickBarFlagRoundCrossing = true;

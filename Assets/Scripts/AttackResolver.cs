@@ -91,6 +91,25 @@ namespace PangeaSkirmish
             return cc;
         }
 
+        /// <summary>
+        /// Mesma conta do ClampAim acima, sem Unit (prévia do planejamento, 2026-12-13): corpo de tamanho
+        /// <paramref name="fp"/> em <paramref name="from"/> com alcance <paramref name="reach"/>. As sobrecargas
+        /// de cima ficam intactas (resolução, lockstep); um teste prende as duas no mesmo resultado.
+        /// </summary>
+        public static Vector2Int ClampAim(int fp, int reach, Vector2Int from, Vector2Int center)
+        {
+            if (GridManager.FootprintGap(from, fp, center, 1) <= reach) return center;
+            var cc = AttackShape.Center(from, fp);
+            var d = center - cc;
+            int steps = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
+            for (int i = steps; i >= 0; i--)
+            {
+                var q = new Vector2Int(cc.x + d.x * i / steps, cc.y + d.y * i / steps);
+                if (GridManager.FootprintGap(from, fp, q, 1) <= reach) return q;
+            }
+            return cc;
+        }
+
         /// <summary>Converte ataque a unidade fora do alcance em golpe livre no alcance máximo (sem bônus de mira livre).</summary>
         public static PlannedAttack ClampIfOutOfRange(Unit attacker, PlannedAttack atk)
         {
@@ -235,6 +254,17 @@ namespace PangeaSkirmish
             if (fp >= std || tiles <= 0) return tiles;
             int cap = attacker != null ? Mathf.Max(1, attacker.stats.ShapeTiles) : tiles;
             return Mathf.Min(cap, Mathf.CeilToInt(tiles * (std * std) / (float)(fp * fp)));
+        }
+
+        /// <summary>
+        /// Mesma conta do EffectiveTiles acima, sem Unit (prévia do planejamento, 2026-12-13):
+        /// <paramref name="shapeTiles"/> = stats.ShapeTiles de quem ataca (teto da conversão).
+        /// </summary>
+        public static int EffectiveTiles(int shapeTiles, int targetFp, int tiles)
+        {
+            int std = AttributeStats.DefaultFootprint;
+            if (targetFp >= std || tiles <= 0) return tiles;
+            return Mathf.Min(Mathf.Max(1, shapeTiles), Mathf.CeilToInt(tiles * (std * std) / (float)(targetFp * targetFp)));
         }
 
         /// <summary>Tiles que a esquiva tira de um golpe (AGI, mínimo 1).</summary>
