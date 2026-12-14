@@ -586,6 +586,8 @@ namespace PangeaSkirmish
         public int hudScalePercent = 75;
         [Tooltip("Tamanho da placa do round em %.")]
         public int hudScalePlatePercent = 53;
+        /// <summary>Placa do round no celular, em % (pedido do Marcus, 2026-12-14).</summary>
+        public int hudScalePhonePlatePercent = 50;
         [Tooltip("Tamanho da bússola e da ficha de inspeção em %.")]
         public int hudScaleCornerPercent = 94;
         [Tooltip("Cor normal do timer de fase.")]

@@ -44,6 +44,17 @@ namespace PangeaSkirmish
             Root.EnableInClassList("bh-mobile", on);
             if (on) Root.RemoveFromClassList("bh-pc"); else Root.AddToClassList("bh-pc");
             var screen = Root.Q<VisualElement>("root") ?? Root;
+            var plate = Root.Q<VisualElement>("topbar");
+            if (plate != null)
+            {   // HudScale não encolhe no celular (botões de dedo); a placa não é botão e encolhe.
+                float k = Mathf.Clamp(on ? Tuning.Get().hudScalePhonePlatePercent : 100, 25, 125) / 100f;
+                if (on)
+                {
+                    plate.style.transformOrigin = new TransformOrigin(Length.Percent(50), Length.Percent(0));
+                    plate.style.scale = new Scale(new Vector3(k, k, 1f));
+                }
+                else HudScale.Shrink(plate, 50, 0, Tuning.Get().hudScalePlatePercent);
+            }
             if (_phoneActions == null)
             {
                 _phoneActions = new Button(OnPhoneActions) { name = "dock-phone-actions", focusable = false };

@@ -126,7 +126,10 @@ namespace PangeaSkirmish
             if (mouse != null && !mouseMuted)
             {
                 _available = true;
+                // O Device Simulator deixa o mouse em ±infinito sem toque: raio disso enchia o console de erro.
                 Vector2 mp = mouse.position.ReadValue();
+                if (float.IsInfinity(mp.x) || float.IsNaN(mp.x) || float.IsInfinity(mp.y) || float.IsNaN(mp.y))
+                { _available = IsTouch; return; }
                 if (mouse.delta.ReadValue() != Vector2.zero || mouse.leftButton.wasPressedThisFrame) IsTouch = false;
                 if (!IsTouch) _pos = mp;
                 _click = !IsTouch && mouse.leftButton.wasPressedThisFrame;

@@ -1226,24 +1226,28 @@ namespace PangeaSkirmish
             // Etapa 11: a ameaça conhecida vem do EnemyIntel (a fila do inimigo, a mesma fonte da fileira dele),
             // com a AÇÃO DO ROUND — a numeração das colunas da linha do tempo. Antes lia os rascunhos e mostrava
             // o tick global, que não bate com o "AÇÃO n" da régua.
-            var seen = new HashSet<Unit>();
-            bool seeAll = me.HasPlanningVision && Tuning.Get().visionShowsPlanning;
-            foreach (var o in _tlUnits)
+            // No celular a ameaça fica só na placa do inimigo: a linha aqui subia a doca (2026-12-14).
+            if (!Phone)
             {
-                if (o == null || o.IsDead || !o.IsHostileTo(me)) continue;
-                int tick = EnemyIntel.AttackTick(o, me, seeAll);
-                if (tick <= 0) continue;
-                string before = spell != null && tick <= spellTick ? $" antes de {spell.displayName} sair" : "";
-                AddHint($"Ação {tick}: {o.unitName} ataca você{before}", danger);
-                seen.Add(o);
-            }
+                var seen = new HashSet<Unit>();
+                bool seeAll = me.HasPlanningVision && Tuning.Get().visionShowsPlanning;
+                foreach (var o in _tlUnits)
+                {
+                    if (o == null || o.IsDead || !o.IsHostileTo(me)) continue;
+                    int tick = EnemyIntel.AttackTick(o, me, seeAll);
+                    if (tick <= 0) continue;
+                    string before = spell != null && tick <= spellTick ? $" antes de {spell.displayName} sair" : "";
+                    AddHint($"Ação {tick}: {o.unitName} ataca você{before}", danger);
+                    seen.Add(o);
+                }
 
-            var reach = new List<string>();
-            foreach (var o in _tlUnits)
-                if (o != null && !o.IsDead && !seen.Contains(o) && o.IsHostileTo(me)
-                    && GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint) <= o.EffectiveAttackRange)
-                    reach.Add(o.unitName);
-            if (reach.Count > 0) AddHint($"{string.Join(", ", reach)}: {(reach.Count == 1 ? "alcança" : "alcançam")} você de onde {(reach.Count == 1 ? "está" : "estão")}", danger);
+                var reach = new List<string>();
+                foreach (var o in _tlUnits)
+                    if (o != null && !o.IsDead && !seen.Contains(o) && o.IsHostileTo(me)
+                        && GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint) <= o.EffectiveAttackRange)
+                        reach.Add(o.unitName);
+                if (reach.Count > 0) AddHint($"{string.Join(", ", reach)}: {(reach.Count == 1 ? "alcança" : "alcançam")} você de onde {(reach.Count == 1 ? "está" : "estão")}", danger);
+            }
 
             if (spell != null && spell.StaminaPart > 0)
             {
@@ -1397,6 +1401,8 @@ namespace PangeaSkirmish
             }
             if (planPhase && !casc && cols > R) rtrack.Add(RoundDivider(R, cols));
             ruler.Add(rtrack);
+            // No celular a régua some no planejamento: a doca cobria o campo (2026-12-14).
+            if (Phone && planPhase) ruler.style.display = DisplayStyle.None;
             _ticksRows.Add(ruler);
 
             BuildPlanHints(planning ? planUnit : null);
@@ -1465,7 +1471,7 @@ namespace PangeaSkirmish
                 _ticksRows.Add(DraftSummaryRow(names));
             }
             else foreach (var u in draftUnits) AddBuiltRow(u, c);
-            if (hiddenEnemies > 0) _ticksRows.Add(HiddenEnemiesRow(hiddenEnemies));
+            if (hiddenEnemies > 0 && !Phone) _ticksRows.Add(HiddenEnemiesRow(hiddenEnemies));
             foreach (var u in otherUnits) AddBuiltRow(u, c);
             if (planRowUnit != null) AddBuiltRow(planRowUnit, c);
             _rowCtx = c;
@@ -1978,6 +1984,13 @@ namespace PangeaSkirmish
             if (planPhase && !casc && cols > R && !isPlanRow)
                 track.Add(RoundDivider(R, cols));
             row.Add(track);
+            if (Phone && planPhase && !isPlanRow)
+            {   // Fileiras dos outros em tamanho de linha fina; a sua continua grande o bastante para o dedo.
+                row.AddToClassList("bh-tick-row--other");
+                name.style.fontSize = 13;
+                track.Query<Label>().ForEach(l => l.style.fontSize = 12);
+                row.style.marginBottom = 1;
+            }
             _rowEls[uidN] = row;
             ApplyRowEvent(u);
             return row;

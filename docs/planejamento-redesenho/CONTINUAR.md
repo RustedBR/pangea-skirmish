@@ -106,6 +106,10 @@ Arquivos desta pasta:
   posturas em 2 colunas, dica em pílula sob a placa, Desconfirmar e Voltar/Tela cheia no topo direito.
   Conferido por render fora do Play; NÃO testado em toque (testar no Device Simulator ou `?mobile=1`).
   `TouchInputTests` (PlayMode) ajustado e não rodado. Commitado sem teste em toque, a pedido do Marcus.
+- Celular, 1º teste do Marcus (2026-12-14, "HUD bem ruim"): os 1615 erros eram o ponteiro em ±infinito no Device
+  Simulator (corrigido no `PointerInput`); a doca foi de ~40% para ~24% da altura (sem régua e sem linha de ameaça no
+  planejamento, fileiras dos outros finas); postura sem autofit; aba LOG sobe para a borda esquerda; placa do round
+  a 50% (`hudScalePhonePlatePercent`). A retestar.
 - Etapa 16: não começada. Sobrou para ela unificar as regras repetidas `.bh-mobile` / `.pg-mobile`.
 - Como ver a doca sem Play: UIDocument oculto com PanelSettings apontando para uma RenderTexture, BattleHUD
   adicionado em modo de edição e `RebuildTickRowsNow` por reflexão.

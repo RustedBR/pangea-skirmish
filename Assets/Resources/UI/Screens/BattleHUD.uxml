@@ -43,7 +43,7 @@
         </ui:VisualElement>
         <ui:VisualElement class="bh-uc-info" picking-mode="Ignore">
           <ui:Label name="uc-name" class="bh-uc-name" picking-mode="Ignore" />
-          <ui:Button name="unit-card-posture" class="bh-uc-posture" />
+          <ui:Button name="unit-card-posture" class="bh-uc-posture no-autofit" />
         </ui:VisualElement>
       </ui:VisualElement>
       <ui:VisualElement name="uc-bars" picking-mode="Ignore" />

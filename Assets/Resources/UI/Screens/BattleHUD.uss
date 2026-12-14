@@ -877,3 +877,10 @@
 .bh-mobile .bh-posture-opt { width: 49%; margin: 0.5%; min-height: 48px; padding: 3px 6px; }
 .bh-mobile .bh-posture-name { font-size: 14px; }
 .bh-mobile .bh-posture-effect { font-size: 12px; }
+
+/* a doca do celular baixa (2026-12-14): fileiras dos outros finas, botões na altura da fila */
+.bh-mobile .bh-dock-box--planning .bh-tick-row--other { flex-grow: 0; flex-shrink: 0; height: 20px; }
+.bh-mobile .bh-dock-box--planning .bh-tick-row--other .bh-tick-track { height: 20px; min-height: 0; }
+.bh-mobile .bh-dock-box--planning .bh-tick-row--plan { flex-grow: 0; height: 48px; }
+.bh-mobile .bh-dock-box--planning .bh-tick-row--plan .bh-tick-track { min-height: 48px; }
+.bh-mobile .bh-dock .bh-ticks { padding-top: 2px; padding-bottom: 2px; min-height: 0; }
