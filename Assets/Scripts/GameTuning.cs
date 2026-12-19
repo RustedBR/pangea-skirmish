@@ -274,6 +274,14 @@ namespace PangeaSkirmish
         public float moveDurationBase = 0.9f;
         [Tooltip("Duração mínima por tile (s) — trava de velocidade para AGI altíssima.")]
         public float moveDurationMin = 0.18f;
+        [Tooltip("Andada da fase de ação, só visual: segundos por casa percorrida (o tick espera o corpo chegar). 0 = andada no tempo de um tick.")]
+        public float walkSecondsPerTile = 0.2f;
+        [Tooltip("Andadas com mais casas que isto viram corrida (animação de correr e o tempo de runSecondsPerTile).")]
+        public int runFromTiles = 5;
+        [Tooltip("Corrida, só visual: segundos por casa. Nunca leva menos que a caminhada mais longa (runFromTiles casas).")]
+        public float runSecondsPerTile = 0.12f;
+        [Tooltip("Teto (s) da andada/corrida visual da fase de ação, para as mais longas.")]
+        public float walkMaxSeconds = 3f;
         [Tooltip("Duração (s) do deslocamento do passo rápido (ação bônus).")]
         public float bonusMoveDuration = 0.3f;
         [Tooltip("Duração (s) do flash vermelho ao tomar dano.")]

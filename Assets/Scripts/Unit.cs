@@ -1790,6 +1790,28 @@ namespace PangeaSkirmish
             return d;
         }
 
+        /// <summary>
+        /// Duração visual de uma andada de <paramref name="tiles"/> casas na fase de ação (2026-12-19: "andar MUITO
+        /// rápido" — 12+ casas cabiam em meio segundo). O tick espera o corpo chegar; a regra não muda.
+        /// </summary>
+        public float WalkDuration(int tiles)
+        {
+            float d = StepDuration();
+            var T = Tuning.Get();
+            if (T == null || T.walkSecondsPerTile <= 0f) return d;
+            float t = IsRun(tiles)
+                ? Mathf.Max(T.runFromTiles * T.walkSecondsPerTile, tiles * T.runSecondsPerTile)   // corre: mais rápido, nunca menos que a caminhada mais longa
+                : tiles * T.walkSecondsPerTile;
+            return Mathf.Max(d, Mathf.Min(t, Mathf.Max(d, T.walkMaxSeconds)));
+        }
+
+        /// <summary>Andada longa vira corrida (2026-12-19, Marcus: "a andada só casa para pequenos movimentos").</summary>
+        public static bool IsRun(int tiles)
+        {
+            var T = Tuning.Get();
+            return T != null && T.runSecondsPerTile > 0f && tiles > T.runFromTiles;
+        }
+
         public IEnumerator MoveAlongPath()
         {
             if (!hasPlannedMove) yield break;

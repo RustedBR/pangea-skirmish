@@ -13,18 +13,89 @@ MonoBehaviour:
   m_Name: GameTuning
   m_EditorClassIdentifier: Assembly-CSharp::PangeaSkirmish.GameTuning
   planningTime: 60
+  decisionTime: 60
+  planningPauseBudget: 12
+  incrementWindowSeconds: 5
+  tickFrameMinSize: 14
+  maxQueueTicks: 4
+  counterMaxRange: 4
+  oneHandDamageMult: 1
+  offhandDamageMult: 1
+  dodgeAgiPerMoveTile: 5
+  moveTilesBase: 12
+  moveTilesPerAGI: 1
+  maxTilesPerMove: 24
+  staminaBase: 1
+  staminaPerBodyPoint: 1
+  staminaRegenTicks: 3
+  passiveRegen: 0
+  agiRegenFrom: 6
+  agiRegenStep: 3
+  powerStrikeMult: 1
+  staminaPowerStrike: 2
+  staminaAim: 1
+  staminaQuickStep: 1
+  staminaReaction: 2
+  reactCostDodge: 2
+  reactCostBlock: 1
+  reactCostCounter: 3
+  reactCostIntercept: 2
+  dodgeAgiPerTile: 3
+  dodgeFracPerAGI: 0.05
+  dodgeFracCap: 0.8
+  beastClawDamage: 4
+  beastClawTicks: 2
+  coopRivalFromLayer: 2
+  coopRivalOneIn: 2
+  beastBudgetFrac: 0.4
+  beastSizeMul: {x: 1, y: 1, z: 1}
+  reactCostTrueAim: 1
+  trueAimCritBonus: 0.6
+  freeAimDamageMult: 1
+  freeAimHitBonus: 0.15
+  moveFillColor: {r: 0.32, g: 0.58, b: 1, a: 0.2}
+  ghostAlphaFinal: 0.5
+  attackMarkSeconds: 1.9
+  spellMarkSeconds: 2.4
+  breatheStamina: 3
+  postureBonus: 2
+  posturePenalty: 1
+  manaRegenTicks: 2
+  wisRegenStep: 4
+  concentrateMana: 3
+  dullManaFraction: 0.25
+  dullRangePenalty: 1
+  dullHitPenalty: 0.1
+  spells: []
+  spellInterruptHpFraction: 0.25
+  conduitManaDiscount: 1
+  conduitPotBonus: 1
+  spellPotPerINT: 1
+  spellBaseMult: 1
+  spellValueMult: 1
+  spellTickDamageMult: 1
+  spellRangeMult: 6
+  spellRangePerINT: 1
+  spellAreaMult: 1
+  spellFxPause: 0.28
+  ticksMove: 1
+  ticksUnarmed: 2
+  ticksPowerStrikeExtra: 1
+  ticksConcentrate: 2
+  ticksWait: 1
+  dexPointsPerTick: 10
+  ticksPerRound: 4
+  reactionTickCost: 1
+  tickResolveTime: 0.4
   planningGraceSeconds: 2
   bonusConfirmSeconds: 6
   bonusStepSeconds: 3
   minActionPoints: 1
   minDamageFloor: 1
   reactionSlowMo: 0.15
+  dodgeSlowMo: 0.4
   tickDuration: 0.5
   reactionAiBeat: 3
-  beastClawDamage: 4
-  beastClawTicks: 2
-  beastBudgetFrac: 0.4
-  beastSizeMul: {x: 1, y: 1, z: 1}
   unarmedDamage: 1
   unarmedRange: 0
   baseAttackRange: 1
@@ -37,8 +108,10 @@ MonoBehaviour:
     manaPerWIS: 1
     weaponBase: 1
     dmgPerSTR: 1
-    dmgPerDEXRanged: 1
     dmgPerINT: 1
+    dmgPerDEXRanged: 1
+    dmgPctPerAttr: 1
+    dexDmgPctPerAttr: 1
     iniPerAGI: 1
     iniPerDEX: 1
     movePerAGI: 1
@@ -61,17 +134,6 @@ MonoBehaviour:
     magicResistPerWIS: 1
     manaRegenBase: 1
     manaRegenPerWIS: 1
-  spellPotPerINT: 1
-  spellBaseMult: 1
-  spellValueMult: 1
-  spellTickDamageMult: 1
-  spellRangeMult: 6
-  spellRangePerINT: 1
-  oneHandDamageMult: 1
-  offhandDamageMult: 1
-  freeAimDamageMult: 1
-  spellAreaMult: 1
-  conduitPotBonus: 1
   weapons:
   - id: Hatchet
     displayName: Machado
@@ -82,9 +144,9 @@ MonoBehaviour:
     shapeLength: 3
     attackTicks: 1
     blockHardness: 2
+    elementAffinity: 1
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 1
   - id: IronAxe
     displayName: Machado de Ferro
     damage: 4
@@ -94,9 +156,9 @@ MonoBehaviour:
     shapeLength: 5
     attackTicks: 2
     blockHardness: 2
+    elementAffinity: 6
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 6
   - id: WoodenSword
     displayName: Espada de Madeira
     damage: 4
@@ -106,9 +168,9 @@ MonoBehaviour:
     shapeLength: 9
     attackTicks: 1
     blockHardness: 3
+    elementAffinity: 4
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 4
   - id: IronSword
     displayName: Espada de Ferro
     damage: 4
@@ -118,9 +180,9 @@ MonoBehaviour:
     shapeLength: 2
     attackTicks: 1
     blockHardness: 3
+    elementAffinity: 3
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 3
   - id: WoodenStaff
     displayName: Cajado
     damage: 4
@@ -130,9 +192,9 @@ MonoBehaviour:
     shapeLength: 7
     attackTicks: 2
     blockHardness: 2
+    elementAffinity: 2
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 2
   - id: Scepter
     displayName: Cetro
     damage: 4
@@ -142,9 +204,9 @@ MonoBehaviour:
     shapeLength: 3
     attackTicks: 1
     blockHardness: 2
+    elementAffinity: 3
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 3
   - id: ShortBow
     displayName: Arco Curto
     damage: 4
@@ -154,9 +216,9 @@ MonoBehaviour:
     shapeLength: 3
     attackTicks: 2
     blockHardness: 0
+    elementAffinity: 5
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 5
   - id: LongBow
     displayName: Arco Longo
     damage: 4
@@ -166,9 +228,9 @@ MonoBehaviour:
     shapeLength: 3
     attackTicks: 3
     blockHardness: 0
+    elementAffinity: 5
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 5
   - id: ApprenticeWand
     displayName: Varinha
     damage: 4
@@ -178,9 +240,9 @@ MonoBehaviour:
     shapeLength: 3
     attackTicks: 1
     blockHardness: 1
+    elementAffinity: 4
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 4
   - id: ArcaneStaff
     displayName: Cajado Arcano
     damage: 4
@@ -190,30 +252,20 @@ MonoBehaviour:
     shapeLength: 7
     attackTicks: 2
     blockHardness: 2
+    elementAffinity: 6
     spellPowerMult: 1
     spellRangeBonus: 0
-    elementAffinity: 6
   attributeMin: 1
   attributeMax: 20
   agiMax: 20
-  moveTilesBase: 12
-  moveTilesPerAGI: 1
-  maxTilesPerMove: 24
-  staminaBase: 1
-  staminaPerBodyPoint: 1
-  staminaRegenTicks: 3
-  passiveRegen: 0
-  agiRegenFrom: 6
-  agiRegenStep: 3
-  powerStrikeMult: 1
-  ticksUnarmed: 2
+  unitVisualScale: 1.2
   spriteScalePerFootprint: 1.4
   footprintScalePerFootprint: 0.97
   spriteFootOffsetRatio: -0.1
   headHeightRatio: 0.9
   footprintAlpha: 0.9
-  playerFootprintColor: {r: 0.38, g: 0.62, b: 0.80, a: 1}
-  enemyFootprintColor: {r: 0.80, g: 0.44, b: 0.32, a: 1}
+  playerFootprintColor: {r: 0.38, g: 0.62, b: 0.8, a: 1}
+  enemyFootprintColor: {r: 0.8, g: 0.44, b: 0.32, a: 1}
   enemyTint: {r: 0.55, g: 0.55, b: 0.65, a: 1}
   targetHoverColor: {r: 1, g: 0.92, b: 0.25, a: 0.95}
   attackMarkColor: {r: 0.2, g: 0.03, b: 0.03, a: 0.95}
@@ -232,6 +284,10 @@ MonoBehaviour:
   idleFrameInterval: 0.55
   moveDurationBase: 3
   moveDurationMin: 0.8
+  walkSecondsPerTile: 0.2
+  runFromTiles: 5
+  runSecondsPerTile: 0.12
+  walkMaxSeconds: 3
   bonusMoveDuration: 2
   hitFlashDuration: 0.16
   deathFadeDuration: 0.9
@@ -300,7 +356,6 @@ MonoBehaviour:
   missRiseDuration: 5
   battleLabelStackSpacing: 0.9
   battleLabelStackRadius: 2
-  seqStackSpacing: 1.2
   battleLabelCharWidth: 0.45
   battleLabelBgPadding: 0.8
   battleLabelBgHeight: 1.4
@@ -318,16 +373,28 @@ MonoBehaviour:
   seqLabelScale: 0.7
   floatingLabelFontSize: 80
   floatingLabelCharacterSize: 0.06
-  moveGhostColor: {r: 1, g: 1, b: 1, a: 0.22}
-  unitTargetColor: {r: 0.8, g: 0.1, b: 0.1, a: 1}
-  tileTargetColor: {r: 0.50, g: 0.74, b: 0.84, a: 1}
   tileTargetGhostColor: {r: 0.35, g: 0.85, b: 0.95, a: 0.45}
-  cursorGhostColor: {r: 1, g: 1, b: 0.6, a: 0.45}
-  seqLabelMoveColor: {r: 0.1, g: 0.23, b: 0.36, a: 1}
-  seqLabelAttackColor: {r: 0.36, g: 0.1, b: 0.1, a: 1}
-  seqLabelBaseHeight: 0.7
   stepGhostColor: {r: 1, g: 0.9, b: 0.35, a: 0.55}
   stepGhostScale: 0.95
+  planMoveEdgeColor: {r: 0.812, g: 0.878, b: 1, a: 0.95}
+  planDashFillColor: {r: 0.541, g: 0.388, b: 0.788, a: 0.4}
+  planDashEdgeColor: {r: 0.878, g: 0.816, b: 1, a: 0.95}
+  planOverlayEdgeWidth: 0.08
+  planDashPeriod: 0.5
+  planPreviewOkColor: {r: 0.89, g: 0.929, b: 1, a: 1}
+  planInvalidColor: {r: 1, g: 0.416, b: 0.314, a: 1}
+  planWarnColor: {r: 1, g: 0.824, b: 0.478, a: 1}
+  planPreviewFillAlpha: 0.33
+  planAttackFillColor: {r: 1, g: 0.416, b: 0.314, a: 0.2}
+  planAttackEdgeColor: {r: 1, g: 0.69, b: 0.627, a: 1}
+  planShapeGoodColor: {r: 1, g: 0.353, b: 0.235, a: 0.55}
+  planShapeWarnColor: {r: 1, g: 0.745, b: 0.353, a: 0.4}
+  planTargetInColor: {r: 1, g: 0.353, b: 0.235, a: 0.45}
+  planTargetOutColor: {r: 0.47, g: 0.47, b: 0.47, a: 0.25}
+  planChipBreatheColor: {r: 0.69, g: 0.541, b: 0.173, a: 1}
+  planChipPotionColor: {r: 0.31, g: 0.604, b: 0.361, a: 1}
+  planChipWarnColor: {r: 0.69, g: 0.478, b: 0.188, a: 1}
+  planChipSizePct: 3
   reachHighlightColor: {r: 0.52, g: 0.74, b: 0.55, a: 1}
   bonusHighlightColor: {r: 0.86, g: 0.74, b: 0.46, a: 1}
   gridLineColor: {r: 0.05, g: 0.12, b: 0.05, a: 0.16}
@@ -360,7 +427,12 @@ MonoBehaviour:
   seqChipMoveBonusColor: {r: 0.6, g: 0.2, b: 0.92, a: 1}
   seqChipAttackBonusColor: {r: 0.95, g: 0.5, b: 0.08, a: 1}
   seqChipSelectedLighten: 0.4
+  hudScalePercent: 75
+  hudScalePlatePercent: 53
+  hudScalePhonePlatePercent: 50
+  hudScaleCornerPercent: 94
   timerNormalColor: {r: 1, g: 0.9, b: 0.55, a: 1}
+  timerWarningSeconds: 10
   timerWarningColor: {r: 1, g: 0.35, b: 0.35, a: 1}
   cameraAutoColor: {r: 0.55, g: 0.95, b: 0.55, a: 1}
   cameraManualColor: {r: 1, g: 0.75, b: 0.35, a: 1}
@@ -383,25 +455,19 @@ MonoBehaviour:
   maxTileHeight: 3
   maxStepClimb: 2
   meleeReachBonus: 3
+  unitsOverlapInAction: 1
+  pushStandingInAction: 0
+  overlapPushMaxPasses: 32
+  mapExpandTrigger: 9
+  mapExpandWidth: 9
   maxMapSize: 50
   sfxVolume: 1
   musicVolume: 0.799
-  spellSelfManaCost: 2
-  spellRangePerMana: 1
-  conduitAffinityBonus: 0.25
-  spellMinDamage: 1
-  spellPotencyBaseDamage: 0.075
-  spellPotencyBaseBuff: 0.375
   fireTileDamageFactor: 1
   fireTileDurationRounds: 3
   waterTileName: water_full
   earthStoneTileName: stone_2
   earthRaiseAmount: 1
-  airProjectilePushTiles: 1
-  spellProjectileSpeed: 14
-  wallImpactDamage: 2
-  spellProjectileArc: 0.6
-  spellCastAnimDuration: 1
   tileEffectOverlayAlpha: 0.65
   elemPhysicalColor: {r: 0.8, g: 0.6, b: 0.3, a: 1}
   elemMagicColor: {r: 0.5, g: 0.2, b: 1, a: 1}
@@ -409,31 +475,10 @@ MonoBehaviour:
   elemWaterColor: {r: 0.1, g: 0.4, b: 1, a: 1}
   elemAirColor: {r: 0.7, g: 0.9, b: 1, a: 1}
   elemEarthColor: {r: 0.5, g: 0.35, b: 0.15, a: 1}
-  spellTargetHighlightColor: {r: 0.3, g: 0.8, b: 1, a: 0.7}
-  attackRangeColor: {r: 0.86, g: 0.70, b: 0.40, a: 0.30}
-  enemyRangeColor: {r: 0.80, g: 0.40, b: 0.34, a: 0.34}
-  seqChipSpellColor: {r: 0.6, g: 0.2, b: 0.8, a: 1}
+  attackRangeColor: {r: 0.86, g: 0.7, b: 0.4, a: 0.3}
+  enemyRangeColor: {r: 0.8, g: 0.4, b: 0.34, a: 0.34}
   seqChipConcentrateColor: {r: 0.15, g: 0.55, b: 0.55, a: 1}
   manaTextColor: {r: 0.4, g: 0.6, b: 1, a: 1}
-  projectileSheetPhysical: Sprites/BDragon1727/Bullets/Bullet 24x24 Free Part 1A
-  projectileSheetMagic: Sprites/BDragon1727/Bullets/Bullet 24x24 Free Part 2A
-  projectileSheetFire: Sprites/BDragon1727/Bullets/Bullet 24x24 Free Part 3A
-  projectileSheetWater: Sprites/BDragon1727/Bullets/Bullet 24x24 Free Part 4A
-  projectileSheetAir: Sprites/BDragon1727/Bullets/Bullet 24x24 Part 5A Free
-  projectileSheetEarth: Sprites/BDragon1727/Bullets/Bullet 24x24 Part 6A Free
-  impactSheetPath: Sprites/BDragon1727/Effects/113
-  impactFrameStart: 0
-  impactFrameCount: 8
-  auraSheetPath: Sprites/BDragon1727/RPGEffects/1010
-  auraFrameStart: 0
-  auraFrameCount: 8
-  spellProjectileScale: 1.5
-  spellVfxScale: 2
-  spellVfxFps: 12
-  spellVfxDebugLogs: 1
-  spellProjectileFrame: 0
-  aiUseSpells: 1
-  aiConcentrationThreshold: 0
   worldBarsEnabled: 1
   worldBarSize: {x: 1.4, y: 0.14}
   worldBarGap: 0.05
@@ -461,9 +506,70 @@ MonoBehaviour:
   uiButtonFrameFlipShading: 0
   worldBarPillRect: {x: 68, y: 68, z: 38, w: 8}
   worldBarPillBorder: {x: 8, y: 3, z: 8, w: 3}
+  tickBarEnemyCurrentAction: 1
+  tickBarShowAllies: 1
+  visionRevealsAllQueues: 1
+  visionShowsPlanning: 1
+  tickBarPlanEnemyRows: 2
+  tickBarNextRoundTicks: 2
+  tickBarFlagRoundCrossing: 1
+  tickBarPushAnimSeconds: 0.3
+  tickBarReactHoverSeconds: 0.72
+  tickBarReactSlideSeconds: 1.5
+  tickBarReactGhostSeconds: 2.7
   reactionChoiceTime: 8
   dodgeReactionPerAGI: 0.09
   blockReductionPerVIT: 0.02
   blockFlatPerVIT: 1
   maxBlockReduction: 0.6
   aooDamageMult: 1
+  aiSliceMs: 4
+  aiSliceMsWeb: 2
+  aiMinThinkSeconds: 3
+  aiGraceAfterCloseSeconds: 1.5
+  aiMaxExtraSeconds: 4
+  aiSnapshotIntervalMs: 300
+  aiPlaybackStepMs: 350
+  aiMinPlaybackRevisions: 3
+  aiEnvelopeChunkBytes: 3000
+  aiNodeBudgetByTier: 20030000c409000070170000983a0000409c0000i
+  aiWebBudgetPct: 40
+  aiBeamByTier: 0300000005000000080000000c00000010000000i
+  aiMovePruneByTier: 0400000006000000080000000a0000000c000000i
+  aiTeamPassesByTier: 0100000001000000020000000300000004000000i
+  aiLookaheadRoundsByTier: 0100000001000000010000000200000002000000i
+  aiMaxBoostLevelByTier: 0100000002000000020000000300000003000000i
+  aiMistakePermilleByTier: fa000000780000003c0000001400000000000000i
+  aiRiskAversionPctByTier: 1400000023000000320000003c00000046000000i
+  aiOpponentArchetypesByTier: 0100000002000000030000000400000004000000i
+  aiMistakeScoreGapPct: 20
+  aiMistakeMaxDeathPct: 30
+  aiWDeath: 5000
+  aiWHpPerPt: 100
+  aiSurvivalMulPct: 150
+  aiWDmgPerPt: 70
+  aiWKill: 3000
+  aiWFocus: 400
+  aiWTempo: 40
+  aiWManaPt: 25
+  aiWStaPt: 15
+  aiWDull: 200
+  aiWFormation: 40
+  aiWFlank: 30
+  aiWControl: 40
+  aiWSharedBuff: 150
+  aiWIgnoreDefense: 80
+  aiWPhysicalSpell: 120
+  aiWHealPt: 120
+  aiPenaltyIntScaling: 300
+  aiPenaltyNeutralPosture: 80
+  aiWPostureSwap: 10
+  aiRetreatHpPct: 35
+  aiReactionStaminaReserve: 2
+  beastManaFloor: 6
+  beastManaFloorPerLayer: 2
+  beastExtraWisLarge: 2
+  draftSendIntervalMs: 250
+  visionDraftSwapSeconds: 0.2
+  visionDraftsToAllies: 0
+  visionMaxRows: 6

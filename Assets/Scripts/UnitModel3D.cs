@@ -103,6 +103,7 @@ namespace PangeaSkirmish
         private void Build(Color teamColor, float spriteHeight, WeaponDef weapon)
         {
             _builtTeamColor = teamColor; _builtSpriteHeight = spriteHeight;
+            _groundOffset = 0f;
             _root = new GameObject("Model3D").transform;
             _root.SetParent(transform, false);
 
@@ -128,11 +129,16 @@ namespace PangeaSkirmish
             else if (SetupBoneRig(go))
             {
                 EquipWeaponModel(weapon);
-                // O ajuste salvo inclina o cajado para a mão do boneco low-poly; no esqueleto ele fica em pé.
-                if (_weaponT != null && Style == AttackStyle.Thrust) _weaponT.parent.localRotation = Quaternion.identity;
-                // Arco: compensa o braço erguido a 90° no tiro, para ficar em pé na hora de soltar a flecha.
-                if (_weaponT != null && Style == AttackStyle.Shoot) _weaponT.parent.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                PutInHand(_weaponT, _handR);
+                // Com animações o arco vai na mão esquerda (a direita puxa a corda), como um arqueiro de verdade.
+                bool bowLeft = _clipAnim != null && Style == AttackStyle.Shoot && _weaponT != null;
+                if (bowLeft)
+                {
+                    var top = _weaponT;
+                    while (top.parent != null && top.parent != _armR) top = top.parent;
+                    if (top.parent == _armR) top.SetParent(_armL, false);
+                }
+                GripInHand(_weaponT, "Weapon", bowLeft);
+                BindToBone(_weaponT, bowLeft, false);
             }
             else
             {
@@ -326,7 +332,8 @@ namespace PangeaSkirmish
             go.transform.localPosition = new Vector3(0f, -0.29f, 0.07f);
             go.transform.localRotation = Quaternion.Euler(18f, 0f, 0f);
             WrapRig(go.transform, "Offhand", model, DefaultBodyFor(model));
-            PutInHand(go.transform, _handL);
+            if (!GripInHand(go.transform, "Offhand", true)) PutInHand(go.transform, _handL);
+            BindToBone(go.transform, true, false);
         }
 
         private void EquipShield()
@@ -340,7 +347,38 @@ namespace PangeaSkirmish
             go.transform.localRotation = Quaternion.Euler(0f, -70f, 0f);
             go.transform.localScale = Vector3.one * 0.85f;
             WrapRig(go.transform, "Shield", "Shield", "Tank");   // escudo nasce no Tanque
+            BindShield(go.transform);                             // no antebraço do esqueleto, com as animações
         }
+
+        /// <summary>
+        /// Escudo das animações: preso por fora do antebraço esquerdo, no meio dele, com o umbo (+Z do modelo) para
+        /// fora do braço e a alça (+Y) para o cotovelo. Calculado na pose de descanso, então segue o antebraço em
+        /// qualquer clipe; no bloqueio o antebraço cruza o peito e a frente do escudo vira para o inimigo.
+        /// </summary>
+        private void BindShield(Transform shield)
+        {
+            if (_clipAnim == null || _skeleton == null || shield == null || _armL == null || _model == null) return;
+            var fore = _skeleton.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            if (fore == null) return;
+            Transform top = shield;
+            while (top.parent != null && top.parent != _armL) top = top.parent;
+            if (top.parent != _armL) return;
+            Vector3 elbow = _foreRestL.GetColumn(3), wrist = _handRestL.GetColumn(3);
+            Vector3 along = (wrist - elbow).normalized;
+            Vector3 outward = Vector3.ProjectOnPlane(_armL.InverseTransformDirection(-_model.right), along).normalized;
+            if (along.sqrMagnitude < 0.5f || outward.sqrMagnitude < 0.5f) { BindToBone(shield, true, true); return; }
+            Vector3 center = Vector3.Lerp(elbow, wrist, 0.5f) + outward * ShieldOffset;
+            var pose = Matrix4x4.TRS(center, Quaternion.LookRotation(outward, -along), Vector3.one * ShieldScale);
+            Matrix4x4 local = _foreRestL.inverse * pose;
+            for (var t = shield; t != top; t = t.parent) { t.localPosition = Vector3.zero; t.localRotation = Quaternion.identity; t.localScale = Vector3.one; }
+            top.SetParent(fore, false);
+            top.localPosition = local.GetColumn(3);
+            top.localRotation = local.rotation;
+            top.localScale = local.lossyScale;
+        }
+
+        private const float ShieldOffset = 0.08f;   // do eixo do antebraço até o meio do escudo (espaço do pivô do ombro)
+        private const float ShieldScale = 0.8f;     // escudo do Tripo tem 0,6 de diâmetro
 
         private void EquipWeaponModel(WeaponDef w)
         {
@@ -426,9 +464,12 @@ namespace PangeaSkirmish
 
         /// <summary>Morte: o corpo tomba; a alma sai da cabeça e desce para dentro do planeta (GDD-013).</summary>
         /// <summary>Levanta quem volta na descida: sem isto o corpo seguia tombado e sem reagir.</summary>
-        public void Revive() { _deathT = -1f; _soulReleased = false; }
+        public void Revive() { _deathT = -1f; _soulReleased = false; _deathClock = 0f; }
 
-        public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = -1f; } }
+        /// <summary>Comemoração de vitória (braços erguidos) até a próxima ação; só no corpo com animações.</summary>
+        public void PlayVictory() { if (_deathT < 0f) _victoryT = 0f; }
+
+        public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _deathClock = 0f; _victoryT = -1f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = -1f; } }
 
         /// <summary>Solta a magia: braços para a frente. A cor é a do elemento.</summary>
         public void PlayCastRelease(Color elementColor) { if (_deathT < 0f) { _releaseT = 0f; _castColor = elementColor; } }
@@ -469,7 +510,7 @@ namespace PangeaSkirmish
         public Vector3 Forward => _root != null ? _root.forward : Vector3.forward;
 
         /// <summary>Cabeça em mundo: onde mora a alma.</summary>
-        public Vector3 HeadWorld3D => _head != null ? _head.position + Vector3.up * 0.15f * _scale : transform.position + Vector3.up * 0.8f * _scale;
+        public Vector3 HeadWorld3D => _headBone != null ? _headBone.position + Vector3.up * 0.15f * _scale : _head != null ? _head.position + Vector3.up * 0.15f * _scale : transform.position + Vector3.up * 0.8f * _scale;
 
         // ---------------- esqueleto Humanoid (FBX do Tripo) com a animação por código ----------------
         // Os pivôs de sempre (ArmR, LegL, Head...) são criados vazios nas articulações; depois de animados,
@@ -479,10 +520,11 @@ namespace PangeaSkirmish
 
         private bool SetupBoneRig(GameObject go)
         {
-            _bones.Clear(); _handR = _handL = null;
+            _bones.Clear(); _handR = _handL = null; _skeleton = null; _clipAnim = null; _headBone = null;
             var anim = go.GetComponentInChildren<Animator>();
             if (anim == null || anim.avatar == null || !anim.avatar.isHuman) return false;
             StandUpright(anim, _model);
+            _groundOffset = SoleHeight(_model);
             Transform Pivot(HumanBodyBones id)
             {
                 var bone = anim.GetBoneTransform(id);
@@ -505,14 +547,102 @@ namespace PangeaSkirmish
             _legR = Pivot(HumanBodyBones.RightUpperLeg);
             _handR = Hand(_armR, HumanBodyBones.RightHand);
             _handL = Hand(_armL, HumanBodyBones.LeftHand);
+            _skeleton = anim;
             anim.enabled = false;
+            if (ClipAnimator.Available && _armR != null && _armL != null)
+            {
+                // Animações do Tripo: a pose de descanso (StandUpright) serve de referência para prender armas aos ossos.
+                _clipAnim = new ClipAnimator(anim);
+                _walkStride = _clipAnim.MeasureStride("walk");
+                _runStride = _clipAnim.MeasureStride("run");
+                _headBone = anim.GetBoneTransform(HumanBodyBones.Head);
+                Matrix4x4 Rest(Transform arm, HumanBodyBones id)
+                {
+                    var t = anim.GetBoneTransform(id);
+                    return t != null ? arm.worldToLocalMatrix * t.localToWorldMatrix : Matrix4x4.identity;
+                }
+                _handRestR = Rest(_armR, HumanBodyBones.RightHand);
+                _handRestL = Rest(_armL, HumanBodyBones.LeftHand);
+                _foreRestR = Rest(_armR, HumanBodyBones.RightLowerArm);
+                _foreRestL = Rest(_armL, HumanBodyBones.LeftLowerArm);
+            }
             return _armR != null && _legL != null;
+        }
+
+        /// <summary>
+        /// Cotovelo dobrado para a frente (cajado, varinha, cetro): o punho fica de polegar para cima e a arma em pé,
+        /// como alguém segura um cajado de verdade. O antebraço é filho do braço, então a curva fica na animação.
+        /// </summary>
+        public static void BendElbow(Animator anim, Transform model, bool left, float degrees)
+        {
+            var fore = anim.GetBoneTransform(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+            if (fore == null || model == null) return;
+            fore.rotation = Quaternion.AngleAxis(-degrees, model.TransformDirection(Vector3.right)) * fore.rotation;
+        }
+
+        /// <summary>
+        /// Pegada de verdade (2026-12-19): o cabo atravessa o punho fechado do mindinho ao indicador, a lâmina
+        /// sai pelo lado do polegar e o fio/cabeça do machado aponta para onde vão os nós dos dedos.
+        /// Convenção das armas: cabo na origem, +Y = para onde a lâmina sai, +X = fio/cabeça/barriga do arco.
+        /// Devolve posição e rotação no espaço de <paramref name="space"/>. Falso sem os ossos da mão.
+        /// </summary>
+        public static bool GripPose(Animator anim, Transform space, bool left, out Vector3 pos, out Quaternion rot)
+        {
+            pos = Vector3.zero; rot = Quaternion.identity;
+            Transform B(HumanBodyBones id) => anim.GetBoneTransform(id);
+            var hand = B(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+            if (hand == null || space == null) return false;
+            Vector3 L(Transform t) => space.InverseTransformPoint(t.position);
+            Vector3 h = L(hand);
+            var mid = B(left ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal);
+            var idx = B(left ? HumanBodyBones.LeftIndexProximal : HumanBodyBones.RightIndexProximal);
+            var lit = B(left ? HumanBodyBones.LeftLittleProximal : HumanBodyBones.RightLittleProximal);
+            var fore = B(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+            Vector3 knuckles = mid != null ? L(mid) : idx != null ? L(idx) : (fore != null ? h + (h - L(fore)) * 0.25f : h + Vector3.down * 0.08f);
+            Vector3 f = knuckles - h;                 // pulso → nós dos dedos
+            float len = Mathf.Max(0.02f, f.magnitude);
+            f /= len;
+            // Mindinho → indicador (lado do polegar). Sem os dedos: para a frente do corpo.
+            Vector3 a = idx != null && lit != null ? L(idx) - L(lit) : Vector3.forward;
+            a = Vector3.ProjectOnPlane(a, f);
+            if (a.sqrMagnitude < 1e-8f) a = Vector3.ProjectOnPlane(Vector3.forward, f);
+            a.Normalize();
+            Vector3 z = Vector3.Cross(f, a);
+            rot = Quaternion.LookRotation(z, a);      // local X = f, local Y = a
+            // Lado da palma: o polegar fica nele; o punho fechado aperta o cabo ali, perto dos nós.
+            var thumb = B(left ? HumanBodyBones.LeftThumbProximal : HumanBodyBones.RightThumbProximal);
+            Vector3 palm = thumb != null ? Vector3.ProjectOnPlane(L(thumb) - h, f) : Vector3.zero;
+            palm = Vector3.ProjectOnPlane(palm, a);
+            palm = palm.sqrMagnitude > 1e-8f ? palm.normalized : Vector3.zero;
+            pos = h + f * (len * 0.85f) + palm * (len * 0.35f);
+            return true;
         }
 
         /// <summary>
         /// Põe o esqueleto na pose do boneco low-poly (tronco ereto, braços e pernas para baixo): a animação
         /// antiga soma ângulos a partir dela, e a pose original de alguns FBX vem agachada.
         /// </summary>
+        /// <summary>
+        /// Altura da sola acima da origem do modelo, no espaço do pai (vértice mais baixo da malha com esqueleto, na pose
+        /// atual). Os corpos do Tripo vêm com a sola 6–8% acima da origem: o corpo flutuava e, na câmera isométrica,
+        /// isso aparecia como o personagem fora do meio do footprint, mais para trás (2026-12-19).
+        /// </summary>
+        public static float SoleHeight(Transform model)
+        {
+            if (model == null || model.parent == null) return 0f;
+            float min = float.MaxValue;
+            var mesh = new Mesh();
+            foreach (var smr in model.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                smr.BakeMesh(mesh, false);
+                var vs = mesh.vertices;
+                for (int i = 0; i < vs.Length; i++)
+                    min = Mathf.Min(min, model.parent.InverseTransformPoint(smr.transform.TransformPoint(vs[i])).y);
+            }
+            if (Application.isPlaying) UnityEngine.Object.Destroy(mesh); else UnityEngine.Object.DestroyImmediate(mesh);
+            return min == float.MaxValue ? 0f : min - model.localPosition.y;
+        }
+
         public static void StandUpright(Animator anim, Transform model)
         {
             Transform B(HumanBodyBones id) => anim.GetBoneTransform(id);
@@ -539,7 +669,25 @@ namespace PangeaSkirmish
                 var leg = B(left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg);
                 var shin = B(left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
                 Aim(arm, fore, new Vector3(side * 0.22f, -1f, 0f));
-                Aim(fore, B(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand), new Vector3(side * 0.10f, -1f, 0.12f));
+                var hand = B(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+                Aim(fore, hand, new Vector3(side * 0.10f, -1f, 0.12f));
+                // Mão relaxada (2026-12-19): pulso reto e palma para a coxa, polegar à frente. Alguns FBX vêm
+                // com o pulso dobrado segurando o que o desenho tinha (o escudo do Tanque) e a arma saía torta.
+                var knuckle = B(left ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal);
+                if (hand != null && fore != null && knuckle != null)
+                {
+                    Vector3 along = (hand.position - fore.position).normalized;
+                    hand.rotation = Quaternion.FromToRotation(knuckle.position - hand.position, along) * hand.rotation;
+                    var idx = B(left ? HumanBodyBones.LeftIndexProximal : HumanBodyBones.RightIndexProximal);
+                    var lit = B(left ? HumanBodyBones.LeftLittleProximal : HumanBodyBones.RightLittleProximal);
+                    if (idx != null && lit != null)
+                    {
+                        Vector3 across = Vector3.ProjectOnPlane(idx.position - lit.position, along);
+                        Vector3 ahead = Vector3.ProjectOnPlane(model.TransformDirection(Vector3.forward), along);
+                        if (across.sqrMagnitude > 1e-10f && ahead.sqrMagnitude > 1e-10f)
+                            hand.rotation = Quaternion.FromToRotation(across, ahead) * hand.rotation;
+                    }
+                }
                 Aim(leg, shin, new Vector3(side * 0.05f, -1f, 0f));
                 Aim(shin, left ? footL : footR, Vector3.down);
             }
@@ -547,6 +695,249 @@ namespace PangeaSkirmish
             // Pernas esticadas ficam mais compridas: sobe o corpo para os pés voltarem ao chão.
             var hips = B(HumanBodyBones.Hips);   // o osso, não o objeto: no FBX direto o objeto é o próprio model
             hips.position += model.TransformVector(Vector3.up * (ground - Mathf.Min(Y(footL), Y(footR))));
+        }
+
+        private Animator _skeleton;
+        /// <summary>Quanto o cotovelo dobra para segurar cajado/varinha/cetro em pé.</summary>
+        public const float ElbowForStaff = 75f;
+
+        /// <summary>
+        /// Arma na pegada da mão do esqueleto (ver <see cref="GripPose"/>). Um ajuste salvo no editor de rig
+        /// para este corpo + arma continua valendo; ajuste herdado do boneco antigo não.
+        /// </summary>
+        private bool GripInHand(Transform item, string partName, bool left)
+        {
+            if (item == null || _skeleton == null) return false;
+            var arm = left ? _armL : _armR;
+            if (arm == null) return false;
+            if (!left && item == _weaponT && Style == AttackStyle.Thrust && _clipAnim == null) BendElbow(_skeleton, _model, false, ElbowForStaff);
+            if (!GripPose(_skeleton, arm, left, out var pos, out var rot)) return false;
+            var rig = item.parent;
+            if (RigSource(partName) == RigKey(partName)) { PutInHand(item, left ? _handL : _handR); return true; }   // ajuste próprio salvo
+            rig.localPosition = pos; rig.localRotation = rot; rig.localScale = Vector3.one;
+            item.localPosition = Vector3.zero;
+            if (item == _weaponT) _weaponRest = Quaternion.identity;
+            item.localRotation = Quaternion.identity;
+            return true;
+        }
+
+        // ---------------- animações do Tripo (ClipAnimator, 2026-12-19) ----------------
+        private ClipAnimator _clipAnim;
+        private Transform _headBone;
+        private Matrix4x4 _handRestR, _handRestL, _foreRestR, _foreRestL;   // osso no espaço do pivô do ombro, em descanso
+        private float _idleClock, _walkClock, _deathClock, _victoryT = -1f;
+        private float _walkStride;          // avanço de uma volta do clipe de andar, no espaço do Animator
+        private float _walkRate = 0.6f;     // segundos de clipe por segundo de jogo (segue a velocidade real)
+        private const float WalkRateMin = 0.3f, WalkRateMax = 0.65f;   // 1 = o clipe "walk" na velocidade original
+        private float _moveSpeed;           // velocidade no chão neste quadro (mundo/s)
+        // Corrida (2026-12-19, Marcus: "a andada só casa para pequenos movimentos"): andadas longas correm.
+        private float _runStride, _runClock, _runRate = 0.8f, _runBlend;
+        private bool _runGait, _gaitMoving;
+        private float _groundOffset;        // sola acima da origem do corpo (SoleHeight): o corpo desce isso para pisar no chão
+        private const float RunRateMin = 0.5f, RunRateMax = 1.4f;   // 1 = o clipe "run" na velocidade original
+
+        /// <summary>O corpo toca as animações do Tripo (e não a coreografia por código)?</summary>
+        public bool UsesClips => _clipAnim != null;
+
+        /// <summary>A próxima andada é longa: o corpo corre em vez de caminhar (volta a caminhar quando para).</summary>
+        public void SetRunGait(bool run) => _runGait = run;
+
+        /// <summary>Avança o relógio de um clipe de deslocamento na velocidade que casa o passo com o chão, dentro do teto.</summary>
+        private void AdvanceGait(ref float clock, ref float rate, float stride, string clip, float min, float max, float dt)
+        {
+            float cycle = stride * _clipAnim.WorldScale;
+            float len = ClipAnimator.Length(clip);
+            if (cycle > 0.001f && len > 0f && _moveSpeed > 0.05f)
+                rate = Mathf.Lerp(rate, Mathf.Clamp(_moveSpeed / cycle * len, min, max), Mathf.Clamp01(dt * 6f));
+            clock += dt * rate;
+        }
+
+        /// <summary>
+        /// Com animações, a arma/escudo sai do pivô do ombro e vira filha do osso (mão ou antebraço), mantendo
+        /// a pegada calculada na pose de descanso: daí em diante ela segue a mão em qualquer clipe.
+        /// </summary>
+        private void BindToBone(Transform item, bool left, bool forearm)
+        {
+            if (_clipAnim == null || _skeleton == null || item == null) return;
+            var arm = left ? _armL : _armR;
+            var bone = _skeleton.GetBoneTransform(forearm
+                ? (left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm)
+                : (left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand));
+            if (arm == null || bone == null) return;
+            Transform top = item;
+            while (top.parent != null && top.parent != arm) top = top.parent;
+            if (top.parent != arm) return;
+            Matrix4x4 rest = forearm ? (left ? _foreRestL : _foreRestR) : (left ? _handRestL : _handRestR);
+            Matrix4x4 local = rest.inverse * Matrix4x4.TRS(top.localPosition, top.localRotation, top.localScale);
+            top.SetParent(bone, false);
+            top.localPosition = local.GetColumn(3);
+            top.localRotation = local.rotation;
+            top.localScale = local.lossyScale;
+        }
+
+        /// <summary>Trecho de um clipe usado num golpe: começo, instante do acerto e fim (segundos).</summary>
+        private struct AttackClip { public string Name; public float From, Strike, To; public bool Upper; }
+
+        /// <summary>O golpe depende da arma: corte, machadada, magia com cajado, tiro com arco; sem arma, chute.</summary>
+        private AttackClip ClipForAttack()
+        {
+            if (_weaponT == null) return new AttackClip { Name = "front_kick_01", From = 0f, Strike = 1.2f, To = 2.2f };
+            switch (Style)
+            {
+                case AttackStyle.Chop:   return new AttackClip { Name = "chop", From = 0.8f, Strike = 2.1f, To = 3.4f };
+                case AttackStyle.Thrust: return new AttackClip { Name = "cast_a_spell", From = 0.6f, Strike = 2.4f, To = 2.9f, Upper = true };
+                default:                 return new AttackClip { Name = "slash", From = 0.8f, Strike = 2.1f, To = 3.4f };
+            }
+        }
+
+        /// <summary>Peso de uma ação: entra rápido e sai devagar, para emendar com o parado/andar.</summary>
+        private static float Env(float t, float fadeIn = 0.08f, float fadeOut = 0.25f) =>
+            t < 0f ? 0f : Mathf.Clamp01(Mathf.Min(t / fadeIn, (1f - t) / fadeOut));
+
+        private static float Seg(float from, float to, float t) => Mathf.Lerp(from, to, Mathf.Clamp01(t));
+
+        private void AnimateClips(float dt, float atkT, float wind, float strike, float hitT, float dgT,
+                                  float relT, float leapT, float flexT, float block)
+        {
+            var c = _clipAnim;
+            _idleClock += dt;
+            bool canRun = _runStride > 0f;
+            _runBlend = Mathf.MoveTowards(_runBlend, _runGait && canRun ? 1f : 0f, dt * 5f);
+            if (_walkBlend > 0f) _gaitMoving = true;
+            else if (_gaitMoving) { _gaitMoving = false; _runGait = false; }   // parou: a próxima andada escolhe de novo
+            if (_walkBlend > 0f)
+            {
+                // O passo acompanha o deslocamento (devagar = passo devagar), com teto: casar o passo com a velocidade
+                // da andada do jogo deixava as pernas frenéticas (2026-12-19: "rápida demais").
+                AdvanceGait(ref _walkClock, ref _walkRate, _walkStride, "walk", WalkRateMin, WalkRateMax, dt);
+                if (canRun) AdvanceGait(ref _runClock, ref _runRate, _runStride, "run", RunRateMin, RunRateMax, dt);
+            }
+            if (_walkBlend > 0.3f || hitT >= 0f || dgT >= 0f || leapT >= 0f) _victoryT = -1f;   // anda ou reage: para de comemorar
+            if (_victoryT >= 0f) _victoryT += dt;
+            c.Begin();
+            c.Layer("idle", _idleClock + transform.GetSiblingIndex() * 1.7f, 1f);
+            if (_walkBlend > 0.001f)
+            {
+                if (_runBlend < 0.999f) c.Layer("walk", _walkClock, _walkBlend);
+                if (_runBlend > 0.001f) c.Layer("run", _runClock, _walkBlend * _runBlend);
+            }
+
+            float staffBusy = 0f;
+            if (_deathT >= 0f)
+            {
+                _deathClock += dt;
+                c.Layer("fall", Mathf.Min(2.6f, _deathClock * 1.3f), Mathf.Clamp01(_deathClock / 0.1f));
+            }
+            else
+            {
+                if (_castBlend > 0.001f)
+                {
+                    c.Layer("cast_a_spell", 1.6f + Mathf.PingPong(Time.time * 0.5f, 0.8f), _castBlend, true);
+                    staffBusy = Mathf.Max(staffBusy, _castBlend);
+                }
+                if (_victoryT >= 0f)
+                    c.Layer("victory_celebration", 0.3f + Mathf.Min(_victoryT, 3.4f), Mathf.Clamp01(_victoryT / 0.2f), true);
+                if (flexT >= 0f) c.Layer("victory_celebration", Seg(0.4f, 1.3f, flexT), Env(flexT), true);
+                if (relT >= 0f)
+                {
+                    c.Layer("cast_a_spell", Seg(2.0f, 2.9f, relT), Env(relT), true);
+                    staffBusy = Mathf.Max(staffBusy, Env(relT));
+                }
+                if (atkT >= 0f)
+                {
+                    var a = Style == AttackStyle.Shoot && _weaponT != null ? default : ClipForAttack();
+                    // O acerto da animação cai no meio do golpe do jogo (preparo até 0.45, volta depois).
+                    float time = atkT < 0.45f ? Mathf.Lerp(a.From, a.Strike, atkT / 0.45f)
+                                              : Mathf.Lerp(a.Strike, a.To, (atkT - 0.45f) / 0.55f);
+                    float w = Env(atkT);
+                    if (a.Name != null) c.Layer(a.Name, time, w, a.Upper);   // arco: pose montada depois (DrawBow)
+                    if (Style == AttackStyle.Thrust) staffBusy = Mathf.Max(staffBusy, w);
+                    _victoryT = -1f;
+                }
+                if (hitT >= 0f) c.Layer("hit_to_body_01", hitT * ClipAnimator.Length("hit_to_body_01"), Env(hitT, 0.05f, 0.3f));
+                if (dgT >= 0f) c.Layer("jump", Seg(0f, 0.45f, dgT), Env(dgT, 0.05f, 0.2f));
+                if (leapT >= 0f) c.Layer("jump", Seg(0f, 0.5f, leapT), Env(leapT, 0.05f, 0.15f));
+            }
+            c.Apply();
+
+            // Ajustes por cima do clipe: o que os presets não têm.
+            Transform B(HumanBodyBones id) => _skeleton.GetBoneTransform(id);
+            Vector3 right = _model.TransformDirection(Vector3.right), up = _model.TransformDirection(Vector3.up);
+            if (_deathT < 0f)
+            {
+                // Cajado em pé com o braço solto (senão ele aponta para a frente como lança).
+                if (Style == AttackStyle.Thrust && _weaponT != null)
+                    BendElbow(_skeleton, _model, false, ElbowForStaff * (1f - staffBusy));
+                // Corte: o preset de corte é o mesmo da machadada; o tronco gira para o golpe sair de lado.
+                if (Style == AttackStyle.Slash && _weaponT != null && atkT >= 0f)
+                {
+                    var spine = B(HumanBodyBones.Spine);
+                    if (spine != null) spine.rotation = Quaternion.AngleAxis((-wind * 28f + strike * 28f) * Env(atkT), up) * spine.rotation;
+                }
+                if (Style == AttackStyle.Shoot && _weaponT != null && atkT >= 0f)
+                    DrawBow(Mathf.Max(wind, strike) * Env(atkT, 0.05f, 0.2f), wind);
+                // Bloquear: cotovelo à frente e antebraço atravessado no peito: o escudo fica de frente para o golpe.
+                if (block > 0f)
+                {
+                    Vector3 fwd = _model.TransformDirection(Vector3.forward);
+                    AimBone(B(HumanBodyBones.LeftUpperArm), B(HumanBodyBones.LeftLowerArm), fwd * 0.75f - up * 0.6f - right * 0.15f, block);
+                    AimBone(B(HumanBodyBones.LeftLowerArm), B(HumanBodyBones.LeftHand), right * 0.9f + fwd * 0.25f + up * 0.2f, block);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Tiro com arco por cima do parado/andar (o preset "shoot" do Tripo é de arma de fogo, ajoelhado):
+        /// tronco de lado, braço esquerdo esticado para o alvo com o arco em pé, mão direita puxando a corda
+        /// até o queixo. <paramref name="w"/> = quanto da pose; <paramref name="pull"/> = a corda ainda puxada.
+        /// </summary>
+        private void DrawBow(float w, float pull)
+        {
+            if (w <= 0.001f) return;
+            Transform B(HumanBodyBones id) => _skeleton.GetBoneTransform(id);
+            Vector3 fwd = _model.TransformDirection(Vector3.forward);
+            Vector3 up = _model.TransformDirection(Vector3.up);
+            Vector3 right = _model.TransformDirection(Vector3.right);
+            void Aim(Transform bone, Transform child, Vector3 dir)
+            {
+                if (bone == null || child == null) return;
+                Quaternion to = Quaternion.FromToRotation(child.position - bone.position, dir) * bone.rotation;
+                bone.rotation = Quaternion.Slerp(bone.rotation, to, w);
+            }
+            var spine = B(HumanBodyBones.Spine);
+            if (spine != null) spine.rotation = Quaternion.AngleAxis(-35f * w, up) * spine.rotation;   // ombro esquerdo para o alvo
+            // Braço do arco: reto, na altura do ombro, apontando para a frente.
+            Aim(B(HumanBodyBones.LeftUpperArm), B(HumanBodyBones.LeftLowerArm), fwd + up * 0.15f);
+            Aim(B(HumanBodyBones.LeftLowerArm), B(HumanBodyBones.LeftHand), fwd + up * 0.15f);
+            var handL = B(HumanBodyBones.LeftHand);
+            var knL = B(HumanBodyBones.LeftMiddleProximal);
+            var idx = B(HumanBodyBones.LeftIndexProximal);
+            var lit = B(HumanBodyBones.LeftLittleProximal);
+            if (handL != null && knL != null)
+            {
+                Vector3 along = (handL.position - B(HumanBodyBones.LeftLowerArm).position).normalized;
+                Quaternion straight = Quaternion.FromToRotation(knL.position - handL.position, along) * handL.rotation;
+                handL.rotation = Quaternion.Slerp(handL.rotation, straight, w);
+                if (idx != null && lit != null)
+                {   // polegar para cima: o arco fica em pé
+                    Vector3 across = Vector3.ProjectOnPlane(idx.position - lit.position, along);
+                    Vector3 want = Vector3.ProjectOnPlane(up, along);
+                    if (across.sqrMagnitude > 1e-10f && want.sqrMagnitude > 1e-10f)
+                        handL.rotation = Quaternion.Slerp(handL.rotation, Quaternion.FromToRotation(across, want) * handL.rotation, w);
+                }
+            }
+            // Braço da corda: cotovelo para trás na altura do ombro, mão no queixo (solta depois do disparo).
+            float draw = Mathf.Lerp(0.35f, 1f, pull);
+            Aim(B(HumanBodyBones.RightUpperArm), B(HumanBodyBones.RightLowerArm), Vector3.Lerp(fwd, -fwd * 0.6f + right * 0.8f, draw));
+            Aim(B(HumanBodyBones.RightLowerArm), B(HumanBodyBones.RightHand), fwd - right * 0.9f * draw);
+        }
+
+        /// <summary>Gira <paramref name="bone"/> para o filho apontar em <paramref name="dir"/> (mundo), com peso <paramref name="w"/>.</summary>
+        private static void AimBone(Transform bone, Transform child, Vector3 dir, float w)
+        {
+            if (bone == null || child == null || w <= 0f) return;
+            Quaternion to = Quaternion.FromToRotation(child.position - bone.position, dir) * bone.rotation;
+            bone.rotation = Quaternion.Slerp(bone.rotation, to, Mathf.Clamp01(w));
         }
 
         /// <summary>Leva a arma/escudo do braço low-poly para onde a mão deste esqueleto está.</summary>
@@ -607,6 +998,7 @@ namespace PangeaSkirmish
             Vector3 d = transform.position - _lastPos;
             _lastPos = transform.position;
             float speed = dt > 0f ? new Vector2(d.x, d.z).magnitude / dt : 0f;
+            _moveSpeed = speed;
             _walkBlend = Mathf.MoveTowards(_walkBlend, speed > 0.2f ? 1f : 0f, dt * 8f);
             if (_walkBlend > 0f) _walkPhase += dt * 11f;
             float swing = Mathf.Sin(_walkPhase) * 38f * _walkBlend;
@@ -683,8 +1075,17 @@ namespace PangeaSkirmish
                 pitch += Mathf.Cos(leapT * Mathf.PI) * -18f;
             }
             _root.position = transform.position + leapOffset;
-            _model.localPosition = new Vector3(side, lift, lunge);
-            _model.localRotation = Quaternion.Euler(pitch, twist, roll);
+            if (_clipAnim != null && !_monster)
+            {
+                // A animação já inclina, avança e derruba o corpo; o código só desloca a esquiva para o lado.
+                _model.localPosition = new Vector3(side, -_groundOffset, 0f);
+                _model.localRotation = Quaternion.Euler(0f, 0f, roll * 0.5f);
+            }
+            else
+            {
+                _model.localPosition = new Vector3(side, lift - _groundOffset, lunge);
+                _model.localRotation = Quaternion.Euler(pitch, twist, roll);
+            }
             // ---------------- membros ----------------
             if (_monster)
             {
@@ -694,6 +1095,10 @@ namespace PangeaSkirmish
                 // Mordida: ergue a cabeça no preparo e crava para baixo no golpe.
                 Rot(_head, (wind * 22f - strike * 38f * pw + idle * 2.5f - hit * 14f) * still + death * 20f);
                 if (_tail != null) _tail.localRotation = Quaternion.Euler(wind * -25f - death * 30f, idle * 14f * still, 0f);
+            }
+            else if (_clipAnim != null)
+            {
+                AnimateClips(dt, atkT, wind, strike, hitT, dgT, relT, leapT, flexT, block);
             }
             else
             {

@@ -132,14 +132,24 @@ namespace PangeaSkirmish
             if (anim == null || anim.avatar == null || !anim.avatar.isHuman) return false;
             UnitModel3D.StandUpright(anim, _body.transform);   // mesma pose de pé da batalha (o Mago vem em T)
             anim.enabled = false;
-            GameObject Hold(string model, HumanBodyBones bone, bool tilt)
+            _body.transform.localPosition -= Vector3.up * UnitModel3D.SoleHeight(_body.transform);   // sola no chão, como na batalha
+            GameObject Hold(string model, HumanBodyBones bone, bool tilt)   // tilt = na pegada (falso: escudo, preso no antebraço)
             {
                 var hand = anim.GetBoneTransform(bone);
                 if (hand == null || !World3D.Has(model)) return null;
                 var go = World3D.Spawn(model, hand);
                 if (go == null) return null;
-                go.transform.position = hand.position;
-                go.transform.rotation = _body.transform.rotation * (tilt ? Quaternion.Euler(18f, 0f, 0f) : Quaternion.identity);
+                bool left = bone == HumanBodyBones.LeftHand;
+                if (tilt && UnitModel3D.GripPose(anim, _body.transform, left, out var gp, out var gr))
+                {   // mesma pegada da batalha: cabo atravessando o punho
+                    go.transform.position = _body.transform.TransformPoint(gp);
+                    go.transform.rotation = _body.transform.rotation * gr;
+                }
+                else
+                {
+                    go.transform.position = hand.position;
+                    go.transform.rotation = _body.transform.rotation;
+                }
                 // Mesmo tamanho que na batalha (lá a arma fica no espaço do corpo, não no do osso).
                 float k = _body.transform.lossyScale.x / Mathf.Max(1e-5f, hand.lossyScale.x);
                 go.transform.localScale = Vector3.one * k;
@@ -147,9 +157,12 @@ namespace PangeaSkirmish
             }
             if (!string.IsNullOrEmpty(weaponId))
             {
+                if (UnitModel3D.StyleFor(weaponId) == UnitModel3D.AttackStyle.Thrust)
+                    UnitModel3D.BendElbow(anim, _body.transform, false, UnitModel3D.ElbowForStaff);
                 string model = World3D.Has(weaponId) ? weaponId : FamilyModel(weaponId);
-                var style = UnitModel3D.StyleFor(weaponId);
-                if (Hold(model, HumanBodyBones.RightHand, style == UnitModel3D.AttackStyle.Slash || style == UnitModel3D.AttackStyle.Chop) != null)
+                // Com as animações do Tripo o arco vai na mão esquerda, igual na batalha.
+                bool bowLeft = ClipAnimator.Available && UnitModel3D.StyleFor(weaponId) == UnitModel3D.AttackStyle.Shoot;
+                if (Hold(model, bowLeft ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand, true) != null)
                     WeaponModel = model;
             }
             var offItem = ItemCatalog.Get(offhandId);
@@ -165,6 +178,13 @@ namespace PangeaSkirmish
                     sh.transform.localScale *= 0.85f;
                     HasShield = true;
                 }
+            }
+            // Postura do idle do Tripo (a mesma da batalha); armas e escudo já estão nos ossos e acompanham.
+            if (ClipAnimator.Available)
+            {
+                ClipAnimator.Pose(anim, "idle", 0f);
+                if (!string.IsNullOrEmpty(weaponId) && UnitModel3D.StyleFor(weaponId) == UnitModel3D.AttackStyle.Thrust)
+                    UnitModel3D.BendElbow(anim, _body.transform, false, UnitModel3D.ElbowForStaff);
             }
             _colors.Clear();
             _colors["team"] = new Color(teamColor.r, teamColor.g, teamColor.b, 1f);

@@ -41,6 +41,14 @@ namespace PangeaSkirmish
         private Camera _cam;
         private CameraController _camCtrl;
         private List<Unit> _units;
+
+        /// <summary>Vitória: quem ficou de pé comemora (só os corpos com as animações do Tripo).</summary>
+        private void CelebrateSurvivors()
+        {
+            if (_units == null) return;
+            foreach (var u in _units)
+                if (u != null && !u.IsDead && u.Model3D != null) u.Model3D.PlayVictory();
+        }
         private Unit _playerUnit;
         private ScreenFlash _screenFlash;
         private TileEffectManager _tileFx;
@@ -1244,6 +1252,7 @@ namespace PangeaSkirmish
             _hud.SetTimerVisible(false);
             _hud.SetConfirmVisible(false);
             AudioManager.I?.Play(AudioManager.I.sfxVictory);
+            CelebrateSurvivors();
 
             if (Layer > PlayerPrefs.GetInt(DeepestLayerKey, 0))
             {
@@ -2274,7 +2283,9 @@ namespace PangeaSkirmish
                     }
                 }
                 walkers.Add(w);
-                walkDur = Mathf.Max(walkDur, u.StepDuration());
+                int tiles = Mathf.Max(Mathf.Abs(dest.x - u.anchor.x), Mathf.Abs(dest.y - u.anchor.y));
+                walkDur = Mathf.Max(walkDur, u.WalkDuration(tiles));
+                if (u.Model3D != null) u.Model3D.SetRunGait(Unit.IsRun(tiles));
             }
             walkers.AddRange(pushedWalkers);
             walkers.Sort((a, b) => UnitRegistry.GetId(a.U).CompareTo(UnitRegistry.GetId(b.U)));
@@ -3752,6 +3763,7 @@ namespace PangeaSkirmish
             DraftStream.Reset();
             bool victory = message.StartsWith("Vitória") || message.Contains("venceu");
             AudioManager.I?.Play(victory ? AudioManager.I.sfxVictory : AudioManager.I.sfxDefeat);
+            if (victory) CelebrateSurvivors();
             _hud.SetPhase("Fim de jogo");
             _hud.ShowEndScreen(message);
 

@@ -154,6 +154,37 @@ namespace PangeaSkirmish
                 r.SetPropertyBlock(null);
                 r.sortingOrder = MeshSortingOrder + 10;
             }
+            // Corpo com esqueleto (FBX do Tripo): fantasma com a textura dele, de pé como na batalha.
+            foreach (var r in go.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                var src = r.sharedMaterials;
+                var dst = new Material[src.Length];
+                for (int i = 0; i < src.Length; i++)
+                {
+                    var tex = src[i] != null ? src[i].mainTexture : null;
+                    string mk = $"tex_{(tex != null ? tex.name : "")}_{Mathf.RoundToInt(alpha * 100)}";
+                    if (!_ghostMats.TryGetValue(mk, out var m) || m == null)
+                    {
+                        m = new Material(_ghostShader) { name = "ghost_" + mk };
+                        if (tex != null) m.mainTexture = tex;
+                        m.SetColor(BaseColorId, Color.white);
+                        m.SetFloat("_Alpha", alpha);
+                        _ghostMats[mk] = m;
+                    }
+                    dst[i] = m;
+                }
+                r.sharedMaterials = dst;
+                r.sortingOrder = MeshSortingOrder + 10;
+            }
+            var anim = go.GetComponentInChildren<Animator>();
+            if (anim != null && anim.avatar != null && anim.avatar.isHuman)
+            {
+                UnitModel3D.StandUpright(anim, go.transform);
+                float sole = UnitModel3D.SoleHeight(go.transform);   // pé no chão, como a unidade (antes do idle)
+                if (ClipAnimator.Available) ClipAnimator.Pose(anim, "idle", 0f);   // postura da batalha
+                anim.enabled = false;
+                go.transform.localPosition -= Vector3.up * sole;
+            }
             return go;
         }
 
