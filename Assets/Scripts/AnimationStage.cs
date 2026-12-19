@@ -114,7 +114,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Corpos que o editor de rig pode escolher (vazio = o padrão da arma).</summary>
-        public static readonly string[] Bodies = { "", "Warrior", "Mage", "Archer", "Tank", "Character" };
+        public static readonly string[] Bodies = { "", "GuerreiroFbx", "MagoFbx", "ArqueiraFbx", "TanqueFbx", "AventureiroFbx" };
         /// <summary>Corpo forçado (Unit.modelId); vazio usa o da arma, como no jogo.</summary>
         public string BodyId { get; private set; } = "";
         public void SetBody(string body) { BodyId = body ?? ""; Respawn(); }

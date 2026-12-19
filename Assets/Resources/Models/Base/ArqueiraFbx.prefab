@@ -42,27 +42,27 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: 1c0e24535bd7272fea15281be6155d75, type: 3}
       propertyPath: m_LocalScale.x
-      value: 0.8683644
+      value: 0.88433224
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 1c0e24535bd7272fea15281be6155d75, type: 3}
       propertyPath: m_LocalScale.y
-      value: 0.8683644
+      value: 0.88433224
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 1c0e24535bd7272fea15281be6155d75, type: 3}
       propertyPath: m_LocalScale.z
-      value: 0.8683644
+      value: 0.88433224
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 1c0e24535bd7272fea15281be6155d75, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 0.00000008940697
+      value: -0.01600969
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 1c0e24535bd7272fea15281be6155d75, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.06839505
+      value: 0.06539968
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 1c0e24535bd7272fea15281be6155d75, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.05199328
+      value: -0.010872543
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 1c0e24535bd7272fea15281be6155d75, type: 3}
       propertyPath: m_LocalRotation.w

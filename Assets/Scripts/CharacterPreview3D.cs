@@ -68,10 +68,12 @@ namespace PangeaSkirmish
         public void Show(string bodyModel, string weaponId, Color teamColor, string offhandId)
         {
             if (_body != null) Destroy(_body);
-            BodyModel = World3D.Has(bodyModel) ? bodyModel : "Character";
+            string fbx = UnitModel3D.FbxBody(bodyModel);   // ids antigos ("Warrior"...) mostram o FBX, como na batalha
+            BodyModel = World3D.Has(fbx) ? fbx : World3D.Has("AventureiroFbx") ? "AventureiroFbx" : "Character";
             WeaponModel = null; HasShield = false;
             _body = World3D.Spawn(BodyModel, _pivot);
             if (_body == null) return;
+            if (ShowOnSkeleton(weaponId, offhandId, teamColor)) return;
 
             // Arma na mão direita. Sem os pivôs de animação do UnitModel3D: aqui a pose é fixa.
             var armR = World3D.FindPart(_body.transform, "ArmR");
@@ -118,6 +120,56 @@ namespace PangeaSkirmish
             _colors.Clear();
             _colors["team"] = new Color(teamColor.r, teamColor.g, teamColor.b, 1f);
             World3D.Paint(_body.transform, _colors, Color.white);
+        }
+
+        /// <summary>
+        /// Corpo FBX com esqueleto humanoide (2026-12-19): não tem as peças ArmR/ArmL do boneco antigo,
+        /// então a arma vai no osso da mão, alinhada ao corpo. Falso se o corpo não tem esqueleto.
+        /// </summary>
+        private bool ShowOnSkeleton(string weaponId, string offhandId, Color teamColor)
+        {
+            var anim = _body.GetComponentInChildren<Animator>();
+            if (anim == null || anim.avatar == null || !anim.avatar.isHuman) return false;
+            UnitModel3D.StandUpright(anim, _body.transform);   // mesma pose de pé da batalha (o Mago vem em T)
+            anim.enabled = false;
+            GameObject Hold(string model, HumanBodyBones bone, bool tilt)
+            {
+                var hand = anim.GetBoneTransform(bone);
+                if (hand == null || !World3D.Has(model)) return null;
+                var go = World3D.Spawn(model, hand);
+                if (go == null) return null;
+                go.transform.position = hand.position;
+                go.transform.rotation = _body.transform.rotation * (tilt ? Quaternion.Euler(18f, 0f, 0f) : Quaternion.identity);
+                // Mesmo tamanho que na batalha (lá a arma fica no espaço do corpo, não no do osso).
+                float k = _body.transform.lossyScale.x / Mathf.Max(1e-5f, hand.lossyScale.x);
+                go.transform.localScale = Vector3.one * k;
+                return go;
+            }
+            if (!string.IsNullOrEmpty(weaponId))
+            {
+                string model = World3D.Has(weaponId) ? weaponId : FamilyModel(weaponId);
+                var style = UnitModel3D.StyleFor(weaponId);
+                if (Hold(model, HumanBodyBones.RightHand, style == UnitModel3D.AttackStyle.Slash || style == UnitModel3D.AttackStyle.Chop) != null)
+                    WeaponModel = model;
+            }
+            var offItem = ItemCatalog.Get(offhandId);
+            var offWeapon = Equipment.OffhandWeapon(offhandId);
+            if (offWeapon != null)
+                Hold(World3D.Has(offWeapon.id) ? offWeapon.id : FamilyModel(offWeapon.id), HumanBodyBones.LeftHand, true);
+            if (offItem != null && offItem.isShield)
+            {
+                var sh = Hold("Shield", HumanBodyBones.LeftHand, false);
+                if (sh != null)
+                {
+                    sh.transform.rotation = _body.transform.rotation * Quaternion.Euler(0f, -70f, 0f);
+                    sh.transform.localScale *= 0.85f;
+                    HasShield = true;
+                }
+            }
+            _colors.Clear();
+            _colors["team"] = new Color(teamColor.r, teamColor.g, teamColor.b, 1f);
+            World3D.Paint(_body.transform, _colors, Color.white);
+            return true;
         }
 
         private static string FamilyModel(string weaponId)

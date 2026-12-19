@@ -27,14 +27,14 @@ namespace PangeaSkirmish
 
         public static readonly Build[] All =
         {
-            B("Guerreiro",  "Linha de frente equilibrada: bate bem e aguenta.", "Warrior",   5,4,2,2,1,1, "IronSword",   "Buckler",      "",            "LeatherVest", "LeatherBoots"),
-            B("Guardião",   "Aguenta o golpe e segura a frente com o escudo.",  "Tank",      3,6,2,2,1,1, "Hatchet",     "WoodenShield", "LeatherHelm", "LeatherVest", "Sandals"),
-            B("Bárbaro",    "Golpe pesado de duas mãos.",                       "Warrior",   6,4,2,1,1,1, "IronAxe",     "",             "LeatherHelm", "LeatherVest", ""),
-            B("Duelista",   "Duas armas, móvel e com mana para magias.",        "Character", 3,2,3,3,1,3, "Hatchet",     "Hatchet",      "ClothHood",   "LeatherVest", "Sandals"),
-            B("Arqueiro",   "Ataca de longe com precisão.",                     "Archer",    1,2,6,4,1,1, "ShortBow",    "",             "ClothHood",   "LeatherVest", ""),
-            B("Mago",       "Magias fortes, corpo frágil.",                     "Mage",      1,2,2,2,5,3, "WoodenStaff", "",             "ClothHood",   "Tunic",       "Sandals"),
-            B("Curandeiro", "Cura e dá suporte ao grupo.",                      "Mage",      1,3,2,2,3,4, "Scepter",     "Buckler",      "",            "Tunic",       ""),
-            B("Espadachim arcano", "Lâmina na mão e mana para se fortalecer.",  "Character", 4,3,2,2,1,3, "WoodenSword", "",             "",            "LeatherVest", "LeatherBoots"),
+            B("Guerreiro",  "Linha de frente equilibrada: bate bem e aguenta.", "GuerreiroFbx",   5,4,2,2,1,1, "IronSword",   "Buckler",      "",            "LeatherVest", "LeatherBoots"),
+            B("Guardião",   "Aguenta o golpe e segura a frente com o escudo.",  "TanqueFbx",      3,6,2,2,1,1, "Hatchet",     "WoodenShield", "LeatherHelm", "LeatherVest", "Sandals"),
+            B("Bárbaro",    "Golpe pesado de duas mãos.",                       "GuerreiroFbx",   6,4,2,1,1,1, "IronAxe",     "",             "LeatherHelm", "LeatherVest", ""),
+            B("Duelista",   "Duas armas, móvel e com mana para magias.",        "AventureiroFbx", 3,2,3,3,1,3, "Hatchet",     "Hatchet",      "ClothHood",   "LeatherVest", "Sandals"),
+            B("Arqueiro",   "Ataca de longe com precisão.",                     "ArqueiraFbx",    1,2,6,4,1,1, "ShortBow",    "",             "ClothHood",   "LeatherVest", ""),
+            B("Mago",       "Magias fortes, corpo frágil.",                     "MagoFbx",      1,2,2,2,5,3, "WoodenStaff", "",             "ClothHood",   "Tunic",       "Sandals"),
+            B("Curandeiro", "Cura e dá suporte ao grupo.",                      "MagoFbx",      1,3,2,2,3,4, "Scepter",     "Buckler",      "",            "Tunic",       ""),
+            B("Espadachim arcano", "Lâmina na mão e mana para se fortalecer.",  "AventureiroFbx", 4,3,2,2,1,3, "WoodenSword", "",             "",            "LeatherVest", "LeatherBoots"),
         };
     }
 }

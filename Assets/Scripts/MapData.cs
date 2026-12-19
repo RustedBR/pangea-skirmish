@@ -117,22 +117,18 @@ namespace PangeaSkirmish
         private const string MageSprite = "Sprites/TinyTactics/Characters/mage";
         public static readonly CharacterLookDef[] All =
         {
-            new CharacterLookDef { displayName = "Automático", modelId = "",          spritePath = Fighter,    blurb = "O corpo acompanha a arma: cajado vira Mago, arco vira Arqueiro, lâmina vira Guerreiro." },
-            new CharacterLookDef { displayName = "Guerreiro",  modelId = "Warrior",   spritePath = Fighter,    blurb = "Faixa na cabeça, ombreiras e bandoleira." },
-            new CharacterLookDef { displayName = "Tanque",     modelId = "Tank",      spritePath = Fighter,    blurb = "Elmo de crânio e peitoral de osso." },
-            new CharacterLookDef { displayName = "Arqueiro",   modelId = "Archer",    spritePath = Fighter,    blurb = "Capuz, aljava nas costas e botas altas." },
-            new CharacterLookDef { displayName = "Mago",       modelId = "Mage",      spritePath = MageSprite, blurb = "Manto, chapéu pontudo e conduíte no peito." },
-            new CharacterLookDef { displayName = "Guerreiro (FBX)", modelId = "GuerreiroFbx", spritePath = Fighter, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Aventureiro (FBX)", modelId = "AventureiroFbx", spritePath = Fighter, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Mago (FBX)", modelId = "MagoFbx", spritePath = MageSprite, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Tanque (FBX)", modelId = "TanqueFbx", spritePath = Fighter, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Arqueira (FBX)", modelId = "ArqueiraFbx", spritePath = Fighter, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Aventureiro",modelId = "Character", spritePath = Fighter,    blurb = "Sem adereços." },
+            new CharacterLookDef { displayName = "Automático",  modelId = "",               spritePath = Fighter,    blurb = "O corpo acompanha a arma: cajado vira Mago, arco vira Arqueira, lâmina vira Guerreiro." },
+            new CharacterLookDef { displayName = "Guerreiro",   modelId = "GuerreiroFbx",   spritePath = Fighter,    blurb = "Armadura de placas e capa." },
+            new CharacterLookDef { displayName = "Tanque",      modelId = "TanqueFbx",      spritePath = Fighter,    blurb = "Armadura pesada, feito para segurar a frente." },
+            new CharacterLookDef { displayName = "Arqueira",    modelId = "ArqueiraFbx",    spritePath = Fighter,    blurb = "Colete acolchoado, capuz e aljava nas costas." },
+            new CharacterLookDef { displayName = "Mago",        modelId = "MagoFbx",        spritePath = MageSprite, blurb = "Manto longo e capuz." },
+            new CharacterLookDef { displayName = "Aventureiro", modelId = "AventureiroFbx", spritePath = Fighter,    blurb = "Roupa de viagem, sem armadura." },
         };
 
         public static int IndexOf(string modelId)
         {
-            for (int i = 0; i < All.Length; i++) if (All[i].modelId == (modelId ?? "")) return i;
+            string id = UnitModel3D.FbxBody(modelId ?? "");   // perfis antigos guardam "Warrior", "Mage"...
+            for (int i = 0; i < All.Length; i++) if (All[i].modelId == id) return i;
             return 0;
         }
     }

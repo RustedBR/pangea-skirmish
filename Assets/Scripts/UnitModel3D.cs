@@ -238,16 +238,44 @@ namespace PangeaSkirmish
         public static string CharacterModelFor(Unit u, WeaponDef weapon)
         {
             // Aparência escolhida pelo jogador na criação tem prioridade sobre tudo.
-            if (!string.IsNullOrEmpty(u.modelId) && World3D.Has(u.modelId)) return u.modelId;
+            string chosen = FbxBody(u.modelId);
+            if (!string.IsNullOrEmpty(chosen) && World3D.Has(chosen)) return chosen;
             return CharacterModelFor(u.definitionId, u.unitName, weapon);
         }
 
-        /// <summary>Corpo em que o item foi pensado (Warrior para espadas/machados, Mage para cajados, Archer para arcos).</summary>
+        /// <summary>
+        /// 2026-12-19: todo personagem (jogador, unidades padrão e inimigos) usa o modelo do Tripo com esqueleto.
+        /// Os ids dos corpos antigos feitos por script (perfis salvos, montagens rápidas) caem no FBX equivalente.
+        /// </summary>
+        public static string FbxBody(string body)
+        {
+            switch (body)
+            {
+                case "Warrior":   return "GuerreiroFbx";
+                case "Mage":      return "MagoFbx";
+                case "Archer":    return "ArqueiraFbx";
+                case "Tank":      return "TanqueFbx";
+                case "Character": return "AventureiroFbx";
+                default:          return body;
+            }
+        }
+
+        /// <summary>
+        /// Corpo antigo em que o item foi pensado (Warrior para espadas/machados, Mage para cajados, Archer para arcos).
+        /// Fica nos ids antigos de propósito: os ajustes de arma salvos em RigOffsets são desses corpos.
+        /// </summary>
         public static string DefaultBodyFor(string itemId) =>
-            CharacterModelFor("", "", WeaponCatalog.Get(itemId) ?? new WeaponDef { id = itemId });
+            LegacyBodyFor("", "", WeaponCatalog.Get(itemId) ?? new WeaponDef { id = itemId });
 
         /// <summary>Mesma regra sem uma Unit (prévia da criação de personagem).</summary>
         public static string CharacterModelFor(string definitionId, string unitName, WeaponDef weapon)
+        {
+            string legacy = LegacyBodyFor(definitionId, unitName, weapon);
+            string fbx = FbxBody(legacy);
+            return World3D.Has(fbx) ? fbx : legacy;
+        }
+
+        private static string LegacyBodyFor(string definitionId, string unitName, WeaponDef weapon)
         {
             string s = ((definitionId ?? "") + "|" + (unitName ?? "")).ToLowerInvariant();
             string pick = null;
@@ -454,7 +482,7 @@ namespace PangeaSkirmish
             _bones.Clear(); _handR = _handL = null;
             var anim = go.GetComponentInChildren<Animator>();
             if (anim == null || anim.avatar == null || !anim.avatar.isHuman) return false;
-            StandUpright(anim);
+            StandUpright(anim, _model);
             Transform Pivot(HumanBodyBones id)
             {
                 var bone = anim.GetBoneTransform(id);
@@ -485,18 +513,18 @@ namespace PangeaSkirmish
         /// Põe o esqueleto na pose do boneco low-poly (tronco ereto, braços e pernas para baixo): a animação
         /// antiga soma ângulos a partir dela, e a pose original de alguns FBX vem agachada.
         /// </summary>
-        private void StandUpright(Animator anim)
+        public static void StandUpright(Animator anim, Transform model)
         {
             Transform B(HumanBodyBones id) => anim.GetBoneTransform(id);
             void Aim(Transform bone, Transform child, Vector3 dir)
             {
                 if (bone != null && child != null)
-                    bone.rotation = Quaternion.FromToRotation(child.position - bone.position, _model.TransformDirection(dir)) * bone.rotation;
+                    bone.rotation = Quaternion.FromToRotation(child.position - bone.position, model.TransformDirection(dir)) * bone.rotation;
             }
             Transform footL = B(HumanBodyBones.LeftFoot), footR = B(HumanBodyBones.RightFoot), head = B(HumanBodyBones.Head);
             if (footL == null || footR == null || head == null) return;
             // Alturas no eixo do modelo (o pai é billboard, "para cima" do mundo não serve).
-            float Y(Transform t) => _model.InverseTransformPoint(t.position).y;
+            float Y(Transform t) => model.InverseTransformPoint(t.position).y;
             // Altura do tornozelo: a original, mas nunca abaixo do chão.
             float ground = Mathf.Min(Y(footL), Y(footR));
             ground = Mathf.Max(ground, 0.07f * (Y(head) - ground));
@@ -517,8 +545,8 @@ namespace PangeaSkirmish
             }
             footL.rotation = rotL; footR.rotation = rotR;
             // Pernas esticadas ficam mais compridas: sobe o corpo para os pés voltarem ao chão.
-            var hips = B(HumanBodyBones.Hips);   // o osso, não o objeto: no FBX direto o objeto é o próprio _model
-            hips.position += _model.TransformVector(Vector3.up * (ground - Mathf.Min(Y(footL), Y(footR))));
+            var hips = B(HumanBodyBones.Hips);   // o osso, não o objeto: no FBX direto o objeto é o próprio model
+            hips.position += model.TransformVector(Vector3.up * (ground - Mathf.Min(Y(footL), Y(footR))));
         }
 
         /// <summary>Leva a arma/escudo do braço low-poly para onde a mão deste esqueleto está.</summary>
