@@ -896,6 +896,8 @@ namespace PangeaSkirmish
         public int aiWDull = 200;
         [Tooltip("Desempate de formação (linha de frente na frente dos conjuradores).")]
         public int aiWFormation = 40;
+        [Tooltip("Valor por célula de ROTA que a fera avança rumo ao inimigo mais próximo quando ele está a mais de uma andada do alcance de bater (para no alcance). Sem isso o descanso (+vida) e o medo de apanhar valem mais que andar, e as feras ficam paradas na zona de nascimento (logs de 2026-12-20). Medido: andar 12 células custa ~570 em vida/tempo; 100 por célula vence isso.")]
+        public int aiWApproach = 100;
         [Tooltip("Desempate de flanco (feras dos dois lados do alvo).")]
         public int aiWFlank = 30;
         [Tooltip("Valor por efeito de controle (Queimando, Encharcado, Cancelar andada, Empurrar, Lama, Vapor…).")]

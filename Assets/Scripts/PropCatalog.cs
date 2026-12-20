@@ -24,6 +24,8 @@ namespace PangeaSkirmish
         public float fill = 1f;
         /// <summary>Quanto do modelo fica enterrado (fração da altura): pontas de raiz entrando no chão, sem pedestal.</summary>
         public float sink = 0f;
+        /// <summary>Vida do prop em pontos inteiros (2026-12-20). 0 = indestrutível. Cai com golpe em tile, magia em área e tiro parado.</summary>
+        public int hp = 0;
     }
 
     /// <summary>Um prop posto no mapa: canto do footprint (âncora, igual às unidades) e giro de 90° (0–3).</summary>
@@ -103,7 +105,7 @@ namespace PangeaSkirmish
             // A laje de musgo da base foi cortada no Blender; o resto das raízes afunda um pouco no chão.
             // Colisão 4×4 = tronco e começo das raízes (2026-12-19, Marcus: "colisão poderia ser um pouco menor");
             // o visual segue do tamanho de antes (6 × 1,35 ≈ 8 células), com as raízes passando da área bloqueada.
-            Add(new PropDef { id = "GiantTree", model = "GiantTree", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 2.0f, sink = 0.025f });
+            Add(new PropDef { id = "GiantTree", model = "GiantTree", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 2.0f, sink = 0.025f, hp = 60 });
         }
 
         private static void Add(PropDef d) => _defs[d.id] = d;

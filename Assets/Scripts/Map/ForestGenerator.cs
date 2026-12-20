@@ -43,7 +43,7 @@ namespace PangeaSkirmish
 
         private static float Hash01(int seed, int x, int y) => (Hash(seed, x, y) & 0xFFFFFF) / 16777215f;
 
-        private static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
+        public static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
         private static int Mod(int a, int b) { int m = a % b; return m < 0 ? m + b : m; }
 
         /// <summary>Ruído de valor em grade inteira de passo <paramref name="cell"/> (interpolação suave), 0..1.</summary>

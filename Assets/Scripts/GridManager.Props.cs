@@ -48,6 +48,11 @@ namespace PangeaSkirmish
         private void LoadRelief(MapData map)
         {
             _rampCells = new bool[Mathf.Max(1, width), Mathf.Max(1, height)];
+            _ridgeCells = new bool[Mathf.Max(1, width), Mathf.Max(1, height)];
+            if (map != null && map.wallCells != null && map.wallCells.Length == map.width * map.height)
+                for (int x = 0; x < width && x < map.width; x++)
+                    for (int y = 0; y < height && y < map.height; y++)
+                        _ridgeCells[x, y] = map.wallCells[map.Flat(x, y)];
             Generated = map != null && map.generated;
             GenSeed = map != null ? map.genSeed : 0;
             GenOrigin = map != null ? new Vector2Int(map.genOriginX, map.genOriginY) : Vector2Int.zero;
@@ -61,9 +66,13 @@ namespace PangeaSkirmish
         {
             map.generated = Generated; map.genSeed = GenSeed; map.genOriginX = GenOrigin.x; map.genOriginY = GenOrigin.y;
             map.rampCells = new bool[width * height];
+            map.wallCells = new bool[width * height];
             for (int x = 0; x < width; x++)
                 for (int y = 0; y < height; y++)
+                {
                     map.rampCells[x * height + y] = IsRamp(x, y);
+                    map.wallCells[x * height + y] = IsRidgeCell(x, y);
+                }
         }
 
         /// <summary>Copia os props do mapa (só os que o catálogo conhece) e refaz o índice por célula.</summary>
@@ -72,7 +81,7 @@ namespace PangeaSkirmish
             _props.Clear();
             if (map != null && map.props != null)
                 foreach (var p in map.props)
-                    if (p != null && PropCatalog.Get(p.id) != null) _props.Add(new PropPlacement(p.id, p.x, p.y, p.rot));
+                    if (p != null && PropCatalog.Get(p.id) != null && !IsDestroyed(BlockKind.Prop, p.x, p.y)) _props.Add(new PropPlacement(p.id, p.x, p.y, p.rot));   // morto não volta (expansão, rebuild)
             IndexProps();
         }
 
@@ -136,6 +145,7 @@ namespace PangeaSkirmish
                     for (int dy = 0; dy < s.y; dy++)
                         if (IsPropBlocked(p.x + dx, p.y + dy)) _collision.SetWalkable(p.x + dx, p.y + dy, false);
             if (_propsRoot != null) SpawnPropVisual(_props[_props.Count - 1]);
+            TerrainVersion++;
             return true;
         }
 
@@ -182,6 +192,7 @@ namespace PangeaSkirmish
         {
             if (_propsRoot != null) DestroyGO(_propsRoot.gameObject);
             _propsRoot = null;
+            _propVisuals.Clear();
             if (_props.Count == 0 || !Application.isPlaying && _gridRig == null) return;
             _propsRoot = new GameObject("Props").transform;
             _propsRoot.SetParent(_gridRig != null ? _gridRig : transform, false);
@@ -194,6 +205,7 @@ namespace PangeaSkirmish
             if (d == null || _propsRoot == null) return;
             var go = World3D.Spawn(d.model, _propsRoot);
             if (go == null) return;
+            _propVisuals[p] = go;
             go.name = $"Prop_{p.id}_{p.x}_{p.y}";
             var s = p.Size;
 

@@ -1,0 +1,353 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PangeaSkirmish
+{
+    /// <summary>O que é um bloco destrutível (2026-12-20, Marcus: props e paredes de crista caem com dano).</summary>
+    public enum BlockKind : byte { Prop = 1, Ridge = 2 }
+
+    /// <summary>
+    /// Identidade de um bloco em coordenada GLOBAL (célula local + GenOrigin): não muda quando o mapa cresce para a esquerda/baixo.
+    /// Prop = canto mínimo do footprint. Ordem total (Kind, Gx, Gy): é a ordem de qualquer iteração que entra na regra ou no hash.
+    /// </summary>
+    public readonly struct BlockId : IComparable<BlockId>, IEquatable<BlockId>
+    {
+        public readonly BlockKind Kind; public readonly int Gx, Gy;
+        public BlockId(BlockKind k, int gx, int gy) { Kind = k; Gx = gx; Gy = gy; }
+        public int CompareTo(BlockId o) { int c = ((int)Kind).CompareTo((int)o.Kind); if (c != 0) return c; c = Gx.CompareTo(o.Gx); return c != 0 ? c : Gy.CompareTo(o.Gy); }
+        public bool Equals(BlockId o) => Kind == o.Kind && Gx == o.Gx && Gy == o.Gy;
+        public override bool Equals(object o) => o is BlockId b && Equals(b);
+        public override int GetHashCode() { unchecked { return ((int)Kind * 397 ^ Gx) * 397 ^ Gy; } }
+        public override string ToString() => $"{Kind}@{Gx},{Gy}";
+    }
+
+    /// <summary>Resultado de um dano a bloco. <see cref="Hit"/> false = nada a ferir naquela célula.</summary>
+    public struct DestructResult
+    {
+        public bool Hit, Destroyed; public int HpLeft, HpMax; public string Name; public BlockId Id; public Vector2Int Pos;
+    }
+
+    /// <summary>
+    /// Vida dos blocos destrutíveis. Estado ÚNICO: <c>_hp</c>, esparso (só feridos e mortos; 0 = destruído; ausente = intacto, vindo da
+    /// semente). Por instância de grid (nunca estático como a Muralha). A regra só roda dentro dos resolvers, em ordem fixa e com inteiros.
+    /// </summary>
+    public partial class GridManager
+    {
+        private readonly Dictionary<BlockId, int> _hp = new Dictionary<BlockId, int>();
+        private readonly Dictionary<PropPlacement, GameObject> _propVisuals = new Dictionary<PropPlacement, GameObject>();
+
+        /// <summary>Sobe a cada mudança do terreno (prop caiu, crista abaixou): só invalida cache de desenho; fora do hash.</summary>
+        public int TerrainVersion { get; private set; }
+        /// <summary>Disparado depois de um bloco cair (para o planejamento aberto refazer zona e bloqueios).</summary>
+        public static event Action<GridManager> OnTerrainChanged;
+
+        public BlockId PropBlockId(PropPlacement p) => new BlockId(BlockKind.Prop, p.x + GenOrigin.x, p.y + GenOrigin.y);
+
+        private bool IsDestroyed(BlockKind k, int localX, int localY) =>
+            _hp.TryGetValue(new BlockId(k, localX + GenOrigin.x, localY + GenOrigin.y), out int h) && h <= 0;
+
+        /// <summary>Vida restante do bloco (vida cheia se intacto), ou −1 se não é destrutível/ não existe.</summary>
+        public int BlockHp(BlockId id, int fullHp) => _hp.TryGetValue(id, out int h) ? h : fullHp;
+
+        /// <summary>Blocos feridos ou mortos em ordem total: é o que entra no hash e no snapshot.</summary>
+        public List<KeyValuePair<BlockId, int>> DamagedBlocks()
+        {
+            var l = new List<KeyValuePair<BlockId, int>>(_hp);
+            l.Sort((a, b) => a.Key.CompareTo(b.Key));
+            return l;
+        }
+
+        /// <summary>O prop da célula pode ser destruído?</summary>
+        public bool IsDestructible(Vector2Int cell)
+        {
+            if (PropAt(cell.x, cell.y) == null) return IsRidgeCell(cell.x, cell.y) && !IsDeadRidge(cell) && !RidgeBlockTouchesBorder(RidgeBlockOf(cell));
+            var p = PropAt(cell.x, cell.y); var d = p != null ? PropCatalog.Get(p.id) : null;
+            return d != null && d.hp > 0;
+        }
+
+        /// <summary>
+        /// ÚNICA porta de dano a bloco. <paramref name="dmg"/> inteiro (≥1); a sobra se perde. Nada de RNG: o BattleRng não avança.
+        /// </summary>
+        public DestructResult Hit(Vector2Int cell, int dmg)
+        {
+            var r = new DestructResult();
+            var p = PropAt(cell.x, cell.y); var d = p != null ? PropCatalog.Get(p.id) : null;
+            if (d == null && IsRidgeCell(cell.x, cell.y)) return HitRidge(cell, dmg);
+            if (d == null || d.hp <= 0) return r;
+            dmg = Mathf.Max(1, dmg);
+            var id = PropBlockId(p);
+            int left = BlockHp(id, d.hp) - dmg;
+            r.Hit = true; r.Id = id; r.Name = d.id; r.HpMax = d.hp;
+            if (left <= 0)
+            {
+                _hp[id] = 0; r.Destroyed = true; r.HpLeft = 0;
+                RemoveProp(p);
+            }
+            else { _hp[id] = left; r.HpLeft = left; }
+            r.Pos = cell;
+            BattleFeedback.Terrain(CellTopCorner(cell, cell.x + 0.5f, cell.y + 0.5f) + Vector3.up * 1.2f, d.id == "GiantTree" ? "Árvore" : d.id, r.HpLeft, r.HpMax, r.Destroyed);
+            return r;
+        }
+
+        /// <summary>
+        /// Tira o prop do mapa: índice, colisão (só as células do footprint, com a fórmula do CollisionGrid.SyncFrom) e visual.
+        /// Nunca SyncFrom nem ClearProps aqui: SyncFrom zera zLevel e o Configure limpa os ocupantes.
+        /// </summary>
+        private void RemoveProp(PropPlacement p)
+        {
+            int i = _props.IndexOf(p);
+            if (i < 0) return;
+            var s = p.Size;
+            _props.RemoveAt(i);
+            IndexProps();
+            if (_collision != null)
+                for (int dx = 0; dx < s.x; dx++)
+                    for (int dy = 0; dy < s.y; dy++)
+                    {
+                        int cx = p.x + dx, cy = p.y + dy;
+                        if (cx < 0 || cy < 0 || cx >= width || cy >= height) continue;
+                        _collision.SetWalkable(cx, cy, !IsVoid(cx, cy) && !IsPropBlocked(cx, cy));
+                    }
+            if (_propVisuals.TryGetValue(p, out var go)) { _propVisuals.Remove(p); if (go != null) DestroyGO(go); }
+            TerrainVersion++;
+            OnTerrainChanged?.Invoke(this);
+        }
+    
+        /// <summary>Bloco destrutível que cobre a célula (prop vivo com HP ou crista de pé fora da borda).</summary>
+        public bool TryBlockAt(Vector2Int c, out BlockId id)
+        {
+            var p = PropAt(c.x, c.y);
+            if (p != null) { var d = PropCatalog.Get(p.id); id = PropBlockId(p); return d != null && d.hp > 0; }
+            if (IsRidgeCell(c.x, c.y) && !IsDeadRidge(c) && !RidgeBlockTouchesBorder(RidgeBlockOf(c))) { id = RidgeBlockOf(c); return true; }
+            id = default; return false;
+        }
+
+        /// <summary>
+        /// Dano em lote nas células (golpe em tile, magia em área): cada bloco apanha UMA vez, em ordem total de BlockId.
+        /// <paramref name="perCell"/> × (nº de células da forma sobre o bloco) se <paramref name="perBlockFlat"/> é false;
+        /// o valor fixo por bloco se true. Inteiro, mínimo 1 (regra B do Marcus, 2026-12-20).
+        /// </summary>
+        public List<DestructResult> HitCells(ICollection<Vector2Int> cells, int perCell, bool perBlockFlat = false)
+        {
+            var res = new List<DestructResult>();
+            if (cells == null || perCell <= 0) return res;
+            var count = new Dictionary<BlockId, int>(); var first = new Dictionary<BlockId, Vector2Int>();
+            foreach (var c in cells)
+                if (TryBlockAt(c, out var id))
+                {
+                    count[id] = count.TryGetValue(id, out int n) ? n + 1 : 1;
+                    if (!first.ContainsKey(id) || c.x < first[id].x || (c.x == first[id].x && c.y < first[id].y)) first[id] = c;
+                }
+            var ids = new List<BlockId>(count.Keys); ids.Sort();
+            foreach (var id in ids)
+            {
+                var r = Hit(first[id], perBlockFlat ? perCell : perCell * count[id]);
+                if (r.Hit) res.Add(r);
+            }
+            return res;
+        }
+
+        /// <summary>
+        /// Cliente que recebe o estado do host: alinha vida e queda nos dois sentidos. Bloco que o host tem morto cai aqui pelo mesmo
+        /// caminho do dano; ferido só copia a vida. Bloco vivo aqui e ausente no host (intacto lá) volta à vida cheia. Devolve quantos mudaram.
+        /// </summary>
+        public int ApplyBlockStates(List<KeyValuePair<BlockId, int>> host)
+        {
+            int changed = 0;
+            var hostMap = new Dictionary<BlockId, int>();
+            foreach (var kv in host) hostMap[kv.Key] = kv.Value;
+            foreach (var mine in DamagedBlocks())
+                if (!hostMap.ContainsKey(mine.Key) && mine.Value > 0) { _hp.Remove(mine.Key); changed++; }   // ferido aqui, intacto lá
+            host.Sort((a, b) => a.Key.CompareTo(b.Key));
+            foreach (var kv in host)
+            {
+                int cur = _hp.TryGetValue(kv.Key, out int h) ? h : -1;
+                if (cur == kv.Value) continue;
+                if (kv.Value <= 0)
+                {
+                    if (cur == 0) continue;
+                    Vector2Int cell;
+                    if (kv.Key.Kind == BlockKind.Prop) { PropPlacement p = null; foreach (var q in _props) if (PropBlockId(q).Equals(kv.Key)) { p = q; break; } if (p == null) { _hp[kv.Key] = 0; changed++; continue; } cell = p.Anchor; }
+                    else { var cs = RidgeBlockCells(kv.Key); if (cs.Count == 0) { _hp[kv.Key] = 0; changed++; continue; } cell = cs[0]; }
+                    Hit(cell, 100000); changed++;
+                }
+                else { _hp[kv.Key] = kv.Value; changed++; }
+            }
+            return changed;
+        }
+
+        /// <summary>Mistura (FNV-1a) a vida dos blocos feridos/mortos, em ordem total, no hash de estado do lockstep.</summary>
+        public ulong MixTerrainHash(ulong hash, ulong prime)
+        {
+            var blocks = DamagedBlocks();
+            hash = (hash ^ (ulong)blocks.Count) * prime;
+            foreach (var kv in blocks)
+            {
+                hash = (hash ^ (ulong)(uint)(int)kv.Key.Kind) * prime;
+                hash = (hash ^ (ulong)(uint)kv.Key.Gx) * prime;
+                hash = (hash ^ (ulong)(uint)kv.Key.Gy) * prime;
+                hash = (hash ^ (ulong)(uint)kv.Value) * prime;
+            }
+            return hash;
+        }
+
+        /// <summary>Texto de log de um dano a bloco.</summary>
+        public static string Describe(DestructResult r, string by) =>
+            r.Destroyed ? $"{by} derruba {(r.Name == "crista" ? "a crista" : "o " + r.Name)}" : $"{by} racha {(r.Name == "crista" ? "a crista" : "o " + r.Name)} ({r.HpLeft}/{r.HpMax})";
+
+        // ================================================================ cristas (paredes do gerador)
+
+        /// <summary>Vida de um bloco de crista (fixa: não muda quando a expansão completa um bloco na costura).</summary>
+        public const int RidgeHp = 40;
+        public const int RidgeBlockSize = 3;
+
+        private bool[,] _ridgeCells;   // identidade: a célula nasceu como crista (IMUTÁVEL; a altura real fica em _heights)
+
+        public bool IsRidgeCell(int x, int y) =>
+            _ridgeCells != null && x >= 0 && y >= 0 && x < _ridgeCells.GetLength(0) && y < _ridgeCells.GetLength(1) && _ridgeCells[x, y];
+
+        /// <summary>Bloco 3×3 alinhado na coordenada global que contém a célula.</summary>
+        public BlockId RidgeBlockOf(Vector2Int c)
+        {
+            int gx = c.x + GenOrigin.x, gy = c.y + GenOrigin.y;
+            return new BlockId(BlockKind.Ridge, ForestGenerator.FloorDiv(gx, RidgeBlockSize) * RidgeBlockSize, ForestGenerator.FloorDiv(gy, RidgeBlockSize) * RidgeBlockSize);
+        }
+
+        /// <summary>Células de crista do bloco dentro do mapa (1 a 9), em ordem x, y.</summary>
+        public List<Vector2Int> RidgeBlockCells(BlockId id)
+        {
+            var l = new List<Vector2Int>(9);
+            for (int dx = 0; dx < RidgeBlockSize; dx++)
+                for (int dy = 0; dy < RidgeBlockSize; dy++)
+                {
+                    int x = id.Gx + dx - GenOrigin.x, y = id.Gy + dy - GenOrigin.y;
+                    if (IsRidgeCell(x, y)) l.Add(new Vector2Int(x, y));
+                }
+            return l;
+        }
+
+        private bool IsDeadRidge(Vector2Int c) => _hp.TryGetValue(RidgeBlockOf(c), out int h) && h <= 0;
+
+        /// <summary>Bloco que encosta na borda do mapa não cai: derrubar abriria o limite do mundo.</summary>
+        private bool RidgeBlockTouchesBorder(BlockId id)
+        {
+            foreach (var c in RidgeBlockCells(id))
+                if (c.x == 0 || c.y == 0 || c.x == width - 1 || c.y == height - 1) return true;
+            return false;
+        }
+
+        private DestructResult HitRidge(Vector2Int cell, int dmg)
+        {
+            var r = new DestructResult();
+            var id = RidgeBlockOf(cell);
+            if (RidgeBlockTouchesBorder(id)) return r;
+            int cur = BlockHp(id, RidgeHp);
+            if (cur <= 0) return r;
+            dmg = Mathf.Max(1, dmg);
+            int left = cur - dmg;
+            r.Hit = true; r.Id = id; r.Name = "crista"; r.HpMax = RidgeHp;
+            if (left <= 0) { _hp[id] = 0; r.Destroyed = true; r.HpLeft = 0; LowerRidgeBlock(id); }
+            else { _hp[id] = left; r.HpLeft = left; }
+            r.Pos = cell;
+            BattleFeedback.Terrain(CellTopCorner(cell, cell.x + 0.5f, cell.y + 0.5f) + Vector3.up * 1.2f, "Crista", r.HpLeft, r.HpMax, r.Destroyed);
+            return r;
+        }
+
+        /// <summary>
+        /// O bloco cai para o patamar próprio (altura − WallRise: o gerador soma WallRise nas cristas, então é função pura da célula).
+        /// Altura, colisão (zLevel), terreno, rampas do anel de 1 e malhas: tudo em lote, UM rebuild por chunk. Quem estava em cima
+        /// desce sem dano e, se o corpo ficar inválido, vai para a âncora livre mais perto.
+        /// </summary>
+        private void LowerRidgeBlock(BlockId id)
+        {
+            var cells = RidgeBlockCells(id);
+            if (cells.Count == 0) return;
+            foreach (var c in cells)
+            {
+                _heights[c.x, c.y] -= ForestGenerator.WallRise;
+                _terrainNames[c.x, c.y] = "forest_mossdirt";
+                if (_collision != null) _collision.SetZLevel(c.x, c.y, _heights[c.x, c.y]);
+            }
+            // rampas: bloco + anel de 1
+            int x0 = int.MaxValue, y0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue;
+            foreach (var c in cells) { x0 = Mathf.Min(x0, c.x); y0 = Mathf.Min(y0, c.y); x1 = Mathf.Max(x1, c.x); y1 = Mathf.Max(y1, c.y); }
+            x0 = Mathf.Max(0, x0 - 1); y0 = Mathf.Max(0, y0 - 1); x1 = Mathf.Min(width - 1, x1 + 1); y1 = Mathf.Min(height - 1, y1 + 1);
+            for (int x = x0; x <= x1; x++)
+                for (int y = y0; y <= y1; y++)
+                {
+                    bool ramp = false;
+                    for (int k = 0; k < 4 && !ramp; k++)
+                    {
+                        int nx = x + (k == 0 ? 1 : k == 1 ? -1 : 0), ny = y + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+                        int dh = Mathf.Abs(_heights[nx, ny] - _heights[x, y]);
+                        ramp = dh > 0 && dh <= 2;
+                    }
+                    _rampCells[x, y] = ramp;
+                }
+            // malhas: um rebuild por chunk afetado (bloco + anel)
+            if (_chunkFilters != null && _chunkFilters.GetLength(0) == ChunksX && _chunkFilters.GetLength(1) == ChunksY)
+            {
+                var chunks = new HashSet<Vector2Int>();
+                for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) chunks.Add(new Vector2Int(x / ChunkSize, y / ChunkSize));
+                foreach (var ch in chunks) { RebuildChunk(ch.x, ch.y); ChunkRebuilds++; }
+            }
+            RelocateUnitsOn(cells);
+            TerrainVersion++;
+            OnTerrainChanged?.Invoke(this);
+        }
+
+        /// <summary>Quantas malhas de chunk foram refeitas por quedas (teste: tem de ser 1 por chunk, não 1 por célula).</summary>
+        public int ChunkRebuilds { get; private set; }
+
+        /// <summary>Unidades vivas cujo corpo cobre uma célula alterada: acompanham o chão; corpo inválido vai para a âncora livre mais perto.</summary>
+        private void RelocateUnitsOn(List<Vector2Int> cells)
+        {
+            var hit = new List<Unit>();
+            foreach (var u in UnitRegistry.Tracked)
+            {
+                if (u == null || u.IsDead || (u.Grid != null && u.Grid != this)) continue;
+                int fp = u.stats.Footprint;
+                foreach (var c in cells)
+                    if (c.x >= u.anchor.x && c.y >= u.anchor.y && c.x < u.anchor.x + fp && c.y < u.anchor.y + fp) { hit.Add(u); break; }
+            }
+            hit.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
+            foreach (var u in hit)
+            {
+                int fp = u.stats.Footprint;
+                if (!IsAnchorInBounds(u.anchor, fp))
+                {
+                    var to = NearestFreeAnchor(u.anchor, fp);
+                    var before = u.anchor;
+                    u.TeleportTo(to);
+                    SpellResolver.ShiftQueuedMoves(u, before, this);
+                }
+                else u.SnapToAnchor();
+            }
+        }
+
+        /// <summary>
+        /// Expansão: as faixas novas do gerador veem a crista inteira, mas um bloco que já caiu e cruza a costura tem de ficar caído
+        /// também nas células novas. Aplica a queda ao <paramref name="map"/> novo (fora da área antiga, que já exporta a altura baixa).
+        /// </summary>
+        public void LowerDeadRidgesInto(MapData map, Vector2Int newOrigin, RectInt oldArea)
+        {
+            foreach (var kv in DamagedBlocks())
+            {
+                if (kv.Key.Kind != BlockKind.Ridge || kv.Value > 0) continue;
+                for (int dx = 0; dx < RidgeBlockSize; dx++)
+                    for (int dy = 0; dy < RidgeBlockSize; dy++)
+                    {
+                        int x = kv.Key.Gx + dx - newOrigin.x, y = kv.Key.Gy + dy - newOrigin.y;
+                        if (x < 0 || y < 0 || x >= map.width || y >= map.height || oldArea.Contains(new Vector2Int(x, y))) continue;
+                        int f = map.Flat(x, y);
+                        if (map.wallCells == null || !map.wallCells[f]) continue;
+                        map.heights[f] -= ForestGenerator.WallRise;
+                        map.terrainNames[f] = "forest_mossdirt";
+                    }
+            }
+            ForestGenerator.ComputeRamps(map, 0, 0, map.width, map.height);
+        }
+    }
+}

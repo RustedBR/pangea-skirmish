@@ -1653,6 +1653,18 @@ namespace PangeaSkirmish
             return AimAnchor();
         }
 
+        /// <summary>Corpo em cima de alguma Muralha viva (SpellField)?</summary>
+        private static bool BarrierAt(Vector2Int anchor, int fp)
+        {
+            var field = SpellField.Current;
+            if (field == null) return false;
+            foreach (var z in field.Zones)
+                if (z.Kind == SpellEffect.Barrier)
+                    foreach (var c in z.Cells)
+                        if (GridManager.FootprintsOverlap(anchor, fp, c, 1)) return true;
+            return false;
+        }
+
         private void UpdateMoveSpellPreview()
         {
             if (AimOverUI()) { ClearPreview(); return; }
@@ -1666,16 +1678,11 @@ namespace PangeaSkirmish
             bool dash = s.effect == SpellEffect.Leap;
             var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
             System.Func<Vector2Int, bool> inBounds = a => _grid.IsAnchorInBounds(a, fp);
-            var p = dash ? PlanPreview.Dash(from, aim, fp, reach, bodies, me, inBounds)
+            // O Dash para onde o jogo para (DashRule, 2026-12-20): corpo, Muralha e degrau maior que maxStepClimb
+            // (parede de terreno). O Passo do vento atravessa e só usa inBounds.
+            System.Func<Vector2Int, bool> dashFree = a => inBounds(a) && !BarrierAt(a, fp);
+            var p = dash ? PlanPreview.Dash(from, aim, fp, reach, bodies, me, dashFree, a => _grid.AvgHeight(a, fp), Tuning.Get().maxStepClimb)
                          : PlanPreview.Teleport(s.displayName, from, aim, fp, reach, bodies, me, inBounds);
-
-            // O Dash não sobe degrau maior que o limite (a mesma regra que recusava o clique antes).
-            if (dash && p.CanCommit && _grid.IsAnchorInBounds(p.End, fp) &&
-                _grid.GetHeight(p.End.x, p.End.y) - _grid.GetHeight(from.x, from.y) > SpellResolver.LeapRise)
-            {
-                p.State = DashPreviewState.Blocked;
-                p.Label = $"Alto demais para o Dash (até +{SpellResolver.LeapRise} de altura)";
-            }
 
             var T = Tuning.Get();
             bool warn = p.State == DashPreviewState.Short || p.State == DashPreviewState.Shove;

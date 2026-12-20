@@ -731,6 +731,7 @@ namespace PangeaSkirmish
                 if (_voidCells[x, y]) continue;
                 RefreshObjectAt(x, y);   // objetos de célula (árvore, pedra) seguem como sprite próprio
             }
+            _hp.Clear();            // vida dos props e blocos: partida nova começa intacta (a expansão e o rebuild mantêm)
             LoadRelief(sourceMap);  // rampas e origem global do gerador (antes da malha: a rampa é inclinada)
             BuildChunks();
             LoadProps(sourceMap);   // props de várias células (a colisão abaixo já lê o bloqueio deles)

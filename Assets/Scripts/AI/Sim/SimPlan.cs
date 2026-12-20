@@ -14,7 +14,7 @@ namespace PangeaSkirmish
     public struct SimAction
     {
         public ActionType Type;
-        public Vector2Int Dest;           // Move: âncora de destino (plannedPath)
+        public Vector2Int Dest;           // Move: âncora de destino (plannedPath). Leap/Teleport: ONDE O CORPO PARA (Leap: DashRule, pode ser antes do TargetTile)
         public bool Bonus;                // golpe poderoso (Attack). Passo rápido NÃO é gerado pelo builder.
         public bool Aimed;                // Mirar (Attack)
         // Attack
@@ -57,6 +57,8 @@ namespace PangeaSkirmish
         public int UnitIdx = -1;
         public int StartTicks;            // carriedTicks
         public Vector2Int ProjAnchor;
+        /// <summary>Onde o corpo está quando a fila que veio do round anterior termina (o plano novo parte daqui).</summary>
+        public Vector2Int StartAnchor;
         public int ProjMana, ProjSta, ProjManaLow, ProjStaLow;
         public bool ProjOk = true;
         /// <summary>Stamina dos bônus (golpe poderoso/mirar) — o jogo cobra TUDO no começo do round, antes de qualquer
@@ -65,6 +67,7 @@ namespace PangeaSkirmish
         private int _startSta;
         private PostureStats _p;
         private SimState _s;
+        private readonly SimDashWorld _dash = new SimDashWorld();
 
         public int TicksLeft => _s != null ? _s.Shared.Consts.MaxQueueTicks - StartTicks - TicksUsed : 0;
 
@@ -76,14 +79,20 @@ namespace PangeaSkirmish
             UnitId = u.Info.Id;
             StartTicks = u.CarriedTicks;
             ProjAnchor = u.Anchor;
+            _p = u.Info.P[(int)p];
             for (int i = 0; i < u.QCount; i++)
             {
                 var q = u.Q[i];
                 if (q.Type == ActionType.Move) ProjAnchor = q.Dest;
-                else if (q.Type == ActionType.Spell && q.Def != null && (q.Def.effect == SpellEffect.Leap || q.Def.effect == SpellEffect.Teleport)) ProjAnchor = q.TargetTile;
+                else if (q.Type == ActionType.Spell && q.Def != null)
+                {
+                    // Dash da fila que veio do round anterior: o corpo para onde a regra manda (parede, degrau), não no ponto mirado.
+                    if (q.Def.effect == SpellEffect.Leap) ProjAnchor = LeapLanding(ProjAnchor, q.TargetTile, q.Def);
+                    else if (q.Def.effect == SpellEffect.Teleport) ProjAnchor = q.TargetTile;
+                }
             }
-            _p = u.Info.P[(int)p];
             PostureValues(u, p, out ProjMana, out ProjSta, out _);
+            StartAnchor = ProjAnchor;
             _startSta = ProjSta; UpfrontSta = 0;
             ProjManaLow = ProjMana; ProjStaLow = ProjSta; ProjOk = true;
             return this;
@@ -115,6 +124,28 @@ namespace PangeaSkirmish
             if (_s.Field.InZone(ProjAnchor, u.Fp, SpellEffect.ZoneMud)) return 1;
             return Mathf.Max(1, _p.MoveStep - (u.SoakTicks > 0 ? 1 : 0) + (u.FlowTicks > 0 ? 1 : 0));
         }
+
+        /// <summary>Alcance do Dash com o passo de andada do fim do plano (SpellResolver.Reach, caso Leap).</summary>
+        public int LeapReach(SpellDef def) => SimDash.LeapReach(ProjMoveStep(), def);
+
+        /// <summary>
+        /// Onde o Dash mirado em <paramref name="aim"/> deixa o corpo saindo de <paramref name="from"/>: a MESMA conta do jogo
+        /// (DashRule), só com terreno e Muralha — onde os corpos vão estar não se sabe no planejamento. Antes a busca
+        /// assumia pousar no ponto mirado e planejava o resto do round de uma posição que o jogo nunca dava.
+        /// </summary>
+        public Vector2Int LeapLanding(Vector2Int from, Vector2Int aim, SpellDef def) => LeapLanding(from, aim, LeapReach(def));
+
+        /// <summary>Igual, com o alcance já calculado (laços de geração de candidatos).</summary>
+        public Vector2Int LeapLanding(Vector2Int from, Vector2Int aim, int reach) =>
+            DashRule.Trace(from, aim, U.Fp, reach, _dash.Set(_s, UnitIdx, false)).End;
+
+        /// <summary>
+        /// Como <see cref="LeapLanding(Vector2Int, Vector2Int, int)"/>, mas contando os corpos de quem está no mapa AGORA: a reta que
+        /// passa por dentro de um corpo para antes dele. A geração de candidatos usa esta, senão a fera escolhe pousar "do outro lado
+        /// do herói" e o round corta o Dash no corpo dele (2026-12-20). O projetado do plano segue sem corpos: eles se mexem.
+        /// </summary>
+        public Vector2Int LeapLandingBodies(Vector2Int from, Vector2Int aim, int reach) =>
+            DashRule.Trace(from, aim, U.Fp, reach, _dash.Set(_s, UnitIdx, true)).End;
 
         // ---------------------------------------------------------------- legalidade
 
@@ -184,10 +215,11 @@ namespace PangeaSkirmish
             if (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)
             {
                 var u = U;
-                int reach = def.effect == SpellEffect.Leap ? Mathf.Max(1, Mathf.RoundToInt(ProjMoveStep() * def.multiplier)) : ReachAtEnd(def);
+                int reach = def.effect == SpellEffect.Leap ? LeapReach(def) : ReachAtEnd(def);
                 if (SimRules.Gap(ProjAnchor, u.Fp, tile, u.Fp) > reach) return false;
                 if (!_s.Shared.Terrain.InBounds(tile, u.Fp)) return false;
-                if (def.effect == SpellEffect.Leap && _s.Shared.Terrain.Height(tile.x, tile.y) - _s.Shared.Terrain.Height(ProjAnchor.x, ProjAnchor.y) > C.LeapRise) return false;
+                // Dash que não sai do lugar (parede, penhasco ou Muralha logo na frente) é ação jogada fora.
+                if (def.effect == SpellEffect.Leap && LeapLanding(ProjAnchor, tile, def) == ProjAnchor) return false;
             }
             if (targetIdx >= 0 && (targetIdx >= _s.Count || _s.Units[targetIdx].IsDead)) return false;
             return true;
@@ -243,15 +275,17 @@ namespace PangeaSkirmish
         public void AddSpell(string spellId, int boosts, int targetIdx, Vector2Int tile, List<Vector2Int> pieces = null)
         {
             var def = SpellBoosts.Apply(SpellCatalog.Get(spellId), boosts);
+            // Dest = onde o corpo para: Dash pela DashRule (pode parar antes do ponto mirado); Passo do vento no ponto.
+            var dest = def != null && def.effect == SpellEffect.Leap ? LeapLanding(ProjAnchor, tile, def) : tile;
             var a = new SimAction
             {
                 Type = ActionType.Spell, SpellId = spellId, Boosts = boosts, Def = def, TargetIdx = targetIdx,
-                TargetId = targetIdx >= 0 ? _s.Units[targetIdx].Info.Id : 0, TargetTile = tile, Pieces = pieces,
+                TargetId = targetIdx >= 0 ? _s.Units[targetIdx].Info.Id : 0, TargetTile = tile, Pieces = pieces, Dest = dest,
                 ManaCost = def != null ? def.ManaPart : 0, StaCost = def != null ? def.StaminaPart : 0,
                 Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Spell, false, def),
             };
             ProjMana -= a.ManaCost;   // Stamina: refeita em Push
-            if (def != null && (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)) ProjAnchor = tile;
+            if (def != null && (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)) ProjAnchor = dest;
             Push(ref a);
         }
 

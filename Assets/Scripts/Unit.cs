@@ -262,6 +262,13 @@ namespace PangeaSkirmish
         /// Lasca de pedra a cancelou. Zerados a cada tick.</summary>
         [System.NonSerialized] public bool pendingMoveThisTick, moveCancelledThisTick;
 
+        /// <summary>
+        /// Destino da andada que esta unidade faz NESTE tick (o RoundManager grava junto de <see cref="pendingMoveThisTick"/>). O empurrão
+        /// no meio do tick o desloca (<see cref="SpellResolver.ShiftQueuedMoves"/>), e a andada segue o valor daqui. Antes o jogo lia o Dest do
+        /// PRÓXIMO Move da fila: com dois Moves seguidos o primeiro passava a andar para o destino do segundo.
+        /// </summary>
+        [System.NonSerialized] public Vector2Int pendingMoveDest;
+
         /// <summary>Mana/Stamina no fim do plano (projeção do planejamento, 2026-11-14).</summary>
         /// <summary>Atributos, Mana e Stamina já com a postura planejada (ela vale desde o primeiro tick do plano).</summary>
         private AttributeStats PlanBase(out int mana, out int stamina) =>

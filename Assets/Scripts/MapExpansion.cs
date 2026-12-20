@@ -86,15 +86,20 @@ namespace PangeaSkirmish
                 var origin = grid.GenOrigin - new Vector2Int(s.Left, s.Down);
                 map.genOriginX = origin.x; map.genOriginY = origin.y;
                 map.rampCells = new bool[nw * nh];
+                map.wallCells = new bool[nw * nh];
                 for (int ox = 0; ox < ow; ox++)
                     for (int oy = 0; oy < oh; oy++)
+                    {
                         map.rampCells[map.Flat(ox + s.Left, oy + s.Down)] = grid.IsRamp(ox, oy);
+                        map.wallCells[map.Flat(ox + s.Left, oy + s.Down)] = grid.IsRidgeCell(ox, oy);   // identidade da crista segue o mapa velho
+                    }
                 var strips = new List<RectInt>();
                 if (s.Left > 0)  strips.Add(new RectInt(0, 0, s.Left, nh));
                 if (s.Right > 0) strips.Add(new RectInt(s.Left + ow, 0, s.Right, nh));
                 if (s.Down > 0)  strips.Add(new RectInt(s.Left, 0, ow, s.Down));
                 if (s.Up > 0)    strips.Add(new RectInt(s.Left, s.Down + oh, ow, s.Up));
                 foreach (var r in strips) ForestGenerator.FillRect(map, grid.GenSeed, origin, r.xMin, r.yMin, r.xMax, r.yMax);
+                grid.LowerDeadRidgesInto(map, origin, new RectInt(s.Left, s.Down, ow, oh));   // bloco caído que cruza a costura continua caído
                 foreach (var r in strips) ForestGenerator.PlaceProps(map, grid.GenSeed, origin, r.xMin, r.yMin, r.xMax, r.yMax);
             }
             var off = new Vector2Int(s.Left, s.Down);

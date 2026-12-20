@@ -77,7 +77,7 @@ namespace PangeaSkirmish
                             targetTileX = a.TargetTile.x, targetTileY = a.TargetTile.y, pieces = RoundPlansWire.PackPieces(a.Pieces),
                         });
                         var def = steps[stepIdx].Def;
-                        if (def != null && (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)) at = a.TargetTile;
+                        if (def != null && (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)) at = a.Dest;   // onde o corpo para (DashRule)
                         stepIdx++;
                         break;
                     }
@@ -270,8 +270,7 @@ namespace PangeaSkirmish
             {
                 var u = s.Units[idx];
                 d.StartTick = u.CarriedTicks;
-                prev = u.Anchor;
-                for (int i = 0; i < u.QCount; i++) if (u.Q[i].Type == ActionType.Move) prev = u.Q[i].Dest;
+                prev = p.StartAnchor;   // depois da fila carregada (andada, Dash cortado pela regra, Passo do vento)
             }
             for (int i = 0; i < p.Count; i++)
             {
@@ -293,7 +292,7 @@ namespace PangeaSkirmish
                         if (a.TargetId != 0) b.TargetUnitId = a.TargetId; else { b.TargetTile = a.TargetTile; b.HasTargetTile = true; }
                         if (a.Def != null && (a.Def.effect == SpellEffect.Leap || a.Def.effect == SpellEffect.Teleport))
                         {
-                            b.Dest = a.TargetTile; b.Tiles = Mathf.Max(Mathf.Abs(a.TargetTile.x - prev.x), Mathf.Abs(a.TargetTile.y - prev.y)); prev = a.TargetTile;
+                            b.Dest = a.Dest; b.Tiles = Mathf.Max(Mathf.Abs(a.Dest.x - prev.x), Mathf.Abs(a.Dest.y - prev.y)); prev = a.Dest;
                         }
                         break;
                     case ActionType.Concentrate:
@@ -370,6 +369,10 @@ namespace PangeaSkirmish
                                 if (def != null && (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport))
                                 {
                                     var mv = new Vector2Int(sw.targetTileX, sw.targetTileY);
+                                    // Dash: o corpo para onde a DashRule manda (parede, degrau, Muralha), não no ponto mirado.
+                                    if (def.effect == SpellEffect.Leap && beast != null && beast.stats != null)
+                                        mv = DashRule.Trace(prev, mv, beast.stats.Footprint, SpellResolver.Reach(beast, def),
+                                                            new GameDashWorld(beast, null, beast.Grid, SpellField.Current)).End;
                                     b.Dest = mv; b.Tiles = Mathf.Max(Mathf.Abs(mv.x - prev.x), Mathf.Abs(mv.y - prev.y)); prev = mv;
                                 }
                             }

@@ -230,7 +230,7 @@ public class AiSearchTests
         {
             var a = p.Actions[i];
             if (a.Type == ActionType.Move) at = a.Dest;
-            else if (a.Type == ActionType.Spell && a.Def != null && (a.Def.effect == SpellEffect.Leap || a.Def.effect == SpellEffect.Teleport)) at = a.TargetTile;
+            else if (a.Type == ActionType.Spell && a.Def != null && (a.Def.effect == SpellEffect.Leap || a.Def.effect == SpellEffect.Teleport)) at = a.Dest;   // Dest = onde o corpo para (o Dash pode parar antes do ponto mirado)
         }
         return at;
     }

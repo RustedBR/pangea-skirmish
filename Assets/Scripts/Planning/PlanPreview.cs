@@ -173,7 +173,8 @@ namespace PangeaSkirmish
         /// </summary>
         public static DashPreview Dash(Vector2Int cur, Vector2Int aim, int fp, int reach,
                                        IReadOnlyList<PlanBody> bodies, int myIndex,
-                                       Func<Vector2Int, bool> inBounds = null)
+                                       Func<Vector2Int, bool> inBounds = null,
+                                       Func<Vector2Int, int> avgHeight = null, int maxStepClimb = int.MaxValue)
         {
             var p = new DashPreview { Aim = aim, End = cur, MaxSteps = reach + fp - 1, BlockerIndex = -1 };
             if (aim == cur)
@@ -189,20 +190,11 @@ namespace PangeaSkirmish
                 return p;
             }
 
-            var end = cur;
-            int n = bodies != null ? bodies.Count : 0;
-            for (int step = 1; step <= 64; step++)
-            {
-                var next = SpellResolver.DashCell(cur, aim, step);
-                if (GridManager.FootprintGap(cur, fp, next, fp) > reach) break;
-                for (int i = 0; i < n; i++)
-                    if (i != myIndex && GridManager.FootprintsOverlap(bodies[i].Anchor, bodies[i].Size, next, fp))
-                    { p.BlockerIndex = i; break; }
-                if (p.BlockerIndex >= 0) break;
-                if (inBounds != null && !inBounds(next)) break;
-                end = next;
-                if (end == aim) break;
-            }
+            // A conta é a DashRule (2026-12-20), a mesma do jogo: corpos, célula que o corpo não ocupa (inBounds) e degrau
+            // acima de maxStepClimb (parede de terreno) param o Dash. Sem avgHeight a altura não conta (testes sem grade).
+            var trace = DashRule.Trace(cur, aim, fp, reach, new PreviewDashWorld(bodies, myIndex, inBounds, avgHeight, maxStepClimb));
+            var end = trace.End;
+            p.BlockerIndex = trace.Blocker;
 
             p.End = end;
             p.Steps = ReachSearch.Chebyshev(cur, end);
@@ -228,7 +220,9 @@ namespace PangeaSkirmish
             else if (end != aim)
             {
                 p.State = DashPreviewState.Short;
-                p.Label = $"Dash: o caminho fecha, para aqui ({p.Steps} de {p.MaxSteps})";
+                p.Label = trace.Stop == DashStop.Step
+                    ? $"Dash: parede ou degrau alto na frente, para aqui ({p.Steps} de {p.MaxSteps})"
+                    : $"Dash: o caminho fecha, para aqui ({p.Steps} de {p.MaxSteps})";
             }
             else
             {
@@ -236,6 +230,31 @@ namespace PangeaSkirmish
                 p.Label = $"Dash: {p.Steps} de {p.MaxSteps} células";
             }
             return p;
+        }
+
+        /// <summary>O mundo do Dash na prévia: os corpos da lista (anchor atual) e callbacks do terreno.</summary>
+        private sealed class PreviewDashWorld : IDashWorld
+        {
+            private readonly IReadOnlyList<PlanBody> _bodies;
+            private readonly int _me;
+            private readonly Func<Vector2Int, bool> _inBounds;
+            private readonly Func<Vector2Int, int> _avgHeight;
+
+            public PreviewDashWorld(IReadOnlyList<PlanBody> bodies, int me, Func<Vector2Int, bool> inBounds, Func<Vector2Int, int> avgHeight, int maxStepClimb)
+            { _bodies = bodies; _me = me; _inBounds = inBounds; _avgHeight = avgHeight; MaxStepClimb = maxStepClimb; }
+
+            public int MaxStepClimb { get; }
+
+            public int BodyAt(Vector2Int anchor, int fp)
+            {
+                int n = _bodies != null ? _bodies.Count : 0;
+                for (int i = 0; i < n; i++)
+                    if (i != _me && GridManager.FootprintsOverlap(_bodies[i].Anchor, _bodies[i].Size, anchor, fp)) return i;
+                return -1;
+            }
+
+            public bool CellFree(Vector2Int anchor, int fp) => _inBounds == null || _inBounds(anchor);
+            public int AvgHeight(Vector2Int anchor, int fp) => _avgHeight != null ? _avgHeight(anchor) : 0;
         }
 
         /// <summary>

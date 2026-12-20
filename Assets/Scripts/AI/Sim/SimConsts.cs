@@ -75,7 +75,5 @@ namespace PangeaSkirmish
             }
         }
 
-        /// <summary>Subida máxima do Salto (SpellResolver.LeapRise, SpellResolver.cs:1022).</summary>
-        public int LeapRise => MaxStepClimb * 2;
     }
 }

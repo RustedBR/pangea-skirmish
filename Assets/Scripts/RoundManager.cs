@@ -110,6 +110,7 @@ namespace PangeaSkirmish
         {
             _spellField.Clear();
             if (SpellField.Current == _spellField) SpellField.Current = null;
+            Time.timeScale = 1f;   // sair da batalha no meio de uma câmera lenta (reação, câmera de ação) não pode levar a lentidão ao menu
         }
 
         public void Setup(GridManager grid, PlanningController planner, BattleHUD hud,
@@ -649,6 +650,8 @@ namespace PangeaSkirmish
         {
             if (!TutorialSession.Active) return;
             StopAllCoroutines();
+            Time.timeScale = 1f;   // a rotina cancelada podia estar numa câmera lenta (reação, câmera de ação) e não volta sozinha
+            _camCtrl?.EndActionCam();
             _phase = RoundPhase.Planning;
             _planner?.End();
             EnterPlanning();
@@ -969,7 +972,7 @@ namespace PangeaSkirmish
                     CombatTimeline.EndGroup("andar");
                 }
                 foreach (var u in _units) { u.pendingMoveThisTick = false; u.moveCancelledThisTick = false; }
-                foreach (var m in movesThisSlot) m.u.pendingMoveThisTick = true;
+                foreach (var m in movesThisSlot) { m.u.pendingMoveThisTick = true; m.u.pendingMoveDest = m.dest; }
                 // Magias que terminam neste tick (GDD-019) resolvem ANTES das andadas do mesmo tick
                 // (2026-11-14): quem ia sair do lugar toma o dano onde estava, e o visual bate com o dano. Ordem por unitId, como o resto do lockstep.
                 bool anySpellFx = false;
@@ -1087,12 +1090,14 @@ namespace PangeaSkirmish
                 }
 
                 movesThisSlot.RemoveAll(m => m.u.moveCancelledThisTick || m.u.IsDead);   // Lasca de pedra / morreu na magia ou no golpe
-                // Empurrado neste mesmo tick: a andada de agora segue o Dest já deslocado na fila.
+                // Empurrado neste mesmo tick: a andada de agora segue o deslocamento do empurrão (SpellResolver.ShiftQueuedMoves desloca o
+                // pendingMoveDest). 2026-12-20: antes lia o Dest do PRÓXIMO Move da fila, e com dois Moves seguidos o primeiro andava
+                // para o destino do segundo (parado quando ele passava do alcance de uma andada: a fera nunca saía do lugar).
                 for (int mi = 0; mi < movesThisSlot.Count; mi++)
                 {
                     var mv = movesThisSlot[mi];
-                    if (mv.u.queue.Count > 0 && mv.u.queue[0].Type == ActionType.Move && mv.u.queue[0].Dest != mv.dest)
-                        movesThisSlot[mi] = (mv.u, mv.u.queue[0].Dest, mv.incr);
+                    if (mv.u.pendingMoveDest != mv.dest)
+                        movesThisSlot[mi] = (mv.u, mv.u.pendingMoveDest, mv.incr);
                 }
                 var beforeAnchor = new Dictionary<Unit, Vector2Int>();
                 if (movesThisSlot.Count > 0)
@@ -1104,6 +1109,9 @@ namespace PangeaSkirmish
                     yield return ResolveMovementSlot(movesThisSlot);
                     CombatTimeline.EndGroup("andar");
                 }
+                // A marca de "andada neste tick" vale só até aqui: um empurrão fora do tick (entrada do planejamento) não pode
+                // usar o destino de uma andada que já acabou como ponto de partida da fila.
+                foreach (var (u, _, _) in movesThisSlot) u.pendingMoveThisTick = false;
 
                 foreach (var (u, _, _) in movesThisSlot)
                 {
@@ -4091,7 +4099,7 @@ namespace PangeaSkirmish
             // Após a fase de ação, calcula e reporta hash
             if (LockstepBattleSync.Instance != null)
             {
-                ulong hash = LockstepBattleSync.ComputeStateHash(_units);
+                ulong hash = LockstepBattleSync.ComputeStateHash(_units, Grid);
                 LockstepBattleSync.Instance.ReportRoundHash(hash);
             }
         }

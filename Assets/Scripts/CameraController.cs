@@ -180,11 +180,27 @@ namespace PangeaSkirmish
 
         // ── Public API ──
 
+        /// <summary>
+        /// Ponto do CHÃO que, no centro da tela, deixa <paramref name="world"/> (com a altura dele) no centro. A câmera olha o
+        /// chão (y = 0) com 30° de inclinação: um ponto a altura y aparece 0,866·y acima do centro. Para compensar, o centro
+        /// avança y / tan(30°) no chão, na direção do olhar (2026-12-20, Marcus: a câmera "dava zoom onde a ação foi feita" e
+        /// não na unidade, que em cima de mesa ou parede saía do enquadramento). Sem altura, devolve o próprio x/z.
+        /// </summary>
+        public static Vector2 GroundCenterFor(Vector3 world, float yawDeg)
+        {
+            float yaw = yawDeg * Mathf.Deg2Rad;
+            float lift = world.y / Mathf.Tan(World3D.CamPitch * Mathf.Deg2Rad);
+            return new Vector2(world.x + Mathf.Sin(yaw) * lift, world.z + Mathf.Cos(yaw) * lift);
+        }
+
+        /// <summary>Centro (ponto do chão) para onde a câmera está indo. Só leitura (testes e depuração).</summary>
+        public Vector2 TargetCenter => _targetXY;
+
         /// <summary>Foca um ponto do mundo. Só funciona em modo Auto.</summary>
         public void FocusOn(Vector3 center, float size = -1f)
         {
             if (_mode == CameraMode.Manual) return;
-            _targetXY = ClampCenter(new Vector2(center.x, center.z));
+            _targetXY = ClampCenter(GroundCenterFor(center, _yawTarget));
             if (size > 0f) _targetSize = size;
         }
 
@@ -192,7 +208,7 @@ namespace PangeaSkirmish
         public void FocusOnArea(Vector3 center, float requiredSize)
         {
             if (_mode == CameraMode.Manual) return;
-            _targetXY = ClampCenter(new Vector2(center.x, center.z));
+            _targetXY = ClampCenter(GroundCenterFor(center, _yawTarget));
             _targetSize = Mathf.Clamp(requiredSize, zoomMin, zoomMax);
         }
 
@@ -446,9 +462,9 @@ namespace PangeaSkirmish
             _followActor = _followTarget = null;
             _followHasPoint = false;
             if (_mode == CameraMode.Manual) SetAuto();   // a câmera de ação manda durante a fase de ação
-            _targetXY = ClampCenter(new Vector2(center.x, center.z));
+            _yawTarget = yawDeg;   // antes do centro: a compensação de altura depende do giro
+            _targetXY = ClampCenter(GroundCenterFor(center, _yawTarget));
             _targetSize = Mathf.Clamp(size, zoomMin, zoomMax);
-            _yawTarget = yawDeg;
         }
 
         /// <summary>
@@ -494,7 +510,7 @@ namespace PangeaSkirmish
                 size = Mathf.Max(size, Vector3.Distance(a, other) * 0.55f + 3f);
             }
             if (_followClose) size *= Tuning.Get().actionCamCloseFactor;
-            _targetXY = ClampCenter(new Vector2(center.x, center.z));
+            _targetXY = ClampCenter(GroundCenterFor(center, _yawTarget));   // com a altura de quem age (mesa, parede)
             _targetSize = Mathf.Clamp(size, zoomMin, zoomMax);
         }
 

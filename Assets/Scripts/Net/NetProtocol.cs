@@ -11,7 +11,7 @@ namespace PangeaSkirmish
         /// Versão atual. Histórico: 1 = antes da IA nova (sem campo); 2 = IA do host (hostAi/reactionMode no plano,
         /// rascunhos da Visão arcana, envelope em pedaços, UnitStateEntry com postura).
         /// </summary>
-        public const int Version = 2;
+        public const int Version = 3;   // 3: hash e snapshot do terreno destrutível (2026-12-20)
 
         /// <summary>Chave pública do lobby com a versão do host.</summary>
         public const string LobbyKey = "proto";

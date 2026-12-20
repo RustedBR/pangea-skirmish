@@ -126,6 +126,7 @@ namespace PangeaSkirmish
             int fp = self.stats.Footprint, reach = SpellResolver.Reach(self, s);
             var from = self.plannedAnchor;
             Vector2Int best = from; int bestGap = Gap(from, fp, target);
+            var world = new GameDashWorld(self, blockers, grid, SpellField.Current);
             for (int dx = -reach - fp; dx <= reach + fp; dx++)
             for (int dy = -reach - fp; dy <= reach + fp; dy++)
             {
@@ -135,7 +136,10 @@ namespace PangeaSkirmish
                 foreach (var o in blockers) if (GridManager.FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) { free = false; break; }
                 if (!free) continue;
                 int g = Gap(a, fp, target);
-                if (g < bestGap || (g == bestGap && best != from && Before(a, best))) { bestGap = g; best = a; }
+                if (!(g < bestGap || (g == bestGap && best != from && Before(a, best)))) continue;
+                // Só pousa onde a reta chega (DashRule, 2026-12-20): parede, degrau, árvore ou corpo no caminho param o Dash antes.
+                if (DashRule.Trace(from, a, fp, reach, world).End != a) continue;
+                bestGap = g; best = a;
             }
             if (best == from) return false;
             AddSpell(self, s, best);

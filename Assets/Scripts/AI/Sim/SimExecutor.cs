@@ -38,6 +38,7 @@ namespace PangeaSkirmish
         private bool[] _hitT = new bool[8];  // AttackResolver.Last.Hit: quem levou dano no último Strike
         private bool _vertical;           // swingVertical do ataque em resolução
         private bool[] _pendingMove = new bool[8];
+        private readonly SimDashWorld _dash = new SimDashWorld();
 
         private SimConsts C => S.Shared.Consts;
         private SimShared Sh => S.Shared;
@@ -327,7 +328,7 @@ namespace PangeaSkirmish
             }
             if (_earlyN > 0) ResolveMoves(_earlyIdx, _earlyDest, _earlyBonus, _earlyN);
             for (int i = 0; i < n; i++) { S.Units[i].PendingMove = false; S.Units[i].MoveCancelled = false; }
-            for (int k = 0; k < _mvN; k++) S.Units[_mvIdx[k]].PendingMove = true;
+            for (int k = 0; k < _mvN; k++) { var pu = S.Units[_mvIdx[k]]; pu.PendingMove = true; pu.PendingMoveDest = _mvDest[k]; }
 
             // 6) Magias (RoundManager.cs:837), ordem por id.
             for (int k = 0; k < _spN; k++)
@@ -345,9 +346,10 @@ namespace PangeaSkirmish
             {
                 var u = S.Units[_mvIdx[k]];
                 if (u.MoveCancelled || u.IsDead) { RemoveMove(k); continue; }
-                if (u.QCount > 0 && u.Q[0].Type == ActionType.Move && u.Q[0].Dest != _mvDest[k]) _mvDest[k] = u.Q[0].Dest;
+                if (u.PendingMoveDest != _mvDest[k]) _mvDest[k] = u.PendingMoveDest;
             }
             if (_mvN > 0) ResolveMoves(_mvIdx, _mvDest, _mvBonus, _mvN);
+            for (int i = 0; i < n; i++) S.Units[i].PendingMove = false;   // como o jogo: a marca vale só até a andada do tick
             // 9) Esquivas perfeitas andam (RoundManager.cs:950).
             FlushAutoDodges(false);
             S.GlobalTick++;
@@ -1418,23 +1420,9 @@ namespace PangeaSkirmish
             int reach = SimRules.SpellReach(c, cu, S.Field, s);
             var from = cu.Anchor;
             if (it.TargetTile == from) return;
-            var end = from; int blocker = -1;
-            for (int step = 1; step <= 64; step++)
-            {
-                var next = SpellResolver.DashCell(from, it.TargetTile, step);
-                if (SimRules.Gap(from, cu.Fp, next, cu.Fp) > reach) break;
-                blocker = -1;
-                for (int i = 0; i < S.Count; i++)
-                {
-                    var e = S.Units[i];
-                    if (i != ci && !e.IsDead && GridManager.FootprintsOverlap(e.Anchor, e.Fp, next, cu.Fp)) { blocker = i; break; }
-                }
-                if (blocker >= 0) break;
-                if (!FreeFor(ci, next, int.MaxValue)) break;
-                if (Mathf.Abs(Sh.Terrain.AvgHeight(next, cu.Fp) - Sh.Terrain.AvgHeight(end, cu.Fp)) > c.MaxStepClimb) break;   // parede/penhasco
-                end = next;
-                if (end == it.TargetTile) break;
-            }
+            // A conta é a DashRule (2026-12-20), a mesma do jogo: corpos barram, parede/penhasco/Muralha param o corpo.
+            var trace = DashRule.Trace(from, it.TargetTile, cu.Fp, reach, _dash.Set(S, ci, true));
+            var end = trace.End; int blocker = trace.Blocker;
             if (end == from && blocker < 0) return;
             cu.Anchor = end;
             if (blocker >= 0 && S.Units[blocker].Info.Team != cu.Info.Team)
@@ -1499,6 +1487,13 @@ namespace PangeaSkirmish
             var delta = t.Anchor - start;
             if (delta == Vector2Int.zero) return;
             var prev = t.Anchor;
+            if (t.PendingMove && !t.MoveCancelled)
+            {
+                var pd = t.PendingMoveDest + delta;
+                bool pok = Sh.Terrain.InBounds(pd, t.Fp) && (pd == prev || Sh.Terrain.Route(prev, pd, t.Fp, 0, S.Field) != null);
+                t.PendingMoveDest = pok ? pd : prev;
+                prev = t.PendingMoveDest;
+            }
             for (int k = 0; k < t.QCount; k++)
             {
                 if (t.Q[k].Type != ActionType.Move) continue;

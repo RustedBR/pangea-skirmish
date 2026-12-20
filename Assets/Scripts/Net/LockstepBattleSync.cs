@@ -638,7 +638,7 @@ namespace PangeaSkirmish
         // =========================================================================
         // Hash FNV-1a do estado (unitId/HP/mana/anchor/isDead) — ordem por unitId
         // =========================================================================
-        public static ulong ComputeStateHash(List<Unit> units)
+        public static ulong ComputeStateHash(List<Unit> units, GridManager grid = null)
         {
             const ulong FnvOffsetBasis = 14695981039346656037UL;
             const ulong FnvPrime       = 1099511628211UL;
@@ -662,6 +662,8 @@ namespace PangeaSkirmish
                 // 2026-12-06: postura aplicada (feras trocam todo round) — divergência aparece já, não depois pelo HP.
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)(int)u.posture);
             }
+            // 2026-12-20: terreno destrutível — blocos feridos/mortos em ordem total (id global + vida).
+            if (grid != null) hash = grid.MixTerrainHash(hash, FnvPrime);
             return hash;
         }
 
@@ -680,6 +682,7 @@ namespace PangeaSkirmish
             var snapshot = new StateSnapshot { roundNum = _currentRound };
             foreach (var wb in SpellResolver.WallBlocks)
                 snapshot.walls.Add(new SpellResolver.WallBlockData { x = wb.x, y = wb.y, hp = SpellResolver.HpOf(wb), height = wb.height, baseHeights = new List<int>(wb.baseHeights) });
+            FillTerrainBlocks(snapshot);
             var sorted = new List<Unit>(_units);
             sorted.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
             foreach (var u in sorted)
@@ -719,6 +722,7 @@ namespace PangeaSkirmish
             var snapshot = new StateSnapshot { roundNum = _currentRound };
             foreach (var wb in SpellResolver.WallBlocks)
                 snapshot.walls.Add(new SpellResolver.WallBlockData { x = wb.x, y = wb.y, hp = SpellResolver.HpOf(wb), height = wb.height, baseHeights = new List<int>(wb.baseHeights) });
+            FillTerrainBlocks(snapshot);
             var sorted = new List<Unit>(_units);
             sorted.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
             foreach (var u in sorted)
@@ -790,9 +794,22 @@ namespace PangeaSkirmish
         /// posição, morte e efeitos).
         /// </summary>
         /// <summary>Alinha as muralhas locais com as do host: ergue as que faltam, desmorona as que já caíram e copia o Hp.</summary>
+        private void FillTerrainBlocks(StateSnapshot snapshot)
+        {
+            var grid = _round != null ? _round.Grid : null;
+            if (grid == null) return;
+            foreach (var kv in grid.DamagedBlocks())
+                snapshot.terrainBlocks.Add(new TerrainBlockEntry { kind = (int)kv.Key.Kind, gx = kv.Key.Gx, gy = kv.Key.Gy, hp = kv.Value });
+        }
+
         private void ApplyTerrain(StateSnapshot snapshot)
         {
             var grid = _round != null ? _round.Grid : null;
+            if (grid != null && snapshot.terrainBlocks != null)
+            {
+                int changed = grid.ApplyBlockStates(snapshot.terrainBlocks.ConvertAll(t => new KeyValuePair<BlockId, int>(new BlockId((BlockKind)t.kind, t.gx, t.gy), t.hp)));
+                if (changed > 0) Debug.Log($"[Lockstep] snapshot: terreno destrutível — {changed} bloco(s) alinhado(s) com o host");
+            }
             if (grid == null || snapshot.walls == null) return;
             var field = SpellField.Current;
             int raised = 0, broken = 0;
@@ -1267,5 +1284,10 @@ namespace PangeaSkirmish
         public int roundNum;
         /// <summary>Muralhas vivas (posição, Hp, alturas originais): sem isso quem reconecta volta com o mapa original.</summary>
         public List<SpellResolver.WallBlockData> walls = new List<SpellResolver.WallBlockData>();
+        /// <summary>Blocos de terreno feridos/destruídos (árvores e cristas), em ordem total de id global.</summary>
+        public List<TerrainBlockEntry> terrainBlocks = new List<TerrainBlockEntry>();
     }
+
+    [Serializable]
+    public class TerrainBlockEntry { public int kind, gx, gy, hp; }
 }

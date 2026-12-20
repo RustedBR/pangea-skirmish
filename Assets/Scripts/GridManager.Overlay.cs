@@ -18,6 +18,19 @@ namespace PangeaSkirmish
         public bool IsCellDrawn(Vector2Int c) =>
             _heights != null && c.x >= 0 && c.y >= 0 && c.x < width && c.y < height && !IsExpansionHidden(c.x, c.y);
 
+        /// <summary>
+        /// Célula que barra o corpo por si só, para o desenho de "aqui não dá" (2026-12-20): prop vivo, objeto-parede ou crista de pé.
+        /// Não inclui vazio (não há chão a pintar), unidades nem Muralha.
+        /// </summary>
+        public bool IsBlockedCell(Vector2Int c)
+        {
+            if (!IsCellDrawn(c) || IsVoid(c.x, c.y)) return false;
+            if (IsPropBlocked(c.x, c.y)) return true;
+            if (IsRidgeCell(c.x, c.y) && GetHeight(c.x, c.y) >= ForestGenerator.WallRise) return true;
+            string o = GetObjectName(c.x, c.y);
+            return !string.IsNullOrEmpty(o) && IsObjectWall(o);
+        }
+
         /// <summary>Altura de desenho sobre o topo da célula (já com a subida da expansão).</summary>
         public float CellTopY(Vector2Int c) => TopYOf(c.x, c.y) + World3D.BlockSink + OverlayLift;
 

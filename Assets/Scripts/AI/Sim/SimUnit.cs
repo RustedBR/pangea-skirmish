@@ -171,6 +171,8 @@ namespace PangeaSkirmish
         // Reações/tick (RoundManager)
         public int DodgeReactTiles, BlockFlat;
         public bool CounterInterrupted, PendingMove, MoveCancelled;
+        /// <summary>Destino da andada que a unidade faz neste tick (Unit.pendingMoveDest): o empurrão o desloca.</summary>
+        public Vector2Int PendingMoveDest;
         public int ProvokeImmuneTick;
         public int AutoDodgeExtra;
         public bool PerfectDodged;       // Unit.perfectDodged
@@ -206,7 +208,7 @@ namespace PangeaSkirmish
             BurnTicks = o.BurnTicks; BurnDmg = o.BurnDmg; SoakTicks = o.SoakTicks;
             ForesightTicks = o.ForesightTicks; ForesightPlans = o.ForesightPlans;
             DodgeReactTiles = o.DodgeReactTiles; BlockFlat = o.BlockFlat;
-            CounterInterrupted = o.CounterInterrupted; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled;
+            CounterInterrupted = o.CounterInterrupted; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled; PendingMoveDest = o.PendingMoveDest;
             ProvokeImmuneTick = o.ProvokeImmuneTick; AutoDodgeExtra = o.AutoDodgeExtra; PerfectDodged = o.PerfectDodged; PendingAutoDodgeFrom = o.PendingAutoDodgeFrom;
             OwnTicks = o.OwnTicks; Released = o.Released; InitRank = o.InitRank; ProvokedTick = o.ProvokedTick;
             HpStart = o.HpStart; AccTaken = o.AccTaken; AccDealt = o.AccDealt; AccHeal = o.AccHeal; AccAooTaken = o.AccAooTaken;

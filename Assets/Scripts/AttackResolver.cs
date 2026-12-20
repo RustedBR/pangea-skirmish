@@ -360,6 +360,13 @@ namespace PangeaSkirmish
             bool furyBurn = fury > 0f && attacker.furyBurn;
             if (!opportunity) attacker.SpendFury();
 
+            // Golpe em tile (mira livre) também racha árvore e crista de terreno nas células atingidas (2026-12-20).
+            if (freeAim && !opportunity && attacker.Grid != null)
+            {
+                var tl = new List<string>();
+                foreach (var r in attacker.Grid.HitCells(cells, Mathf.Max(1, Mathf.RoundToInt(attacker.stats.DamagePerTile)))) tl.Add(GridManager.Describe(r, attacker.unitName));
+                if (tl.Count > 0 && order.Count == 0) { ConsumeStrBuffOnHit(attacker); return string.Join("\n", tl); }
+            }
             // Golpe em tile (mira livre) também quebra Muralha nas células atingidas.
             if (freeAim && !opportunity && SpellField.Current != null)
             {
@@ -402,10 +409,13 @@ namespace PangeaSkirmish
             else curve = false;
             // Prop alto (tronco gigante, rocha) no caminho segura o tiro inteiro (2026-12-19, Marcus: cobertura "só bloqueia").
             if (!curve && Last.Ranged && ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint,
-                                                          lineTarget.anchor, lineTarget.stats.Footprint).HasValue)
+                                                          lineTarget.anchor, lineTarget.stats.Footprint) is Vector2Int stopCell)
             {
                 BattleFeedback.Absorbed(lineTarget, "a árvore segurou o tiro");
-                return $"<color=#6f6a5e>x</color> {attacker.unitName}: o tiro parou no tronco no caminho de {lineTarget.unitName}";
+                string extra = "";
+                var hr = attacker.Grid.Hit(stopCell, Mathf.Max(1, Mathf.RoundToInt(attacker.stats.DamagePerTile * Mathf.Max(1, tilesOf[lineTarget]))));   // tiro parado fere o que o parou
+                if (hr.Hit) extra = " — " + GridManager.Describe(hr, attacker.unitName);
+                return $"<color=#6f6a5e>x</color> {attacker.unitName}: o tiro parou no tronco no caminho de {lineTarget.unitName}{extra}";
             }
             if (!curve && field != null && GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint) > 1)
             {

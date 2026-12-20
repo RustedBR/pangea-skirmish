@@ -167,6 +167,8 @@ namespace PangeaSkirmish
         private short[] _heights;
         private readonly Dictionary<long, Vector2Int[]> _reach = new Dictionary<long, Vector2Int[]>();
         private readonly Dictionary<RouteKey, Vector2Int[]> _routes = new Dictionary<RouteKey, Vector2Int[]>();   // caminhos de terreno (sem Muralha)
+        private readonly Dictionary<long, short[]> _goalFields = new Dictionary<long, short[]>();   // campo de distância até um alvo, por (alvo, fp)
+        private Vector2Int[] _fieldQ = new Vector2Int[0];
         private int[] _dist = new int[0];
         private Vector2Int[] _bfsQ = new Vector2Int[0];
         private readonly List<Vector2Int> _tmp = new List<Vector2Int>(256);
@@ -249,7 +251,62 @@ namespace PangeaSkirmish
             return arr;
         }
 
-        /// <summary>ShotLine.Blocked (PropCatalog.cs): prop alto entre os dois corpos segura o tiro. Props não mudam na batalha.</summary>
+        /// <summary>Passos que faltam por ROTA (BFS de andada: parede, prop, altura, rampa) para o corpo de <paramref name="fp"/> em
+        /// <paramref name="a"/> ficar colado no corpo de <paramref name="goalFp"/> em <paramref name="goal"/>. 0 = já colado;
+        /// <see cref="Unreachable"/> = não chega. Tabuleiro plano: o gap em linha reta menos 1. Sem Muralha (é temporária).</summary>
+        public int GoalDist(Vector2Int a, Vector2Int goal, int goalFp, int fp)
+        {
+            if (_grid == null) return Mathf.Max(0, SimRules.Gap(a, fp, goal, goalFp) - 1);
+            if (a.x < 0 || a.y < 0 || a.x >= W || a.y >= H) return Unreachable;
+            var f = GoalField(goal, goalFp, fp);
+            int v = f[a.y * W + a.x];
+            return v >= 0 ? v : Unreachable;
+        }
+
+        public const int Unreachable = 999;
+
+        private short[] GoalField(Vector2Int goal, int goalFp, int fp)
+        {
+            long key = ((long)(goal.x & 0xFFFF) << 40) | ((long)(goal.y & 0xFFFF) << 24) | ((long)(goalFp & 0xFF) << 16) | (long)(fp & 0xFFFF);
+            if (_goalFields.TryGetValue(key, out var hit)) return hit;
+            int n = W * H;
+            var d = new short[n];
+            for (int i = 0; i < n; i++) d[i] = -1;
+            if (_fieldQ.Length < n) _fieldQ = new Vector2Int[n];
+            int qh = 0, qt = 0;
+            // Fontes: âncoras em que o corpo cabe e fica colado no alvo (gap ≤ 1). Unidades não bloqueiam a andada no jogo.
+            for (int x = goal.x - fp - 1; x <= goal.x + goalFp; x++)
+            for (int y = goal.y - fp - 1; y <= goal.y + goalFp; y++)
+            {
+                var a = new Vector2Int(x, y);
+                if (x < 0 || y < 0 || x >= W || y >= H || !InBounds(a, fp)) continue;
+                if (SimRules.Gap(a, fp, goal, goalFp) > 1) continue;
+                d[y * W + x] = 0; _fieldQ[qt++] = a;
+            }
+            while (qh < qt)
+            {
+                var cur = _fieldQ[qh++];
+                int dc = d[cur.y * W + cur.x];
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    if (dx == 0 && dy == 0) continue;
+                    int nx = cur.x + dx, ny = cur.y + dy;
+                    if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                    int k = ny * W + nx;
+                    if (d[k] >= 0) continue;
+                    var nxt = new Vector2Int(nx, ny);
+                    if (!InBounds(nxt, fp) || !CanStep(nxt, cur)) continue;   // quem anda vai de nxt para cur
+                    d[k] = (short)(dc + 1);
+                    _fieldQ[qt++] = nxt;
+                }
+            }
+            if (_goalFields.Count > 96) _goalFields.Clear();   // teto de memória
+            _goalFields[key] = d;
+            return d;
+        }
+
+        /// <summary>ShotLine.Blocked (PropCatalog.cs): prop alto entre os dois corpos segura o tiro. Props podem cair entre rounds (2026-12-20): o SimTerrain é recapturado a cada round, e dentro do round simulado o terreno não muda (a IA não mira em bloco).</summary>
         public bool ShotBlocked(Vector2Int fromA, int fromFp, Vector2Int toA, int toFp) =>
             _grid != null && ShotLine.Blocked(_grid, fromA, fromFp, toA, toFp).HasValue;
 

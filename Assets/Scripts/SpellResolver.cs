@@ -376,10 +376,11 @@ namespace PangeaSkirmish
                 bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
                 var aimA = onUnit ? ps.TargetUnit.anchor : ps.TargetTile;
                 int aimFp = onUnit ? ps.TargetUnit.stats.Footprint : 1;
-                if (ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, aimA, aimFp).HasValue)
+                if (ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, aimA, aimFp) is Vector2Int stopCell)
                 {
                     BattleFeedback.Status(caster, "Sem linha de visão", new Color(0.75f, 0.70f, 0.62f));
                     log.Add($"{head}: <color=#6f6a5e>a parede no caminho segurou a magia</color>");
+                    if (grid != null && s.effect == SpellEffect.Damage) { var hr = grid.Hit(stopCell, 1 + Mathf.RoundToInt(caster.stats.INT)); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
                     return log;
                 }
             }
@@ -395,21 +396,11 @@ namespace PangeaSkirmish
                     var dir = DashPushDir(from, ps.TargetTile);   // para onde o bloqueador é empurrado
                     if (dir == Vector2Int.zero) { log.Add($"{head}: <color=#6f6a5e>sem direção</color>"); return log; }
                     int fpD = caster.stats.Footprint, reachD = Reach(caster, s);
-                    var end = from; Unit blocker = null;
-                    for (int step = 1; step <= 64; step++)
-                    {
-                        var next = DashCell(from, ps.TargetTile, step);
-                        if (GridManager.FootprintGap(from, fpD, next, fpD) > reachD) break;
-                        blocker = null;
-                        foreach (var e in all)
-                            if (e != caster && !e.IsDead && GridManager.FootprintsOverlap(e.anchor, e.stats.Footprint, next, fpD)) { blocker = e; break; }
-                        if (blocker != null) break;
-                        if (!FreeFor(caster, next, all, grid, field)) break;
-                        // Parede/penhasco (2026-12-19): o Dash não sobe nem despenca mais que o degrau de andar.
-                        if (grid != null && Mathf.Abs(grid.AvgHeight(next, fpD) - grid.AvgHeight(end, fpD)) > Tuning.Get().maxStepClimb) break;
-                        end = next;
-                        if (end == ps.TargetTile) break;
-                    }
+                    // A conta é a DashRule (2026-12-20): a mesma do simulador, da prévia e da busca da IA. Para antes de corpo,
+                    // célula que o corpo não ocupa (parede, prop, Muralha) e degrau maior que maxStepClimb (parede de terreno).
+                    var trace = DashRule.Trace(from, ps.TargetTile, fpD, reachD, new GameDashWorld(caster, all, grid, field));
+                    var end = trace.End;
+                    Unit blocker = trace.Blocker >= 0 ? all[trace.Blocker] : null;
                     if (end == from && blocker == null) { log.Add($"{head}: <color=#6f6a5e>sem espaço para o dash</color>"); return log; }
                     caster.DashTo(end);
                     int dashed = Mathf.Max(Mathf.Abs(end.x - from.x), Mathf.Abs(end.y - from.y));
@@ -461,6 +452,13 @@ namespace PangeaSkirmish
                 var areaCells = new HashSet<Vector2Int>();
                 for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++) areaCells.Add(center + new Vector2Int(dx, dy));
                 DamageWallsInCells(field, areaCells, amount, caster, log);
+            }
+            // Magia de dano em área racha árvore e crista de terreno dentro da área: 1 + INT por bloco, uma vez por magia.
+            if (s.effect == SpellEffect.Damage && s.area > 0 && caster.Grid != null)
+            {
+                var ac = new HashSet<Vector2Int>();
+                for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++) ac.Add(center + new Vector2Int(dx, dy));
+                foreach (var r in caster.Grid.HitCells(ac, 1 + Mathf.RoundToInt(caster.stats.INT), perBlockFlat: true)) log.Add(GridManager.Describe(r, caster.unitName));
             }
 
             switch (s.effect)
@@ -593,10 +591,11 @@ namespace PangeaSkirmish
 
             // Projétil: prop alto no caminho segura (2026-12-19); Muralha absorve; Tempestade de areia faz errar.
             if (!curved && s.area == 0 && targets.Count == 1 && targets[0] != caster
-                && ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, targets[0].anchor, targets[0].stats.Footprint).HasValue)
+                && ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, targets[0].anchor, targets[0].stats.Footprint) is Vector2Int stopAt)
             {
                 BattleFeedback.Absorbed(targets[0], "a árvore segurou a magia");
                 log.Add($"{head}: <color=#6f6a5e>parou no tronco no caminho</color>");
+                if (s.effect == SpellEffect.Damage && caster.Grid != null) { var hr = caster.Grid.Hit(stopAt, amount); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
                 return log;
             }
             if (!curved && s.area == 0 && field != null && targets.Count == 1)
@@ -1108,14 +1107,10 @@ namespace PangeaSkirmish
             return null;
         }
 
-        /// <summary>Subida máxima de um Salto, em níveis de altura: duas andadas de degrau. O Passo do vento não tem limite.</summary>
-        public static int LeapRise => Tuning.Get().maxStepClimb * 2;
-
-        private static bool FreeFor(Unit mover, Vector2Int dest, List<Unit> all, GridManager grid, SpellField field, int maxRise = int.MaxValue)
+        private static bool FreeFor(Unit mover, Vector2Int dest, List<Unit> all, GridManager grid, SpellField field)
         {
             int fp = mover.stats.Footprint;
             if (grid != null && !grid.IsAnchorInBounds(dest, fp)) return false;
-            if (grid != null && maxRise != int.MaxValue && grid.GetHeight(dest.x, dest.y) - grid.GetHeight(mover.anchor.x, mover.anchor.y) > maxRise) return false;
             foreach (var u in all)
                 if (u != mover && !u.IsDead && GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, dest, fp)) return false;
             if (field != null)
@@ -1136,6 +1131,15 @@ namespace PangeaSkirmish
             var delta = u.anchor - oldAnchor;
             if (delta == Vector2Int.zero || u.queue == null) return;
             var prev = u.anchor;
+            // A andada que sai NESTE tick já foi tirada da fila (RoundManager, "a fila já não inclui este tick"): ela anda o mesmo
+            // deslocamento, e as da fila seguem a partir do destino dela.
+            if (u.pendingMoveThisTick && !u.moveCancelledThisTick)
+            {
+                var pd = u.pendingMoveDest + delta;
+                bool pok = grid == null || (grid.IsAnchorInBounds(pd, u.stats.Footprint) && (pd == prev || grid.GetRoute(prev, pd, u.stats.Footprint) != null));
+                u.pendingMoveDest = pok ? pd : prev;
+                prev = u.pendingMoveDest;
+            }
             foreach (var q in u.queue)
             {
                 if (q.Type != ActionType.Move) continue;
