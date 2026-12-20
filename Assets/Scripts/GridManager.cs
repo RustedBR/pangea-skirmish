@@ -1376,7 +1376,7 @@ namespace PangeaSkirmish
         public Dictionary<Vector2Int, int> GetReachableAnchorDistances(Vector2Int from, int budget, int selfFootprint,
                                                                        List<Unit> blockerUnits = null)
         {
-            var dist = ReachSearch.Distances(from, budget, a => IsAnchorInBounds(a, selfFootprint), CanStepBetween);
+            var dist = GetMoveDistances(from, budget, selfFootprint);
             if (blockerUnits == null || Tuning.Get().unitsOverlapInAction) return dist;
             var blocked = new List<Vector2Int>();
             foreach (var anchor in dist.Keys)
