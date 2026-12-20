@@ -80,8 +80,17 @@ namespace PangeaSkirmish
             return k;
         }
 
-        public static Walker Make(Unit u, Vector2Int from, Vector2Int dest) =>
-            new Walker { U = u, From = from, Dest = dest, Cells = LineCells(from, dest) };
+        /// <summary>
+        /// Um andarilho de <paramref name="from"/> a <paramref name="dest"/>. <paramref name="route"/> (âncoras sem a
+        /// origem, com o destino; ver GridManager.GetRoute) = caminho real, desviando de obstáculos e altura; null =
+        /// reta de LineCells (empurrão, Dash e chamadas antigas).
+        /// </summary>
+        public static Walker Make(Unit u, Vector2Int from, Vector2Int dest, IList<Vector2Int> route = null)
+        {
+            var cells = route != null && route.Count > 0 ? new List<Vector2Int>(route)
+                      : from == dest ? new List<Vector2Int>() : LineCells(from, dest);
+            return new Walker { U = u, From = from, Dest = dest, Cells = cells };
+        }
 
         /// <summary>
         /// Anda todos juntos em <paramref name="total"/> segundos. Quem chama ESPERA terminar: enquanto o relógio

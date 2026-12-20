@@ -87,4 +87,47 @@ public class PlanEditorTests
         Assert.AreEqual(0, _me.plannedMoveCount);
         Assert.AreEqual(_me.anchor, _me.plannedAnchor);
     }
+
+    [Test]
+    public void CarriedSpell_RemovedAndReAdded_KeepsProgressAndPayment()
+    {
+        // Ação que veio do round anterior (Passo do vento, 1 tick já gasto, Mana paga) tirada com Desfazer
+        // e posta de volta com outro incremento: segue de onde parou, sem pagar de novo (2026-12-19).
+        PlanEditor.Clear(_me);
+        _me.carriedStash.Clear();
+        _me.plannedSpells.Add(new PlannedSpell { SpellId = "WindStep", Boosts = 0, TargetTile = new Vector2Int(20, 10) });
+        _me.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = 0, Carried = true, CarriedElapsed = 1, CarriedPaid = true, CarriedDuration = 2 });
+        _me.RecomputeTickBudget();
+        int ticksCarried = _me.PlannedTicks();
+
+        PlanEditor.RemoveAt(_me, 0);
+        Assert.AreEqual(0, _me.actionSequence.Count);
+        Assert.AreEqual(1, _me.carriedStash.Count, "o progresso ficou guardado");
+
+        _me.plannedSpells.Add(new PlannedSpell { SpellId = "WindStep", Boosts = 1, TargetTile = new Vector2Int(22, 10) });
+        _me.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = 0 });
+        _me.RecomputeTickBudget();
+        var a = _me.actionSequence[0];
+        Assert.IsTrue(a.Carried, "voltou como herdada");
+        Assert.AreEqual(1, a.CarriedElapsed);
+        Assert.IsTrue(a.CarriedPaid, "sem pagar de novo");
+        Assert.AreEqual(0, _me.carriedStash.Count);
+        Assert.LessOrEqual(_me.PlannedTicks(), ticksCarried + 1);
+    }
+
+    [Test]
+    public void CarriedAction_SurvivesClear_ButNotADifferentSpell()
+    {
+        PlanEditor.Clear(_me);
+        _me.carriedStash.Clear();
+        _me.plannedSpells.Add(new PlannedSpell { SpellId = "WindStep", TargetTile = new Vector2Int(20, 10) });
+        _me.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = 0, Carried = true, CarriedElapsed = 1, CarriedPaid = true, CarriedDuration = 2 });
+        PlanEditor.Clear(_me);
+        Assert.AreEqual(1, _me.carriedStash.Count);
+        _me.plannedSpells.Add(new PlannedSpell { SpellId = "Ember", TargetTile = new Vector2Int(20, 10) });
+        _me.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = 0 });
+        _me.RecomputeTickBudget();
+        Assert.IsFalse(_me.actionSequence[0].Carried, "outra magia não herda o progresso");
+        Assert.AreEqual(1, _me.carriedStash.Count);
+    }
 }

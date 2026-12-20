@@ -29,8 +29,18 @@ namespace PangeaSkirmish
         public bool[] voidCells;   // idx = x * height + y → cell vazia (não renderiza)
         public string[] objectNames; // idx = x * height + y → nome do objeto (1 por célula) ou "" se vazio
         public List<UnitPlacement> units = new List<UnitPlacement>();
+        /// <summary>Props de várias células (árvore gigante, rocha…), com bloqueio próprio (PropCatalog, 2026-12-19).</summary>
+        public List<PropPlacement> props = new List<PropPlacement>();
+        /// <summary>Célula de rampa (topo inclinado no visual; a regra de andar segue as alturas inteiras).</summary>
+        public bool[] rampCells;
+        /// <summary>Célula de parede de terreno do gerador (crista alta e intransponível). Só o gerador usa.</summary>
+        public bool[] wallCells;
+        /// <summary>Mapa do gerador (ForestGenerator): semente e coordenada global da célula (0,0), para a expansão continuar.</summary>
+        public bool generated;
+        public int genSeed, genOriginX, genOriginY;
 
         public int Flat(int x, int y) => x * height + y;
+        public bool IsRamp(int x, int y) => rampCells != null && Flat(x, y) < rampCells.Length && rampCells[Flat(x, y)];
         public string TileAt(int x, int y)  => terrainNames[Flat(x, y)] ?? "";
         public string TerrainAt(int x, int y) => terrainNames[Flat(x, y)] ?? "";
         public int HeightAt(int x, int y) => heights[Flat(x, y)];

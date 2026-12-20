@@ -87,6 +87,16 @@ namespace PangeaSkirmish
 #if UNITY_EDITOR
             if (battle) heroAt = BattleScenario.HeroStart(grid);
 #endif
+            // Floresta gerada: nasce no meio da clareira (o canto fixo pode cair em árvore ou penhasco).
+            if (grid.Generated)
+            {
+                int fpH = u.stats.Footprint;
+                heroAt = grid.NearestFreeAnchor(new Vector2Int(grid.width / 2 - fpH / 2, grid.height / 2 - fpH / 2), fpH);
+            }
+#if UNITY_EDITOR
+            bool walls = WallScenario.Pending;
+            if (walls) heroAt = WallScenario.HeroStart(grid);
+#endif
             u.Init(grid, heroAt, tuning.playerTeamColor,
                 !string.IsNullOrEmpty(preset.spritePath) ? preset.spritePath : CharacterSpriteCatalog.Default);
             UnitRegistry.Register(1, u);
@@ -102,6 +112,7 @@ namespace PangeaSkirmish
             if (DefenseScenario.Pending) DefenseScenario.Setup(grid, tuning, units, u);
             if (leap || defense) LeapScenario.GrantArcaneSight(units);   // cenários de depuração: todo mundo com Visão arcana
             if (battle) BattleScenario.Setup(grid, tuning, units);
+            if (walls) WallScenario.Setup(grid, tuning, units, u);
 #endif
             round.Begin();
             Debug.Log("[Sandbox] sala sandbox iniciada.");

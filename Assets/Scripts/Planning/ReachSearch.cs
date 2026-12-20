@@ -64,6 +64,55 @@ namespace PangeaSkirmish
             return result;
         }
 
+        /// <summary>
+        /// Caminho mais curto de <paramref name="from"/> até <paramref name="to"/> (âncoras: sem a origem, com o
+        /// destino), pela mesma BFS de <see cref="Distances"/> (8 vizinhos, dx externo/dy interno, mesmo
+        /// <paramref name="inBounds"/>/<paramref name="canStep"/> — obstáculos e altura). Devolve null se não
+        /// chegar (ou se o destino não couber). <paramref name="maxSteps"/> 0 = sem limite.
+        /// </summary>
+        public static List<Vector2Int> Path(Vector2Int from, Vector2Int to,
+                                            Func<Vector2Int, bool> inBounds,
+                                            Func<Vector2Int, Vector2Int, bool> canStep,
+                                            int maxSteps = 0)
+        {
+            var result = new List<Vector2Int>();
+            if (from == to) return result;
+            if (inBounds != null && !inBounds(to)) return null;
+            var parent = new Dictionary<Vector2Int, Vector2Int>();
+            var queue = new Queue<Vector2Int>();
+            parent[from] = from;
+            queue.Enqueue(from);
+            int depth = 0;
+            while (queue.Count > 0)
+            {
+                if (maxSteps > 0 && depth >= maxSteps) return null;
+                int layer = queue.Count;
+                for (int q = 0; q < layer; q++)
+                {
+                    var cur = queue.Dequeue();
+                    for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        var nxt = new Vector2Int(cur.x + dx, cur.y + dy);
+                        if (parent.ContainsKey(nxt)) continue;
+                        if (inBounds != null && !inBounds(nxt)) continue;
+                        if (canStep != null && !canStep(cur, nxt)) continue;
+                        parent[nxt] = cur;
+                        if (nxt == to)
+                        {
+                            for (var c = to; c != from; c = parent[c]) result.Add(c);
+                            result.Reverse();
+                            return result;
+                        }
+                        queue.Enqueue(nxt);
+                    }
+                }
+                depth++;
+            }
+            return null;
+        }
+
         /// <summary>Distância de Chebyshev entre dois anchors (o "longe demais" da prévia).</summary>
         public static int Chebyshev(Vector2Int a, Vector2Int b) =>
             Mathf.Max(Mathf.Abs(a.x - b.x), Mathf.Abs(a.y - b.y));

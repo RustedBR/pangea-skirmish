@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PangeaSkirmish
+{
+    /// <summary>
+    /// O que um prop do cenário bloqueia (2026-12-19, Marcus: cobertura "só bloqueia").
+    /// Alto: barra a passagem e segura o tiro inteiro (tronco gigante, rocha, tronco caído).
+    /// Baixo: barra só a passagem; o tiro passa por cima (raízes de borda).
+    /// Nenhum: decoração (samambaia).
+    /// </summary>
+    public enum PropBlock { None, Low, High }
+
+    /// <summary>Um tipo de prop: modelo, tamanho no grid (W×H células) e o que ele bloqueia.</summary>
+    [Serializable]
+    public class PropDef
+    {
+        public string id;
+        public string model;      // prefab em Resources/Models/Base
+        public int sizeX = 1, sizeY = 1;
+        public PropBlock block = PropBlock.High;
+        /// <summary>Largura do modelo em relação ao footprint (1 = encosta na borda; &gt;1 a copa/raízes transbordam).</summary>
+        public float fill = 1f;
+        /// <summary>Quanto do modelo fica enterrado (fração da altura): pontas de raiz entrando no chão, sem pedestal.</summary>
+        public float sink = 0f;
+    }
+
+    /// <summary>Um prop posto no mapa: canto do footprint (âncora, igual às unidades) e giro de 90° (0–3).</summary>
+    [Serializable]
+    public class PropPlacement
+    {
+        public string id;
+        public int x, y;
+        public int rot;
+
+        public PropPlacement() { }
+        public PropPlacement(string id, int x, int y, int rot = 0) { this.id = id; this.x = x; this.y = y; this.rot = rot & 3; }
+        public Vector2Int Anchor => new Vector2Int(x, y);
+        public PropPlacement Shifted(int dx, int dy) => new PropPlacement(id, x + dx, y + dy, rot);
+
+        /// <summary>Tamanho no grid com o giro aplicado (giro ímpar troca largura e profundidade).</summary>
+        public Vector2Int Size
+        {
+            get
+            {
+                var d = PropCatalog.Get(id);
+                int sx = d != null ? d.sizeX : 1, sy = d != null ? d.sizeY : 1;
+                return (rot & 1) == 0 ? new Vector2Int(sx, sy) : new Vector2Int(sy, sx);
+            }
+        }
+
+        public bool Covers(int cx, int cy)
+        {
+            var s = Size;
+            return cx >= x && cy >= y && cx < x + s.x && cy < y + s.y;
+        }
+    }
+
+    /// <summary>
+    /// Linha de tiro (2026-12-19): reta do centro de quem atira ao centro do alvo; a primeira célula de prop Alto fora
+    /// dos dois corpos segura o tiro inteiro. A mesma conta serve ao golpe, à magia, à prévia e à IA (SimTerrain).
+    /// </summary>
+    public static class ShotLine
+    {
+        public static Vector2Int? Blocked(Func<int, int, bool> blocksShot, Vector2Int fromAnchor, int fromFp, Vector2Int toAnchor, int toFp)
+        {
+            if (blocksShot == null) return null;
+            Vector2Int a = AttackShape.Center(fromAnchor, fromFp), b = AttackShape.Center(toAnchor, toFp);
+            foreach (var c in SpellField.LineCells(a, b, includeEnds: false))
+            {
+                if (Inside(c, fromAnchor, fromFp) || Inside(c, toAnchor, toFp)) continue;
+                if (blocksShot(c.x, c.y)) return c;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Terreno também segura: célula pelo menos <see cref="WallShotRise"/> níveis acima de quem atira E do alvo
+        /// (parede de terreno, mesa entre dois planos). Atirar de cima para baixo ou de baixo para cima num penhasco
+        /// não conta — a borda fica na altura de um dos dois.
+        /// </summary>
+        public const int WallShotRise = 4;
+
+        public static Vector2Int? Blocked(GridManager grid, Vector2Int fromAnchor, int fromFp, Vector2Int toAnchor, int toFp)
+        {
+            if (grid == null) return null;
+            Vector2Int a = AttackShape.Center(fromAnchor, fromFp), b = AttackShape.Center(toAnchor, toFp);
+            int top = Mathf.Max(grid.GetHeight(a.x, a.y), grid.GetHeight(b.x, b.y)) + WallShotRise;
+            return Blocked((x, y) => grid.GetHeight(x, y) >= top || grid.BlocksShot(new Vector2Int(x, y)), fromAnchor, fromFp, toAnchor, toFp);
+        }
+
+        private static bool Inside(Vector2Int c, Vector2Int a, int fp) => c.x >= a.x && c.y >= a.y && c.x < a.x + fp && c.y < a.y + fp;
+    }
+
+    /// <summary>Props da Floresta Primordial (PDF do Mario, C13). Tamanhos em células (o corpo de um jogador tem 4×4).</summary>
+    public static class PropCatalog
+    {
+        private static readonly Dictionary<string, PropDef> _defs = new Dictionary<string, PropDef>();
+
+        static PropCatalog()
+        {
+            // A laje de musgo da base foi cortada no Blender; o resto das raízes afunda um pouco no chão.
+            // Colisão 4×4 = tronco e começo das raízes (2026-12-19, Marcus: "colisão poderia ser um pouco menor");
+            // o visual segue do tamanho de antes (6 × 1,35 ≈ 8 células), com as raízes passando da área bloqueada.
+            Add(new PropDef { id = "GiantTree", model = "GiantTree", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 2.0f, sink = 0.025f });
+        }
+
+        private static void Add(PropDef d) => _defs[d.id] = d;
+
+        /// <summary>Registra (ou troca) um tipo de prop em tempo de execução: testes e props novos antes de irem ao catálogo.</summary>
+        public static void Register(PropDef d) { if (d != null && !string.IsNullOrEmpty(d.id)) _defs[d.id] = d; }
+
+        public static PropDef Get(string id) => id != null && _defs.TryGetValue(id, out var d) ? d : null;
+
+        public static IEnumerable<PropDef> All => _defs.Values;
+    }
+}

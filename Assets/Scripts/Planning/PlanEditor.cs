@@ -13,6 +13,7 @@ namespace PangeaSkirmish
         {
             if (u == null || i < 0 || i >= u.actionSequence.Count) return false;
             var a = u.actionSequence[i];
+            u.StashCarried(a);   // herdada: o progresso fica guardado para quem puser de volta
             u.actionSequence.RemoveAt(i);
             switch (a.Type)
             {
@@ -61,6 +62,7 @@ namespace PangeaSkirmish
         public static void Clear(Unit u)
         {
             if (u == null) return;
+            foreach (var a in u.actionSequence) u.StashCarried(a);
             u.actionSequence.Clear();
             u.plannedPath.Clear();
             u.plannedAttacks.Clear();

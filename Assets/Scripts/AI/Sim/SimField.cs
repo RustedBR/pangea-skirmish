@@ -67,6 +67,28 @@ namespace PangeaSkirmish
             return false;
         }
 
+        /// <summary>
+        /// Impressão (FNV-1a 64) da geometria das Muralhas vivas: 0 = nenhuma. Entra na chave do cache de rotas do
+        /// terreno; assim um desvio de Muralha não se confunde com outro estado de campo nem com o terreno puro.
+        /// </summary>
+        public ulong BarrierHash()
+        {
+            bool any = false;
+            ulong h = 14695981039346656037UL;
+            for (int i = 0; i < Count; i++)
+            {
+                var z = Zones[i];
+                if (z.Kind != SpellEffect.Barrier) continue;
+                any = true;
+                h = (h ^ (ulong)(uint)z.X0) * 1099511628211UL;
+                h = (h ^ (ulong)(uint)z.Y0) * 1099511628211UL;
+                h = (h ^ (ulong)(uint)z.X1) * 1099511628211UL;
+                h = (h ^ (ulong)(uint)z.Y1) * 1099511628211UL;
+            }
+            if (!any) return 0UL;
+            return h == 0UL ? 1UL : h;
+        }
+
         /// <summary>Corpo em cima de alguma Muralha?</summary>
         public bool BarrierOverlaps(Vector2Int a, int fp)
         {
@@ -144,10 +166,30 @@ namespace PangeaSkirmish
         private sbyte[] _step;            // 8 bits por célula (+1 = calculado): passo para cada vizinho
         private short[] _heights;
         private readonly Dictionary<long, Vector2Int[]> _reach = new Dictionary<long, Vector2Int[]>();
+        private readonly Dictionary<RouteKey, Vector2Int[]> _routes = new Dictionary<RouteKey, Vector2Int[]>();   // caminhos de terreno (sem Muralha)
         private int[] _dist = new int[0];
         private Vector2Int[] _bfsQ = new Vector2Int[0];
         private readonly List<Vector2Int> _tmp = new List<Vector2Int>(256);
-        public int ReachCacheHits, ReachCacheMisses;
+        public int ReachCacheHits, ReachCacheMisses, RouteCacheHits, RouteCacheMisses;
+
+        private readonly struct RouteKey : System.IEquatable<RouteKey>
+        {
+            public readonly int Fx, Fy, Tx, Ty, Fp, Max;
+            public readonly ulong Bk;
+            public RouteKey(Vector2Int from, Vector2Int to, int fp, int max, ulong bk)
+            { Fx = from.x; Fy = from.y; Tx = to.x; Ty = to.y; Fp = fp; Max = max; Bk = bk; }
+            public bool Equals(RouteKey o) =>
+                Fx == o.Fx && Fy == o.Fy && Tx == o.Tx && Ty == o.Ty && Fp == o.Fp && Max == o.Max && Bk == o.Bk;
+            public override bool Equals(object o) => o is RouteKey k && Equals(k);
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int h = Fx; h = h * 397 + Fy; h = h * 397 + Tx; h = h * 397 + Ty; h = h * 397 + Fp; h = h * 397 + Max;
+                    return h * 397 + Bk.GetHashCode();
+                }
+            }
+        }
 
         public SimTerrain(GridManager grid)
         {
@@ -156,6 +198,60 @@ namespace PangeaSkirmish
         }
 
         public bool Flat => _grid == null;
+
+        /// <summary>GridManager.AvgHeight: altura média (arredondada) do corpo fp×fp.</summary>
+        public int AvgHeight(Vector2Int a, int fp)
+        {
+            if (_grid == null) return 0;
+            int sum = 0, n = 0;
+            for (int x = 0; x < fp; x++)
+                for (int y = 0; y < fp; y++)
+                {
+                    int cx = a.x + x, cy = a.y + y;
+                    if (cx < 0 || cy < 0 || cx >= W || cy >= H) continue;
+                    sum += Height(cx, cy); n++;
+                }
+            return n > 0 ? Mathf.RoundToInt((float)sum / n) : 0;
+        }
+
+        /// <summary>HighGround.Steps: patamares de vantagem de quem está em <paramref name="fromA"/> sobre a célula alvo.</summary>
+        public int HighSteps(Vector2Int fromA, int fromFp, Vector2Int target)
+        {
+            if (_grid == null) return 0;
+            var c = AttackShape.Center(fromA, fromFp);
+            int dh = Height(c.x, c.y) - Height(target.x, target.y);
+            return dh > 0 ? dh / HighGround.LevelsPerStep : 0;
+        }
+
+        /// <summary>
+        /// Caminho (âncoras: sem a origem, com o destino) de <paramref name="from"/> a <paramref name="to"/> pela
+        /// mesma BFS de <see cref="Reachable"/> — corpo, parede, prop, altura e rampas. Com Muralha viva, recalcula
+        /// desviando das células dela; a chave do cache inclui a geometria das Muralhas (ver <see cref="SimField.BarrierHash"/>).
+        /// null = não chega dentro de <paramref name="maxSteps"/> (0 = sem limite).
+        /// </summary>
+        public Vector2Int[] Route(Vector2Int from, Vector2Int to, int fp, int maxSteps, SimField field)
+        {
+            if (from == to) return System.Array.Empty<Vector2Int>();
+            int limit = Mathf.Max(0, maxSteps);
+            ulong bkey = field != null ? field.BarrierHash() : 0UL;
+            var key = new RouteKey(from, to, fp, limit, bkey);
+            if (_routes.TryGetValue(key, out var hit)) { RouteCacheHits++; return hit; }
+            RouteCacheMisses++;
+            List<Vector2Int> path;
+            if (bkey != 0UL)
+                path = ReachSearch.Path(from, to,
+                    a => InBounds(a, fp) && !field.BarrierOverlaps(a, fp), CanStep, limit);
+            else
+                path = ReachSearch.Path(from, to, a => InBounds(a, fp), CanStep, limit);
+            var arr = path == null ? null : path.ToArray();
+            if (_routes.Count > 20000) _routes.Clear();
+            _routes[key] = arr;
+            return arr;
+        }
+
+        /// <summary>ShotLine.Blocked (PropCatalog.cs): prop alto entre os dois corpos segura o tiro. Props não mudam na batalha.</summary>
+        public bool ShotBlocked(Vector2Int fromA, int fromFp, Vector2Int toA, int toFp) =>
+            _grid != null && ShotLine.Blocked(_grid, fromA, fromFp, toA, toFp).HasValue;
 
         public bool InBounds(Vector2Int a, int fp)
         {

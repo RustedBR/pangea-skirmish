@@ -72,6 +72,8 @@ namespace PangeaSkirmish
                 _highlightTex.Apply(false);
             }
             _chunkMaterial.SetTexture("_HighlightTex", _highlightTex);
+            if (_forestAtlas == null) _forestAtlas = Resources.Load<Texture2D>("Terrain/ForestTiles");
+            if (_forestAtlas != null) _chunkMaterial.SetTexture("_TileAtlas", _forestAtlas);
             _chunkMaterial.SetVector("_GridSize", new Vector4(width, height, 0, 0));
             _chunkMaterial.SetColor("_LineColor", showGridLines ? gridLineColor : Color.clear);
         }
@@ -118,27 +120,43 @@ namespace PangeaSkirmish
                 Color top = c.TryGetValue("top", out var t) ? t : Color.green;
                 Color side = c.TryGetValue("side", out var s) ? s : Color.gray;
                 Color sideDark = c.TryGetValue("side_dark", out var sd) ? sd : side * 0.8f;
+                // Tile com arte (atlas da floresta): a cor do vértice vira branco e a textura dá a cor.
+                int topSlot = TileSlot(_terrainNames[x, y], x, y);
+                Color lip = top;   // a "tampa" da lateral segue lisa, na cor do topo
+                if (topSlot >= 0) { top = Color.white; side = Color.white; sideDark = new Color(0.82f, 0.82f, 0.82f); }
                 // Célula subindo na expansão: surge da cor do fundo conforme sobe (fora da animação, progresso = 1).
                 float fade = ExpansionVisibleProgress(x, y);
                 if (fade < 1f)
                 {
+                    lip = Color.Lerp(ExpansionFadeColor, lip, fade);
                     top = Color.Lerp(ExpansionFadeColor, top, fade);
                     side = Color.Lerp(ExpansionFadeColor, side, fade);
                     sideDark = Color.Lerp(ExpansionFadeColor, sideDark, fade);
                 }
                 float topY = TopYOf(x, y);
+                bool ramp = IsRamp(x, y);
+                // Rampa: cada canto do topo na média das células que o dividem (o vizinho rampa usa o mesmo canto: sem degrau).
+                float y00 = ramp ? CornerY(x, y, topY) : topY, y10 = ramp ? CornerY(x + 1, y, topY) : topY;
+                float y11 = ramp ? CornerY(x + 1, y + 1, topY) : topY, y01 = ramp ? CornerY(x, y + 1, topY) : topY;
+                Vector3 c00 = Corner(x, y, y00), c10 = Corner(x + 1, y, y10), c11 = Corner(x + 1, y + 1, y11), c01 = Corner(x, y + 1, y01);
+                Vector3 up = ramp ? Vector3.Cross(c01 - c00, c10 - c00).normalized : Vector3.up;
+                if (up.y < 0f) up = -up;
 
                 // Topo: cantos lógicos (x,y)…(x+1,y+1) — uv0 = coordenada lógica (grade e destaque no shader).
-                AddQuad(verts, norms, cols, uv0, uv1, tris,
-                    Corner(x, y, topY), Corner(x + 1, y, topY), Corner(x + 1, y + 1, topY), Corner(x, y + 1, topY),
-                    Vector3.up, top, true,
-                    new Vector2(x, y), new Vector2(x + 1, y), new Vector2(x + 1, y + 1), new Vector2(x, y + 1));
+                AddQuad(verts, norms, cols, uv0, uv1, tris, c00, c10, c11, c01, up, top, true,
+                    new Vector2(x, y), new Vector2(x + 1, y), new Vector2(x + 1, y + 1), new Vector2(x, y + 1), topSlot);
 
                 // Laterais nas 4 direções lógicas: desce até o vizinho mais baixo ou até a base na borda/vazio.
-                AddSide(verts, norms, cols, uv0, uv1, tris, x, y, topY, baseY, 1, 0, top, side);
-                AddSide(verts, norms, cols, uv0, uv1, tris, x, y, topY, baseY, -1, 0, top, sideDark);
-                AddSide(verts, norms, cols, uv0, uv1, tris, x, y, topY, baseY, 0, 1, top, sideDark);
-                AddSide(verts, norms, cols, uv0, uv1, tris, x, y, topY, baseY, 0, -1, top, side);
+                int sideSlot = topSlot >= 0 ? SideSlot : -1;
+                for (int k = 0; k < 4; k++)
+                {
+                    int dx = k == 0 ? 1 : k == 1 ? -1 : 0, dy = k == 2 ? 1 : k == 3 ? -1 : 0;
+                    Color body = (k == 0 || k == 3) ? side : sideDark;
+                    int nx = x + dx, ny = y + dy;
+                    bool nRamp = nx >= 0 && ny >= 0 && nx < width && ny < height && IsRamp(nx, ny);
+                    if (ramp || nRamp) AddSlopedSide(verts, norms, cols, uv0, uv1, tris, x, y, dx, dy, ramp, topY, baseY, body, sideSlot);
+                    else AddSide(verts, norms, cols, uv0, uv1, tris, x, y, topY, baseY, dx, dy, lip, body, sideSlot);
+                }
             }
 
             mesh.indexFormat = verts.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
@@ -159,7 +177,7 @@ namespace PangeaSkirmish
         }
 
         private void AddSide(List<Vector3> v, List<Vector3> n, List<Color32> c, List<Vector2> u0, List<Vector2> u1, List<int> t,
-                             int x, int y, float topY, float baseY, int dx, int dy, Color top, Color side)
+                             int x, int y, float topY, float baseY, int dx, int dy, Color top, Color side, int slot = -1)
         {
             int nx = x + dx, ny = y + dy;
             // Parede contra célula da faixa ainda escondida: só aparece quando o vizinho começa a subir.
@@ -184,20 +202,102 @@ namespace PangeaSkirmish
             AddQuad(v, n, c, u0, u1, t, Corner(a.x, a.y, topY), Corner(b.x, b.y, topY), Corner(b.x, b.y, band), Corner(a.x, a.y, band),
                     outward, top, false, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
             if (band > bottom + 1e-4f)
+            {
+                // Faixa de terra em camadas: uv0 = (posição ao longo da borda, profundidade abaixo do topo), em células e mundo.
+                float sa = a.x + a.y, sb = b.x + b.y;
+                float d0 = topY - band, d1 = topY - bottom;
                 AddQuad(v, n, c, u0, u1, t, Corner(a.x, a.y, band), Corner(b.x, b.y, band), Corner(b.x, b.y, bottom), Corner(a.x, a.y, bottom),
-                        outward, side, false, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
+                        outward, side, false, new Vector2(sa, d0), new Vector2(sb, d0), new Vector2(sb, d1), new Vector2(sa, d1), slot);
+            }
+        }
+
+        // ---------------- rampas (topo inclinado; 2026-12-19, gerador da floresta) ----------------
+
+        /// <summary>
+        /// Altura de um canto lógico (i,j) na rampa: média dos topos das até 4 células que o dividem, só das que estão
+        /// a um degrau subível (≤ 2) de <paramref name="refY"/> — o pé de um penhasco não puxa a rampa para cima.
+        /// </summary>
+        private float CornerY(int i, int j, float refY)
+        {
+            float sum = 0f; int n = 0; float lim = 2f * _heightStep + 1e-3f;
+            for (int cx = i - 1; cx <= i; cx++)
+                for (int cy = j - 1; cy <= j; cy++)
+                {
+                    if (cx < 0 || cy < 0 || cx >= width || cy >= height || _voidCells[cx, cy]) continue;
+                    float ty = TopYOf(cx, cy);
+                    if (Mathf.Abs(ty - refY) > lim) continue;
+                    sum += ty; n++;
+                }
+            return n > 0 ? sum / n : refY;
+        }
+
+        /// <summary>Altura do topo de uma célula num canto lógico (rampa: o canto médio; plana: o topo dela).</summary>
+        private float TopAtCorner(int cx, int cy, int i, int j, float baseY)
+        {
+            if (cx < 0 || cy < 0 || cx >= width || cy >= height || _voidCells[cx, cy] || IsExpansionHidden(cx, cy)) return baseY;
+            return IsRamp(cx, cy) ? CornerY(i, j, TopYOf(cx, cy)) : TopYOf(cx, cy);
+        }
+
+        /// <summary>
+        /// Lateral entre células onde uma delas é rampa: desce, em cada ponta da aresta, do meu topo até o do vizinho
+        /// (pode virar triângulo). Sem a "tampa" lisa das laterais retas.
+        /// </summary>
+        private void AddSlopedSide(List<Vector3> v, List<Vector3> n, List<Color32> c, List<Vector2> u0, List<Vector2> u1, List<int> t,
+                                   int x, int y, int dx, int dy, bool ramp, float topY, float baseY, Color side, int slot)
+        {
+            int nx = x + dx, ny = y + dy;
+            if (nx >= 0 && ny >= 0 && nx < width && ny < height && IsExpansionHidden(nx, ny)) return;
+            Vector2Int a, b;
+            if (dx == 1)       { a = new Vector2Int(x + 1, y);     b = new Vector2Int(x + 1, y + 1); }
+            else if (dx == -1) { a = new Vector2Int(x, y + 1);     b = new Vector2Int(x, y); }
+            else if (dy == 1)  { a = new Vector2Int(x + 1, y + 1); b = new Vector2Int(x, y + 1); }
+            else               { a = new Vector2Int(x, y);         b = new Vector2Int(x + 1, y); }
+            float ya = ramp ? CornerY(a.x, a.y, topY) : topY, yb = ramp ? CornerY(b.x, b.y, topY) : topY;
+            float na = TopAtCorner(nx, ny, a.x, a.y, baseY), nb = TopAtCorner(nx, ny, b.x, b.y, baseY);
+            if (ya <= na + 1e-4f && yb <= nb + 1e-4f) return;
+            float ba = Mathf.Min(ya, na), bb = Mathf.Min(yb, nb);
+            Vector3 cellMid = Corner(x + 0.5f, y + 0.5f, topY);
+            Vector3 edgeMid = Corner((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, topY);
+            Vector3 outward = edgeMid - cellMid; outward.y = 0f; outward.Normalize();
+            float sa = a.x + a.y, sb = b.x + b.y;
+            AddQuad(v, n, c, u0, u1, t, Corner(a.x, a.y, ya), Corner(b.x, b.y, yb), Corner(b.x, b.y, bb), Corner(a.x, a.y, ba),
+                    outward, side, false, new Vector2(sa, 0f), new Vector2(sb, 0f), new Vector2(sb, yb - bb), new Vector2(sa, ya - ba), slot);
+        }
+
+        // ---------------- tiles com arte (atlas 8×4 de 128 px; 2026-12-19, recortado do PDF do Mario) ----------------
+        private const int SideSlot = 24;   // linha de baixo do atlas: a faixa de terra em camadas
+        private static Texture2D _forestAtlas;
+
+        /// <summary>
+        /// Slot do atlas para o topo da célula (−1 = cor lisa, terreno antigo). A variação (8 por tipo) sai de um hash
+        /// da célula: só visual, não entra no lockstep.
+        /// </summary>
+        private static int TileSlot(string terrain, int x, int y)
+        {
+            if (string.IsNullOrEmpty(terrain) || !terrain.StartsWith("forest_")) return -1;
+            int row = terrain == "forest_dirt" ? 0 : terrain == "forest_mossdirt" ? 1 : terrain == "forest_moss" ? 2 : -1;
+            if (row < 0) return -1;
+            unchecked
+            {
+                uint h = (uint)(x * 73856093) ^ (uint)(y * 19349663);
+                h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+                // Giro de 90° e espelho por célula (8 jeitos): os traços do musgo da arte não apontam todos para o mesmo
+                // lado (2026-12-19, Marcus: "todas as gramas na mesma direção"). Vai no slot como slot + 32 × orientação.
+                int orient = (int)((h >> 3) & 7u);
+                return row * 8 + (int)(h & 7u) + 32 * orient;
+            }
         }
 
         /// <summary>Quad com a face voltada para <paramref name="normal"/> (corrige a ordem dos triângulos).</summary>
         private static void AddQuad(List<Vector3> v, List<Vector3> n, List<Color32> c, List<Vector2> u0, List<Vector2> u1, List<int> t,
                                     Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 normal, Color color, bool isTop,
-                                    Vector2 q0, Vector2 q1, Vector2 q2, Vector2 q3)
+                                    Vector2 q0, Vector2 q1, Vector2 q2, Vector2 q3, int slot = -1)
         {
             int i = v.Count;
             v.Add(p0); v.Add(p1); v.Add(p2); v.Add(p3);
             // Cor por vértice não passa pela conversão gamma→linear que as cores de material recebem.
             Color32 col = QualitySettings.activeColorSpace == ColorSpace.Linear ? color.linear : color;
-            var flag = new Vector2(isTop ? 1f : 0f, 0f);
+            var flag = new Vector2(isTop ? 1f : 0f, slot);   // uv1.y = slot do atlas (−1 = sem textura)
             for (int k = 0; k < 4; k++) { n.Add(normal); c.Add(col); u1.Add(flag); }
             u0.Add(q0); u0.Add(q1); u0.Add(q2); u0.Add(q3);
             // Unity: frente = horário visto de fora, normal = cross(b - a, c - a).

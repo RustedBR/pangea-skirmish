@@ -223,6 +223,9 @@ namespace PangeaSkirmish
                 int gGoal = goal >= 0 ? SimRules.Gap(a, u.Fp, s.Units[goal].Anchor, s.Units[goal].Fp) : 0;
                 int nearGap; NearestHostile(self, a, u.Fp, out nearGap);
                 bool inMelee = OpponentModel.InHostileMeleeReach(s, self, a, u.Fp);
+                // Terreno alto (2026-12-19): quem ataca de longe ganha +1 alcance e +1 dano por patamar acima do alvo.
+                int hs = goal >= 0 && (myRange > 1 || spellReach > 0)
+                    ? s.Shared.Terrain.HighSteps(a, u.Fp, SimRules.Center(s.Units[goal].Anchor, s.Units[goal].Fp)) : 0;
                 if (low)
                 {
                     prior = Mathf.Min(nearGap, 30) * 60 - threat * 30;
@@ -232,8 +235,8 @@ namespace PangeaSkirmish
                 {
                     case BeastRole.Caster:
                     {
-                        int want = spellReach > 0 ? spellReach : myRange;
-                        prior = -Mathf.Abs(gGoal - Mathf.Max(2, want)) * 50 - (inMelee ? 400 : 0) - threat * 10;
+                        int want = (spellReach > 0 ? spellReach : myRange) + hs;
+                        prior = -Mathf.Abs(gGoal - Mathf.Max(2, want)) * 50 - (inMelee ? 400 : 0) - threat * 10 + hs * 80;
                         break;
                     }
                     case BeastRole.Support:
@@ -250,7 +253,7 @@ namespace PangeaSkirmish
                     }
                     default:
                     {
-                        prior = -Mathf.Max(0, gGoal - myRange) * 60 - gGoal * 4;
+                        prior = -Mathf.Max(0, gGoal - (myRange > 1 ? myRange + hs : myRange)) * 60 - gGoal * 4 + hs * 60;
                         if (slot.x != int.MinValue && goal < 0) prior -= Cheb(a, slot) * 20;
                         prior -= threat * 3;
                         break;
@@ -311,6 +314,7 @@ namespace PangeaSkirmish
                 var e = s.Units[i];
                 if (e.IsDead || !s.Shared.Hostile(self, i)) continue;
                 int g = SimRules.Gap(p.ProjAnchor, u.Fp, e.Anchor, e.Fp);
+                range = u.RangeFrom(c, s.Shared.Terrain, p.ProjAnchor, SimRules.Center(e.Anchor, e.Fp));   // + terreno alto
                 if (g > range + 2) continue;   // o ataque espera o alvo entrar; longe demais não vale
                 if (casterFirst && !EnemyProfile.Of(s, i, self, p.ProjAnchor).Caster) continue;
                 long maxC = Mathf.Max(1, e.S.MaxHp) * 100L;

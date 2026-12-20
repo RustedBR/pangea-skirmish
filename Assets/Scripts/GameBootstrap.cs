@@ -71,6 +71,19 @@ namespace PangeaSkirmish
 
             // Mapa pronto (testes e ferramentas); null = mapa padrão.
             var mapForBattle = RuntimeMap.Selected;
+            // Sem mapa pronto: Floresta Primordial do gerador (2026-12-19). Tutoriais e cenários de depuração seguem no
+            // plano padrão (posições fixas). No multiplayer a semente vem do código da sala: o mapa nasce antes da
+            // semente da batalha (que só sai depois de todos posicionarem) e precisa ser igual em todos.
+#if UNITY_EDITOR
+            if (mapForBattle == null && WallScenario.Pending) mapForBattle = WallScenario.BuildMap(gridW, gridH);   // cenário das paredes
+#endif
+            if (mapForBattle == null && ForestMapWanted())
+            {
+                int seed = RuntimeMultiplayerSession.IsMultiplayer
+                    ? ForestGenerator.SeedFor("pangea-mapa:" + RuntimeMultiplayerSession.JoinCode)
+                    : System.Environment.TickCount;
+                mapForBattle = ForestGenerator.Generate(seed, gridW, gridH);
+            }
 
             var gridGo = new GameObject("GridManager");
             var grid = gridGo.AddComponent<GridManager>();
@@ -141,6 +154,16 @@ namespace PangeaSkirmish
                 PlacementSync.Instance.OnGridReady(grid, hud, cam, camCtrl, round, planner, tileFx, tuning);
             else
                 Debug.LogError("[GameBootstrap] MP: PlacementSync.Instance NULL na cena Battle — o objeto de rede nao sobreviveu a troca de cena; posicionamento nao inicia.");
+        }
+
+        /// <summary>A batalha usa a floresta gerada? Não nos tutoriais nem nos cenários de depuração (posições fixas).</summary>
+        private static bool ForestMapWanted()
+        {
+            if (TutorialLauncher.Active || QuickTutorial.Active) return false;
+#if UNITY_EDITOR
+            if (BattleScenario.Pending || LeapScenario.Pending || DefenseScenario.Pending || WallScenario.Pending) return false;
+#endif
+            return true;
         }
 
         private Unit CreateUnit(string name, Team team, Vector2Int anchor, Color teamColor,

@@ -32,7 +32,7 @@ namespace PangeaSkirmish
         private bool[] _only = new bool[8];
         private bool[] _escaped = new bool[8];
         private int[] _order = new int[8];
-        private Vector2Int[] _wFrom = new Vector2Int[8]; private bool[] _wStop = new bool[8];
+        private Vector2Int[] _wFrom = new Vector2Int[8]; private bool[] _wStop = new bool[8]; private Vector2Int[][] _wRoute = new Vector2Int[8][];
         private int _missed0; private bool _anyHit, _emptyMiss; private int _missedN; private Vector2Int _emptyMissAim;
         private int _blockedBy = -1;      // AttackResolver.Last.BlockedBy: quem segurou o golpe inteiro (-1 = ninguém)
         private bool[] _hitT = new bool[8];  // AttackResolver.Last.Hit: quem levou dano no último Strike
@@ -50,7 +50,8 @@ namespace PangeaSkirmish
             _earlyIdx = new int[m]; _earlyDest = new Vector2Int[m]; _earlyBonus = new bool[m];
             _atIdx = new int[m]; _atItem = new SimQueueItem[m]; _spIdx = new int[m]; _spItem = new SimQueueItem[m];
             _tick = new int[m]; _adT = new int[m * 4]; _adA = new int[m * 4]; _tiles = new int[m]; _defFix = new int[m]; _defBlock = new int[m];
-            _only = new bool[m]; _escaped = new bool[m]; _order = new int[m]; _wFrom = new Vector2Int[m]; _wStop = new bool[m]; _pendingMove = new bool[m];
+            _only = new bool[m]; _escaped = new bool[m]; _order = new int[m]; _wFrom = new Vector2Int[m]; _wStop = new bool[m]; _wRoute = new Vector2Int[m][];
+            _pendingMove = new bool[m];
             _hitT = new bool[m];
         }
 
@@ -301,12 +302,12 @@ namespace PangeaSkirmish
             }
             for (int k = 0; k < _tickN; k++) S.Units[_tick[k]].OwnTicks++;
 
-            // 4) Muralha barra andadas (RoundManager.cs:793).
+            // 4) Muralha barra andadas (RoundManager.cs:793): recalcula a rota desviando das células dela.
             if (S.Field.AnyBarrier())
                 for (int k = _mvN - 1; k >= 0; k--)
                 {
                     var u = S.Units[_mvIdx[k]];
-                    if (S.Field.BarrierOverlaps(_mvDest[k], u.Fp) || S.Field.BarrierOnLine(u.Anchor, _mvDest[k]) >= 0) RemoveMove(k);
+                    if (Sh.Terrain.Route(u.Anchor, _mvDest[k], u.Fp, Mathf.Max(1, u.MoveStep(S.Field)), S.Field) == null) RemoveMove(k);
                 }
 
             // 5) Fuga por AGI (RoundManager.SplitEarlyMoves, RoundManager.cs:2748).
@@ -690,6 +691,7 @@ namespace PangeaSkirmish
             else if (curve && freeAim) { au.SpendCurve(); curve = false; }
             else curve = false;
             int scale = 1000;   // ‰ de o golpe sair (Tempestade de areia: 50%)
+            if (!curve && ranged && Sh.Terrain.ShotBlocked(au.Anchor, au.Fp, lu.Anchor, lu.Fp)) return;   // prop alto segura o tiro
             if (!curve && ranged)
             {
                 int wall = S.Field.BarrierOnLine(au.Anchor, lu.Anchor);
@@ -707,7 +709,9 @@ namespace PangeaSkirmish
                 if (_defFix[i] < 0) { _defFix[i] = Mathf.Max(0, t.S.PhysDef); _defBlock[i] = Mathf.Max(0, t.BlockFlat); }
                 var si = new StrikeIn
                 {
-                    Tiles = tiles, PerTile = perTile, AimDmg = aimDmg, FuryDmg = fury > 0 ? Mathf.RoundToInt((au.S.STR + au.S.VIT) * fury) : 0,
+                    Tiles = tiles, PerTile = perTile,
+                    AimDmg = aimDmg + (ranged ? Sh.Terrain.HighSteps(au.Anchor, au.Fp, SimRules.Center(t.Anchor, t.Fp)) : 0),   // + terreno alto
+                    FuryDmg = fury > 0 ? Mathf.RoundToInt((au.S.STR + au.S.VIT) * fury) : 0,
                     HitChance = hit, CritChance = au.S.CritChance, ForceHit = forceHit, NoRemoval = curve || forceHit || t.PerfectDodged,
                     Perfect = t.PerfectDodges > 0 && !t.PerfectDodged, PerfectTiles = SimRules.PerfectDodgeTiles(t.S.AGI, t.S.DEX, tiles),
                     ReactDodge = t.DodgeReactTiles > 0, DodgeFrac = t.S.DodgeFrac, DodgeChance = t.S.DodgeChance,
@@ -777,8 +781,10 @@ namespace PangeaSkirmish
                 if (it.Mode == AttackMode.Unit && it.TargetIdx >= 0 && !S.Units[it.TargetIdx].IsDead)
                 {
                     var tu = S.Units[it.TargetIdx];
-                    if (SimRules.Gap(u.Anchor, u.Fp, tu.Anchor, tu.Fp) > u.AttackRange(c))
-                    { it.Mode = AttackMode.Tile; it.Clamped = true; it.TargetTile = SimRules.ClampToReach(u.Anchor, u.Fp, u.AttackRange(c), SimRules.Center(tu.Anchor, tu.Fp)); }
+                    var tc = SimRules.Center(tu.Anchor, tu.Fp);
+                    int rT = u.RangeTo(c, Sh.Terrain, tc);   // + terreno alto à distância
+                    if (SimRules.Gap(u.Anchor, u.Fp, tu.Anchor, tu.Fp) > rT)
+                    { it.Mode = AttackMode.Tile; it.Clamped = true; it.TargetTile = SimRules.ClampToReach(u.Anchor, u.Fp, rT, tc); }
                 }
                 bool willHit;
                 if (it.Mode == AttackMode.Unit)
@@ -792,7 +798,7 @@ namespace PangeaSkirmish
                         continue;
                     }
                 }
-                else willHit = SimRules.Gap(u.Anchor, u.Fp, it.TargetTile, 1) <= u.AttackRange(c) && AnyInShape(a, it.TargetTile, it.Vertical);
+                else willHit = SimRules.Gap(u.Anchor, u.Fp, it.TargetTile, 1) <= u.RangeTo(c, Sh.Terrain, it.TargetTile) && AnyInShape(a, it.TargetTile, it.Vertical);
                 int target = it.Mode == AttackMode.Unit ? it.TargetIdx : -1;
                 _vertical = it.Vertical;
                 Vector2Int aim = it.Mode == AttackMode.Tile ? it.TargetTile : SimRules.Center(S.Units[target].Anchor, S.Units[target].Fp);
@@ -882,7 +888,7 @@ namespace PangeaSkirmish
                 {
                     ApplyReaction(a, ReactionKind.HitAgain);
                     Vector2Int hitAim = emptyMiss ? emptyAim : SimRules.Center(S.Units[missed0].Anchor, S.Units[missed0].Fp);
-                    if (SimRules.Gap(u.Anchor, u.Fp, hitAim, 1) <= u.AttackRange(c))
+                    if (SimRules.Gap(u.Anchor, u.Fp, hitAim, 1) <= u.RangeTo(c, Sh.Terrain, hitAim))
                     {
                         ResetDefense();
                         Strike(a, hitAim, true, -1, 1f, -1, -1, default, true, false, false, false, false);
@@ -986,11 +992,21 @@ namespace PangeaSkirmish
                 if (u.IsDead) { dest[k] = u.Anchor; continue; }
                 dest[k] = c.UnitsOverlapInAction ? LimitOverlap(idx[k], u.Anchor, dest[k], idx, dest, k) : PartialDest(idx[k], dest[k], idx, dest, k);
             }
+            // Só termina em <paramref name="dest"/> quem tem rota real (BFS): obstáculos, altura e Muralha (desvio).
+            for (int k = 0; k < n; k++)
+            {
+                var u = S.Units[idx[k]];
+                if (u.IsDead || dest[k] == u.Anchor) { _wRoute[k] = null; _wStop[k] = true; _wFrom[k] = u.Anchor; continue; }
+                var route = Sh.Terrain.Route(u.Anchor, dest[k], u.Fp, Mathf.Max(1, u.MoveStep(S.Field)), S.Field);
+                _wRoute[k] = route;
+                if (route == null || route.Length == 0) { dest[k] = u.Anchor; _wStop[k] = true; }
+                else _wStop[k] = false;
+            }
             // golpe na hora (andada inteira na metade do alcance)
             for (int k = 0; k < n; k++)
             {
                 int m = idx[k]; var u = S.Units[m];
-                _wStop[k] = u.IsDead || dest[k] == u.Anchor;
+                _wStop[k] = _wStop[k] || u.IsDead;
                 _wFrom[k] = u.Anchor;
                 if (_wStop[k] || u.ProvokeImmuneTick == S.GlobalTick || u.ProvokedTick == S.GlobalTick) continue;
                 bool any = false;
@@ -1000,7 +1016,7 @@ namespace PangeaSkirmish
                     var eu = S.Units[e];
                     if (e == m || eu.IsDead || !Sh.Hostile(e, m) || !eu.CanReact(c, ReactionKind.CounterAttack) || !eu.Info.Melee) continue;
                     if (SimRules.Gap(u.Anchor, u.Fp, eu.Anchor, eu.Fp) > eu.AttackRange(c)) continue;
-                    if (!PathStaysInReach(u.Anchor, dest[k], u.Fp, eu)) continue;
+                    if (!PathStaysInReach(u.Anchor, _wRoute[k], u.Fp, eu)) continue;
                     _only[e] = true; any = true;
                 }
                 if (!any) continue;
@@ -1010,37 +1026,29 @@ namespace PangeaSkirmish
                 DelayMove(m, dest[k], bonus[k]);
                 _wStop[k] = true;
             }
-            // andada célula a célula (WalkClock.LineCells, WalkClock.cs:40) com o golpe na borda
+            // andada célula a célula pela rota real (WalkClock com Cells do GridManager.GetRoute) com o golpe na borda
             int M = 0;
-            for (int k = 0; k < n; k++) if (!_wStop[k]) M = Mathf.Max(M, Cheb(_wFrom[k], dest[k]));
+            for (int k = 0; k < n; k++) if (!_wStop[k] && _wRoute[k] != null) M = Mathf.Max(M, _wRoute[k].Length);
             for (int step = 1; step <= M; step++)
                 for (int k = 0; k < n; k++)
                 {
                     if (_wStop[k]) continue;
                     int m = idx[k]; var u = S.Units[m];
                     if (u.IsDead) { _wStop[k] = true; continue; }
-                    int len = Cheb(_wFrom[k], dest[k]);
-                    if (step > len) continue;
-                    var next = LineCell(_wFrom[k], dest[k], step, len);
+                    var route = _wRoute[k];
+                    if (route == null || step > route.Length) continue;
+                    var next = route[step - 1];
                     if (BorderStrike(m, next, dest[k], bonus[k])) { _wStop[k] = true; continue; }
                     u.Anchor = next;
                 }
         }
 
-        private static int Cheb(Vector2Int a, Vector2Int b) => Mathf.Max(Mathf.Abs(b.x - a.x), Mathf.Abs(b.y - a.y));
-
-        private static int RoundDiv(int a, int b) => a >= 0 ? (2 * a + b) / (2 * b) : -((-2 * a + b) / (2 * b));
-
-        private static Vector2Int LineCell(Vector2Int a, Vector2Int b, int i, int n) =>
-            new Vector2Int(a.x + RoundDiv((b.x - a.x) * i, n), a.y + RoundDiv((b.y - a.y) * i, n));
-
-        private bool PathStaysInReach(Vector2Int from, Vector2Int dest, int fp, SimUnit e)
+        private bool PathStaysInReach(Vector2Int from, Vector2Int[] route, int fp, SimUnit e)
         {
             int reach = Mathf.Max(1, e.AttackRange(C) / 2);
             if (SimRules.Gap(from, fp, e.Anchor, e.Fp) > reach) return false;
-            int len = Cheb(from, dest);
-            for (int i = 1; i <= len; i++)
-                if (SimRules.Gap(LineCell(from, dest, i, len), fp, e.Anchor, e.Fp) > reach) return false;
+            for (int i = 0; i < route.Length; i++)
+                if (SimRules.Gap(route[i], fp, e.Anchor, e.Fp) > reach) return false;
             return true;
         }
 
@@ -1078,16 +1086,16 @@ namespace PangeaSkirmish
             u.AccDelays++;
         }
 
-        /// <summary>RoundManager.LimitOverlap (RoundManager.cs:1915) sem o empurrão (pushStandingInAction = false no asset).</summary>
+        /// <summary>RoundManager.LimitOverlap: limita a sobreposição andando pelas células da rota real (BFS), sem o empurrão.</summary>
         private Vector2Int LimitOverlap(int m, Vector2Int from, Vector2Int to, int[] idx, Vector2Int[] dest, int k)
         {
             var u = S.Units[m]; int fp = u.Fp;
-            var d = to - from;
-            int steps = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
+            var route = Sh.Terrain.Route(from, to, fp, Mathf.Max(1, u.MoveStep(S.Field)), S.Field);
+            if (route == null || route.Length == 0) return from;
             var best = from;
-            for (int i = 1; i <= steps; i++)
+            for (int i = 0; i < route.Length; i++)
             {
-                var p = new Vector2Int(from.x + d.x * i / steps, from.y + d.y * i / steps);
+                var p = route[i];
                 if (!Fits(m, fp, p, from, idx, dest, k)) break;
                 best = p;
             }
@@ -1118,18 +1126,17 @@ namespace PangeaSkirmish
             return true;
         }
 
-        /// <summary>RoundManager.FindPartialDestination (RoundManager.cs:2160), caminho sem sobreposição na ação.</summary>
+        /// <summary>RoundManager.FindPartialDestination: para no último tile livre da rota real (BFS).</summary>
         private Vector2Int PartialDest(int m, Vector2Int to, int[] idx, Vector2Int[] dest, int k)
         {
             var u = S.Units[m]; var from = u.Anchor; int fp = u.Fp;
             if (from == to) return from;
-            int dx = to.x - from.x, dy = to.y - from.y, steps = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy));
+            var route = Sh.Terrain.Route(from, to, fp, Mathf.Max(1, u.MoveStep(S.Field)), S.Field);
+            if (route == null || route.Length == 0) return from;
             var best = from;
-            for (int i = 1; i <= steps; i++)
+            for (int i = 0; i < route.Length; i++)
             {
-                float t = (float)i / steps;
-                var cand = new Vector2Int(from.x + Mathf.RoundToInt(dx * t), from.y + Mathf.RoundToInt(dy * t));
-                if (!Sh.Terrain.InBounds(cand, fp)) break;
+                var cand = route[i];
                 bool free = true;
                 for (int o = 0; o < S.Count && free; o++)
                 {
@@ -1174,7 +1181,8 @@ namespace PangeaSkirmish
             {
                 var t = S.Units[it.TargetIdx];
                 var cc = SimRules.Center(t.Anchor, t.Fp);
-                return it.Def != null && it.Def.range > 0 ? SimRules.ClampToReach(cu.Anchor, cu.Fp, SimRules.SpellReach(C, cu, S.Field, it.Def), cc) : cc;
+                return it.Def != null && it.Def.range > 0
+                    ? SimRules.ClampToReach(cu.Anchor, cu.Fp, SimRules.SpellReach(C, cu, S.Field, it.Def) + Sh.Terrain.HighSteps(cu.Anchor, cu.Fp, cc), cc) : cc;
             }
             return it.TargetTile + new Vector2Int(cu.Fp / 2, cu.Fp / 2);
         }
@@ -1195,7 +1203,8 @@ namespace PangeaSkirmish
             if (it.TargetIdx >= 0 && !S.Units[it.TargetIdx].IsDead)
             {
                 var tu = S.Units[it.TargetIdx];
-                if (SimRules.Gap(cu.Anchor, cu.Fp, tu.Anchor, tu.Fp) <= SimRules.SpellReach(C, cu, S.Field, s)) t = it.TargetIdx;
+                if (SimRules.Gap(cu.Anchor, cu.Fp, tu.Anchor, tu.Fp)
+                    <= SimRules.SpellReach(C, cu, S.Field, s) + Sh.Terrain.HighSteps(cu.Anchor, cu.Fp, SimRules.Center(tu.Anchor, tu.Fp))) t = it.TargetIdx;
             }
             if (t < 0 && it.TargetIdx < 0) t = UnitAt(it.TargetTile, cu.Fp);
             else if (t < 0 && it.TargetIdx >= 0) t = UnitAt(AimCenter(ci, it), 1);
@@ -1304,6 +1313,7 @@ namespace PangeaSkirmish
             if (!curved && s.area == 0 && single >= 0)
             {
                 var t = S.Units[single];
+                if (single != ci && Sh.Terrain.ShotBlocked(cu.Anchor, cu.Fp, t.Anchor, t.Fp)) return;   // prop alto segura a magia
                 int wall = S.Field.BarrierOnLine(cu.Anchor, t.Anchor);
                 if (wall >= 0) { S.Field.DamageWall(wall, amount); return; }
                 if (S.Field.SandstormOnLine(cu.Anchor, t.Anchor)) scale = 900;
@@ -1335,6 +1345,7 @@ namespace PangeaSkirmish
                 int def = Mathf.RoundToInt(t.S.MagDef * (1f - pierce));
                 int whole = s.area > 0 ? Mathf.Max(1, Mathf.Min(full, (2 * radius + 1) * (2 * radius + 1))) : full;
                 int raw = Mathf.RoundToInt(amount * Mathf.Min(left, whole) / (float)whole);
+                if (s.range > 0) raw += Sh.Terrain.HighSteps(cu.Anchor, cu.Fp, SimRules.Center(t.Anchor, t.Fp));   // + terreno alto
                 int dmg = Mathf.Max(c.MinDamageFloor, raw - def);
                 if (t.MagicShieldTicks > 0 && t.MagicBarrier > 0)
                 {
@@ -1420,6 +1431,7 @@ namespace PangeaSkirmish
                 }
                 if (blocker >= 0) break;
                 if (!FreeFor(ci, next, int.MaxValue)) break;
+                if (Mathf.Abs(Sh.Terrain.AvgHeight(next, cu.Fp) - Sh.Terrain.AvgHeight(end, cu.Fp)) > c.MaxStepClimb) break;   // parede/penhasco
                 end = next;
                 if (end == it.TargetTile) break;
             }
@@ -1491,7 +1503,7 @@ namespace PangeaSkirmish
             {
                 if (t.Q[k].Type != ActionType.Move) continue;
                 var nd = t.Q[k].Dest + delta;
-                bool ok = Sh.Terrain.InBounds(nd, t.Fp) && (nd == prev || Cheb(prev, nd) > 1 || Sh.Terrain.CanStep(prev, nd));
+                bool ok = Sh.Terrain.InBounds(nd, t.Fp) && (nd == prev || Sh.Terrain.Route(prev, nd, t.Fp, 0, S.Field) != null);
                 t.Q[k].Dest = ok ? nd : prev;
                 prev = t.Q[k].Dest;
             }

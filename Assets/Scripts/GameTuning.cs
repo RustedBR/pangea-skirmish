@@ -351,6 +351,27 @@ namespace PangeaSkirmish
         public float camSettleThreshold = 0.05f;
         [Tooltip("Timeout (s) esperando a câmera assentar antes de prosseguir a ação mesmo assim.")]
         public float camSettleTimeout = 1.2f;
+        [Header("Câmera de ação (2026-12-19)")]
+        [Tooltip("Liga a câmera que segue quem age: espera enquadrar, close no golpe, leve giro e mundo lento enquanto ela anda.")]
+        public bool actionCamEnabled = true;
+        [Tooltip("Suavidade (s) do movimento da câmera de ação: maior = mais lenta e macia (aceleração e freio).")]
+        public float actionCamSmoothTime = 0.35f;
+        [Tooltip("Suavidade (s) enquanto a câmera segue o corpo que anda: menor = mais colada na unidade (2026-12-20).")]
+        public float actionCamFollowSmoothTime = 0.12f;
+        [Tooltip("Velocidade do mundo enquanto a câmera de ação anda (1 = normal).")]
+        public float actionCamSlowMo = 0.35f;
+        [Tooltip("Giro leve (graus) da câmera de ação, para o lado de quem age.")]
+        public float actionCamYaw = 6f;
+        [Tooltip("Zoom (tamanho ortográfico) da câmera de ação em quem age sozinho.")]
+        public float actionCamSize = 9f;
+        [Tooltip("Close no golpe/magia com alvo: fração do enquadramento (menor = mais perto).")]
+        public float actionCamCloseFactor = 0.8f;
+        [Tooltip("Espera máxima (s, tempo real) pela câmera chegar antes da ação seguir.")]
+        public float actionCamMaxWait = 1.5f;
+        [Tooltip("Liga o pequeno zoom e giro no personagem do jogador antes de começar o planejamento (2026-12-20).")]
+        public bool planningCamEnabled = true;
+        [Tooltip("Giro leve (graus) da câmera ao entrar no planejamento; alterna de lado a cada round.")]
+        public float planningCamYaw = 6f;
         [Tooltip("Espera mínima (s) pela câmera no foco automático de ações.")]
         public float camSettleMinDuration = 0.2f;
         [Tooltip("Margem extra (s) de espera após a câmera assentar no foco automático.")]

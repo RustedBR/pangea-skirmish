@@ -230,6 +230,20 @@ namespace PangeaSkirmish
         /// <summary>Unit.EffectiveAttackRange (Unit.cs:646).</summary>
         public int AttackRange(SimConsts c) => IsDulled(c) ? Mathf.Max(1, S.AttackRange - c.DullRangePenalty) : S.AttackRange;
 
+        /// <summary>Unit.RangeTo: arma à distância (&gt; 1) ganha +1 por patamar acima da célula alvo (HighGround).</summary>
+        public int RangeTo(SimConsts c, SimTerrain t, Vector2Int target)
+        {
+            int r = AttackRange(c);
+            return r > 1 && t != null ? r + t.HighSteps(Anchor, Fp, target) : r;
+        }
+
+        /// <summary>Unit.RangeTo, de uma posição projetada (busca da IA).</summary>
+        public int RangeFrom(SimConsts c, SimTerrain t, Vector2Int from, Vector2Int target)
+        {
+            int r = AttackRange(c);
+            return r > 1 && t != null ? r + t.HighSteps(from, Fp, target) : r;
+        }
+
         /// <summary>Unit.EffectiveHitChance (Unit.cs:650): embotado −dullHitPenalty; no Vapor −10%.</summary>
         public float HitChance(SimConsts c, SimField f) =>
             Mathf.Clamp01(S.HitChance - (IsDulled(c) ? c.DullHitPenalty : 0f) - (f != null && f.InZone(Anchor, Fp, SpellEffect.ZoneSteam) ? 0.10f : 0f));

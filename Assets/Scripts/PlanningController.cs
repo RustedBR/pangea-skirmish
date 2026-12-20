@@ -839,14 +839,17 @@ namespace PangeaSkirmish
         {
             var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
             int reach = _controlled.EffectiveAttackRange;
-            _attackable = new List<Vector2Int>(PlanGeometry.RangeBand(from, fp, reach, c => _grid.IsAnchorInBounds(c, 1)));
+            // Terreno alto (2026-12-19): a faixa cresce +1 por patamar acima de cada célula (arma à distância).
+            _attackable = new List<Vector2Int>(PlanGeometry.RangeBand(from, fp, reach > 1 ? reach + 4 : reach,
+                c => _grid.IsAnchorInBounds(c, 1) && GridManager.FootprintGap(from, fp, c, 1) <= _controlled.RangeTo(from, c)));
             var T = Tuning.Get();
             _overlay.SetRegion(OverlayLayer.Zone, _attackable, T.planAttackFillColor, T.planAttackEdgeColor);
             _overlay.Clear(OverlayLayer.Targets);
             foreach (var u in _targetableEnemies)
             {
                 if (u == null || u.IsDead) continue;
-                bool inRange = GridManager.FootprintGap(from, fp, u.anchor, u.stats.Footprint) <= reach;
+                bool inRange = GridManager.FootprintGap(from, fp, u.anchor, u.stats.Footprint)
+                               <= _controlled.RangeTo(from, AttackShape.Center(u.anchor, u.stats.Footprint));
                 _overlay.AddFootprint(OverlayLayer.Targets, u.anchor, u.stats.Footprint,
                     inRange ? T.planTargetInColor : T.planTargetOutColor,
                     inRange ? Color.white : T.planWarnColor, !inRange);
@@ -873,7 +876,8 @@ namespace PangeaSkirmish
                     if (u == hovered) break;
                     idx++;
                 }
-                var p = PlanPreview.AttackUnit(weapon, from, fp, _controlled.EffectiveAttackRange, _controlled.swingVertical,
+                var p = PlanPreview.AttackUnit(weapon, from, fp,
+                                               _controlled.RangeTo(from, AttackShape.Center(hovered.anchor, hovered.stats.Footprint)), _controlled.swingVertical,
                                                bodies, me, idx, _controlled.stats.ShapeTiles);
                 DrawAttackShape(p);
                 if (!AimClicked) return;
@@ -1205,13 +1209,15 @@ namespace PangeaSkirmish
             _attackable.Clear();
             int fp = _controlled.stats.Footprint;
             int reach = SpellResolver.Reach(_controlled, s);
-            int budget = reach + fp;
+            int budget = reach + fp + 4;   // folga para o bônus de terreno alto
             for (int dx = -budget; dx <= budget; dx++)
             for (int dy = -budget; dy <= budget; dy++)
             {
                 var a = new Vector2Int(from.x + dx, from.y + dy);
                 if (!_grid.IsAnchorInBounds(a, fp)) continue;
-                if (GridManager.FootprintGap(from, fp, a, fp) <= reach) _attackable.Add(a);
+                // Terreno alto (2026-12-19): +1 célula por patamar acima do ponto mirado, só em magia à distância.
+                int bonus = s.range > 0 ? HighGround.Steps(_grid, from, fp, AttackShape.Center(a, fp)) : 0;
+                if (GridManager.FootprintGap(from, fp, a, fp) <= reach + bonus) _attackable.Add(a);
             }
             // Deslocamento (Dash, Passo do vento): área como a de Andar, em roxo. As outras magias, destaque por célula.
             if (MovesCaster(s))

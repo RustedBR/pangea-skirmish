@@ -107,6 +107,7 @@ namespace PangeaSkirmish
             // nada fica travado. Só ficam na fila as marcas de custo (espera da reação, tempo perdido).
             // Feras e o aliado de treino seguem a fila como antes (a IA não replaneja o que está fazendo).
             List<QueuedAction> carried = null;
+            carriedStash.Clear();
             if (!tutorialAlly && !BeastAI.Controls(this) && queue.Count > 0)
             {
                 int keep = 0;
@@ -120,6 +121,50 @@ namespace PangeaSkirmish
             carriedTicks = Mathf.Min(QueueTicksRemaining, Tuning.Get().maxQueueTicks);
             ResetPlan();
             if (carried != null) AppendCarriedToPlan(carried);
+        }
+
+        // ── Ação herdada editável (2026-12-19, Marcus: "editável mantendo o progresso") ──
+        /// <summary>
+        /// Ações que vieram do round anterior e saíram do plano (Desfazer/Limpar): guardam o tick já gasto e o que já
+        /// foi pago. Quem puser de volta uma ação do mesmo tipo (a mesma magia, com qualquer incremento) segue de onde
+        /// ela parou, sem pagar de novo. Zera a cada planejamento.
+        /// </summary>
+        public readonly List<(string key, ScheduledAction a)> carriedStash = new List<(string, ScheduledAction)>();
+
+        /// <summary>Chave de "mesma ação" para a herdada: tipo, e a magia/poção quando houver.</summary>
+        public string CarriedKey(ScheduledAction a)
+        {
+            switch (a.Type)
+            {
+                case ActionType.Spell:   return a.Index >= 0 && a.Index < plannedSpells.Count ? "S:" + plannedSpells[a.Index].SpellId : "S:";
+                case ActionType.UseItem: return a.Index >= 0 && a.Index < plannedItems.Count ? "I:" + plannedItems[a.Index] : "I:";
+                default:                 return a.Type.ToString();
+            }
+        }
+
+        /// <summary>Guarda o progresso de uma ação herdada que vai sair do plano (chamar antes de tirar os dados dela).</summary>
+        public void StashCarried(ScheduledAction a)
+        {
+            if (a.Carried) carriedStash.Add((CarriedKey(a), a));
+        }
+
+        /// <summary>Ação nova igual a uma herdada guardada: recebe o progresso dela.</summary>
+        private void AdoptCarried()
+        {
+            if (carriedStash.Count == 0) return;
+            for (int i = 0; i < actionSequence.Count && carriedStash.Count > 0; i++)
+            {
+                var a = actionSequence[i];
+                if (a.Carried) continue;
+                string key = CarriedKey(a);
+                int k = carriedStash.FindIndex(e => e.key == key);
+                if (k < 0) continue;
+                var c = carriedStash[k].a;
+                a.Carried = true; a.CarriedElapsed = c.CarriedElapsed; a.CarriedPaid = c.CarriedPaid;
+                a.CarriedPaidStamina = c.CarriedPaidStamina; a.CarriedDuration = c.CarriedDuration;
+                actionSequence[i] = a;
+                carriedStash.RemoveAt(k);
+            }
         }
 
         /// <summary>Põe a fila que veio do round anterior no começo do plano, marcada como carregada.</summary>
@@ -173,6 +218,7 @@ namespace PangeaSkirmish
         /// <summary>Recalcula remainingAP = maxQueueTicks − ticks planejados.</summary>
         public void RecomputeTickBudget()
         {
+            AdoptCarried();
             remainingAP  = Tuning.Get().maxQueueTicks - carriedTicks - PlannedTicks();
             var p = ProjectPlan();
             // Custos imediatos (golpe poderoso, mirar, passo) saem no começo: valem pelo ponto mais baixo da fila.
@@ -675,6 +721,16 @@ namespace PangeaSkirmish
         /// <summary>Alcance de ataque com o embotamento aplicado. Corpo a corpo (1) nunca cai.</summary>
         public int EffectiveAttackRange =>
             IsDulled ? Mathf.Max(1, stats.AttackRange - Tuning.Get().dullRangePenalty) : stats.AttackRange;
+
+        /// <summary>
+        /// Alcance do golpe até uma célula: arma à distância (alcance &gt; 1) ganha +1 por patamar acima do alvo
+        /// (HighGround, 2026-12-19). Corpo a corpo não muda.
+        /// </summary>
+        public int RangeTo(Vector2Int fromAnchor, Vector2Int targetCell)
+        {
+            int r = EffectiveAttackRange;
+            return r > 1 ? r + HighGround.Steps(_grid, fromAnchor, stats.Footprint, targetCell) : r;
+        }
 
         /// <summary>Chance de acerto com o embotamento aplicado.</summary>
         public float EffectiveHitChance =>
@@ -1820,7 +1876,8 @@ namespace PangeaSkirmish
             foreach (var waypoint in plannedPath)
             {
                 AudioManager.I?.Play(AudioManager.I.sfxStepGrass);
-                yield return MoveSegment(waypoint, segDuration);
+                var route = _grid != null ? _grid.GetRoute(anchor, waypoint, stats.Footprint) : null;
+                yield return MoveSegment(waypoint, segDuration, null, route);
             }
             StartIdleAnim();
         }
@@ -1972,11 +2029,11 @@ namespace PangeaSkirmish
         /// (<see cref="WalkClock"/>). <paramref name="visualFrom"/>: a regra já tinha posto a unidade no destino
         /// (esquiva, empurrão) — o anchor volta para lá e anda junto. Quem chama ESPERA terminar.
         /// </summary>
-        private IEnumerator MoveSegment(Vector2Int dest, float duration, Vector2Int? visualFrom = null)
+        private IEnumerator MoveSegment(Vector2Int dest, float duration, Vector2Int? visualFrom = null, List<Vector2Int> route = null)
         {
             var from = visualFrom ?? anchor;
             if (_grid == null || from == dest) { anchor = dest; if (_grid != null) SnapToAnchor(); yield break; }
-            yield return WalkClock.Run(new List<Walker> { WalkClock.Make(this, from, dest) }, duration);
+            yield return WalkClock.Run(new List<Walker> { WalkClock.Make(this, from, dest, route) }, duration);
         }
 
         public IEnumerator MoveBonusToPlanned(float duration = -1f)
@@ -1985,7 +2042,10 @@ namespace PangeaSkirmish
             StopIdleAnim();
             // Mesmo deslize da andada normal.
             if (plannedBonusAnchor != anchor)
-                yield return MoveSegment(plannedBonusAnchor, duration);
+            {
+                var route = _grid != null ? _grid.GetRoute(anchor, plannedBonusAnchor, stats.Footprint) : null;
+                yield return MoveSegment(plannedBonusAnchor, duration, null, route);
+            }
             StartIdleAnim();
         }
 
@@ -2000,7 +2060,8 @@ namespace PangeaSkirmish
             var dest = anchor;
             if (dest == fromCell || IsDead) yield break;
             StopIdleAnim();
-            yield return MoveSegment(dest, StepDuration(speedMult), fromCell);
+            var route = _grid != null ? _grid.GetRoute(fromCell, dest, stats.Footprint) : null;
+            yield return MoveSegment(dest, StepDuration(speedMult), fromCell, route);
             StartIdleAnim();
         }
 
@@ -2011,7 +2072,8 @@ namespace PangeaSkirmish
         public IEnumerator MoveToDestination(Vector2Int dest)
         {
             StopIdleAnim();
-            yield return MoveSegment(dest, StepDuration());
+            var route = _grid != null ? _grid.GetRoute(anchor, dest, stats.Footprint) : null;
+            yield return MoveSegment(dest, StepDuration(), null, route);
             StartIdleAnim();
         }
 

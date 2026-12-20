@@ -50,12 +50,33 @@ namespace PangeaSkirmish
             return a;
         }
 
+        /// <summary>Marca deitada no chão (losango de destaque): na rampa, assenta e inclina com o topo da célula.</summary>
+        public bool GroundDecal { get; private set; }
+
+        /// <summary>Prende uma marca de chão de 1 célula: como <see cref="Attach"/>, acompanhando rampa (2026-12-19).</summary>
+        public static GridAnchored AttachGround(GameObject go, Vector2Int cell)
+        {
+            if (go == null) return null;
+            var a = go.GetComponent<GridAnchored>();
+            if (a == null) a = go.AddComponent<GridAnchored>();
+            a.GroundDecal = true;
+            return Attach(go, cell, 1);
+        }
+
         /// <summary>Reposiciona a partir da célula lógica, na orientação de vista atual.</summary>
         public void Refresh()
         {
             var grid = ResolveGrid();
             if (grid == null) return;
             transform.position = grid.AnchorToWorldCenterAnimated(Cell, Footprint);
+            if (GroundDecal && Footprint == 1)
+            {
+                bool ramp = grid.IsRamp(Cell.x, Cell.y);
+                if (ramp) transform.position = grid.CellSurfaceCenter(Cell);
+                transform.rotation = ramp
+                    ? Quaternion.FromToRotation(Vector3.up, grid.CellSurfaceNormal(Cell)) * World3D.GroundRotation
+                    : World3D.GroundRotation;
+            }
         }
 
         // GridManager.Instance é preenchido no Awake, que NÃO roda fora do Play mode

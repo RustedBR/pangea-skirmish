@@ -185,7 +185,7 @@ namespace PangeaSkirmish
                 sr.color = new Color(color.r, color.g, color.b, 0f);
                 g.transform.localScale = new Vector3(1f, World3D.GroundStretch, 1f);
                 g.transform.rotation = World3D.GroundRotation;
-                GridAnchored.Attach(g, c, 1);
+                GridAnchored.AttachGround(g, c);
                 g.SetActive(true);
                 quads.Add(sr);
                 GroundMarks++;
@@ -207,7 +207,7 @@ namespace PangeaSkirmish
                 sr.sprite = World3D.CellDiamondSprite(); sr.sortingOrder = 4960; sr.color = color;
                 g.transform.localScale = new Vector3(1f, World3D.GroundStretch, 1f);
                 g.transform.rotation = World3D.GroundRotation;
-                GridAnchored.Attach(g, c, 1);
+                GridAnchored.AttachGround(g, c);
                 list.Add(g);
             }
             return list;

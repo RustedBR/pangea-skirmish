@@ -369,6 +369,20 @@ namespace PangeaSkirmish
                     }
                 return log;
             }
+            // Linha de visão (2026-12-19, Marcus): magia mirada à distância não passa por parede de terreno, mesa nem
+            // tronco no caminho. O teleporte atravessa; o Dash já para no degrau.
+            if (s.range > 0 && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Leap && ps.TargetUnit != caster)
+            {
+                bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
+                var aimA = onUnit ? ps.TargetUnit.anchor : ps.TargetTile;
+                int aimFp = onUnit ? ps.TargetUnit.stats.Footprint : 1;
+                if (ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, aimA, aimFp).HasValue)
+                {
+                    BattleFeedback.Status(caster, "Sem linha de visão", new Color(0.75f, 0.70f, 0.62f));
+                    log.Add($"{head}: <color=#6f6a5e>a parede no caminho segurou a magia</color>");
+                    return log;
+                }
+            }
             switch (s.effect)
             {
                 case SpellEffect.Leap:
@@ -391,6 +405,8 @@ namespace PangeaSkirmish
                             if (e != caster && !e.IsDead && GridManager.FootprintsOverlap(e.anchor, e.stats.Footprint, next, fpD)) { blocker = e; break; }
                         if (blocker != null) break;
                         if (!FreeFor(caster, next, all, grid, field)) break;
+                        // Parede/penhasco (2026-12-19): o Dash não sobe nem despenca mais que o degrau de andar.
+                        if (grid != null && Mathf.Abs(grid.AvgHeight(next, fpD) - grid.AvgHeight(end, fpD)) > Tuning.Get().maxStepClimb) break;
                         end = next;
                         if (end == ps.TargetTile) break;
                     }
@@ -575,7 +591,14 @@ namespace PangeaSkirmish
                 return log;
             }
 
-            // Projétil: Muralha no caminho absorve; Tempestade de areia faz errar 50%.
+            // Projétil: prop alto no caminho segura (2026-12-19); Muralha absorve; Tempestade de areia faz errar.
+            if (!curved && s.area == 0 && targets.Count == 1 && targets[0] != caster
+                && ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, targets[0].anchor, targets[0].stats.Footprint).HasValue)
+            {
+                BattleFeedback.Absorbed(targets[0], "a árvore segurou a magia");
+                log.Add($"{head}: <color=#6f6a5e>parou no tronco no caminho</color>");
+                return log;
+            }
             if (!curved && s.area == 0 && field != null && targets.Count == 1)
             {
                 var t = targets[0];
@@ -637,6 +660,7 @@ namespace PangeaSkirmish
                 // corpo e a própria área: a área toda dentro do corpo = dano cheio; pegar só a ponta continua dando menos.
                 int whole = s.area > 0 ? Mathf.Max(1, Mathf.Min(full, (2 * radius + 1) * (2 * radius + 1))) : full;
                 int raw = Mathf.RoundToInt(amount * Mathf.Min(left, whole) / (float)whole);
+                if (s.range > 0) raw += HighGround.Steps(caster, t);   // terreno alto (2026-12-19): +1 por patamar acima do alvo
                 int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def);
                 dmg = StoneSkin(t, dmg, physical: false);
                 if (t.magicShieldTicks > 0 && t.magicBarrier > 0)   // Escudo mágico (2026-12-04): barreira absorve antes da vida
@@ -875,7 +899,7 @@ namespace PangeaSkirmish
         public static Vector2Int ClampToReach(Unit caster, SpellDef s, Vector2Int c)
         {
             if (caster == null || s == null || s.range <= 0) return c;
-            int fp = caster.stats.Footprint, reach = Reach(caster, s);
+            int fp = caster.stats.Footprint, reach = Reach(caster, s) + HighGround.Steps(caster, c);   // + terreno alto
             if (GridManager.FootprintGap(caster.anchor, fp, c, 1) <= reach) return c;
             var cc = AttackShape.Center(caster.anchor, fp);
             var d = c - cc;
@@ -1054,7 +1078,8 @@ namespace PangeaSkirmish
                 // alcance, mesmo que outra pise no tile mirado. Sem trava (ou fora de alcance): quem estiver no tile.
                 Unit t = null;
                 if (ps.TargetUnit != null && !ps.TargetUnit.IsDead &&
-                    GridManager.FootprintGap(caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint) <= Reach(caster, s))
+                    GridManager.FootprintGap(caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
+                        <= Reach(caster, s) + HighGround.Steps(caster, ps.TargetUnit))   // + terreno alto
                     t = ps.TargetUnit;
                 if (t == null && ps.TargetUnit == null) t = UnitAt(ps.TargetTile, fp, all);
                 else if (t == null && ps.TargetUnit != null) t = UnitAt(AimCenter(caster, ps), 1, all);   // fora do alcance: quem estiver no ponto mais próximo
@@ -1115,7 +1140,8 @@ namespace PangeaSkirmish
             {
                 if (q.Type != ActionType.Move) continue;
                 var nd = q.Dest + delta;
-                bool ok = grid == null || (grid.IsAnchorInBounds(nd, u.stats.Footprint) && (nd == prev || grid.CanStepBetween(prev, nd)));
+                // Recalcula a rota a partir do lugar novo: obstáculo, parede ou altura no meio a invalidam.
+                bool ok = grid == null || (grid.IsAnchorInBounds(nd, u.stats.Footprint) && (nd == prev || grid.GetRoute(prev, nd, u.stats.Footprint) != null));
                 q.Dest = ok ? nd : prev;
                 prev = q.Dest;
             }
