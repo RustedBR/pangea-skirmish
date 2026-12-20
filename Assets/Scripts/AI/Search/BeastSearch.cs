@@ -195,7 +195,7 @@ namespace PangeaSkirmish
             {
                 int here = SimRules.Gap(p.ProjAnchor, u.Fp, t.Anchor, t.Fp);
                 if (here <= range) break;
-                var r = s.Shared.Terrain.Reachable(p.ProjAnchor, p.ProjMoveStep(), u.Fp);
+                var r = s.Shared.Terrain.ReachableMove(p.ProjAnchor, p.ProjMoveStep(), u.Fp);
                 Vector2Int best = p.ProjAnchor; int bg = here;
                 for (int i = 0; i < r.Length; i++)
                 {
@@ -216,7 +216,7 @@ namespace PangeaSkirmish
             {
                 for (int guard = 0; guard < 8 && p.TicksLeft >= moveT; guard++)
                 {
-                    var r = s.Shared.Terrain.Reachable(p.ProjAnchor, p.ProjMoveStep(), u.Fp);
+                    var r = s.Shared.Terrain.ReachableMove(p.ProjAnchor, p.ProjMoveStep(), u.Fp);
                     Vector2Int best = p.ProjAnchor; int bg = SimRules.Gap(p.ProjAnchor, u.Fp, t.Anchor, t.Fp);
                     for (int i = 0; i < r.Length; i++)
                     {

@@ -19,6 +19,17 @@ namespace PangeaSkirmish
             return !string.IsNullOrEmpty(o) && IsObjectWall(o);
         }
 
+        /// <summary>Anchor do subcorpo (N−1) que ocupa o mapa quando o corpo N está espremido em <paramref name="a"/>.</summary>
+        public bool SqueezedBody(Vector2Int a, int n, out Vector2Int subAnchor)
+        {
+            subAnchor = a;
+            if (n < 2 || !SqueezeOn) return false;
+            int i = SqueezeOffset(a, n);
+            if (i < 0) return false;
+            subAnchor = a + SqueezeRule.Offsets[i];
+            return true;
+        }
+
         /// <summary>Índice (0..3) do deslocamento do subcorpo N−1 que cabe quando o corpo N não cabe, ou −1.</summary>
         public int SqueezeOffset(Vector2Int a, int n)
         {

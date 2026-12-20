@@ -202,7 +202,7 @@ namespace PangeaSkirmish
         {
             var s = _s; var u = s.Units[self]; var c = s.Consts;
             var from = p.ProjAnchor;
-            var reach = s.Shared.Terrain.Reachable(from, p.ProjMoveStep(), u.Fp);
+            var reach = s.Shared.Terrain.ReachableMove(from, p.ProjMoveStep(), u.Fp);
             int moveT = Mathf.Max(1, c.TicksMove);
             int myRange = u.AttackRange(c);
             int spellReach = 0;
@@ -216,7 +216,8 @@ namespace PangeaSkirmish
             {
                 var a = reach[i];
                 if (a == from) continue;
-                if (!CellAllowed(self, a, u.Fp, startT + moveT - 1)) continue;
+                int moveTa = moveT + (s.Shared.Terrain.HasSqueeze(u.Fp) ? Mathf.Max(0, s.Shared.Terrain.MoveGaps(from, a, u.Fp)) : 0);   // espremer: +1 tick por vão
+                if (!CellAllowed(self, a, u.Fp, startT + moveTa - 1)) continue;
                 if (!_canLeaveMelee && !OpponentModel.InHostileMeleeReach(s, self, a, u.Fp)) _canLeaveMelee = true;
                 int prior = 0;
                 int threat = _opp.Threat(self, a, u.Fp);

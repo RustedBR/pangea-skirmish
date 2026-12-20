@@ -139,6 +139,7 @@ namespace PangeaSkirmish
             if (a.TargetId != 0 && it.TargetIdx < 0) it.TargetIdx = S.IndexOf(a.TargetId);
             it.Duration = a.Type == ActionType.Wait ? Mathf.Max(1, a.WaitTicks > 0 ? a.WaitTicks : Mathf.Max(1, C.TicksWait))
                                                     : SimRules.ActionTicks(C, u.Info, u.S, a.Type, a.Bonus, it.Def);
+            if (a.Type == ActionType.Move && !a.Bonus) it.Duration = Mathf.Max(it.Duration, a.Ticks);   // 1 + vãos (SimPlan.AddMove)
             return it;
         }
 
@@ -1044,6 +1045,17 @@ namespace PangeaSkirmish
                     if (BorderStrike(m, next, dest[k], bonus[k])) { _wStop[k] = true; continue; }
                     u.Anchor = next;
                 }
+            // Espremer: parou dentro de um vão (golpe na borda): volta ao último encaixe inteiro (RoundManager.SettleOnFullAnchor).
+            for (int k = 0; k < n; k++)
+            {
+                var u = S.Units[idx[k]];
+                var route = _wRoute[k];
+                if (u.IsDead || route == null || u.Fp < 2 || !SqueezeRule.IsSqueezed(Sh.Terrain.MoveFit(u.Anchor, u.Fp))) continue;
+                int at = System.Array.IndexOf(route, u.Anchor);
+                var to = _wFrom[k];
+                for (int i = at - 1; i >= 0; i--) if (!SqueezeRule.IsSqueezed(Sh.Terrain.MoveFit(route[i], u.Fp))) { to = route[i]; break; }
+                u.Anchor = to;
+            }
         }
 
         private bool PathStaysInReach(Vector2Int from, Vector2Int[] route, int fp, SimUnit e)
@@ -1100,7 +1112,7 @@ namespace PangeaSkirmish
             {
                 var p = route[i];
                 if (!Fits(m, fp, p, from, idx, dest, k)) break;
-                best = p;
+                if (!SqueezeRule.IsSqueezed(Sh.Terrain.MoveFit(p, fp))) best = p;   // só para num encaixe inteiro
             }
             return best;
         }
@@ -1149,7 +1161,7 @@ namespace PangeaSkirmish
                     if (SimRules.Overlap(cand, fp, oa, S.Units[o].Fp)) free = false;
                 }
                 if (!free) break;
-                best = cand;
+                if (!SqueezeRule.IsSqueezed(Sh.Terrain.MoveFit(cand, fp))) best = cand;   // só para num encaixe inteiro
             }
             return best;
         }

@@ -162,6 +162,8 @@ namespace PangeaSkirmish
                 var c = carriedStash[k].a;
                 a.Carried = true; a.CarriedElapsed = c.CarriedElapsed; a.CarriedPaid = c.CarriedPaid;
                 a.CarriedPaidStamina = c.CarriedPaidStamina; a.CarriedDuration = c.CarriedDuration;
+                // Andada: o destino novo pode ter outros vãos; a duração herdada era do destino antigo. Recalcula (guarda só o progresso).
+                if (a.Type == ActionType.Move) a.CarriedDuration = 0;
                 actionSequence[i] = a;
                 carriedStash.RemoveAt(k);
             }
@@ -215,10 +217,48 @@ namespace PangeaSkirmish
             return t;
         }
 
+        /// <summary>
+        /// Espremer (2026-12-20): recalcula, para cada andada do plano, os ticks extras por atravessar vãos (1 por vão).
+        /// Espelha PlanSimulator.Run: cada andada parte de onde a anterior (ou o Salto/Passo do vento) deixou. Corpo 1×1,
+        /// passo bônus, andada carregada do round anterior e espremer desligado pagam 0.
+        /// </summary>
+        public void RefreshSqueeze(List<ScheduledAction> seq = null)
+        {
+            seq = seq ?? actionSequence;
+            var g = _grid;
+            int fp = stats.Footprint;
+            bool on = g != null && fp >= 2 && g.SqueezeOn;
+            if (!on)
+            {
+                for (int i = 0; i < seq.Count; i++)
+                    if (seq[i].SqueezeExtra != 0) { var z = seq[i]; z.SqueezeExtra = 0; seq[i] = z; }
+                return;
+            }
+            var pos = PlanStartAnchor;
+            for (int i = 0; i < seq.Count; i++)
+            {
+                var a = seq[i];
+                int k = 0;
+                if (a.Type == ActionType.Move)
+                {
+                    var dest = a.Index >= 0 && a.Index < plannedPath.Count ? plannedPath[a.Index] : pos;
+                    if (!a.IsBonus && !(a.Carried && a.CarriedDuration > 0) && dest != pos) k = Mathf.Max(0, g.MoveGaps(pos, dest, fp));
+                    pos = dest;
+                }
+                else if (a.Type == ActionType.Spell && a.Index >= 0 && a.Index < plannedSpells.Count)
+                {
+                    var d = SpellMoveDest(plannedSpells[a.Index]);
+                    if (d.HasValue) pos = d.Value;
+                }
+                if (a.SqueezeExtra != k) { a.SqueezeExtra = k; seq[i] = a; }
+            }
+        }
+
         /// <summary>Recalcula remainingAP = maxQueueTicks − ticks planejados.</summary>
         public void RecomputeTickBudget()
         {
             AdoptCarried();
+            RefreshSqueeze();
             remainingAP  = Tuning.Get().maxQueueTicks - carriedTicks - PlannedTicks();
             var p = ProjectPlan();
             // Custos imediatos (golpe poderoso, mirar, passo) saem no começo: valem pelo ponto mais baixo da fila.
@@ -383,6 +423,7 @@ namespace PangeaSkirmish
         public bool PlanStartsInRound(List<ScheduledAction> seq = null)
         {
             int cap = Tuning.Get().maxQueueTicks, at = carriedTicks;
+            RefreshSqueeze(seq);   // a ordem nova muda de onde cada andada parte, e com ela os vãos
             foreach (var a in seq ?? actionSequence)
             {
                 if (at >= cap) return false;
@@ -396,6 +437,7 @@ namespace PangeaSkirmish
         {
             // A fila que veio do round anterior fica na frente; o plano novo entra depois dela (2026-11-14).
             if (carriedTicks <= 0) queue.Clear();
+            RefreshSqueeze();   // a fila nasce com a duração 1 + vãos de cada andada
             // Postura do plano vale desde o primeiro tick (GDD-020 §8.1); antes dos custos, que leem os máximos.
             SetPosture(plannedPosture);
             // Compromete a Stamina do plano (ações bônus). Feito aqui, a partir do plano,
@@ -1895,7 +1937,7 @@ namespace PangeaSkirmish
             foreach (var waypoint in plannedPath)
             {
                 AudioManager.I?.Play(AudioManager.I.sfxStepGrass);
-                var route = _grid != null ? _grid.GetRoute(anchor, waypoint, stats.Footprint) : null;
+                var route = _grid != null ? _grid.GetMoveRoute(anchor, waypoint, stats.Footprint) : null;
                 yield return MoveSegment(waypoint, segDuration, null, route);
             }
             StartIdleAnim();
@@ -1917,7 +1959,10 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             var c = _bodyTint ?? (team == Team.Player ? T.playerTeamColor : T.enemyTeamColor);
             // Todos os sub-tiles na mesma cor (2026-11-29: a borda destacada formava triângulos; o Marcus tirou).
-            _moveMarks.AddRange(ActionFx.HoldMarks(_grid, GridManager.FootprintCellsOf(cell, fp), new Color(c.r, c.g, c.b, 0.32f)));
+            // Espremido (2026-12-20): no mapa o corpo ocupa só o subcorpo N−1 (4×4 vira 3×3).
+            var paint = cell; int paintFp = fp;
+            if (_grid.SqueezedBody(cell, fp, out var sub)) { paint = sub; paintFp = fp - 1; }
+            _moveMarks.AddRange(ActionFx.HoldMarks(_grid, GridManager.FootprintCellsOf(paint, paintFp), new Color(c.r, c.g, c.b, 0.32f)));
         }
         private void ClearBodyPaint() { ActionFx.ClearMarks(_moveMarks); _moveMarkCell = new Vector2Int(int.MinValue, int.MinValue); }
 
@@ -1925,6 +1970,14 @@ namespace PangeaSkirmish
         private int _walkFrame; private float _walkFrameT;
         /// <summary>Muda a cada andada nova ou teleporte: uma andada antiga para de desenhar.</summary>
         public int WalkToken => _moveToken;
+
+        /// <summary>
+        /// Centro de mundo do corpo andando por <paramref name="cell"/>: num vão (espremido) é o centro e o chão do subcorpo
+        /// N−1, não o do bloco N×N (que pega a altura da parede e fazia o corpo "subir" nela).
+        /// </summary>
+        public Vector3 WalkWorldOf(Vector2Int cell) =>
+            _grid != null && _grid.SqueezedBody(cell, stats.Footprint, out var sub)
+                ? _grid.AnchorToWorldCenter(sub, stats.Footprint - 1) : WorldOf(cell);
 
         /// <summary>Centro de mundo do corpo parado em <paramref name="cell"/>.</summary>
         public Vector3 WorldOf(Vector2Int cell) => _grid != null ? _grid.AnchorToWorldCenter(cell, stats.Footprint) : transform.position;
@@ -1974,6 +2027,9 @@ namespace PangeaSkirmish
             _holdWalkUntil = 0f; lastWalkTick = int.MinValue;
             if (!IsDead && !_bodyMoving) { ShowFrame("walking", 0); StartIdleAnim(); }
         }
+
+        /// <summary>Espremer: o corpo 3D encolhe na largura enquanto passa por um vão (só visual).</summary>
+        public void SetSqueezeVisual(bool on) { if (_model != null) _model.Squeezed = on; }
 
         /// <summary>Desenho no meio da andada (só visual).</summary>
         public void WalkPose(Vector3 world)
@@ -2091,7 +2147,7 @@ namespace PangeaSkirmish
         public IEnumerator MoveToDestination(Vector2Int dest)
         {
             StopIdleAnim();
-            var route = _grid != null ? _grid.GetRoute(anchor, dest, stats.Footprint) : null;
+            var route = _grid != null ? _grid.GetMoveRoute(anchor, dest, stats.Footprint) : null;
             yield return MoveSegment(dest, StepDuration(), null, route);
             StartIdleAnim();
         }

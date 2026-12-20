@@ -163,6 +163,10 @@ namespace PangeaSkirmish
         private readonly GridManager _grid;
         public readonly int W, H;
         private readonly Dictionary<int, sbyte[]> _inBounds = new Dictionary<int, sbyte[]>();   // por fp: 0 = ?, 1 = sim, −1 = não
+        private readonly Dictionary<int, sbyte[]> _moveFit = new Dictionary<int, sbyte[]>();   // por fp: código de encaixe + 1 (0 = não calculado)
+        private readonly Dictionary<int, bool> _hasSqueeze = new Dictionary<int, bool>();
+        private readonly Dictionary<long, short[]> _gapFields = new Dictionary<long, short[]>();
+        private readonly Dictionary<long, Vector2Int[]> _reachMove = new Dictionary<long, Vector2Int[]>();
         private sbyte[] _step;            // 8 bits por célula (+1 = calculado): passo para cada vizinho
         private short[] _heights;
         private readonly Dictionary<long, Vector2Int[]> _reach = new Dictionary<long, Vector2Int[]>();
@@ -240,11 +244,13 @@ namespace PangeaSkirmish
             if (_routes.TryGetValue(key, out var hit)) { RouteCacheHits++; return hit; }
             RouteCacheMisses++;
             List<Vector2Int> path;
+            // Espremer (2026-12-20): a rota da andada atravessa vãos (corpo N cabe como N−1); o destino é sempre um encaixe inteiro.
+            // Muralha é bloqueio duro: a caixa N×N inteira não pode tocá-la.
             if (bkey != 0UL)
-                path = ReachSearch.Path(from, to,
-                    a => InBounds(a, fp) && !field.BarrierOverlaps(a, fp), CanStep, limit);
+                path = ReachSearch.PathFit(from, to,
+                    a => { int f = MoveFit(a, fp); return f != 0 && !field.BarrierOverlaps(a, fp) ? f : 0; }, StepFit, limit);
             else
-                path = ReachSearch.Path(from, to, a => InBounds(a, fp), CanStep, limit);
+                path = ReachSearch.PathFit(from, to, a => MoveFit(a, fp), StepFit, limit);
             var arr = path == null ? null : path.ToArray();
             if (_routes.Count > 20000) _routes.Clear();
             _routes[key] = arr;
@@ -296,7 +302,8 @@ namespace PangeaSkirmish
                     int k = ny * W + nx;
                     if (d[k] >= 0) continue;
                     var nxt = new Vector2Int(nx, ny);
-                    if (!InBounds(nxt, fp) || !CanStep(nxt, cur)) continue;   // quem anda vai de nxt para cur
+                    int fn = MoveFit(nxt, fp);
+                    if (fn == 0 || !StepFit(nxt, fn, cur, MoveFit(cur, fp))) continue;   // quem anda vai de nxt para cur
                     d[k] = (short)(dc + 1);
                     _fieldQ[qt++] = nxt;
                 }
@@ -309,6 +316,116 @@ namespace PangeaSkirmish
         /// <summary>ShotLine.Blocked (PropCatalog.cs): prop alto entre os dois corpos segura o tiro. Props podem cair entre rounds (2026-12-20): o SimTerrain é recapturado a cada round, e dentro do round simulado o terreno não muda (a IA não mira em bloco).</summary>
         public bool ShotBlocked(Vector2Int fromA, int fromFp, Vector2Int toA, int toFp) =>
             _grid != null && ShotLine.Blocked(_grid, fromA, fromFp, toA, toFp).HasValue;
+
+        /// <summary>GridManager.MoveFit (0 não cabe, 1 inteiro, 2+ espremido), cacheado. Espremer desligado ou corpo 1×1: só 0 ou 1.</summary>
+        public int MoveFit(Vector2Int a, int fp)
+        {
+            if (_grid == null) return 1;
+            if (a.x < 0 || a.y < 0 || a.x + fp > W || a.y + fp > H) return 0;
+            if (fp < 2 || !_grid.SqueezeOn) return InBounds(a, fp) ? 1 : 0;
+            if (!_moveFit.TryGetValue(fp, out var arr)) { arr = new sbyte[W * H]; _moveFit[fp] = arr; }
+            int k = a.y * W + a.x;
+            if (arr[k] == 0) arr[k] = (sbyte)(_grid.MoveFit(a, fp) + 1);
+            return arr[k] - 1;
+        }
+
+        /// <summary>GridManager.StepFit: passo entre dois corpos com códigos de encaixe (referências a até 2 células: passa pela do meio).</summary>
+        public bool StepFit(Vector2Int from, int fromCode, Vector2Int to, int toCode)
+        {
+            if (_grid == null) return true;
+            var rf = SqueezeRule.RefCell(from, fromCode); var rt = SqueezeRule.RefCell(to, toCode);
+            if (ReachSearch.Chebyshev(rf, rt) <= 1) return rf == rt || CanStep(rf, rt);
+            var mid = new Vector2Int(rf.x + System.Math.Sign(rt.x - rf.x), rf.y + System.Math.Sign(rt.y - rf.y));
+            return CanStep(rf, mid) && CanStep(mid, rt);
+        }
+
+        /// <summary>Existe algum vão (encaixe espremido) para um corpo de <paramref name="fp"/>? Cacheado; falso com o espremer desligado.</summary>
+        public bool HasSqueeze(int fp)
+        {
+            if (_grid == null || fp < 2 || !_grid.SqueezeOn) return false;
+            if (_hasSqueeze.TryGetValue(fp, out var v)) return v;
+            v = false;
+            for (int y = 0; y < H && !v; y++)
+                for (int x = 0; x < W && !v; x++)
+                    if (SqueezeRule.IsSqueezed(MoveFit(new Vector2Int(x, y), fp))) v = true;
+            _hasSqueeze[fp] = v;
+            return v;
+        }
+
+        /// <summary>Vãos (corridas de âncoras espremidas) da andada de from a to: custo em ticks. 0 sem vão ou corpo 1×1; −1 sem rota.</summary>
+        public int MoveGaps(Vector2Int from, Vector2Int to, int fp)
+        {
+            if (from == to || !HasSqueeze(fp)) return 0;
+            if (to.x < 0 || to.y < 0 || to.x >= W || to.y >= H) return -1;
+            var f = GapField(from, fp);
+            int v = f[to.y * W + to.x];
+            return v < 0 ? -1 : v;
+        }
+
+        /// <summary>
+        /// Vãos até cada âncora, numa BFS só a partir de <paramref name="from"/> (mesma regra de ReachSearch.PathFit: menos passos,
+        /// depois menos vãos; teto de <see cref="SqueezeRule.CostSearchSteps"/> passos). −1 = fora do alcance da busca.
+        /// Os candidatos de um mesmo plano partem do mesmo ponto: uma busca serve a todos.
+        /// </summary>
+        private short[] GapField(Vector2Int from, int fp)
+        {
+            long key = ((long)(from.x & 0xFFFF) << 32) | ((long)(from.y & 0xFFFF) << 16) | (long)(fp & 0xFFFF);
+            if (_gapFields.TryGetValue(key, out var hit)) return hit;
+            int n = W * H;
+            var gaps = new short[n];
+            for (int i = 0; i < n; i++) gaps[i] = -1;
+            var dist = new short[n];
+            for (int i = 0; i < n; i++) dist[i] = -1;
+            var q = new Vector2Int[n];
+            int qh = 0, qt = 0;
+            if (from.x >= 0 && from.y >= 0 && from.x < W && from.y < H)
+            {
+                gaps[from.y * W + from.x] = 0; dist[from.y * W + from.x] = 0; q[qt++] = from;
+            }
+            while (qh < qt)
+            {
+                var cur = q[qh++];
+                int ci = cur.y * W + cur.x;
+                int dc = dist[ci];
+                if (dc >= SqueezeRule.CostSearchSteps) continue;
+                int fc = MoveFit(cur, fp);
+                bool sqCur = cur != from && SqueezeRule.IsSqueezed(fc);   // a partida conta como "não espremida" (SqueezeRule.CountGaps)
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    if (dx == 0 && dy == 0) continue;
+                    int nx = cur.x + dx, ny = cur.y + dy;
+                    if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                    int k = ny * W + nx;
+                    if (dist[k] >= 0 && dist[k] != dc + 1) continue;
+                    var nxt = new Vector2Int(nx, ny);
+                    int fn = MoveFit(nxt, fp);
+                    if (fn == 0 || !StepFit(cur, fc, nxt, fn)) continue;
+                    int g = gaps[ci] + (SqueezeRule.IsSqueezed(fn) && !sqCur ? 1 : 0);
+                    if (dist[k] < 0) { dist[k] = (short)(dc + 1); gaps[k] = (short)g; q[qt++] = nxt; }
+                    else if (g < gaps[k]) gaps[k] = (short)g;
+                }
+            }
+            if (_gapFields.Count > 64) _gapFields.Clear();
+            _gapFields[key] = gaps;
+            return gaps;
+        }
+
+        /// <summary>Anchors onde o corpo PARA numa andada planejada, atravessando vãos (<see cref="Reachable"/> é estrito).</summary>
+        public Vector2Int[] ReachableMove(Vector2Int from, int budget, int fp)
+        {
+            if (!HasSqueeze(fp)) return Reachable(from, budget, fp);
+            budget = Mathf.Clamp(budget, 0, 60);
+            long key = ((long)(from.x & 0xFFFF) << 40) | ((long)(from.y & 0xFFFF) << 24) | ((long)(budget & 0xFF) << 16) | (long)(fp & 0xFFFF);
+            if (_reachMove.TryGetValue(key, out var hit)) return hit;
+            var d = ReachSearch.DistancesFit(from, budget, a => MoveFit(a, fp), StepFit);
+            var res = new Vector2Int[d.Count];
+            int i = 0;
+            foreach (var kv in d) res[i++] = kv.Key;
+            if (_reachMove.Count > 20000) _reachMove.Clear();
+            _reachMove[key] = res;
+            return res;
+        }
 
         public bool InBounds(Vector2Int a, int fp)
         {

@@ -2194,7 +2194,7 @@ namespace PangeaSkirmish
                 var p = route[i];
                 var dir = new Vector2Int(System.Math.Sign(p.x - prev.x), System.Math.Sign(p.y - prev.y));
                 // O maior empurra quem é menor e está parado neste tick.
-                if (canPush)
+                if (canPush && !_grid.IsSqueezedAnchor(p, fp))   // vão é só passagem: não empurra ninguém por onde não para
                     for (int k = 0; k < others.Count; k++)
                     {
                         var (o, oa) = others[k];
@@ -2210,7 +2210,7 @@ namespace PangeaSkirmish
                         if (!_bumps.ContainsKey(u)) _bumps[u] = (i + 1, dir);   // primeiro contato: a entrada da fera acontece aqui
                     }
                 if (!Fits(u, p, from, others)) break;
-                best = p;
+                if (!_grid.IsSqueezedAnchor(p, fp)) best = p;   // só para num encaixe inteiro (vão é só passagem)
                 prev = p;
             }
             return best;
@@ -2377,6 +2377,7 @@ namespace PangeaSkirmish
                     continue;
                 }
                 var w = WalkClock.Make(u, u.anchor, dest, route); w.Incr = incr;
+                float sqDur = SqueezeWalkTimes(u, w);
                 // Entrada no contato (colisão, como na fase de ação): o corpo de quem empurra entra ~3/4 de célula
                 // no alvo no passo em que empurrou, e volta logo depois. Só pose: a âncora anda como sempre.
                 if (_bumps.TryGetValue(u, out var bump))
@@ -2391,8 +2392,14 @@ namespace PangeaSkirmish
                 }
                 walkers.Add(w);
                 int tiles = route != null ? route.Count : Mathf.Max(Mathf.Abs(dest.x - u.anchor.x), Mathf.Abs(dest.y - u.anchor.y));
-                walkDur = Mathf.Max(walkDur, u.WalkDuration(tiles));
-                if (u.Model3D != null) u.Model3D.SetRunGait(Unit.IsRun(tiles));
+                walkDur = Mathf.Max(walkDur, sqDur > 0f ? sqDur : u.WalkDuration(tiles));
+                if (u.Model3D != null)
+                {   // Espremendo: passo lento sempre (não corre), do começo ao fim da andada.
+                    bool squeezing = false;
+                    if (route != null && u.stats.Footprint >= 2 && _grid.SqueezeOn)
+                        foreach (var rc in route) if (_grid.IsSqueezedAnchor(rc, u.stats.Footprint)) { squeezing = true; break; }
+                    u.Model3D.SetRunGait(!squeezing && Unit.IsRun(tiles));
+                }
             }
             walkers.AddRange(pushedWalkers);
             walkers.Sort((a, b) => UnitRegistry.GetId(a.U).CompareTo(UnitRegistry.GetId(b.U)));
@@ -2428,6 +2435,7 @@ namespace PangeaSkirmish
             }
             walkers.RemoveAll(w => w.Stopped || w.U == null || w.U.IsDead);
             yield return WalkClock.Run(walkers, walkDur, BorderStrike);
+            foreach (var w in walkers) SettleOnFullAnchor(w);   // parou dentro de um vão: recua para o último encaixe inteiro
             foreach (var w in walkers) if (!w.Pushed && w.U != null) w.U.lastWalkTick = w.Unbraked ? _globalTick : int.MinValue;
 
             foreach (var w in walkers) if (w.Stopped) stoppedAtBorder.Add(w.U);
@@ -2474,7 +2482,7 @@ namespace PangeaSkirmish
                 }
 
                 if (!free) break;
-                best = candidate;
+                if (!_grid.IsSqueezedAnchor(candidate, fp)) best = candidate;   // só para num encaixe inteiro
             }
 
             return best;
@@ -3261,16 +3269,67 @@ namespace PangeaSkirmish
         /// Rota (BFS: corpo, prop, parede, altura/rampas) de <paramref name="from"/> até <paramref name="dest"/>
         /// desviando das células das Muralhas vivas. null = inalcançável dentro de <paramref name="maxSteps"/> (0 = sem limite).
         /// </summary>
-        private List<Vector2Int> RouteAvoidingBarrier(Vector2Int from, Vector2Int dest, int fp, int maxSteps = 0)
+        private List<Vector2Int> RouteAvoidingBarrier(Vector2Int from, Vector2Int dest, int fp, int maxSteps = 0, bool strict = false)
         {
             if (_grid == null) return null;
             bool anyBarrier = false;
             foreach (var z in _spellField.Zones)
                 if (z.Kind == SpellEffect.Barrier && z.Cells.Count > 0) { anyBarrier = true; break; }
-            if (!anyBarrier) return _grid.GetRoute(from, dest, fp, maxSteps);
-            return ReachSearch.Path(from, dest,
-                a => _grid.IsAnchorInBounds(a, fp) && !BarrierOverlapsAnchor(a, fp),
-                _grid.CanStepBetween, maxSteps);
+            // Espremer (2026-12-20): a andada atravessa vãos (corpo N como N−1). Muralha é bloqueio duro: a caixa N×N inteira não a toca.
+            if (!anyBarrier) return strict ? _grid.GetRoute(from, dest, fp, maxSteps) : _grid.GetMoveRoute(from, dest, fp, maxSteps);
+            if (strict || fp < 2 || !_grid.SqueezeOn)
+                return ReachSearch.Path(from, dest,
+                    a => _grid.IsAnchorInBounds(a, fp) && !BarrierOverlapsAnchor(a, fp),
+                    _grid.CanStepBetween, maxSteps);
+            return ReachSearch.PathFit(from, dest,
+                a => { int f = _grid.MoveFit(a, fp); return f != 0 && !BarrierOverlapsAnchor(a, fp) ? f : 0; },
+                _grid.StepFit, maxSteps);
+        }
+
+        /// <summary>
+        /// Espremer (só desenho): as células normais andam no ritmo de sempre; cada célula do vão leva pelo menos
+        /// WalkClock.SqueezeSlow vezes isso, e o tick extra de cada vão é gasto inteiro dentro dele. Devolve a duração
+        /// total (0 = sem vão).
+        /// </summary>
+        private float SqueezeWalkTimes(Unit u, Walker w)
+        {
+            int fp = u.stats.Footprint;
+            if (_grid == null || fp < 2 || !_grid.SqueezeOn || w.Cells == null || w.Cells.Count == 0) return 0f;
+            int n = w.Cells.Count, nGap = 0;
+            var sq = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                sq[i] = _grid.IsSqueezedAnchor(w.Cells[i], fp) || (i > 0 && _grid.IsSqueezedAnchor(w.Cells[i - 1], fp));
+                if (sq[i]) nGap++;
+            }
+            if (nGap == 0) return 0f;
+            int gaps = SqueezeRule.CountGaps(w.Cells, a => _grid.IsSqueezedAnchor(a, fp));
+            int nNormal = n - nGap;
+            var T = Tuning.Get();
+            float tN = nNormal > 0 ? u.WalkDuration(nNormal) / nNormal : Mathf.Max(0.05f, T.walkSecondsPerTile);
+            float tG = Mathf.Max(WalkClock.SqueezeSlow * tN, Mathf.Max(1, gaps) * u.StepDuration() / nGap);
+            w.SegTime = new float[n];
+            float total = 0f;
+            for (int i = 0; i < n; i++) { w.SegTime[i] = sq[i] ? tG : tN; total += w.SegTime[i]; }
+            return total;
+        }
+
+        /// <summary>
+        /// Espremer: um corpo só PARA num encaixe inteiro. Se o golpe de oportunidade (ou outro corte) o deixou dentro de um
+        /// vão, ele volta ao último encaixe inteiro da rota (ou à partida). Espelho: SimExecutor.SettleFull.
+        /// </summary>
+        private void SettleOnFullAnchor(Walker w)
+        {
+            var u = w.U;
+            if (u == null || u.IsDead || _grid == null || w.Pushed || w.AnchorOnly || w.Cells == null) return;
+            int fp = u.stats.Footprint;
+            if (fp < 2 || !_grid.SqueezeOn || !_grid.IsSqueezedAnchor(u.anchor, fp)) return;
+            int at = w.Cells.IndexOf(u.anchor);
+            var to = w.From;
+            for (int i = at - 1; i >= 0; i--)
+                if (!_grid.IsSqueezedAnchor(w.Cells[i], fp)) { to = w.Cells[i]; break; }
+            u.TeleportTo(to);
+            _hud.LogAction($"<color=#8f5a0c>↩</color> {u.unitName} não para no vão: volta ao último ponto onde cabe", u);
         }
 
         private bool BarrierOverlapsAnchor(Vector2Int anchor, int fp)
@@ -3729,7 +3788,7 @@ namespace PangeaSkirmish
             // 2026-12-09: o protetor fica encostado do lado do golpe; o protegido só é empurrado quando o golpe conecta.
             if (guardAt != g.anchor)
             {
-                var route = RouteAvoidingBarrier(g.anchor, guardAt, g.stats.Footprint, Mathf.Max(1, Mathf.RoundToInt(g.EffectiveMoveStep + g.stats.VIT)));
+                var route = RouteAvoidingBarrier(g.anchor, guardAt, g.stats.Footprint, Mathf.Max(1, Mathf.RoundToInt(g.EffectiveMoveStep + g.stats.VIT)), true);   // Interpor fica estrito
                 if (route != null) yield return WalkClock.Run(new List<Walker> { WalkClock.Make(g, g.anchor, guardAt, route) }, g.StepDuration());
             }
         }

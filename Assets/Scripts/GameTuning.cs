@@ -519,7 +519,7 @@ namespace PangeaSkirmish
         [Tooltip("Prévia sob o cursor: não pode ir ali.")]
         public Color planInvalidColor = new Color(1f, 0.416f, 0.314f, 1f);
         [Tooltip("Espremer (2026-12-20): corpo N×N passa por vão de N−1 (4×4 vira 3×3), +1 tick por vão. Igual em todos os clientes.")]
-        public bool squeezeEnabled = false;
+        public bool squeezeEnabled = true;
         [Tooltip("Trecho espremido no planejamento: contorno tracejado e nota de tick.")]
         public Color planSqueezeColor = new Color(0.62f, 0.78f, 1f, 1f);
         [Tooltip("Prévia sob o cursor: pode, mas com aviso (em cima de alguém, Dash curto).")]

@@ -21,6 +21,9 @@ namespace PangeaSkirmish
         public bool ChainedOut;          // anda de novo no tick seguinte: não freia até parar
         internal bool HoldPose;          // terminou sem frear (o relógio decidiu): segura a pose da caminhada
         internal int Token;
+        internal float[] Cum;
+        /// <summary>Espremer: segundos de cada célula do caminho (quem chama define); null = ritmo igual.</summary>
+        public float[] SegTime;            // espremer: tempo acumulado (0..1) no fim de cada célula; null = ritmo igual
         internal bool Ended;
         /// <summary>A andada terminou sem frear: a próxima (se vier) continua na mesma velocidade.</summary>
         public bool Unbraked => HoldPose && !Stopped;
@@ -63,7 +66,65 @@ namespace PangeaSkirmish
             int i = Mathf.Min(n - 1, Mathf.FloorToInt(f));
             var a = i == 0 ? w.From : w.Cells[i - 1];
             var b = w.Cells[i];
-            return Vector3.Lerp(w.U.WorldOf(a), w.U.WorldOf(b), f - i);
+            return Vector3.Lerp(w.U.WalkWorldOf(a), w.U.WalkWorldOf(b), f - i);
+        }
+
+        /// <summary>Espremer: no trecho apertado o corpo leva SqueezeSlow vezes o tempo de uma célula normal (só desenho).</summary>
+        public const float SqueezeSlow = 8f;
+
+        private static void BuildWarp(Walker w)
+        {
+            w.Cum = null;
+            if (w.Pushed || w.AnchorOnly || w.U == null) return;
+            var g = w.U.Grid; int fp = w.U.stats.Footprint;
+            if (g == null || fp < 2 || !g.SqueezeOn) return;
+            int n = w.Cells.Count;
+            if (w.SegTime != null && w.SegTime.Length == n)
+            {   // tempos absolutos dados pela rodada (o tick extra gasto dentro do vão)
+                float tot = 0f; foreach (var x in w.SegTime) tot += x;
+                if (tot <= 0f) return;
+                w.Cum = new float[n + 1]; float run = 0f;
+                for (int i = 0; i < n; i++) { run += w.SegTime[i]; w.Cum[i + 1] = run / tot; }
+                return;
+            }
+            var wt = new float[n]; bool any = false; float sum = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                var a = i == 0 ? w.From : w.Cells[i - 1];
+                bool sq = g.IsSqueezedAnchor(w.Cells[i], fp) || (i > 0 && g.IsSqueezedAnchor(a, fp));
+                wt[i] = sq ? SqueezeSlow : 1f; any |= sq; sum += wt[i];
+            }
+            if (!any) return;
+            w.Cum = new float[n + 1];
+            float acc = 0f;
+            for (int i = 0; i < n; i++) { acc += wt[i]; w.Cum[i + 1] = acc / sum; }
+        }
+
+        /// <summary>Fração do TEMPO (0..1) → fração do CAMINHO (0..1) do andarilho.</summary>
+        private static float Warp(Walker w, float q)
+        {
+            if (w.Cum == null) return q;
+            q = Mathf.Clamp01(q);
+            int n = w.Cum.Length - 1;
+            for (int i = 0; i < n; i++)
+                if (q <= w.Cum[i + 1] || i == n - 1)
+                {
+                    float span = Mathf.Max(1e-6f, w.Cum[i + 1] - w.Cum[i]);
+                    return (i + Mathf.Clamp01((q - w.Cum[i]) / span)) / n;
+                }
+            return 1f;
+        }
+
+        /// <summary>O corpo está num trecho apertado (célula atual ou a da frente é espremida)? Só para o desenho.</summary>
+        private static bool OnSqueezedStretch(Walker w, float q)
+        {
+            if (w.Pushed || w.U == null) return false;
+            var g = w.U.Grid; int fp = w.U.stats.Footprint;
+            if (g == null || fp < 2 || !g.SqueezeOn) return false;
+            int n = w.Cells.Count;
+            int i = Mathf.Min(n - 1, Mathf.FloorToInt(Mathf.Clamp01(q) * n));
+            var a = i == 0 ? w.From : w.Cells[i - 1];
+            return g.IsSqueezedAnchor(w.Cells[i], fp) || (i > 0 && g.IsSqueezedAnchor(a, fp));
         }
 
         /// <summary>
@@ -113,6 +174,7 @@ namespace PangeaSkirmish
             foreach (var w in ws) { if (w.AnchorOnly || w.Pushed) continue; cand++; if (w.ChainedIn) inCount++; if (w.ChainedOut) outCount++; }
             bool easeIn = !(cand > 0 && inCount == cand), easeOut = !(cand > 0 && outCount == cand);
             foreach (var w in ws) w.HoldPose = !easeOut && !w.AnchorOnly && !w.Pushed;
+            foreach (var w in ws) BuildWarp(w);
             foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn, w.Pushed); }
             total = Mathf.Max(0.05f, total);
 
@@ -127,7 +189,11 @@ namespace PangeaSkirmish
                 float q = Ease(k, easeIn, easeOut);
                 foreach (var w in ws)
                     if (!w.Ended && !w.AnchorOnly && w.U.WalkToken == w.Token)
-                        w.U.WalkPose(PoseOnPath(w, q) + (w.Bump != null ? w.Bump(k) : Vector3.zero));
+                    {
+                        float qp = Warp(w, q);
+                        w.U.WalkPose(PoseOnPath(w, qp) + (w.Bump != null ? w.Bump(k) : Vector3.zero));
+                        w.U.SetSqueezeVisual(OnSqueezedStretch(w, qp));
+                    }
 
                 // Sub-passos que o desenho já alcançou. Vários num quadro lento, sempre na mesma ordem.
                 // O sub-passo s dispara quando o desenho passa da METADE do caminho até ele: o anchor fica a no
@@ -139,7 +205,8 @@ namespace PangeaSkirmish
                     {
                         if (w.Ended || w.Stopped || w.U == null || w.U.IsDead || w.U.WalkToken != w.Token) continue;
                         int n = w.Cells.Count;
-                        int target = (2 * step * n + M) / (2 * M);   // célula mais perto do desenho (≤ meia célula)
+                        int target = w.Cum != null ? Mathf.RoundToInt(Warp(w, step / (float)M) * n)
+                                                   : (2 * step * n + M) / (2 * M);   // célula mais perto do desenho (≤ meia célula)
                         while (w.Done < target)
                         {
                             var next = w.Cells[w.Done];
@@ -154,7 +221,7 @@ namespace PangeaSkirmish
                         if (w.Stopped || w.U == null || w.U.IsDead)
                         {
                             // Parou na borda: o corpo (no máximo uma célula à frente) volta para o anchor.
-                            if (w.U != null) w.U.EndWalk(w.AnchorOnly, false);
+                            if (w.U != null) { w.U.EndWalk(w.AnchorOnly, false); w.U.SetSqueezeVisual(false); }
                             w.Ended = true;
                         }
                     }
@@ -163,6 +230,7 @@ namespace PangeaSkirmish
             }
             foreach (var w in ws)
                 if (!w.Ended && w.U != null) { w.U.EndWalk(w.AnchorOnly, w.HoldPose && !w.Stopped); w.Ended = true; }
+            foreach (var w in ws) if (w.U != null) w.U.SetSqueezeVisual(false);
         }
     }
 }

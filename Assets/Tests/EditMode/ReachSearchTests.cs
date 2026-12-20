@@ -10,11 +10,13 @@ using UnityEngine;
 public class ReachSearchTests
 {
     private GridManager _grid;
+    private bool _flag;
 
     [SetUp]
     public void SetUp()
     {
         TestKit.LoadTuning();
+        _flag = Tuning.Get().squeezeEnabled; Tuning.Get().squeezeEnabled = false;   // estes testes comparam a BFS estrita
         _grid = new GameObject("g").AddComponent<GridManager>();
         _grid.width = 40; _grid.height = 40;
         _grid.Build();
@@ -23,6 +25,7 @@ public class ReachSearchTests
     [TearDown]
     public void TearDown()
     {
+        Tuning.Get().squeezeEnabled = _flag;
         if (_grid != null) Object.DestroyImmediate(_grid.gameObject);
     }
 

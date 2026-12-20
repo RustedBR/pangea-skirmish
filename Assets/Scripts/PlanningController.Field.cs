@@ -23,6 +23,7 @@ namespace PangeaSkirmish
         {
             if (_controlled == null) return;
             ClearPlanDrawing();
+            _controlled.RefreshSqueeze();   // o custo dos vãos precisa estar em dia antes de PlanSimulator ler
             _planSteps = PlanSimulator.Run(_controlled, _allUnits, CanWalk);
 
             foreach (var u in _allUnits) if (u != null) u.SetAttackMarked(false);
@@ -72,6 +73,13 @@ namespace PangeaSkirmish
                     var fill = T.moveFillColor;
                     if (!final) fill.a *= 0.5f;
                     _overlay.AddFootprint(OverlayLayer.Plan, s.Pos, fp, fill, s.Warn ? T.planWarnColor : T.planMoveEdgeColor, !final);
+                    if (s.Gaps > 0 && fp >= 2)
+                    {   // trecho espremido da andada, tracejado
+                        var route = _grid.GetMoveRoute(s.At, s.Pos, fp);
+                        var sq = T.planSqueezeColor; var sqFill = sq; sqFill.a = 0.16f;
+                        if (route != null)
+                            foreach (var c in route) if (_grid.SqueezedBody(c, fp, out var sb)) _overlay.AddFootprint(OverlayLayer.Plan, sb, fp - 1, sqFill, sq, true);
+                    }
                 }
                 else if (s.Cells == null) continue;
                 else if (s.Type == ActionType.Attack)
@@ -109,7 +117,7 @@ namespace PangeaSkirmish
                 {
                     Anchor = s.HasAim ? s.Aim : s.Pos,
                     Size = s.HasAim ? 1 : fp,
-                    Text = (s.Index + 1).ToString(),
+                    Text = (s.Index + 1).ToString() + (s.Gaps > 0 ? "+" + s.Gaps : ""),
                     Color = s.Warn ? T.planChipWarnColor : ChipColor(s)
                 });
             }

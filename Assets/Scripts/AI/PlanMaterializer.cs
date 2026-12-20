@@ -35,6 +35,7 @@ namespace PangeaSkirmish
                 var a = p.Actions[i];
                 var st = new Step { Type = a.Type, Bonus = a.Bonus, Aimed = a.Aimed, TargetId = a.TargetId, SpellId = a.SpellId, Boosts = a.Boosts };
                 if (a.Type == ActionType.Spell) st.Def = SpellBoosts.Apply(SpellCatalog.Get(a.SpellId), a.Boosts);
+                if (a.Type == ActionType.Move && !a.Bonus) st.Gaps = Mathf.Max(0, a.Ticks - Mathf.Max(1, TickRules.Duration(beast, ActionType.Move, false)));   // espremer: o que o SimPlan cobrou a mais
                 if (a.Type == ActionType.Wait)
                 {
                     int per = Mathf.Max(1, TickRules.Duration(beast, ActionType.Wait, false));
@@ -110,7 +111,7 @@ namespace PangeaSkirmish
         /// <summary>Uma ação do plano para a projeção de legalidade (vale para SimPlan e para wire).</summary>
         private struct Step
         {
-            public ActionType Type; public bool Bonus, Aimed; public uint TargetId; public string SpellId; public int Boosts; public SpellDef Def;
+            public ActionType Type; public bool Bonus, Aimed; public uint TargetId; public string SpellId; public int Boosts; public SpellDef Def; public int Gaps;
         }
 
         /// <summary>
@@ -209,8 +210,18 @@ namespace PangeaSkirmish
             {
                 case ActionType.Spell: return TickRules.DexShortened(x.Def != null ? Mathf.Max(1, x.Def.ticksBase) : TickRules.BaseTicks(ActionType.Spell, false), st.DEX);
                 case ActionType.Concentrate: case ActionType.Breathe: return TickRules.DexShortened(TickRules.BaseTicks(x.Type, false), st.DEX);
-                default: return Mathf.Max(1, TickRules.Duration(u, x.Type, x.Bonus));
+                default: return Mathf.Max(1, TickRules.Duration(u, x.Type, x.Bonus)) + (x.Type == ActionType.Move && !x.Bonus ? x.Gaps : 0);
             }
+        }
+
+        /// <summary>Onde o corpo fica depois de um Dash (DashRule) ou Passo do vento; <paramref name="from"/> se a magia não desloca.</summary>
+        private static Vector2Int MoveSpellEnd(Unit beast, SpellDef def, Vector2Int from, Vector2Int aim)
+        {
+            if (def == null || beast == null || beast.stats == null) return from;
+            if (def.effect == SpellEffect.Teleport) return aim;
+            if (def.effect != SpellEffect.Leap) return from;
+            return DashRule.Trace(from, aim, beast.stats.Footprint, SpellResolver.Reach(beast, def),
+                                  new GameDashWorld(beast, null, beast.Grid, SpellField.Current)).End;
         }
 
         /// <summary>
@@ -223,6 +234,7 @@ namespace PangeaSkirmish
             if (w == null || beast == null) { why = "sem wire/unidade"; return false; }
             if (!w.hostAi || !w.aiPlanned) { why = "wire sem hostAi/aiPlanned"; return false; }
             var steps = new List<Step>();
+            var vpos = beast.PlanStartAnchor;
             if (w.sequence != null)
                 foreach (var sq in w.sequence)
                 {
@@ -232,6 +244,11 @@ namespace PangeaSkirmish
                     {
                         case ActionType.Move:
                             if (sq.index < 0 || sq.index >= w.pathX.Count || sq.index >= w.pathY.Count) { why = "índice de andada"; return false; }
+                            {
+                                var vd = new Vector2Int(w.pathX[sq.index], w.pathY[sq.index]);
+                                if (!sq.isBonus && beast.Grid != null && beast.stats.Footprint >= 2) st.Gaps = Mathf.Max(0, beast.Grid.MoveGaps(vpos, vd, beast.stats.Footprint));
+                                vpos = vd;
+                            }
                             break;
                         case ActionType.Attack:
                             if (sq.index < 0 || sq.index >= w.attacks.Count) { why = "índice de ataque"; return false; }
@@ -244,6 +261,7 @@ namespace PangeaSkirmish
                             st.SpellId = sw.spellId; st.Boosts = sw.boosts; st.TargetId = sw.targetUnitId;
                             st.Def = SpellBoosts.Apply(SpellCatalog.Get(sw.spellId), sw.boosts);
                             if (beast.grimoire != null && beast.grimoire.Count > 0 && !beast.Knows(sw.spellId)) { why = $"{sw.spellId} fora do grimório"; return false; }
+                            vpos = MoveSpellEnd(beast, st.Def, vpos, new Vector2Int(sw.targetTileX, sw.targetTileY));   // Dash/Passo do vento mudam de onde a próxima andada parte
                             break;
                         }
                     }
@@ -342,6 +360,9 @@ namespace PangeaSkirmish
                                 var dest = new Vector2Int(w.pathX[s.index], w.pathY[s.index]);
                                 b.Dest = dest;
                                 b.Tiles = Mathf.Max(Mathf.Abs(dest.x - prev.x), Mathf.Abs(dest.y - prev.y));
+                                // Espremer: cada vão da rota soma 1 tick (como Validate e a fila real).
+                                if (!s.isBonus && !s.carried && beast != null && beast.Grid != null && beast.stats.Footprint >= 2)
+                                    full += Mathf.Max(0, beast.Grid.MoveGaps(prev, dest, beast.stats.Footprint));
                                 prev = dest;
                             }
                             break;

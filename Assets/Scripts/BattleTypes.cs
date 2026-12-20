@@ -469,6 +469,11 @@ namespace PangeaSkirmish
         public bool       CarriedPaid;
         public int        CarriedPaidStamina;
         public int        CarriedDuration;   // duração na fila (Esperar não segue a regra: pode ser longo)
+        /// <summary>
+        /// Espremer (2026-12-20): ticks a mais desta andada por atravessar vãos (1 por vão). DERIVADO do plano e do mapa
+        /// (Unit.RefreshSqueeze), nunca enviado pela rede: toda máquina calcula o mesmo valor.
+        /// </summary>
+        public int        SqueezeExtra;
     }
 
     /// <summary>
@@ -567,8 +572,9 @@ namespace PangeaSkirmish
             Mathf.Max(1, FullDuration(u, a) - (a.Carried ? a.CarriedElapsed : 0));
 
         public static int FullDuration(Unit u, ScheduledAction a) =>
-            a.Carried && a.Type == ActionType.Wait && a.CarriedDuration > 0 ? a.CarriedDuration
-          : Duration(u, a.Type, a.IsBonus, a.Type == ActionType.Spell ? SpellOf(u, a) : null);
+            a.Carried && (a.Type == ActionType.Wait || a.Type == ActionType.Move) && a.CarriedDuration > 0 ? a.CarriedDuration
+          : Duration(u, a.Type, a.IsBonus, a.Type == ActionType.Spell ? SpellOf(u, a) : null)
+            + (a.Type == ActionType.Move && !(a.Carried && a.CarriedDuration > 0) && !a.IsBonus ? Mathf.Max(0, a.SqueezeExtra) : 0);
 
         /// <summary>SpellDef de uma ação Spell do plano (ou null).</summary>
         public static SpellDef SpellOf(Unit u, ScheduledAction a)

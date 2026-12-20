@@ -1136,7 +1136,7 @@ namespace PangeaSkirmish
             if (u.pendingMoveThisTick && !u.moveCancelledThisTick)
             {
                 var pd = u.pendingMoveDest + delta;
-                bool pok = grid == null || (grid.IsAnchorInBounds(pd, u.stats.Footprint) && (pd == prev || grid.GetRoute(prev, pd, u.stats.Footprint) != null));
+                bool pok = grid == null || (grid.IsAnchorInBounds(pd, u.stats.Footprint) && (pd == prev || grid.GetMoveRoute(prev, pd, u.stats.Footprint) != null));
                 u.pendingMoveDest = pok ? pd : prev;
                 prev = u.pendingMoveDest;
             }
@@ -1145,7 +1145,7 @@ namespace PangeaSkirmish
                 if (q.Type != ActionType.Move) continue;
                 var nd = q.Dest + delta;
                 // Recalcula a rota a partir do lugar novo: obstáculo, parede ou altura no meio a invalidam.
-                bool ok = grid == null || (grid.IsAnchorInBounds(nd, u.stats.Footprint) && (nd == prev || grid.GetRoute(prev, nd, u.stats.Footprint) != null));
+                bool ok = grid == null || (grid.IsAnchorInBounds(nd, u.stats.Footprint) && (nd == prev || grid.GetMoveRoute(prev, nd, u.stats.Footprint) != null));
                 q.Dest = ok ? nd : prev;
                 prev = q.Dest;
             }

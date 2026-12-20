@@ -963,10 +963,17 @@ namespace PangeaSkirmish
             return t;
         }
 
+        /// <summary>Espremer (2026-12-20): corpo N×N passando por um vão de N−1. Só visual; WalkClock liga e desliga.</summary>
+        public bool Squeezed;
+        private float _squeezeK;
+
         private void LateUpdate()
         {
             if (_root == null || _unit == null) return;
             float dt = Time.deltaTime;
+            _squeezeK = Mathf.MoveTowards(_squeezeK, Squeezed ? 1f : 0f, dt * 5f);
+            int sqFp = Mathf.Max(2, _unit.stats.Footprint);
+            float sqW = Mathf.Lerp(1f, (sqFp - 1f) / sqFp, _squeezeK);   // 4×4 vira 3×3 de largura
 
             HideSprites();
 
@@ -976,7 +983,7 @@ namespace PangeaSkirmish
                 var ft = _footprint.transform;
                 ft.rotation = World3D.GroundRotation;
                 ft.position = transform.position + new Vector3(0f, 0.02f, 0f);
-                ft.localScale = new Vector3(_footprintScale, _footprintScale * World3D.GroundStretch, 1f);
+                ft.localScale = new Vector3(_footprintScale * sqW, _footprintScale * sqW * World3D.GroundStretch, 1f);
             }
 
             // Tint e fade espelhados do sprite do corpo.
@@ -990,9 +997,10 @@ namespace PangeaSkirmish
 
             // Direção: o pai gira com a câmera (BillboardFace), então fixa o yaw em mundo.
             _yaw = Mathf.MoveTowardsAngle(_yaw, _targetYaw, TurnSpeed * dt);
-            _root.rotation = Quaternion.Euler(0f, _yaw, 0f);
+            _root.rotation = Quaternion.Euler(0f, _yaw + 90f * _squeezeK, 0f);   // espremendo: de lado, ombro para a frente
             _root.position = transform.position;
-            _root.localScale = Vector3.one * (_scale * Mathf.Lerp(0.2f, 1f, alpha));
+            float baseScale = _scale * Mathf.Lerp(0.2f, 1f, alpha);
+            _root.localScale = new Vector3(baseScale * sqW, baseScale, baseScale * sqW);   // encolhe na largura, sem esticar
 
             // Caminhada: liga quando a unidade se desloca no chão.
             Vector3 d = transform.position - _lastPos;

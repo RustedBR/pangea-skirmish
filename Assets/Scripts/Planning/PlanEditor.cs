@@ -52,6 +52,7 @@ namespace PangeaSkirmish
             {
                 u.actionSequence.RemoveAt(to);
                 u.actionSequence.Insert(from, a);
+                u.RefreshSqueeze();   // PlanStartsInRound recalculou na ordem nova
                 return false;
             }
             Recompute(u);

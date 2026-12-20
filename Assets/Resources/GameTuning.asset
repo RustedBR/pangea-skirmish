@@ -443,7 +443,7 @@ MonoBehaviour:
   planDashPeriod: 0.5
   planPreviewOkColor: {r: 0.89, g: 0.929, b: 1, a: 1}
   planInvalidColor: {r: 1, g: 0.416, b: 0.314, a: 1}
-  squeezeEnabled: 0
+  squeezeEnabled: 1
   planSqueezeColor: {r: 0.62, g: 0.78, b: 1, a: 1}
   planWarnColor: {r: 1, g: 0.824, b: 0.478, a: 1}
   planPreviewFillAlpha: 0.33

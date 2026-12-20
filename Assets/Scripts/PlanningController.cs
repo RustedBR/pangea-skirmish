@@ -443,7 +443,8 @@ namespace PangeaSkirmish
             {
                 // Andar (2026-11-14): no toque, a ação vem primeiro — arma o movimento e um toque no tile já põe na fila.
                 new BattleHUD.ActionBarItem { Id = "move", Glyph = "➜", Icon = "act_move", Key = "1", Name = "Andar",
-                    Tip = () => $"Mostra até onde você anda; toque ou clique no tile de destino. {Ticks(ActionType.Move)}.",
+                    Tip = () => $"Mostra até onde você anda; toque ou clique no tile de destino. {Ticks(ActionType.Move)}." +
+                                (_grid != null && _grid.SqueezeOn && _controlled.stats.Footprint >= 2 ? " Passar por um vão apertado (corpo de N cabe em N−1) custa +1 ação por vão." : ""),
                     Enabled = () => _controlled.CanFit(ActionType.Move),
                     Active = () => _mode == PlanMode.MovePicking,
                     OnClick = _ => OnMoveClick() },
@@ -1149,8 +1150,9 @@ namespace PangeaSkirmish
 
         private bool CanReachFrom(Vector2Int from, Vector2Int to)
         {
-            var reach = _grid.GetReachableAnchors(from, _controlled.EffectiveMoveStep, _controlled.stats.Footprint, BlockerUnits(_controlled));
-            return to == from || reach.Contains(to);
+            // Espremer: a andada planejada atravessa vãos (a lista antiga é estrita e só serve à resolução e à IA antiga).
+            return to == from || _grid.GetReachableAnchorDistances(from, _controlled.EffectiveMoveStep, _controlled.stats.Footprint,
+                                                                   BlockerUnits(_controlled)).ContainsKey(to);
         }
 
         // ---------------------------------------------------------------- MAGIA (GDD-019)
@@ -1222,6 +1224,25 @@ namespace PangeaSkirmish
             // Deslocamento (Dash, Passo do vento): área como a de Andar, em roxo. As outras magias, destaque por célula.
             if (MovesCaster(s))
             {
+                // Dash e Passo do vento medem pelo deslocamento do corpo (Chebyshev do anchor), não pela folga entre pegadas:
+                // a zona é exatamente o que a prévia sob o cursor aceita. Dash: só onde o corpo chega inteiro (DashRule).
+                _attackable.Clear();
+                var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
+                bool dash = s.effect == SpellEffect.Leap;
+                System.Func<Vector2Int, bool> inB = a => _grid.IsAnchorInBounds(a, fp);
+                System.Func<Vector2Int, bool> dashFree = a => inB(a) && !BarrierAt(a, fp);
+                var heightAt = (System.Func<Vector2Int, int>)(a => _grid.AvgHeight(a, fp));
+                int climb = Tuning.Get().maxStepClimb;
+                for (int dx = -reach; dx <= reach; dx++)
+                for (int dy = -reach; dy <= reach; dy++)
+                {
+                    if (dx == 0 && dy == 0) continue;
+                    var a = new Vector2Int(from.x + dx, from.y + dy);
+                    if (!inB(a)) continue;
+                    var pv = dash ? PlanPreview.Dash(from, a, fp, reach, bodies, me, dashFree, heightAt, climb)
+                                  : PlanPreview.Teleport(s.displayName, from, a, fp, reach, bodies, me, inB);
+                    if (pv.State == DashPreviewState.Ok || (dash && pv.State == DashPreviewState.Shove && pv.End == a)) _attackable.Add(a);
+                }
                 _grid.ClearHighlight();
                 _overlay.SetRegion(OverlayLayer.Zone, PlanGeometry.FootprintUnion(_attackable, fp),
                                    Tuning.Get().planDashFillColor, Tuning.Get().planDashEdgeColor);
@@ -1625,10 +1646,23 @@ namespace PangeaSkirmish
             _overlay.Clear(OverlayLayer.Preview);
             AddPreviewFoot(to, fp, color, T.planPreviewFillAlpha);
             if (over && p.SepSteps > 0) AddPreviewFoot(p.SepAnchor, fp, T.planWarnColor, T.planPreviewFillAlpha * 0.4f, true);
+            // Espremer: o trecho em que o corpo passa apertado sai tracejado, e o rótulo avisa o custo (+1 ação por vão).
+            string squeezeNote = "";
+            if (p.CanCommit && fp >= 2 && _grid.SqueezeOn)
+            {
+                var route = _grid.GetMoveRoute(from, to, fp);
+                int gaps = route != null ? SqueezeRule.CountGaps(route, a => _grid.IsSqueezedAnchor(a, fp)) : 0;
+                if (gaps > 0)
+                {
+                    squeezeNote = $" · espreme: +{gaps} ação{(gaps == 1 ? "" : "ões")}";
+                    var sq = T.planSqueezeColor; var sqFill = sq; sqFill.a = 0.18f;
+                    foreach (var c in route) if (_grid.SqueezedBody(c, fp, out var sb)) _overlay.AddFootprint(OverlayLayer.Preview, sb, fp - 1, sqFill, sq, true);
+                }
+            }
             if (Marks != null)
             {
                 if (p.CanCommit) Marks.ShowLine(from, to, fp, color); else Marks.HideLine();
-                Marks.ShowTag(to, fp, p.Label, !p.CanCommit ? PlanFieldMarks.TagKind.Bad
+                Marks.ShowTag(to, fp, p.Label + squeezeNote, !p.CanCommit ? PlanFieldMarks.TagKind.Bad
                               : over ? PlanFieldMarks.TagKind.Warn : PlanFieldMarks.TagKind.Ok);
             }
 

@@ -153,7 +153,7 @@ namespace PangeaSkirmish
         {
             if (!HasRoom || dest == ProjAnchor) return false;
             var u = U;
-            var r = _s.Shared.Terrain.Reachable(ProjAnchor, ProjMoveStep(), u.Fp);
+            var r = _s.Shared.Terrain.ReachableMove(ProjAnchor, ProjMoveStep(), u.Fp);
             for (int i = 0; i < r.Length; i++) if (r[i] == dest) return true;
             return false;
         }
@@ -254,7 +254,9 @@ namespace PangeaSkirmish
 
         public void AddMove(Vector2Int dest)
         {
-            var a = new SimAction { Type = ActionType.Move, Dest = dest, TargetIdx = -1, Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Move, false, null) };
+            // Espremer: +1 tick por vão da rota (mesma conta de Unit.RefreshSqueeze; corpo 1×1 e espremer desligado pagam 0).
+            int gaps = Mathf.Max(0, _s.Shared.Terrain.MoveGaps(ProjAnchor, dest, U.Fp));
+            var a = new SimAction { Type = ActionType.Move, Dest = dest, TargetIdx = -1, Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Move, false, null) + gaps };
             ProjAnchor = dest;
             Push(ref a);
         }
