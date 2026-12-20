@@ -19,10 +19,12 @@ namespace PangeaSkirmish
         public int PhysDef, MagDef;
         public float PhysReduction;
         public int AttackRange;          // stats.AttackRange (sem embotamento)
+        public int WeaponReach;          // stats.WeaponReach (golpe de oportunidade)
         public float HitChance, Crit, DodgeChance;
         public int MoveStep;
         public float DamagePerTile;      // mão principal
         public float OffDamagePerTile;   // 2ª arma (0 = sem)
+        public StrikeCurve Curve, OffCurve;   // curva de dano da mão principal e da 2ª arma
         public int IniMod;               // round(AGI·iniPerAGI) + round(DEX·iniPerDEX) (RoundManager.RollInitiative:2201)
         public int InterruptThreshold;   // SpellResolver.InterruptThreshold (SpellResolver.cs:347)
         public int BlockAmount;          // RoundManager.BlockAmount (RoundManager.cs:3185)
@@ -231,6 +233,13 @@ namespace PangeaSkirmish
 
         /// <summary>Unit.EffectiveAttackRange (Unit.cs:646).</summary>
         public int AttackRange(SimConsts c) => IsDulled(c) ? Mathf.Max(1, S.AttackRange - c.DullRangePenalty) : S.AttackRange;
+
+        /// <summary>Unit.OpportunityRange: só o alcance da arma (golpe de oportunidade).</summary>
+        public int OppRange(SimConsts c)
+        {
+            int r = S.WeaponReach > 0 ? S.WeaponReach : S.AttackRange;
+            return IsDulled(c) ? Mathf.Max(1, r - c.DullRangePenalty) : r;
+        }
 
         /// <summary>Unit.RangeTo: arma à distância (&gt; 1) ganha +1 por patamar acima da célula alvo (HighGround).</summary>
         public int RangeTo(SimConsts c, SimTerrain t, Vector2Int target)

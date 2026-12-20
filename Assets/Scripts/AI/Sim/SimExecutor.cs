@@ -583,7 +583,7 @@ namespace PangeaSkirmish
                 if (e == p || (useOnly && !_only[e])) continue;
                 var eu = S.Units[e];
                 if (eu.IsDead || !Sh.Hostile(e, p) || !eu.CanReact(C, ReactionKind.CounterAttack) || !eu.Info.Melee) continue;
-                if (SimRules.Gap(at, pu.Fp, eu.Anchor, eu.Fp) > eu.AttackRange(C)) continue;
+                if (SimRules.Gap(at, pu.Fp, eu.Anchor, eu.Fp) > eu.OppRange(C)) continue;
                 if (best < 0 || eu.S.DEX > S.Units[best].S.DEX) best = e;
             }
             if (best < 0) return false;
@@ -633,6 +633,7 @@ namespace PangeaSkirmish
             if (table == null) return;
             var offs = table.For(SimRules.Center(au.Anchor, au.Fp), aim, _vertical);
             int shapeTiles = offhand ? AttackShape.CenteredTiles(au.Info.Offhand) : au.Info.ShapeTiles;
+            var curve0 = offhand ? au.S.OffCurve : au.S.Curve;
             int first = -1, count = 0;
             for (int i = 0; i < S.Count; i++)
             {
@@ -641,7 +642,7 @@ namespace PangeaSkirmish
                 if (i == a || u.IsDead || !Sh.Hostile(i, a)) continue;
                 int nT = ShapeTable.TilesOn(offs, aim, u.Anchor, u.Fp);
                 if (nT <= 0) continue;
-                _tiles[i] = SimRules.EffectiveTiles(shapeTiles, u.Fp, nT);
+                _tiles[i] = curve0.Count(SimRules.EffectiveTiles(shapeTiles, u.Fp, nT));
                 if (first < 0) first = i;
                 count++;
             }
@@ -649,7 +650,7 @@ namespace PangeaSkirmish
             if (interceptor >= 0 && guarded >= 0 && !S.Units[guarded].IsDead)
             {
                 int n0 = ShapeTable.TilesOn(offs, aim, guardedFrom, S.Units[guarded].Fp);
-                if (n0 > 0) { if (_tiles[guarded] == 0) count++; _tiles[guarded] = SimRules.EffectiveTiles(shapeTiles, S.Units[guarded].Fp, n0); if (first < 0 || guarded < first) first = guarded; }
+                if (n0 > 0) { if (_tiles[guarded] == 0) count++; _tiles[guarded] = curve0.Count(SimRules.EffectiveTiles(shapeTiles, S.Units[guarded].Fp, n0)); if (first < 0 || guarded < first) first = guarded; }
             }
             if (interceptor >= 0 && guarded >= 0 && _tiles[guarded] > 0 && !S.Units[interceptor].IsDead)
             {
@@ -697,10 +698,10 @@ namespace PangeaSkirmish
             if (!curve && ranged)
             {
                 int wall = S.Field.BarrierOnLine(au.Anchor, lu.Anchor);
-                if (wall >= 0) { S.Field.DamageWall(wall, Mathf.RoundToInt(au.S.DamagePerTile * _tiles[lineT])); return; }
+                if (wall >= 0) { S.Field.DamageWall(wall, Mathf.RoundToInt(curve0.PerTile(_tiles[lineT]) * _tiles[lineT])); return; }
                 if (S.Field.SandstormOnLine(au.Anchor, lu.Anchor)) scale = 500;
             }
-            float perTile = (offhand ? au.S.OffDamagePerTile : au.S.DamagePerTile) * dmgMult * (power ? c.PowerStrikeMult : 1f) * (freeAim ? c.FreeAimDamageMult : 1f);
+            float strikeMult = dmgMult * (power ? c.PowerStrikeMult : 1f) * (freeAim ? c.FreeAimDamageMult : 1f);
             float hit = au.HitChance(c, S.Field) + (freeAim ? c.FreeAimHitBonus : 0f);
             bool ricocheted = false;
             for (int i = 0; i < S.Count; i++)
@@ -711,7 +712,7 @@ namespace PangeaSkirmish
                 if (_defFix[i] < 0) { _defFix[i] = Mathf.Max(0, t.S.PhysDef); _defBlock[i] = Mathf.Max(0, t.BlockFlat); }
                 var si = new StrikeIn
                 {
-                    Tiles = tiles, PerTile = perTile,
+                    Tiles = tiles, PerTile = curve0.PerTile(tiles) * strikeMult,
                     AimDmg = aimDmg + (ranged ? Sh.Terrain.HighSteps(au.Anchor, au.Fp, SimRules.Center(t.Anchor, t.Fp)) : 0),   // + terreno alto
                     FuryDmg = fury > 0 ? Mathf.RoundToInt((au.S.STR + au.S.VIT) * fury) : 0,
                     HitChance = hit, CritChance = au.S.CritChance, ForceHit = forceHit, NoRemoval = curve || forceHit || t.PerfectDodged,
@@ -1017,7 +1018,7 @@ namespace PangeaSkirmish
                     _only[e] = false;
                     var eu = S.Units[e];
                     if (e == m || eu.IsDead || !Sh.Hostile(e, m) || !eu.CanReact(c, ReactionKind.CounterAttack) || !eu.Info.Melee) continue;
-                    if (SimRules.Gap(u.Anchor, u.Fp, eu.Anchor, eu.Fp) > eu.AttackRange(c)) continue;
+                    if (SimRules.Gap(u.Anchor, u.Fp, eu.Anchor, eu.Fp) > eu.OppRange(c)) continue;
                     if (!PathStaysInReach(u.Anchor, _wRoute[k], u.Fp, eu)) continue;
                     _only[e] = true; any = true;
                 }
@@ -1047,7 +1048,7 @@ namespace PangeaSkirmish
 
         private bool PathStaysInReach(Vector2Int from, Vector2Int[] route, int fp, SimUnit e)
         {
-            int reach = Mathf.Max(1, e.AttackRange(C) / 2);
+            int reach = Mathf.Max(1, e.OppRange(C) / 2);
             if (SimRules.Gap(from, fp, e.Anchor, e.Fp) > reach) return false;
             for (int i = 0; i < route.Length; i++)
                 if (SimRules.Gap(route[i], fp, e.Anchor, e.Fp) > reach) return false;
@@ -1065,7 +1066,7 @@ namespace PangeaSkirmish
                 _only[e] = false;
                 var eu = S.Units[e];
                 if (e == m || eu.IsDead || !Sh.Hostile(e, m) || !eu.CanReact(c, ReactionKind.CounterAttack) || !eu.Info.Melee) continue;
-                int r = eu.AttackRange(c);
+                int r = eu.OppRange(c);
                 if (SimRules.Gap(u.Anchor, u.Fp, eu.Anchor, eu.Fp) > r) continue;
                 if (SimRules.Gap(next, u.Fp, eu.Anchor, eu.Fp) <= r) continue;
                 _only[e] = true; any = true;

@@ -404,7 +404,7 @@ namespace PangeaSkirmish
                     if (end == from && blocker == null) { log.Add($"{head}: <color=#6f6a5e>sem espaço para o dash</color>"); return log; }
                     caster.DashTo(end);
                     int dashed = Mathf.Max(Mathf.Abs(end.x - from.x), Mathf.Abs(end.y - from.y));
-                    log.Add($"{head}: dash de {dashed} célula(s)");
+                    log.Add($"{head}: dash de {dashed} célula(s) (alcance {reachD} = andada {caster.EffectiveMoveStep} × {s.multiplier:0.##}; parou: {trace.Stop})");
                     // Empurrão do bloqueio: médio (2 células). A animação (RoundManager.PlayPendingPushes) faz o alvo deslizar.
                     // Impacto: dano no inimigo que bloqueia, no contato (a animação chama isto antes do empurrão).
                     int impactLvl = s.BoostLevel(SpellBoost.Impact);

@@ -58,7 +58,7 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Anda o Dash de <paramref name="from"/> rumo a <paramref name="target"/> (reta de SpellResolver.DashCell) com
-        /// <paramref name="reach"/> de alcance (FootprintGap) e devolve onde o corpo para.
+        /// <paramref name="reach"/> células de alcance (deslocamento do corpo) e devolve onde o corpo para.
         /// </summary>
         public static DashTrace Trace(Vector2Int from, Vector2Int target, int fp, int reach, IDashWorld world)
         {
@@ -70,7 +70,9 @@ namespace PangeaSkirmish
             for (int step = 1; step <= MaxSteps; step++)
             {
                 var next = SpellResolver.DashCell(from, target, step);
-                if (GridManager.FootprintGap(from, fp, next, fp) > reach) { tr.Stop = DashStop.Reach; break; }
+                // Alcance medido pelo corpo (2026-12-20, Marcus): o deslocamento do corpo é no máximo `reach` células.
+                // Antes media o vazio entre os corpos e um 4×4 ganhava 4 células a mais.
+                if (Mathf.Max(Mathf.Abs(next.x - from.x), Mathf.Abs(next.y - from.y)) > reach) { tr.Stop = DashStop.Reach; break; }
                 int body = world.BodyAt(next, fp);
                 if (body >= 0) { tr.Blocker = body; tr.Stop = DashStop.Body; break; }
                 if (!world.CellFree(next, fp)) { tr.Stop = DashStop.Blocked; break; }

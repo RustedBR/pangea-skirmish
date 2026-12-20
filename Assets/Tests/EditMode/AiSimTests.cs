@@ -97,8 +97,8 @@ public class AiSimTests
                     if (!s.Shared.Hostile(i, su.Info.Index)) continue;
                     int tiles = ShapeTable.TilesOn(offs, aim, x.Anchor, x.Fp);
                     if (tiles <= 0) continue;
-                    tiles = SimRules.EffectiveTiles(su.Info.ShapeTiles, x.Fp, tiles);
-                    int dmg = SimRules.PreviewDamage(c, su.S.DamagePerTile, free, tiles, x.S.PhysDef);
+                    tiles = su.S.Curve.Count(SimRules.EffectiveTiles(su.Info.ShapeTiles, x.Fp, tiles));
+                    int dmg = SimRules.PreviewDamage(c, su.S.Curve.PerTile(tiles), free, tiles, x.S.PhysDef);
                     var r = real.Find(e => e.unit == s.Shared.SourceUnits[i]);
                     Assert.IsNotNull(r.unit, $"{x.Info.Name} na forma do simulador mas não na prévia real");
                     Assert.AreEqual(r.tiles, tiles, "tiles");

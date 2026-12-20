@@ -131,7 +131,7 @@ namespace PangeaSkirmish
             for (int dy = -reach - fp; dy <= reach + fp; dy++)
             {
                 var a = new Vector2Int(from.x + dx, from.y + dy);
-                if (GridManager.FootprintGap(from, fp, a, fp) > reach || !grid.IsAnchorInBounds(a, fp)) continue;
+                if (ReachSearch.Chebyshev(from, a) > reach || !grid.IsAnchorInBounds(a, fp)) continue;
                 bool free = true;
                 foreach (var o in blockers) if (GridManager.FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) { free = false; break; }
                 if (!free) continue;

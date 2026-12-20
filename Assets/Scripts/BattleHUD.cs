@@ -631,7 +631,7 @@ namespace PangeaSkirmish
             var combat = new VisualElement(); combat.AddToClassList("bh-igrid");
             if (compactPhone) combat.style.display = DisplayStyle.None;
             var w = WeaponCatalog.Get(u.weaponId);
-            combat.Add(Chip("dmg", $"{s.PhysicalDamage}", $"Golpe cheio: {s.PhysicalDamage} (arma + atributo), repartido pelos {s.ShapeCells} tiles da forma ({AttackShape.Describe(w)}); cada unidade tocada recebe a parte que caiu nela."));
+            combat.Add(Chip("dmg", $"{s.PhysicalDamage}", s.SplitStrike ? $"Golpe cheio: {s.PhysicalDamage} (arma + atributo), repartido pelos {s.ShapeCells} tiles da forma ({AttackShape.Describe(w)}); cada unidade tocada recebe a parte que caiu nela." : $"Golpe num alvo inteiro: {s.PhysicalDamage} = atributo ×{s.AttrK} + {s.TileBonus} por tile que pega o alvo, contando de {s.TileFloor} a {(s.TileCap > 0 ? s.TileCap.ToString() : "∞")} tiles ({AttackShape.Describe(w)})."));
             combat.Add(Chip("range", $"{u.EffectiveAttackRange}", "Alcance da arma em células (uma unidade ocupa 3)."));
             combat.Add(Chip("hit", $"{u.EffectiveHitChance * 100:0}%", "Chance de acertar (DEX)."));
             combat.Add(Chip("dodge", $"{s.DodgeChance * 100:0}%", $"Chance de esquiva (AGI); a esquiva tira {AttackResolver.DodgeFrac(u) * 100:0}% dos tiles do golpe."));

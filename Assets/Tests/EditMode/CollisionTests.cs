@@ -237,15 +237,17 @@ public class CollisionTests
         Assert.AreEqual(range, WeaponCatalog.Get(id).range, id);
     }
 
-    [TestCase("Hatchet")]
-    [TestCase("IronAxe")]
-    [TestCase("WoodenSword")]
-    [TestCase("IronSword")]
-    public void FullStrike_IsWeaponPlusAttribute(string id)
+    // Conta nova (2026-12-20): golpe cheio = STR × k + bônus × teto de tiles (forma inteira no alvo).
+    [TestCase("Hatchet", 9f)]        // 5×1 + 1×4
+    [TestCase("IronAxe", 18f)]       // 5×2 + 1×8
+    [TestCase("WoodenSword", 11f)]   // 5×1 + 2×3
+    [TestCase("IronSword", 10f)]     // 5×1 + 1×5
+    public void FullStrike_IsAttributeTimesKPlusTileBonus(string id, float expected)
     {
         var st = new AttributeStats { STR = 5 };
         WeaponDef.ApplyTo(st, WeaponCatalog.Get(id), Tuning.Get());
-        Assert.AreEqual(9f, st.DamagePerTile * st.ShapeCells, 0.6f, id);   // golpe CHEIO = dano 4 da arma + STR 5 (a forma inteira)
+        var c = st.Curve;
+        Assert.AreEqual(expected, c.Total(c.Count(99)), 0.01f, id);
     }
 
     /// <summary>2026-12-02 (feedback #77): arma rara/épica de corpo a corpo continua escalando com STR e contra-atacando.</summary>
@@ -258,7 +260,8 @@ public class CollisionTests
         var st = new AttributeStats { STR = 20, DEX = 1 };
         WeaponDef.ApplyTo(st, w, Tuning.Get());
         Assert.IsTrue(st.strScalesDamage, id + ": a raridade tirou a arma do corpo a corpo");
-        Assert.AreEqual(w.damage + 20f, st.DamagePerTile * st.ShapeCells, 0.6f, id);
+        var cv = st.Curve;
+        Assert.AreEqual(w.damage + 20f * w.attrK + w.tileBonus * w.tileCap, cv.Total(cv.Count(99)), 0.01f, id);
         Assert.LessOrEqual(w.KindRange, 1, id + ": golpe de oportunidade precisa de arma corpo a corpo");
         Assert.Greater(w.range, WeaponCatalog.Get(WeaponCatalog.BaseId(id)).range, id + ": a raridade ainda dá alcance");
     }
@@ -269,8 +272,12 @@ public class CollisionTests
         var st = new AttributeStats { STR = 5 };
         var axe = WeaponCatalog.Get("IronAxe");
         WeaponDef.ApplyTo(st, axe, Tuning.Get());
-        // 13 dos 39 tiles do semicírculo sobre uma unidade = 1/3 do golpe cheio (9) = 3.
-        Assert.AreEqual(3, Mathf.RoundToInt(st.DamagePerTile * 13));
+        // Conta nova: 2 tiles tocando valem o piso da arma (4): STR 5 × 2 + 4 = 14. Tiles demais param no teto (8): 18.
+        var c = st.Curve;
+        Assert.AreEqual(4, c.Count(2));
+        Assert.AreEqual(14, Mathf.RoundToInt(c.PerTile(4) * 4));
+        Assert.AreEqual(8, c.Count(13));
+        Assert.AreEqual(18, Mathf.RoundToInt(c.PerTile(8) * 8));
     }
 
     [TestCase("Hatchet")]

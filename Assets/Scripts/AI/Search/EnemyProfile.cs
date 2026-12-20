@@ -42,7 +42,7 @@ namespace PangeaSkirmish
             int reach = caster ? Mathf.Max(range, SimRules.SpellReach(c, e, s.Field, e.Info.BestDamageSpell)) : range;
             bool reaches = SimRules.Gap(selfAt, u.Fp, e.Anchor, e.Fp) <= reach + Mathf.Max(1, e.MoveStep(s.Field));
             return new EnemyProfile(range > 1, caster,
-                                    caster ? 0 : Mathf.RoundToInt(e.S.STR + e.S.DamagePerTile * 3),
+                                    caster ? 0 : Mathf.RoundToInt(e.S.STR + e.S.Curve.PerTile(e.S.Curve.Count(3)) * e.S.Curve.Count(3)),
                                     caster ? Mathf.RoundToInt(e.S.INT + e.S.WIS) : 0, reaches);
         }
     }

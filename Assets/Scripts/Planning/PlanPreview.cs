@@ -168,7 +168,7 @@ namespace PangeaSkirmish
         /// <summary>
         /// Prévia do Dash de <paramref name="cur"/> mirado em <paramref name="aim"/>: o mesmo laço do SpellResolver
         /// (SpellEffect.Leap). Linha reta até o alvo em qualquer ângulo (SpellResolver.DashCell), até o alcance
-        /// (FootprintGap, então até reach + fp − 1 células); para antes de qualquer corpo e empurra o inimigo que
+        /// (deslocamento do corpo, até reach células); para antes de qualquer corpo e empurra o inimigo que
         /// estiver na frente. Os corpos vão pelo anchor atual, então é uma estimativa.
         /// </summary>
         public static DashPreview Dash(Vector2Int cur, Vector2Int aim, int fp, int reach,
@@ -176,14 +176,14 @@ namespace PangeaSkirmish
                                        Func<Vector2Int, bool> inBounds = null,
                                        Func<Vector2Int, int> avgHeight = null, int maxStepClimb = int.MaxValue)
         {
-            var p = new DashPreview { Aim = aim, End = cur, MaxSteps = reach + fp - 1, BlockerIndex = -1 };
+            var p = new DashPreview { Aim = aim, End = cur, MaxSteps = reach, BlockerIndex = -1 };
             if (aim == cur)
             {
                 p.State = DashPreviewState.Here;
                 p.Label = "Você já está aqui";
                 return p;
             }
-            if (GridManager.FootprintGap(cur, fp, aim, fp) > reach)
+            if (ReachSearch.Chebyshev(cur, aim) > reach)
             {
                 p.State = DashPreviewState.TooFar;
                 p.Label = $"Longe demais ({ReachSearch.Chebyshev(cur, aim)} de {p.MaxSteps})";
@@ -265,7 +265,7 @@ namespace PangeaSkirmish
                                            IReadOnlyList<PlanBody> bodies, int myIndex,
                                            Func<Vector2Int, bool> inBounds = null)
         {
-            var p = new DashPreview { Aim = aim, End = aim, MaxSteps = reach + fp - 1, BlockerIndex = -1 };
+            var p = new DashPreview { Aim = aim, End = aim, MaxSteps = reach, BlockerIndex = -1 };
             p.Steps = ReachSearch.Chebyshev(cur, aim);
             if (aim == cur)
             {
@@ -273,7 +273,7 @@ namespace PangeaSkirmish
                 p.Label = "Você já está aqui";
                 return p;
             }
-            if (GridManager.FootprintGap(cur, fp, aim, fp) > reach)
+            if (ReachSearch.Chebyshev(cur, aim) > reach)
             {
                 p.State = DashPreviewState.TooFar;
                 p.Label = $"Longe demais ({p.Steps} de {p.MaxSteps})";
@@ -303,7 +303,7 @@ namespace PangeaSkirmish
                     {
                         if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue;
                         var c = aim + new Vector2Int(dx, dy);
-                        if (GridManager.FootprintGap(cur, fp, c, fp) > reach || !Free(c)) continue;
+                        if (ReachSearch.Chebyshev(cur, c) > reach || !Free(c)) continue;
                         p.State = DashPreviewState.Short;
                         p.End = c;
                         p.Label = p.BlockerIndex >= 0
@@ -343,6 +343,7 @@ namespace PangeaSkirmish
                 int t = AttackShape.TilesOn(p.Cells, bodies[i].Anchor, bodies[i].Size);
                 if (t <= 0) continue;
                 t = AttackResolver.EffectiveTiles(shapeTiles, bodies[i].Size, t);
+                if (weapon != null && !weapon.splitAcrossShape) t = weapon.CountTiles(t);
                 var hit = new BodyHit(i, bodies[i].Name, t);
                 if (bodies[i].Hostile) { p.Enemies.Add(hit); p.EnemyTiles += t; }
                 else { p.Allies.Add(hit); p.AllyTiles += t; }

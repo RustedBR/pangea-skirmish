@@ -117,8 +117,7 @@ namespace PangeaSkirmish
             var aim = tile ?? AttackShape.Center(me.anchor, me.stats.Footprint);
             foreach (var hit in AttackResolver.Preview(enemy, enemy.anchor, aim, tile.HasValue, new[] { me }))
             {
-                float perTile = enemy.stats.DamagePerTile * (tile.HasValue ? Tuning.Get().freeAimDamageMult : 1f);
-                return Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(perTile * hit.tiles) - mine.PhysicalDefense);
+                return Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(enemy.stats.PerTileFor(hit.tiles) * (tile.HasValue ? Tuning.Get().freeAimDamageMult : 1f) * hit.tiles) - mine.PhysicalDefense);
             }
             return 0;
         }

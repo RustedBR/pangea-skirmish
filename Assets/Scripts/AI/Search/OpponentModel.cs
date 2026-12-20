@@ -41,7 +41,8 @@ namespace PangeaSkirmish
             {
                 var u = s.Units[i];
                 int tiles = Mathf.Max(1, Mathf.Min(u.Info.ShapeTiles, 4));
-                int phys = Mathf.RoundToInt(u.S.DamagePerTile * tiles);
+                int cnt = u.S.Curve.Count(tiles);
+                int phys = Mathf.RoundToInt(u.S.Curve.PerTile(cnt) * cnt);
                 int spell = u.Info.BestDamageSpell != null ? SimRules.SpellAmount(s.Consts, u.Info, u.S, u.Info.BestDamageSpell) : 0;
                 _hitDmg[i] = Mathf.Max(1, Mathf.Max(phys, spell));
                 int reach = u.AttackRange(s.Consts);

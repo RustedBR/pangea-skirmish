@@ -2916,7 +2916,7 @@ namespace PangeaSkirmish
             {
                 if (e == provoker || e == exclude || e.IsDead || !e.IsHostileTo(provoker) || !e.CanReact(ReactionKind.CounterAttack)) continue;
                 if (!CanCounterWith(e)) continue;
-                if (GridManager.FootprintGap(at, provoker.stats.Footprint, e.anchor, e.stats.Footprint) > e.EffectiveAttackRange) continue;
+                if (GridManager.FootprintGap(at, provoker.stats.Footprint, e.anchor, e.stats.Footprint) > e.OpportunityRange) continue;
                 cands.Add(e);
             }
             return cands;
@@ -3301,7 +3301,7 @@ namespace PangeaSkirmish
             // 2026-12-04 (Marcus: "deveria ser metade do alcance de ataque, está muito frequente"): o golpe na hora só
             // vale quando a andada inteira fica na METADE mais perto do alcance de ataque. Saindo do alcance inteiro,
             // continua valendo o golpe na borda (BorderStrike).
-            int fp = w.U.stats.Footprint, reach = Mathf.Max(1, e.EffectiveAttackRange / 2);
+            int fp = w.U.stats.Footprint, reach = Mathf.Max(1, e.OpportunityRange / 2);
             if (GridManager.FootprintGap(w.From, fp, e.anchor, e.stats.Footprint) > reach) return false;
             foreach (var c in w.Cells)
                 if (GridManager.FootprintGap(c, fp, e.anchor, e.stats.Footprint) > reach) return false;
@@ -3316,7 +3316,7 @@ namespace PangeaSkirmish
             var here = CounterCandidates(u, u.anchor, null);
             if (here.Count == 0) yield break;
             int fp = u.stats.Footprint;
-            var leaving = here.FindAll(e => GridManager.FootprintGap(next, fp, e.anchor, e.stats.Footprint) > e.EffectiveAttackRange);
+            var leaving = here.FindAll(e => GridManager.FootprintGap(next, fp, e.anchor, e.stats.Footprint) > e.OpportunityRange);
             if (leaving.Count == 0) yield break;
             u.SnapToAnchor();   // o golpe acerta o corpo onde a regra está (ele estava até meia célula à frente)
             yield return Provoke(u, "saiu do alcance", null, null, leaving);

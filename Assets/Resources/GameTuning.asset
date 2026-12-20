@@ -137,11 +137,16 @@ MonoBehaviour:
   weapons:
   - id: Hatchet
     displayName: Machado
-    damage: 4
+    damage: 0
     range: 0
     shape: 2
     shapeWidth: 7
     shapeLength: 3
+    splitAcrossShape: 0
+    attrK: 1
+    tileBonus: 1
+    tileFloor: 3
+    tileCap: 4
     attackTicks: 1
     blockHardness: 2
     elementAffinity: 1
@@ -149,11 +154,16 @@ MonoBehaviour:
     spellRangeBonus: 0
   - id: IronAxe
     displayName: Machado de Ferro
-    damage: 4
+    damage: 0
     range: 0
     shape: 4
     shapeWidth: 9
     shapeLength: 5
+    splitAcrossShape: 0
+    attrK: 2
+    tileBonus: 1
+    tileFloor: 4
+    tileCap: 8
     attackTicks: 2
     blockHardness: 2
     elementAffinity: 6
@@ -161,11 +171,16 @@ MonoBehaviour:
     spellRangeBonus: 0
   - id: WoodenSword
     displayName: Espada de Madeira
-    damage: 4
+    damage: 0
     range: 0
     shape: 1
     shapeWidth: 1
     shapeLength: 9
+    splitAcrossShape: 0
+    attrK: 1
+    tileBonus: 2
+    tileFloor: 2
+    tileCap: 3
     attackTicks: 1
     blockHardness: 3
     elementAffinity: 4
@@ -173,11 +188,16 @@ MonoBehaviour:
     spellRangeBonus: 0
   - id: IronSword
     displayName: Espada de Ferro
-    damage: 4
+    damage: 0
     range: 0
     shape: 2
     shapeWidth: 9
     shapeLength: 2
+    splitAcrossShape: 0
+    attrK: 1
+    tileBonus: 1
+    tileFloor: 3
+    tileCap: 5
     attackTicks: 1
     blockHardness: 3
     elementAffinity: 3
@@ -185,11 +205,16 @@ MonoBehaviour:
     spellRangeBonus: 0
   - id: WoodenStaff
     displayName: Cajado
-    damage: 4
+    damage: 0
     range: 20
     shape: 5
     shapeWidth: 7
     shapeLength: 7
+    splitAcrossShape: 0
+    attrK: 1
+    tileBonus: 1
+    tileFloor: 3
+    tileCap: 6
     attackTicks: 2
     blockHardness: 2
     elementAffinity: 2
@@ -197,11 +222,16 @@ MonoBehaviour:
     spellRangeBonus: 0
   - id: Scepter
     displayName: Cetro
-    damage: 4
+    damage: 0
     range: 20
     shape: 3
     shapeWidth: 3
     shapeLength: 3
+    splitAcrossShape: 0
+    attrK: 1
+    tileBonus: 1
+    tileFloor: 2
+    tileCap: 4
     attackTicks: 1
     blockHardness: 2
     elementAffinity: 3
@@ -209,11 +239,16 @@ MonoBehaviour:
     spellRangeBonus: 0
   - id: ShortBow
     displayName: Arco Curto
-    damage: 4
+    damage: 0
     range: 21
     shape: 3
     shapeWidth: 3
     shapeLength: 3
+    splitAcrossShape: 0
+    attrK: 2
+    tileBonus: 1
+    tileFloor: 2
+    tileCap: 4
     attackTicks: 2
     blockHardness: 0
     elementAffinity: 5
@@ -221,11 +256,16 @@ MonoBehaviour:
     spellRangeBonus: 0
   - id: LongBow
     displayName: Arco Longo
-    damage: 4
+    damage: 0
     range: 25
     shape: 3
     shapeWidth: 3
     shapeLength: 3
+    splitAcrossShape: 0
+    attrK: 3
+    tileBonus: 1
+    tileFloor: 2
+    tileCap: 5
     attackTicks: 3
     blockHardness: 0
     elementAffinity: 5
@@ -233,11 +273,16 @@ MonoBehaviour:
     spellRangeBonus: 0
   - id: ApprenticeWand
     displayName: Varinha
-    damage: 4
+    damage: 0
     range: 19
     shape: 3
     shapeWidth: 3
     shapeLength: 3
+    splitAcrossShape: 0
+    attrK: 1
+    tileBonus: 1
+    tileFloor: 2
+    tileCap: 3
     attackTicks: 1
     blockHardness: 1
     elementAffinity: 4
@@ -245,11 +290,16 @@ MonoBehaviour:
     spellRangeBonus: 0
   - id: ArcaneStaff
     displayName: Cajado Arcano
-    damage: 4
+    damage: 0
     range: 21
     shape: 5
     shapeWidth: 7
     shapeLength: 7
+    splitAcrossShape: 0
+    attrK: 1
+    tileBonus: 1
+    tileFloor: 3
+    tileCap: 7
     attackTicks: 2
     blockHardness: 2
     elementAffinity: 6
@@ -318,6 +368,16 @@ MonoBehaviour:
   camManualTimeout: 2
   camSettleThreshold: 0.05
   camSettleTimeout: 0.5
+  actionCamEnabled: 1
+  actionCamSmoothTime: 0.35
+  actionCamFollowSmoothTime: 0.12
+  actionCamSlowMo: 0.35
+  actionCamYaw: 6
+  actionCamSize: 9
+  actionCamCloseFactor: 0.8
+  actionCamMaxWait: 1.5
+  planningCamEnabled: 1
+  planningCamYaw: 6
   camSettleMinDuration: 1
   camSettleExtra: 1
   attackFocusSettleExtra: 1
@@ -383,6 +443,8 @@ MonoBehaviour:
   planDashPeriod: 0.5
   planPreviewOkColor: {r: 0.89, g: 0.929, b: 1, a: 1}
   planInvalidColor: {r: 1, g: 0.416, b: 0.314, a: 1}
+  squeezeEnabled: 0
+  planSqueezeColor: {r: 0.62, g: 0.78, b: 1, a: 1}
   planWarnColor: {r: 1, g: 0.824, b: 0.478, a: 1}
   planPreviewFillAlpha: 0.33
   planAttackFillColor: {r: 1, g: 0.416, b: 0.314, a: 0.2}
@@ -555,6 +617,7 @@ MonoBehaviour:
   aiWStaPt: 15
   aiWDull: 200
   aiWFormation: 40
+  aiWApproach: 100
   aiWFlank: 30
   aiWControl: 40
   aiWSharedBuff: 150

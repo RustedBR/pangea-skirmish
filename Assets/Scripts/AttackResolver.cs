@@ -148,13 +148,15 @@ namespace PangeaSkirmish
 
             var st = attacker.stats;
             int saveDmg = st.WeaponDamage, saveTiles = st.ShapeTiles, saveCells = st.ShapeCells; string saveW = attacker.weaponId;
+            bool saveSplit = st.SplitStrike; int saveK = st.AttrK, saveBonus = st.TileBonus, saveFloor = st.TileFloor, saveCap = st.TileCap;
             attacker.weaponId = off.id;
-            st.WeaponDamage = Mathf.Max(1, Mathf.RoundToInt(off.damage * T.oneHandDamageMult));
+            st.WeaponDamage = Mathf.Max(off.damage > 0 ? 1 : 0, Mathf.RoundToInt(off.damage * T.oneHandDamageMult));
+            st.LoadStrike(off);
             st.ShapeTiles = AttackShape.CenteredTiles(off);
             st.ShapeCells = AttackShape.CellCount(off);
             string extra = null;
             try { extra = Strike(attacker, aim, attack.Mode == AttackMode.Tile && !attack.Clamped, null, all, T.offhandDamageMult, null, null); }
-            finally { attacker.weaponId = saveW; st.WeaponDamage = saveDmg; st.ShapeTiles = saveTiles; st.ShapeCells = saveCells; }
+            finally { attacker.weaponId = saveW; st.WeaponDamage = saveDmg; st.ShapeTiles = saveTiles; st.ShapeCells = saveCells; st.SplitStrike = saveSplit; st.AttrK = saveK; st.TileBonus = saveBonus; st.TileFloor = saveFloor; st.TileCap = saveCap; }
             var second = Last;
             main.Hit.AddRange(second.Hit); main.AnyHit |= second.AnyHit;
             Last = main;
@@ -230,7 +232,7 @@ namespace PangeaSkirmish
             var result = new List<(Unit, int, int)>();
             var w = WeaponCatalog.Get(attacker.weaponId);
             var cells = AttackShape.Cells(w, AttackShape.Center(fromAnchor, attacker.stats.Footprint), aim, attacker.swingVertical);
-            float perTile = attacker.stats.DamagePerTile * (freeAim ? Tuning.Get().freeAimDamageMult : 1f);
+            float aimMult = freeAim ? Tuning.Get().freeAimDamageMult : 1f;
             foreach (var u in Sorted(all))
             {
                 if (u == attacker || u.IsDead || !u.IsHostileTo(attacker)) continue;
@@ -240,7 +242,7 @@ namespace PangeaSkirmish
                 if (GridManager.FootprintGap(fromAnchor, attacker.stats.Footprint, u.anchor, u.stats.Footprint) > 1
                     && ShotLine.Blocked(attacker.Grid, fromAnchor, attacker.stats.Footprint, u.anchor, u.stats.Footprint).HasValue) continue;
                 tiles = EffectiveTiles(attacker, u, tiles);
-                int dmg = Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(perTile * tiles) - u.stats.PhysicalDefense);
+                int dmg = Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(attacker.stats.PerTileFor(tiles) * aimMult * tiles) - u.stats.PhysicalDefense);
                 result.Add((u, tiles, dmg));
             }
             return result;
@@ -255,9 +257,14 @@ namespace PangeaSkirmish
         {
             int fp = target != null && target.stats != null ? target.stats.Footprint : AttributeStats.DefaultFootprint;
             int std = AttributeStats.DefaultFootprint;
-            if (fp >= std || tiles <= 0) return tiles;
-            int cap = attacker != null ? Mathf.Max(1, attacker.stats.ShapeTiles) : tiles;
-            return Mathf.Min(cap, Mathf.CeilToInt(tiles * (std * std) / (float)(fp * fp)));
+            if (tiles <= 0) return tiles;
+            if (fp < std)
+            {
+                int cap = attacker != null ? Mathf.Max(1, attacker.stats.ShapeTiles) : tiles;
+                tiles = Mathf.Min(cap, Mathf.CeilToInt(tiles * (std * std) / (float)(fp * fp)));
+            }
+            // Piso e teto da arma (conta nova de dano, 2026-12-20): a forma que encosta no alvo vale pelo menos o piso.
+            return attacker != null ? attacker.stats.CountTiles(tiles) : tiles;
         }
 
         /// <summary>
@@ -413,7 +420,7 @@ namespace PangeaSkirmish
             {
                 BattleFeedback.Absorbed(lineTarget, "a árvore segurou o tiro");
                 string extra = "";
-                var hr = attacker.Grid.Hit(stopCell, Mathf.Max(1, Mathf.RoundToInt(attacker.stats.DamagePerTile * Mathf.Max(1, tilesOf[lineTarget]))));   // tiro parado fere o que o parou
+                var hr = attacker.Grid.Hit(stopCell, Mathf.Max(1, Mathf.RoundToInt(attacker.stats.PerTileFor(tilesOf[lineTarget]) * Mathf.Max(1, tilesOf[lineTarget]))));   // tiro parado fere o que o parou
                 if (hr.Hit) extra = " — " + GridManager.Describe(hr, attacker.unitName);
                 return $"<color=#6f6a5e>x</color> {attacker.unitName}: o tiro parou no tronco no caminho de {lineTarget.unitName}{extra}";
             }
@@ -422,7 +429,7 @@ namespace PangeaSkirmish
                 var wall = field.BarrierOnLine(attacker.anchor, lineTarget.anchor);
                 if (wall != null)
                 {
-                    int dmg = Mathf.RoundToInt(attacker.stats.DamagePerTile * tilesOf[lineTarget]);
+                    int dmg = Mathf.RoundToInt(attacker.stats.PerTileFor(tilesOf[lineTarget]) * tilesOf[lineTarget]);
                     wall.Hp -= dmg;
                     BattleFeedback.Absorbed(lineTarget, $"{wall.Name} absorveu {dmg}");
                     if (wall.Hp <= 0) field.Remove(wall);
@@ -435,7 +442,7 @@ namespace PangeaSkirmish
                 }
             }
 
-            float perTile = attacker.stats.DamagePerTile * dmgMult
+            float strikeMult = dmgMult
                           * (power ? T.powerStrikeMult : 1f)
                           * (freeAim ? T.freeAimDamageMult : 1f);
             float hitChance = attacker.EffectiveHitChance + (freeAim ? T.freeAimHitBonus : 0f);
@@ -503,7 +510,7 @@ namespace PangeaSkirmish
                     continue;
                 }
 
-                int raw = Mathf.RoundToInt(perTile * left) + aimDmg;
+                int raw = Mathf.RoundToInt(attacker.stats.PerTileFor(tiles) * strikeMult * left) + aimDmg;
                 if (fury > 0f) raw += Mathf.RoundToInt((attacker.stats.STR + attacker.stats.VIT) * fury);   // Fúria (2026-12-04): +STR+VIT (× Potência) no golpe
                 if (Last.Ranged) raw += HighGround.Steps(attacker, t);   // terreno alto (2026-12-19): +1 por patamar acima do alvo
                 int gross = attacker.stats.RollGross(raw, t.stats);

@@ -452,7 +452,9 @@ namespace PangeaSkirmish
                 : "";
             return $"<b>{w.displayName}</b> — {style}\n" +
                    $"Forma: <b>{AttackShape.Describe(w)}</b> — pega {st.ShapeTiles} tiles de um alvo quando centralizada nele\n" +
-                   $"Golpe cheio: {st.WeaponDamage} da arma {scale} = <b>{st.PhysicalDamage}</b>, repartido pelos {st.ShapeCells} tiles da forma (cada unidade tocada recebe a sua parte)\n" +
+                   (st.SplitStrike
+                       ? $"Golpe cheio: {st.WeaponDamage} da arma {scale} = <b>{st.PhysicalDamage}</b>, repartido pelos {st.ShapeCells} tiles da forma (cada unidade tocada recebe a sua parte)\n"
+                       : $"Golpe: {(st.dexScalesDamage ? "DEX" : "STR")} ×{st.AttrK} + {st.TileBonus} por tile (conta de {st.TileFloor} a {(st.TileCap > 0 ? st.TileCap.ToString() : "∞")} tiles) = <b>{st.PhysicalDamage}</b> num alvo inteiro\n") +
                    $"Cadência: {ticks} {(ticks == 1 ? "ação" : "ações")} ({(Equipment.IsTwoHanded(w) ? "duas mãos" : "uma mão")}) → {st.PhysicalDamage / (float)ticks:0.#} de dano por ação\n" +
                    $"Alcance: {st.AttackRange} célula{(st.AttackRange == 1 ? "" : "s")} (uma unidade normal ocupa {AttributeStats.DefaultFootprint}×{AttributeStats.DefaultFootprint}).  Bloqueio: +{w.blockHardness}.{magic}";
         }
@@ -465,7 +467,7 @@ namespace PangeaSkirmish
             if (_weaponInfoLbl != null && w != null)
             {
                 int tk = TickRules.AttackTicks(w, st.AttackTicks);
-                _weaponInfoLbl.text = $"{AttackShape.Describe(w)} · {st.DamagePerTile:0.#} por tile ({st.PhysicalDamage} centralizado) a cada {tk} {(tk == 1 ? "ação" : "ações")} · alcance {st.AttackRange} · {(st.dexScalesDamage ? "DEX" : "STR")}" +
+                _weaponInfoLbl.text = $"{AttackShape.Describe(w)} · {(st.SplitStrike ? $"{st.DamagePerTile:0.#} por tile" : $"{st.AttrK}×atributo +{st.TileBonus}/tile")} ({st.PhysicalDamage} centralizado) a cada {tk} {(tk == 1 ? "ação" : "ações")} · alcance {st.AttackRange} · {(st.dexScalesDamage ? "DEX" : "STR")}" +
                                       (w.spellPowerMult != 1f ? $" · magia ×{w.spellPowerMult:0.##}" : "");
             }
             if (_derivedLbl == null) return;

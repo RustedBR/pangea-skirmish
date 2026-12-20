@@ -730,6 +730,18 @@ namespace PangeaSkirmish
             IsDulled ? Mathf.Max(1, stats.AttackRange - Tuning.Get().dullRangePenalty) : stats.AttackRange;
 
         /// <summary>
+        /// Alcance do golpe de oportunidade (2026-12-20): só o alcance da arma, sem bônus de corpo a corpo nem de tamanho.
+        /// </summary>
+        public int OpportunityRange
+        {
+            get
+            {
+                int r = stats.WeaponReach > 0 ? stats.WeaponReach : stats.AttackRange;
+                return IsDulled ? Mathf.Max(1, r - Tuning.Get().dullRangePenalty) : r;
+            }
+        }
+
+        /// <summary>
         /// Alcance do golpe até uma célula: arma à distância (alcance &gt; 1) ganha +1 por patamar acima do alvo
         /// (HighGround, 2026-12-19). Corpo a corpo não muda.
         /// </summary>

@@ -53,8 +53,8 @@ public class DashRuleTests
     {
         var t = DashRule.Trace(Origin, new Vector2Int(40, 0), 3, 8, new FakeWorld());
         Assert.AreEqual(DashStop.Reach, t.Stop);
-        Assert.LessOrEqual(GridManager.FootprintGap(Origin, 3, t.End, 3), 8, "o fim está ao alcance");
-        Assert.Greater(GridManager.FootprintGap(Origin, 3, t.End + Vector2Int.right, 3), 8, "a próxima célula já não está");
+        Assert.LessOrEqual(ReachSearch.Chebyshev(Origin, t.End), 8, "o fim está ao alcance");
+        Assert.Greater(ReachSearch.Chebyshev(Origin, t.End + Vector2Int.right), 8, "a próxima célula já não está");
     }
 
     [Test]
@@ -214,7 +214,7 @@ public class DashRuleTests
             if (GridManager.FootprintsOverlap(from, Fp, blocker.anchor, Fp)) continue;
             var aim = from + new Vector2Int(rng.Next(-reach, reach + 1), rng.Next(-reach, reach + 1));
             if (aim == from || aim.x < 0 || aim.y < 0 || aim.x >= 64 || aim.y >= 40) continue;
-            if (GridManager.FootprintGap(from, Fp, aim, Fp) > reach) continue;   // a prévia recusa "longe demais"; o jogo só recorta
+            if (ReachSearch.Chebyshev(from, aim) > reach) continue;   // a prévia recusa "longe demais"; o jogo só recorta
 
             // regra pura com o mundo do jogo, simulador (com corpos: é como o round roda) e prévia do planejamento (corpos pelo
             // anchor atual; terreno e Muralha pelos callbacks). Tudo ANTES de resolver: o jogo empurra o inimigo da frente.
