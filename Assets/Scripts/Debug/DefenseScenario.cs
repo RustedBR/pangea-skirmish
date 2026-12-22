@@ -65,7 +65,7 @@ namespace PangeaSkirmish
             Pending = false;
 
             // Protegido: aliado do jogador. Bloquear: com Broquel e AGI baixa (força o bloqueio).
-            // Esquiva: sem escudo e AGI alta. Interpor: com Broquel (o herói é quem interpõe).
+            // Esquiva: AGI alta (escolha Esquivar na reação). Interpor: com Broquel (o herói é quem interpõe).
             var pgo = new GameObject("Protegido");
             var prot = pgo.AddComponent<Unit>();
             prot.unitName = "Protegido";
@@ -74,7 +74,8 @@ namespace PangeaSkirmish
             prot.isPlayerCharacter = true;
             prot.weaponId = "IronSword";
             bool dodgeTest = Mode == DefenseMode.Dodge;
-            prot.offhandId = dodgeTest ? "" : "Buckler";
+            prot.offhandId = "Buckler";   // também na Esquiva: as animações próprias precisam do escudo; a escolha é do jogador
+            prot.modelId = "AventureiroFbx";   // corpo com as animações próprias de espada e escudo (WeaponClips)
             prot.stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = dodgeTest ? 9 : 3, INT = 3, WIS = 3,
                 Footprint = AttributeStats.DefaultFootprint, AttackRange = 1 }.ToAttributeStats();
             prot.Init(grid, ProtectedAt, tuning.playerTeamColor, CharacterSpriteCatalog.Default);

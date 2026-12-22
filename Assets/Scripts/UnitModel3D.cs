@@ -149,6 +149,7 @@ namespace PangeaSkirmish
                 }
                 GripInHand(_weaponT, "Weapon", bowLeft);
                 BindToBone(_weaponT, bowLeft, false);
+                if (!bowLeft) BindGripBone();
             }
             else
             {
@@ -454,13 +455,13 @@ namespace PangeaSkirmish
         public void PlayAttack(float duration, Vector3 targetWorld, bool power, bool counter = false)
         {
             // A fera tem um clipe próprio para o golpe poderoso: não estica, senão o impacto sairia depois do dano.
-            _attackDur = Mathf.Max(0.05f, duration) * (power && _beast == null ? 1.25f : 1f);
+            _attackDur = Mathf.Max(0.05f, duration) * (power && _beast == null && !UsesOwnClips ? 1.25f : 1f);
             if (_beast != null)
             {   // patada e mordida se alternam; o estilo escolhe também o som do próximo golpe
                 _beastAttack = power ? "smash" : counter ? "counter" : Style == AttackStyle.Bite ? "bite" : "slash";
                 if (!power && !counter) Style = Style == AttackStyle.Bite ? AttackStyle.Slash : AttackStyle.Bite;
             }
-            _attackT = 0f; _attackPower = power; _attackTarget = targetWorld; _shotFired = false;
+            _attackT = 0f; _attackPower = power; _attackCounter = counter; _attackTarget = targetWorld; _shotFired = false;
         }
 
         /// <summary>Recuo ao levar dano.</summary>
@@ -501,7 +502,7 @@ namespace PangeaSkirmish
         public void SetPushed(bool on)
         {
             _pushed = on && _deathT < 0f;
-            if (_pushed && _beast != null) _pushT = 0f;
+            if (_pushed && (_beast != null || (UsesOwnClips && _ownPushed != null))) _pushT = 0f;
         }
 
         /// <summary>Salto: o modelo descreve um arco de onde estava até a posição atual da unidade.</summary>
@@ -548,7 +549,7 @@ namespace PangeaSkirmish
 
         private bool SetupBoneRig(GameObject go)
         {
-            _bones.Clear(); _handR = _handL = null; _skeleton = null; _clipAnim = null; _headBone = null;
+            _bones.Clear(); _handR = _handL = null; _skeleton = null; _clipAnim = null; _headBone = null; _own = null;
             var anim = go.GetComponentInChildren<Animator>();
             if (anim == null || anim.avatar == null || !anim.avatar.isHuman) return false;
             StandUpright(anim, _model);
@@ -584,6 +585,16 @@ namespace PangeaSkirmish
                 _walkStride = _clipAnim.MeasureStride("walk");
                 _runStride = _clipAnim.MeasureStride("run");
                 _headBone = anim.GetBoneTransform(HumanBodyBones.Head);
+                _own = go.GetComponentInChildren<WeaponClips>();
+                if (_own != null)
+                {
+                    _ownIdle = _own.Get("idle"); _ownWalk = _own.Get("walk"); _ownSlash = _own.Get("slash");
+                    _ownRun = _own.Get("run"); _ownBlock = _own.Get("block"); _ownHit = _own.Get("hit");
+                    _ownDodge = _own.Get("dodge"); _ownCounter = _own.Get("counter"); _ownDeath = _own.Get("death");
+                    _ownCast = _own.Get("cast"); _ownRelease = _own.Get("release"); _ownPower = _own.Get("power"); _ownIntercept = _own.Get("intercept");
+                    _ownSqueeze = _own.Get("squeeze"); _ownPushed = _own.Get("pushed");
+                    if (_ownIdle == null || _ownWalk == null || _ownSlash == null) _own = null;   // conjunto incompleto: usa a biblioteca
+                }
                 Matrix4x4 Rest(Transform arm, HumanBodyBones id)
                 {
                     var t = anim.GetBoneTransform(id);
@@ -803,6 +814,35 @@ namespace PangeaSkirmish
             top.localScale = local.lossyScale;
         }
 
+        // ---------------- animações próprias por arma (WeaponClips, 2026-12-22) ----------------
+        private WeaponClips _own;
+        private AnimationClip _ownIdle, _ownWalk, _ownSlash, _ownRun, _ownBlock, _ownHit, _ownDodge, _ownCounter, _ownDeath, _ownCast, _ownRelease, _ownPower, _ownIntercept, _ownSqueeze, _ownPushed;   // de _ownRun em diante podem faltar: a biblioteca cobre
+        private float _ownWalkClock;
+        private bool _ownWalking, _attackCounter;
+        // Do osso da pegada (eixos do Blender: X = fio, Z = lâmina) para a convenção das armas (Y = lâmina).
+        private static readonly Quaternion GripBoneToWeapon = Quaternion.LookRotation(Vector3.up, Vector3.forward);
+
+        /// <summary>Está com o par de mãos que tem animação própria (hoje, espada e escudo)?</summary>
+        public bool UsesOwnClips => _own != null && _hasShield && _weaponT != null && Style == AttackStyle.Slash;
+
+        /// <summary>
+        /// A arma passa da mão para o osso da pegada, que os clipes próprios inclinam dentro do punho. Na biblioteca de
+        /// animações esse osso fica parado na pegada de sempre (<see cref="GripPose"/>).
+        /// </summary>
+        private void BindGripBone()
+        {
+            var hand = _skeleton != null ? _skeleton.GetBoneTransform(HumanBodyBones.RightHand) : null;
+            var grip = _own != null && hand != null ? hand.Find(_own.WeaponBone) : null;
+            if (grip == null || _weaponT == null) return;
+            Transform top = _weaponT;
+            while (top.parent != null && top.parent != hand) top = top.parent;
+            if (top.parent != hand) return;
+            _clipAnim.SetRest(grip, top.localPosition, top.localRotation * Quaternion.Inverse(GripBoneToWeapon));
+            top.SetParent(grip, false);
+            top.localPosition = Vector3.zero;
+            top.localRotation = GripBoneToWeapon;
+        }
+
         /// <summary>Trecho de um clipe usado num golpe: começo, instante do acerto e fim (segundos).</summary>
         private struct AttackClip { public string Name; public float From, Strike, To; public bool Upper; }
 
@@ -895,7 +935,7 @@ namespace PangeaSkirmish
         }
 
         private void AnimateClips(float dt, float atkT, float wind, float strike, float hitT, float dgT,
-                                  float relT, float leapT, float flexT, float block)
+                                  float relT, float leapT, float flexT, float block, float blkT)
         {
             var c = _clipAnim;
             _idleClock += dt;
@@ -913,24 +953,56 @@ namespace PangeaSkirmish
             if (_walkBlend > 0.3f || hitT >= 0f || dgT >= 0f || leapT >= 0f) _victoryT = -1f;   // anda ou reage: para de comemorar
             if (_victoryT >= 0f) _victoryT += dt;
             c.Begin();
-            c.Layer("idle", _idleClock + transform.GetSiblingIndex() * 1.7f, 1f);
-            if (_walkBlend > 0.001f)
+            bool own = UsesOwnClips;
+            float idleAt = _idleClock + transform.GetSiblingIndex() * 1.7f;
+            float pushed = own && _ownPushed != null ? _ownPushed.length : 0f;
+            if (pushed <= 0f) _pushT = -1f;   // trocou de arma no meio: a biblioteca não tem este clipe
+            if (_pushT >= 0f)
+            {   // derrapa: segura o meio do clipe enquanto ainda desliza
+                _pushT += dt;
+                if (_pushed) _pushT = Mathf.Min(_pushT, 0.3f);
+                else if (_pushT >= pushed) _pushT = -1f;
+            }
+            if (own) c.LayerOwn(_ownIdle, idleAt, 1f, true);
+            else c.Layer("idle", idleAt, 1f);
+            if (_walkBlend <= 0.001f) _ownWalking = false;
+            else
             {
-                if (_runBlend < 0.999f) c.Layer("walk", _walkClock, _walkBlend);
+                if (own)
+                {
+                    var w = _ownWalk;
+                    // O passo segue a distância, não o relógio: o pé não desliza, nem numa andada de uma casa só.
+                    // Relógio em voltas (0..1): andar e correr usam a mesma fase, então trocar de um para o outro não troca o pé.
+                    float run = _ownRun != null ? _runBlend : 0f;
+                    if (!_ownWalking) { _ownWalking = true; _ownWalkClock = _own.WalkStart; if (_runGait && _ownRun != null) run = _runBlend = 1f; }
+                    float stride = Mathf.Lerp(_own.WalkStride, _own.RunStride, run);
+                    _ownWalkClock += _moveSpeed * dt / Mathf.Max(0.01f, stride * c.WorldScale);
+                    if (run < 0.999f) c.LayerOwn(w, _ownWalkClock * w.length, _walkBlend, true);
+                    if (run > 0.001f) c.LayerOwn(_ownRun, _ownWalkClock * _ownRun.length, _walkBlend * run, true);
+                }
+                else if (_runBlend < 0.999f) c.Layer("walk", _walkClock, _walkBlend);
                 if (_runBlend > 0.001f) c.Layer("run", _runClock, _walkBlend * _runBlend);
+            }
+
+            if (own && _ownSqueeze != null && _squeezeK > 0f)
+            {   // passo lateral pela fresta, também preso à distância
+                _squeezeClock += _moveSpeed * dt / Mathf.Max(0.01f, _own.SqueezeStride * c.WorldScale);
+                c.LayerOwn(_ownSqueeze, _squeezeClock * _ownSqueeze.length, Ease(_squeezeK), true);
             }
 
             float staffBusy = 0f;
             if (_deathT >= 0f)
             {
                 _deathClock += dt;
-                c.Layer("fall", Mathf.Min(2.6f, _deathClock * 1.3f), Mathf.Clamp01(_deathClock / 0.1f));
+                if (own && _ownDeath != null) c.LayerOwn(_ownDeath, Mathf.Min(_deathClock, _ownDeath.length), Mathf.Clamp01(_deathClock / 0.08f), false);
+                else c.Layer("fall", Mathf.Min(2.6f, _deathClock * 1.3f), Mathf.Clamp01(_deathClock / 0.1f));
             }
             else
             {
                 if (_castBlend > 0.001f)
                 {
-                    c.Layer("cast_a_spell", 1.6f + Mathf.PingPong(Time.time * 0.5f, 0.8f), _castBlend, true);
+                    if (own && _ownCast != null) c.LayerOwn(_ownCast, _idleClock, _castBlend, true);
+                    else c.Layer("cast_a_spell", 1.6f + Mathf.PingPong(Time.time * 0.5f, 0.8f), _castBlend, true);
                     staffBusy = Mathf.Max(staffBusy, _castBlend);
                 }
                 if (_victoryT >= 0f)
@@ -938,10 +1010,19 @@ namespace PangeaSkirmish
                 if (flexT >= 0f) c.Layer("victory_celebration", Seg(0.4f, 1.3f, flexT), Env(flexT), true);
                 if (relT >= 0f)
                 {
-                    c.Layer("cast_a_spell", Seg(2.0f, 2.9f, relT), Env(relT), true);
+                    if (own && _ownRelease != null) c.LayerOwn(_ownRelease, relT * _ownRelease.length, Env(relT, 0.03f, 0.12f), false);
+                    else c.Layer("cast_a_spell", Seg(2.0f, 2.9f, relT), Env(relT), true);
                     staffBusy = Mathf.Max(staffBusy, Env(relT));
                 }
-                if (atkT >= 0f)
+                if (atkT >= 0f && own)
+                {   // o acerto do clipe cai no instante em que o jogo aplica o dano
+                    var k = _attackPower && _ownPower != null ? _ownPower : _attackCounter && !_attackPower && _ownCounter != null ? _ownCounter : _ownSlash;
+                    float at = Mathf.Clamp(Tuning.Get().attackImpactAt, 0.05f, 0.95f);
+                    c.LayerOwn(k, atkT < at ? _own.StrikeTime * atkT / at : Mathf.Lerp(_own.StrikeTime, k.length, (atkT - at) / (1f - at)),
+                               Env(atkT, 0.06f, 0.12f), false);
+                    _victoryT = -1f;
+                }
+                else if (atkT >= 0f)
                 {
                     var a = Style == AttackStyle.Shoot && _weaponT != null ? default : ClipForAttack();
                     // O acerto da animação cai no meio do golpe do jogo (preparo até 0.45, volta depois).
@@ -952,8 +1033,13 @@ namespace PangeaSkirmish
                     if (Style == AttackStyle.Thrust) staffBusy = Mathf.Max(staffBusy, w);
                     _victoryT = -1f;
                 }
-                if (hitT >= 0f) c.Layer("hit_to_body_01", hitT * ClipAnimator.Length("hit_to_body_01"), Env(hitT, 0.05f, 0.3f));
-                if (dgT >= 0f) c.Layer("jump", Seg(0f, 0.45f, dgT), Env(dgT, 0.05f, 0.2f));
+                var guard = _intercepting && _ownIntercept != null ? _ownIntercept : _ownBlock;
+                if (own && guard != null && blkT >= 0f) c.LayerOwn(guard, blkT * guard.length, Env(blkT, 0.08f, 0.12f), false);
+                if (hitT >= 0f && own && _ownHit != null) c.LayerOwn(_ownHit, hitT * _ownHit.length, Env(hitT, 0.08f, 0.2f), false);
+                else if (hitT >= 0f) c.Layer("hit_to_body_01", hitT * ClipAnimator.Length("hit_to_body_01"), Env(hitT, 0.05f, 0.3f));
+                if (_pushT >= 0f) c.LayerOwn(_ownPushed, _pushT, Mathf.Clamp01(Mathf.Min(_pushT / 0.05f, (pushed - _pushT) / 0.12f)), false);
+                if (dgT >= 0f && own && _ownDodge != null) c.LayerOwn(_ownDodge, dgT * _ownDodge.length, Env(dgT, 0.08f, 0.15f), false);
+                else if (dgT >= 0f) c.Layer("jump", Seg(0f, 0.45f, dgT), Env(dgT, 0.05f, 0.2f));
                 if (leapT >= 0f) c.Layer("jump", Seg(0f, 0.5f, leapT), Env(leapT, 0.05f, 0.15f));
             }
             c.Apply();
@@ -967,7 +1053,7 @@ namespace PangeaSkirmish
                 if (Style == AttackStyle.Thrust && _weaponT != null)
                     BendElbow(_skeleton, _model, false, ElbowForStaff * (1f - staffBusy));
                 // Corte: o preset de corte é o mesmo da machadada; o tronco gira para o golpe sair de lado.
-                if (Style == AttackStyle.Slash && _weaponT != null && atkT >= 0f)
+                if (!own && Style == AttackStyle.Slash && _weaponT != null && atkT >= 0f)
                 {
                     var spine = B(HumanBodyBones.Spine);
                     if (spine != null) spine.rotation = Quaternion.AngleAxis((-wind * 28f + strike * 28f) * Env(atkT), up) * spine.rotation;
@@ -975,7 +1061,7 @@ namespace PangeaSkirmish
                 if (Style == AttackStyle.Shoot && _weaponT != null && atkT >= 0f)
                     DrawBow(Mathf.Max(wind, strike) * Env(atkT, 0.05f, 0.2f), wind);
                 // Bloquear: cotovelo à frente e antebraço atravessado no peito: o escudo fica de frente para o golpe.
-                if (block > 0f)
+                if (block > 0f && !(own && _ownBlock != null))
                 {
                     Vector3 fwd = _model.TransformDirection(Vector3.forward);
                     AimBone(B(HumanBodyBones.LeftUpperArm), B(HumanBodyBones.LeftLowerArm), fwd * 0.75f - up * 0.6f - right * 0.15f, block);
@@ -1095,7 +1181,7 @@ namespace PangeaSkirmish
 
             // Direção: o pai gira com a câmera (BillboardFace), então fixa o yaw em mundo.
             _yaw = Mathf.MoveTowardsAngle(_yaw, _targetYaw, TurnSpeed * dt);
-            _root.rotation = Quaternion.Euler(0f, _yaw + (_beast != null ? 0f : 90f * _squeezeK), 0f);   // espremendo: de lado, ombro para a frente (o quadrúpede passa de frente)
+            _root.rotation = Quaternion.Euler(0f, _yaw + (_beast != null || (UsesOwnClips && _ownSqueeze != null) ? 0f : 90f * _squeezeK), 0f);   // espremendo: de lado, ombro para a frente (o quadrúpede passa de frente; o clipe próprio já vira o corpo)
             _root.position = transform.position;
             float baseScale = _scale * Mathf.Lerp(0.2f, 1f, alpha);
             _root.localScale = new Vector3(baseScale * sqW, baseScale, baseScale * sqW);   // encolhe na largura, sem esticar
@@ -1112,13 +1198,13 @@ namespace PangeaSkirmish
 
             // ---------------- timelines das ações (0→1; −1 = parada) ----------------
             float atkT  = Tick(ref _attackT, dt, _attackDur);
-            float hitT  = Tick(ref _hitT, dt, _beast != null ? 0.4f : 0.28f);
+            float hitT  = Tick(ref _hitT, dt, UsesOwnClips && _ownHit != null ? _ownHit.length : _beast != null ? 0.4f : 0.28f);
             float blkT  = Tick(ref _blockT, dt, _blockDur);
-            float dgT   = Tick(ref _dodgeT, dt, 0.38f);
-            float relT  = Tick(ref _releaseT, dt, _beast != null ? 0.7f : 0.40f);
+            float dgT   = Tick(ref _dodgeT, dt, UsesOwnClips && _ownDodge != null ? _ownDodge.length : 0.38f);
+            float relT  = Tick(ref _releaseT, dt, UsesOwnClips && _ownRelease != null ? _ownRelease.length : _beast != null ? 0.7f : 0.40f);
             float leapT = Tick(ref _leapT, dt, _leapDur);
             float flexT = Tick(ref _flexT, dt, _beast != null ? 1.4f : 0.55f);
-            if (_deathT >= 0f) _deathT = Mathf.Min(1f, _deathT + dt / (_beast != null ? 1.6f : 0.55f));
+            if (_deathT >= 0f) _deathT = Mathf.Min(1f, _deathT + dt / (_beast != null ? 1.6f : UsesOwnClips && _ownDeath != null ? _ownDeath.length * 1.3f : 0.55f));   // a alma sai em 0,6 disto: quando o corpo chega ao chão
             bool channel = IsChanneling && _deathT < 0f;
             _castBlend = Mathf.MoveTowards(_castBlend, channel ? 1f : 0f, dt * 5f);
             UpdateCastOrb(channel);
@@ -1189,8 +1275,9 @@ namespace PangeaSkirmish
             else if (_clipAnim != null && !_monster)
             {
                 // A animação já inclina, avança e derruba o corpo; o código só desloca a esquiva para o lado.
-                _model.localPosition = new Vector3(side, -_groundOffset, 0f);
-                _model.localRotation = Quaternion.Euler(0f, 0f, roll * 0.5f);
+                bool hop = UsesOwnClips && _ownDodge != null;   // o clipe próprio já traz o salto
+                _model.localPosition = new Vector3(hop ? 0f : side, -_groundOffset, 0f);
+                _model.localRotation = Quaternion.Euler(0f, 0f, hop ? 0f : roll * 0.5f);
             }
             else
             {
@@ -1213,7 +1300,7 @@ namespace PangeaSkirmish
             }
             else if (_clipAnim != null)
             {
-                AnimateClips(dt, atkT, wind, strike, hitT, dgT, relT, leapT, flexT, block);
+                AnimateClips(dt, atkT, wind, strike, hitT, dgT, relT, leapT, flexT, block, blkT);
             }
             else
             {

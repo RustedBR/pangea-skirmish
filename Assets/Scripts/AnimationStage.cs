@@ -18,11 +18,11 @@ namespace PangeaSkirmish
         {
             ("idle", "Parado", 2.0f), ("walk", "Andar", 1.0f),
             ("attack", "Atacar", 1.4f), ("attack-power", "Golpe poderoso", 1.4f),
-            ("hit", "Levar dano", 0.5f), ("block", "Bloquear", 0.9f), ("dodge", "Esquivar", 0.6f),
-            ("cast", "Conjurar", 1.2f), ("release", "Soltar magia", 0.6f), ("flex", "Magia física", 0.7f),
+            ("hit", "Levar dano", 0.7f), ("block", "Bloquear", 0.9f), ("dodge", "Esquivar", 0.9f),
+            ("cast", "Conjurar", 1.2f), ("release", "Soltar magia", 0.9f), ("flex", "Magia física", 0.7f),
             ("leap", "Salto", 0.6f), ("death", "Morrer", 2.2f),
             ("counter", "Contra-ataque", 1.4f), ("intercept", "Interpor", 0.9f), ("dash", "Bote (fera)", 0.7f),
-            ("pushed", "Empurrado (fera)", 0.8f), ("squeeze", "Espremer", 1.2f), ("run", "Correr", 1.2f),
+            ("pushed", "Empurrado", 1.2f), ("squeeze", "Espremer", 2.4f), ("run", "Correr", 1.2f),
         };
 
         /// <summary>
@@ -33,7 +33,7 @@ namespace PangeaSkirmish
             get
             {
                 if (_actors != null) return _actors;
-                var list = new List<(string, string)>();
+                var list = new List<(string, string)> { (SwordShieldActor, "Aventureiro (espada e escudo)") };
                 foreach (var w in WeaponCatalog.All())
                     list.Add((w.id, $"{w.displayName} ({w.id}){(Equipment.IsTwoHanded(w) ? " · 2 mãos" : "")}"));
                 list.Add(("Fera", "Fera (morder)"));
@@ -42,6 +42,8 @@ namespace PangeaSkirmish
             }
         }
         private static (string id, string label)[] _actors;
+        /// <summary>Aventureiro com as animações próprias de espada e escudo (WeaponClips).</summary>
+        public const string SwordShieldActor = "AventureiroEspadaEscudo";
 
         /// <summary>Mão esquerda possível: nada, armas de 1 mão e escudos.</summary>
         public static (string id, string label)[] Offhands
@@ -135,9 +137,11 @@ namespace PangeaSkirmish
             u.transform.SetParent(transform, false);
             u.unitName = monster ? ActorId : "Ator";
             u.team = Team.Player;
-            u.weaponId = monster ? "Claws" : ActorId;
-            if (!monster && !string.IsNullOrEmpty(BodyId)) u.modelId = BodyId;
-            if (!monster && !Equipment.IsTwoHanded(ActorId)) u.offhandId = OffhandId;
+            bool swordShield = ActorId == SwordShieldActor;
+            u.weaponId = monster ? "Claws" : swordShield ? "IronSword" : ActorId;
+            if (swordShield) { u.modelId = "AventureiroFbx"; u.offhandId = "WoodenShield"; }
+            else if (!monster && !string.IsNullOrEmpty(BodyId)) u.modelId = BodyId;
+            if (!monster && !swordShield && !Equipment.IsTwoHanded(ActorId)) u.offhandId = OffhandId;
             u.stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = monster ? 3 : 4 }.ToAttributeStats();
             var tint = RuntimeTuning.Active != null ? RuntimeTuning.Active.playerTeamColor : Color.white;
             u.Init(_grid, new Vector2Int(3, 3), tint, "Sprites/TinyTactics/Warrior");
@@ -228,8 +232,18 @@ namespace PangeaSkirmish
         }
 
         /// <summary>A fera com clipes próprios toca o golpe na duração do jogo; os outros seguem na do visualizador.</summary>
-        private float BeastDur => ActorId == "Urso" ? Tuning.Get().attackAnimDuration : 0.6f;
+        private float BeastDur => ActorId == "Urso" || ActorId == SwordShieldActor ? Tuning.Get().attackAnimDuration : 0.6f;
         private float _pushLeft;
+        /// <summary>Velocidade no palco. O Aventureiro anda na do jogo, senão a corrida aparece em câmera lenta.</summary>
+        private float GaitSpeed
+        {
+            get
+            {
+                if (ActorId != SwordShieldActor) return 1.8f;
+                float tile = Mathf.Sqrt(2f);   // lado de uma célula no mundo (_halfW = 1)
+                return ClipId == "run" ? tile / Tuning.Get().runSecondsPerTile : ClipId == "squeeze" ? tile / (Tuning.Get().walkSecondsPerTile * WalkClock.SqueezeSlow) : tile / Tuning.Get().walkSecondsPerTile;
+            }
+        }
 
         private void Update()
         {
@@ -238,7 +252,7 @@ namespace PangeaSkirmish
             if (_walkLeft > 0f)
             {
                 _walkLeft -= Time.deltaTime;
-                Actor.transform.position += Forward * 1.8f * Time.deltaTime;   // o modelo anda quando a posição muda
+                Actor.transform.position += Forward * GaitSpeed * Time.deltaTime;   // o modelo anda quando a posição muda
             }
         }
 

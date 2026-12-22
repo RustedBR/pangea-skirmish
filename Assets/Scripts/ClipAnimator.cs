@@ -47,6 +47,12 @@ namespace PangeaSkirmish
         private readonly Vector3 _hipsRest;          // quadril no espaço do Animator, na pose de descanso
         private Vector3 _hipsAcc, _hipsTmp;
         private bool _any;
+        // Ossos que o Humanoid não conhece (capa, mochila, pegada da arma): só os clipes próprios do corpo mexem neles.
+        private readonly Transform[] _extra;
+        private readonly Quaternion[] _exRest, _exAcc;
+        private readonly Vector3[] _exRestP, _exAccP;
+        private readonly bool[] _cape;               // raiz da capa: acompanha a curva das costas
+        private readonly Vector3[] _capeBack;        // ombro → quadril em descanso, no espaço do pai da capa
 
         public ClipAnimator(Animator anim)
         {
@@ -67,6 +73,31 @@ namespace PangeaSkirmish
             _tmp = new Quaternion[_bones.Length];
             _hips = anim.GetBoneTransform(HumanBodyBones.Hips);
             _hipsRest = _animT.InverseTransformPoint(_hips.position);
+
+            var extra = new List<Transform>();
+            foreach (var t in _hips.GetComponentsInChildren<Transform>(true))
+                if (!bones.Contains(t)) extra.Add(t);
+            _extra = extra.ToArray();
+            _exRest = new Quaternion[_extra.Length]; _exAcc = new Quaternion[_extra.Length];
+            _exRestP = new Vector3[_extra.Length]; _exAccP = new Vector3[_extra.Length];
+            _cape = new bool[_extra.Length]; _capeBack = new Vector3[_extra.Length];
+            for (int i = 0; i < _extra.Length; i++)
+            {
+                _exRest[i] = _extra[i].localRotation; _exRestP[i] = _extra[i].localPosition;
+                _cape[i] = _extra[i].name.StartsWith("Capa_") && !_extra[i].parent.name.StartsWith("Capa_");
+                if (_cape[i]) _capeBack[i] = Back(_extra[i]);
+            }
+        }
+
+        private Vector3 Back(Transform cape) => cape.parent.InverseTransformDirection(_hips.position - cape.position);
+
+        /// <summary>Muda a pose de descanso de um osso extra (a pegada da arma na biblioteca de animações).</summary>
+        public void SetRest(Transform bone, Vector3 localPos, Quaternion localRot)
+        {
+            int i = System.Array.IndexOf(_extra, bone);
+            if (i < 0) return;
+            _exRestP[i] = localPos; _exRest[i] = localRot;
+            bone.localPosition = localPos; bone.localRotation = localRot;
         }
 
         private static bool IsLower(HumanBodyBones b) =>
@@ -90,6 +121,21 @@ namespace PangeaSkirmish
             if (c.isLooping && c.length > 0f) time = Mathf.Repeat(time, c.length);
             else time = Mathf.Clamp(time, 0f, c.length);
 
+            Mix(c, time, weight, upperOnly, false);
+        }
+
+        /// <summary>
+        /// Clipe próprio deste corpo (<see cref="WeaponClips"/>): mexe também na capa e na pegada, e o quadril
+        /// avança e recua com o golpe (os pés foram plantados contando com isso).
+        /// </summary>
+        public void LayerOwn(AnimationClip c, float time, float weight, bool loop)
+        {
+            if (c == null || weight <= 0.001f) return;
+            Mix(c, loop ? Mathf.Repeat(time, c.length) : Mathf.Clamp(time, 0f, c.length), weight, false, true);
+        }
+
+        private void Mix(AnimationClip c, float time, float weight, bool upperOnly, bool own)
+        {
             Vector3 pos = _animT.localPosition;
             Quaternion rot = _animT.localRotation;
             c.SampleAnimation(_anim.gameObject, time);
@@ -97,7 +143,18 @@ namespace PangeaSkirmish
 
             for (int i = 0; i < _bones.Length; i++) _tmp[i] = _bones[i].localRotation;
             _hipsTmp = _animT.InverseTransformPoint(_hips.position);
+            if (!own) { _hipsTmp.x = _hipsRest.x; _hipsTmp.z = _hipsRest.z; }
 
+            float w = _any ? Mathf.Clamp01(weight) : 1f;
+            for (int i = 0; i < _extra.Length; i++)
+            {
+                Quaternion q = own ? _extra[i].localRotation : _exRest[i];
+                // A biblioteca não conhece a capa: ela deita ao longo das costas quando o corpo se dobra.
+                if (!own && _cape[i]) q = Quaternion.FromToRotation(_capeBack[i], Back(_extra[i])) * q;
+                Vector3 p = own ? _extra[i].localPosition : _exRestP[i];
+                _exAcc[i] = _any ? Quaternion.Slerp(_exAcc[i], q, w) : q;
+                _exAccP[i] = _any ? Vector3.Lerp(_exAccP[i], p, w) : p;
+            }
             if (!_any)
             {
                 System.Array.Copy(_tmp, _acc, _tmp.Length);
@@ -105,18 +162,18 @@ namespace PangeaSkirmish
                 _any = true;
                 return;
             }
-            float w = Mathf.Clamp01(weight);
             for (int i = 0; i < _bones.Length; i++)
                 if (!upperOnly || _upper[i]) _acc[i] = Quaternion.Slerp(_acc[i], _tmp[i], w);
             if (!upperOnly) _hipsAcc = Vector3.Lerp(_hipsAcc, _hipsTmp, w);
         }
 
-        /// <summary>Escreve a pose misturada nos ossos (quadril preso no lugar em X/Z).</summary>
+        /// <summary>Escreve a pose misturada nos ossos (na biblioteca do Tripo o quadril fica preso no lugar em X/Z).</summary>
         public void Apply()
         {
             if (!_any) return;
             for (int i = 0; i < _bones.Length; i++) _bones[i].localRotation = _acc[i];
-            _hips.position = _animT.TransformPoint(new Vector3(_hipsRest.x, _hipsAcc.y, _hipsRest.z));
+            for (int i = 0; i < _extra.Length; i++) { _extra[i].localRotation = _exAcc[i]; _extra[i].localPosition = _exAccP[i]; }
+            _hips.position = _animT.TransformPoint(_hipsAcc);
         }
 
         /// <summary>

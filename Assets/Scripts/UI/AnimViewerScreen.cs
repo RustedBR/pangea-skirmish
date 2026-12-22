@@ -39,6 +39,7 @@ namespace PangeaSkirmish.UI
         {
             var r = Root;
             _stage = AnimationStage.Create(520);
+            _stage.SetActor(AnimationStage.Actors[_actorIdx].id);
             var view = r.Q<VisualElement>("view");
             UIHelper.KeepAspect(view, 1f);
             if (view != null) view.style.backgroundImage = new StyleBackground(Background.FromRenderTexture(_stage.Texture));
