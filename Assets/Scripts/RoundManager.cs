@@ -3019,7 +3019,7 @@ namespace PangeaSkirmish
         /// <summary>Câmera de ação de uma magia: segue quem conjura e o alvo, ou o centro de onde a magia pega (mirada no campo).</summary>
         private IEnumerator ActionCamForSpell(Unit caster, PlannedSpell sp)
         {
-            if (sp.TargetUnit != null && sp.TargetUnit != caster && !sp.TargetUnit.IsDead)
+            if (sp.TargetUnit != caster && SpellResolver.LockedInReach(caster, sp))   // fugiu do alcance: mostra onde a magia cai
             {
                 yield return ActionCam(caster, sp.TargetUnit, true);
                 yield break;

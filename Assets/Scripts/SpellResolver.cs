@@ -911,6 +911,26 @@ namespace PangeaSkirmish
             return cc;
         }
 
+        /// <summary>O alvo travado ainda está ao alcance? A regra só segue a unidade nesse caso (+ terreno alto).</summary>
+        public static bool LockedInReach(Unit caster, PlannedSpell ps) =>
+            caster != null && ps.Def != null && ps.TargetUnit != null && !ps.TargetUnit.IsDead &&
+            GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
+                <= Reach(caster, ps.Def) + HighGround.Steps(caster, ps.TargetUnit);
+
+        /// <summary>
+        /// Onde DESENHAR a magia na hora em que ela sai (projétil, chão e câmera), igual à regra (2026-12-22): segue o
+        /// alvo travado só ao alcance; se ele fugiu, é o ponto mais perto que a magia alcança. Antes o projétil voava
+        /// até a unidade a qualquer distância e parecia acertar uma magia que tinha errado.
+        /// </summary>
+        public static (Vector2Int anchor, int footprint) VisualAim(Unit caster, PlannedSpell ps)
+        {
+            if (ps.TargetUnit != null && !ps.TargetUnit.IsDead)
+                return ps.TargetUnit == caster || LockedInReach(caster, ps)
+                    ? (ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
+                    : (AimCenter(caster, ps), 1);
+            return (ps.TargetTile, caster != null ? caster.stats.Footprint : AttributeStats.DefaultFootprint);
+        }
+
         public static Vector2Int AimCenter(Unit caster, PlannedSpell ps, Vector2Int? targetAnchor = null)
         {
             if (ps.TargetUnit != null && !ps.TargetUnit.IsDead)
@@ -1076,10 +1096,7 @@ namespace PangeaSkirmish
                 // Alvo travado (GDD-018 UX 1; 2026-11-14): a magia segue a unidade enquanto ela estiver ao
                 // alcance, mesmo que outra pise no tile mirado. Sem trava (ou fora de alcance): quem estiver no tile.
                 Unit t = null;
-                if (ps.TargetUnit != null && !ps.TargetUnit.IsDead &&
-                    GridManager.FootprintGap(caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
-                        <= Reach(caster, s) + HighGround.Steps(caster, ps.TargetUnit))   // + terreno alto
-                    t = ps.TargetUnit;
+                if (LockedInReach(caster, ps)) t = ps.TargetUnit;
                 if (t == null && ps.TargetUnit == null) t = UnitAt(ps.TargetTile, fp, all);
                 else if (t == null && ps.TargetUnit != null) t = UnitAt(AimCenter(caster, ps), 1, all);   // fora do alcance: quem estiver no ponto mais próximo
                 if (t != null && t != caster && t.IsHostileTo(caster)) targets.Add(t);

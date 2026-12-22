@@ -281,6 +281,11 @@ namespace PangeaSkirmish
             var center = moves ? ps.TargetTile + new Vector2Int(fp / 2, fp / 2) : SpellResolver.AimCenter(caster, ps);
             var cells = new List<Vector2Int>();
             if (moves) cells.AddRange(FootprintCells(ps.TargetTile, fp));
+            else if (s.area <= 0)
+            {
+                var aim = SpellResolver.VisualAim(caster, ps);
+                cells.AddRange(FootprintCells(aim.anchor, aim.footprint));
+            }
             else cells.AddRange(SpellResolver.PreviewCells(caster, ps));
             // 2,4 s para magias (pedido 2026-11-13).
             float dur = Tuning.Get().spellMarkSeconds;
@@ -345,10 +350,9 @@ namespace PangeaSkirmish
             }
 
             int fp = caster.stats.Footprint;
-            // Alvo travado: o projétil vai até a unidade, onde ela estiver (2026-11-14).
-            Vector3 target = ps.TargetUnit != null && !ps.TargetUnit.IsDead && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport
-                ? grid.AnchorToWorldCenter(ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
-                : grid.AnchorToWorldCenter(ps.TargetTile, fp);
+            // Alvo travado: o projétil segue a unidade enquanto ela está ao alcance; fora dele, cai onde a regra diz.
+            var aim = s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport ? SpellResolver.VisualAim(caster, ps) : (ps.TargetTile, fp);
+            Vector3 target = grid.AnchorToWorldCenter(aim.Item1, aim.Item2);
             string proj = ModelFor(s.PrimaryElement);
             string second = s.IsPair ? ModelFor(s.elements[1]) : null;
             Color? tint = proj == "SpellOrb" ? col : (Color?)null;
