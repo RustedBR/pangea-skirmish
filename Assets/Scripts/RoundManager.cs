@@ -1063,6 +1063,7 @@ namespace PangeaSkirmish
                         chargeWalk.ChainedOut = true;   // não freia antes do contato: a desaceleração fica para depois de encostar
                         var charge = new List<Walker> { chargeWalk };
                         // A fera chega ao alvo com DashArriveDelay de atraso; o empurrão sai logo depois (PlayPendingPushes).
+                        su.Model3D.PlayDash(chargeDur + DashArriveDelay);
                         yield return WalkClock.Run(charge, chargeDur + DashArriveDelay);
                         foreach (var line in SpellResolver.TakePendingImpact()) _hud.LogAction(line, su);   // Impacto: dano no contato
                         yield return PlayPendingPushes();
@@ -2116,7 +2117,8 @@ namespace PangeaSkirmish
 
         private IEnumerator SlidePushed(Unit u, Vector2Int from, System.Action onDone)
         {
-            if (u != null) yield return u.AnimateMoveFrom(from, 2f);
+            if (u != null) { u.SetPushedVisual(true); yield return u.AnimateMoveFrom(from, 2f); }
+            if (u != null) u.SetPushedVisual(false);
             onDone?.Invoke();
         }
 
@@ -2895,7 +2897,7 @@ namespace PangeaSkirmish
                 var oppMarks = ActionFx.HoldMarks(_grid, oppCells0, new Color(0.95f, 0.25f, 0.20f, 0.55f));
                 float swingStart = Time.time;
                 bool swinging = true;
-                StartCoroutine(RunThen(striker.PlayAttackAnim(provoker.transform.position), () => swinging = false));
+                StartCoroutine(RunThen(striker.PlayAttackAnim(provoker.transform.position, counter: true), () => swinging = false));
                 float oppImpact = Mathf.Max(0f, Ta.attackAnimDuration * Ta.attackImpactAt);
                 while (Time.time - swingStart < oppImpact) yield return null;
                 yield return PlayDodgesBeforeImpact(oppCells0);

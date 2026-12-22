@@ -834,7 +834,7 @@ namespace PangeaSkirmish
         public void PlayReactionAnim(ReactionKind kind)
         {
             if (_model == null) return;
-            if (kind == ReactionKind.Block || kind == ReactionKind.Intercept) _model.PlayBlock();
+            if (kind == ReactionKind.Block || kind == ReactionKind.Intercept) _model.PlayBlock(intercept: kind == ReactionKind.Intercept);
             else if (kind == ReactionKind.Dodge || kind == ReactionKind.Step) _model.PlayDodge();
         }
         private readonly Dictionary<string, Sprite> _frames = new Dictionary<string, Sprite>();
@@ -2031,6 +2031,9 @@ namespace PangeaSkirmish
         /// <summary>Espremer: o corpo 3D encolhe na largura enquanto passa por um vão (só visual).</summary>
         public void SetSqueezeVisual(bool on) { if (_model != null) _model.Squeezed = on; }
 
+        /// <summary>Sendo empurrado (só visual): a fera derrapa em vez de andar.</summary>
+        public void SetPushedVisual(bool on) { if (_model != null) _model.SetPushed(on); }
+
         /// <summary>Desenho no meio da andada (só visual).</summary>
         public void WalkPose(Vector3 world)
         {
@@ -2168,7 +2171,7 @@ namespace PangeaSkirmish
             }
         }
 
-        public IEnumerator PlayAttackAnim(Vector3 targetPos, bool power = false)
+        public IEnumerator PlayAttackAnim(Vector3 targetPos, bool power = false, bool counter = false)
         {
             if (AudioManager.I != null) AudioManager.I.PlayNamed(AttackSfxName(), AudioManager.I.sfxAttack);
             StopIdleAnim();
@@ -2184,7 +2187,7 @@ namespace PangeaSkirmish
 
             float dur = Mathf.Max(0.05f, Tuning.Get().attackAnimDuration);
             if (_weapon != null) _weapon.PlayAttack(_baseDir, _flip, dur);
-            if (_model != null) _model.PlayAttack(dur, targetPos, power || furyReady > 0f);
+            if (_model != null) _model.PlayAttack(dur, targetPos, power || furyReady > 0f, counter);
 
             float t = 0f;
             while (t < dur)

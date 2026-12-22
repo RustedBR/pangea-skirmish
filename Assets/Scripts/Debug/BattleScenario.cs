@@ -42,6 +42,13 @@ namespace PangeaSkirmish
             set => SessionState.SetBool(PendingKey, value);
         }
 
+        /// <summary>Variante "Ursos" (2026-12-21): você contra dois ursos, um bruto e um conjurador, já perto.</summary>
+        public static bool Bears
+        {
+            get => SessionState.GetBool("PangeaSkirmish.BattleScenario.Bears", false);
+            set => SessionState.SetBool("PangeaSkirmish.BattleScenario.Bears", value);
+        }
+
         public static bool LaunchRequested
         {
             get => SessionState.GetBool(LaunchKey, false);
@@ -82,6 +89,8 @@ namespace PangeaSkirmish
             CancelThinking();
             _seed = System.Environment.TickCount;
 
+            if (Bears) { SetupBears(grid, tuning, units); return; }
+
             var beast = BeastAI.BuildPreset(0, BeastLayer, BeastBudget, BeastAI.BeastSize.Medium);
             beast.presetName = "Fera";
             Add(grid, tuning, units, 2, beast, new Vector2Int(grid.width * 3 / 4, grid.height * 3 / 4), BeastRole.Brute, true);
@@ -93,6 +102,23 @@ namespace PangeaSkirmish
             var mage = Build("Mago").Create();
             mage.grimoire = BeastAI.GrimoireFor(BeastRole.Caster, BeastLayer + 1);
             Add(grid, tuning, units, 4, mage, new Vector2Int(grid.width / 4, grid.height * 3 / 4), BeastRole.Caster, false);
+        }
+
+        static void SetupBears(GridManager grid, GameTuning tuning, List<Unit> units)
+        {
+            Bears = false;
+            var hero = HeroStart(grid);
+            var brute = BeastAI.BuildPreset(0, BeastLayer, BeastBudget, BeastAI.BeastSize.Medium);
+            brute.presetName = "Urso";   // o nome escolhe o modelo (UnitModel3D.MonsterModelFor)
+            brute.grimoire = BeastAI.GrimoireFor(BeastRole.Brute, BeastLayer);
+            Add(grid, tuning, units, 2, brute, grid.NearestFreeAnchor(hero + new Vector2Int(14, 0), brute.stats.Footprint), BeastRole.Brute, true);
+
+            var caster = BeastAI.BuildPreset(0, BeastLayer, BeastBudget, BeastAI.BeastSize.Medium);
+            caster.presetName = "Urso Conjurador";
+            caster.stats.INT = Mathf.Max(caster.stats.INT, 6);
+            caster.stats.WIS = Mathf.Max(caster.stats.WIS, 6);
+            caster.grimoire = BeastAI.GrimoireFor(BeastRole.Caster, BeastLayer + 1);
+            Add(grid, tuning, units, 3, caster, grid.NearestFreeAnchor(hero + new Vector2Int(0, 14), caster.stats.Footprint), BeastRole.Caster, true);
         }
 
         static void Add(GridManager grid, GameTuning tuning, List<Unit> units, uint id, CharacterPreset preset,

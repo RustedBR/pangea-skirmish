@@ -7,11 +7,18 @@ namespace PangeaSkirmish.Editor
     internal static class BattleScenarioMenu
     {
         [MenuItem(PangeaMenu.Project + "Cenário: Batalha grande")]
-        private static void Run()
+        private static void RunBattle() => Run(false);
+
+        [MenuItem(PangeaMenu.Project + "Cenário: Ursos")]
+        private static void RunBears() => Run(true);
+
+        private static void Run(bool bears)
         {
             if (EditorApplication.isPlaying) EditorApplication.isPlaying = false;
             PangeaSkirmish.LeapScenario.Pending = false;
             PangeaSkirmish.DefenseScenario.Pending = false;
+            PangeaSkirmish.WallScenario.Pending = false;
+            PangeaSkirmish.BattleScenario.Bears = bears;
             PangeaSkirmish.BattleScenario.Pending = true;
             PangeaSkirmish.BattleScenario.LaunchRequested = true;
             EditorSceneManager.OpenScene("Assets/Scenes/Battle.unity");

@@ -185,6 +185,9 @@ namespace PangeaSkirmish
                 anim.enabled = false;
                 go.transform.localPosition -= Vector3.up * sole;
             }
+            // Fera com clipes próprios (urso): parada como na batalha.
+            var beast = go.GetComponentInChildren<MonsterClips>();
+            if (beast != null) { var idle = beast.Get("idle"); if (idle != null) idle.SampleAnimation(beast.gameObject, 0f); }
             return go;
         }
 

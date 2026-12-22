@@ -22,6 +22,7 @@ namespace PangeaSkirmish
         private Transform _armL, _armR, _legL, _legR, _head, _tail;
         private Transform _legFL, _legFR, _legBL, _legBR;
         private bool _monster;
+        private BeastAnimator _beast;       // fera com esqueleto próprio: tudo por clipe (AnimateBeast)
         private float _scale, _footprintScale;
         private float _yaw = 135f, _targetYaw = 135f;
         private Vector3 _lastPos;
@@ -83,7 +84,7 @@ namespace PangeaSkirmish
         private static bool LooksLikeMonster(Unit u, string resourcePath)
         {
             string s = ((resourcePath ?? "") + "|" + (u.definitionId ?? "") + "|" + (u.unitName ?? "")).ToLowerInvariant();
-            foreach (var k in new[] { "monster", "monstro", "beast", "besta", "fera", "wolf", "lobo", "boar", "javali", "dragon" })
+            foreach (var k in new[] { "monster", "monstro", "beast", "besta", "fera", "wolf", "lobo", "boar", "javali", "dragon", "urso", "bear" })
                 if (s.Contains(k)) return true;
             return false;
         }
@@ -116,7 +117,16 @@ namespace PangeaSkirmish
             // Altura na tela parecida com a do sprite antigo; o monstro é mais baixo e comprido.
             _scale = spriteHeight * (_monster ? 0.62f : 0.80f) / CharacterHeight;
 
-            if (_monster)
+            _beast = null;
+            var beastSet = _monster ? go.GetComponentInChildren<MonsterClips>() : null;
+            if (beastSet != null && beastSet.Get("idle") != null)
+            {   // fera com esqueleto e clipes próprios (urso, 2026-12-22)
+                Style = AttackStyle.Slash;
+                _scale *= beastSet.ScaleMul;
+                _beast = new BeastAnimator(go, beastSet);
+                _headBone = World3D.FindPart(_model, beastSet.HeadBone);
+            }
+            else if (_monster)
             {
                 Style = AttackStyle.Bite;
                 _head  = MakePivot("Head", 0f, 0.5f, -1f);
@@ -304,6 +314,7 @@ namespace PangeaSkirmish
         {
             string s = ((u.definitionId ?? "") + "|" + (u.unitName ?? "")).ToLowerInvariant();
             string pick = "Monster";
+            if ((s.Contains("urso") || s.Contains("bear")) && World3D.Has("Urso")) return "Urso";
             if (s.Contains("alfa") || s.Contains("alpha")) pick = "MonsterAlpha";
             else if (s.Contains("espreit") || s.Contains("stalker") || s.Contains("lagart")) pick = "MonsterStalker";
             else
@@ -440,9 +451,15 @@ namespace PangeaSkirmish
         public void PlayAttack(float duration) => PlayAttack(duration, transform.position + _root.forward, false);
 
         /// <summary>Golpe conforme a arma. <paramref name="power"/> = Golpe poderoso/Fúria: preparo maior e investida mais longa.</summary>
-        public void PlayAttack(float duration, Vector3 targetWorld, bool power)
+        public void PlayAttack(float duration, Vector3 targetWorld, bool power, bool counter = false)
         {
-            _attackDur = Mathf.Max(0.05f, duration) * (power ? 1.25f : 1f);
+            // A fera tem um clipe próprio para o golpe poderoso: não estica, senão o impacto sairia depois do dano.
+            _attackDur = Mathf.Max(0.05f, duration) * (power && _beast == null ? 1.25f : 1f);
+            if (_beast != null)
+            {   // patada e mordida se alternam; o estilo escolhe também o som do próximo golpe
+                _beastAttack = power ? "smash" : counter ? "counter" : Style == AttackStyle.Bite ? "bite" : "slash";
+                if (!power && !counter) Style = Style == AttackStyle.Bite ? AttackStyle.Slash : AttackStyle.Bite;
+            }
             _attackT = 0f; _attackPower = power; _attackTarget = targetWorld; _shotFired = false;
         }
 
@@ -450,7 +467,7 @@ namespace PangeaSkirmish
         public void PlayHit() { if (_deathT < 0f) _hitT = 0f; }
 
         /// <summary>Bloquear: braço/escudo à frente, joelhos dobrados, por <paramref name="hold"/> segundos.</summary>
-        public void PlayBlock(float hold = 0.7f) { if (_deathT < 0f) { _blockT = 0f; _blockDur = Mathf.Max(0.2f, hold); } }
+        public void PlayBlock(float hold = 0.7f, bool intercept = false) { if (_deathT < 0f) { _blockT = 0f; _intercepting = intercept; _blockDur = Mathf.Max(0.2f, hold); } }
 
         /// <summary>Esquiva ainda tocando (o recuo de dano espera ela terminar).</summary>
         public bool IsDodging => _dodgeT >= 0f && _deathT < 0f;
@@ -469,13 +486,23 @@ namespace PangeaSkirmish
         /// <summary>Comemoração de vitória (braços erguidos) até a próxima ação; só no corpo com animações.</summary>
         public void PlayVictory() { if (_deathT < 0f) _victoryT = 0f; }
 
-        public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _deathClock = 0f; _victoryT = -1f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = -1f; } }
+        public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _deathClock = 0f; _victoryT = -1f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = _dashT = _pushT = -1f; } }
 
         /// <summary>Solta a magia: braços para a frente. A cor é a do elemento.</summary>
         public void PlayCastRelease(Color elementColor) { if (_deathT < 0f) { _releaseT = 0f; _castColor = elementColor; } }
 
         /// <summary>Magia Física (Fúria, Pele de pedra, Olho certeiro): o corpo se retesa.</summary>
         public void PlayFlex() { if (_deathT < 0f) _flexT = 0f; }
+
+        /// <summary>Dash: a unidade já anda pelo chão; a fera galopa e fecha com o bote. Só nos corpos com clipe próprio.</summary>
+        public void PlayDash(float duration) { if (_beast != null && _deathT < 0f) { _dashT = 0f; _dashDur = Mathf.Max(0.2f, duration); } }
+
+        /// <summary>Sendo empurrado: a fera derrapa enquanto o corpo desliza e se recompõe quando para.</summary>
+        public void SetPushed(bool on)
+        {
+            _pushed = on && _deathT < 0f;
+            if (_pushed && _beast != null) _pushT = 0f;
+        }
 
         /// <summary>Salto: o modelo descreve um arco de onde estava até a posição atual da unidade.</summary>
         public void PlayLeap(Vector3 fromWorld, float duration = 0.45f)
@@ -493,6 +520,7 @@ namespace PangeaSkirmish
             get
             {
                 if (_weaponT != null) return _weaponT.TransformPoint(new Vector3(0f, 0.45f, 0f));
+                if (_beast != null && _headBone != null) return _headBone.position + _root.forward * 0.2f * _scale;
                 if (_head != null) return _head.position + _root.forward * 0.2f * _scale;
                 return transform.position + Vector3.up * 0.6f * _scale;
             }
@@ -796,6 +824,76 @@ namespace PangeaSkirmish
 
         private static float Seg(float from, float to, float t) => Mathf.Lerp(from, to, Mathf.Clamp01(t));
 
+        // ---------------- fera com clipes próprios (urso, 2026-12-22) ----------------
+        private string _beastAttack = "slash";
+        private bool _intercepting, _pushed;
+        private float _dashT = -1f, _dashDur = 0.5f, _pushT = -1f, _squeezeClock;
+
+        /// <summary>Segundos de clipe por segundo de jogo para a pata acompanhar o chão, com teto (senão fica frenético).</summary>
+        private float GaitRate(string clip, float stride, float min, float max) =>
+            Mathf.Clamp(_moveSpeed / Mathf.Max(0.01f, stride * _scale) * _beast.Length(clip), min, max);
+
+        private void AnimateBeast(float dt, float atkT, float hitT, float blkT, float dgT, float relT, float leapT, float flexT)
+        {
+            var b = _beast; var set = b.Set;
+            _idleClock += dt;
+            _runBlend = Mathf.MoveTowards(_runBlend, _runGait ? 1f : 0f, dt * 5f);
+            if (_walkBlend > 0f)
+            {
+                _gaitMoving = true;
+                _walkClock += dt * GaitRate("walk", set.WalkStride, 0.4f, 2f);
+                _runClock += dt * GaitRate("run", set.RunStride, 0.5f, 1.6f);
+                _squeezeClock += dt * GaitRate("squeeze", set.SqueezeStride, 0.3f, 1.5f);
+            }
+            else if (_gaitMoving) { _gaitMoving = false; _runGait = false; }
+            float dashK = Tick(ref _dashT, dt, _dashDur);
+            if (_pushT >= 0f)
+            {   // derrapa: segura o meio do clipe enquanto ainda desliza
+                _pushT += dt;
+                if (_pushed) _pushT = Mathf.Min(_pushT, 0.3f);
+                else if (_pushT >= b.Length("pushed")) _pushT = -1f;
+            }
+            if (_walkBlend > 0.3f || hitT >= 0f || dgT >= 0f || atkT >= 0f) _victoryT = -1f;
+            if (_victoryT >= 0f) { _victoryT += dt; if (_victoryT >= b.Length("roar")) _victoryT = -1f; }
+
+            b.Begin();
+            b.Layer("idle", _idleClock + transform.GetSiblingIndex() * 1.7f, 1f, true);
+            if (_deathT >= 0f)
+            {
+                _deathClock += dt;
+                b.Layer("death", _deathClock, _deathClock / 0.1f);
+                b.Apply();
+                return;
+            }
+            float walk = _pushT >= 0f ? 0f : _walkBlend;
+            b.Layer("walk", _walkClock, walk, true);
+            b.Layer("run", _runClock, walk * _runBlend, true);
+            b.Layer("squeeze", _squeezeClock, _squeezeK, true);
+            b.Layer("cast", _idleClock, _castBlend, true);
+            if (_victoryT >= 0f) { float len = b.Length("roar"); b.Layer("roar", _victoryT, Env(_victoryT / len, 0.08f, 0.12f)); }
+            if (flexT >= 0f) b.Layer("roar", flexT * b.Length("roar"), Env(flexT, 0.1f, 0.15f));
+            // Soltar a magia: as patas batem no chão no instante em que o efeito sai.
+            if (relT >= 0f) b.Layer("smash", Seg(set.StrikeTime - 0.05f, b.Length("smash"), relT), Env(relT, 0.05f, 0.25f));
+            if (dashK >= 0f)
+            {   // longe: galopa e só o final é o bote; perto: o bote inteiro
+                float leap = b.Length("dash"), left = (1f - dashK) * _dashDur;
+                if (left > leap) b.Layer("run", _runClock, Mathf.Clamp01(dashK * _dashDur / 0.08f), true);
+                else b.Layer("dash", (1f - left / Mathf.Min(leap, _dashDur)) * leap, 1f);
+            }
+            if (leapT >= 0f) b.Layer("dash", leapT * b.Length("dash"), Env(leapT, 0.05f, 0.15f));
+            if (_pushT >= 0f) b.Layer("pushed", _pushT, Mathf.Clamp01(Mathf.Min(_pushT / 0.06f, (b.Length("pushed") - _pushT) / 0.12f)));
+            if (atkT >= 0f)
+            {   // o acerto do clipe cai no instante em que o jogo aplica o dano
+                float at = Mathf.Clamp(Tuning.Get().attackImpactAt, 0.05f, 0.95f);
+                float time = atkT < at ? set.StrikeTime * atkT / at : Mathf.Lerp(set.StrikeTime, b.Length(_beastAttack), (atkT - at) / (1f - at));
+                b.Layer(_beastAttack, time, Env(atkT, 0.06f, 0.12f));
+            }
+            if (blkT >= 0f) { string g = _intercepting ? "intercept" : "block"; b.Layer(g, blkT * b.Length(g), Env(blkT, 0.08f, 0.12f)); }
+            if (hitT >= 0f) b.Layer("hit", hitT * b.Length("hit"), Env(hitT, 0.08f, 0.25f));
+            if (dgT >= 0f) b.Layer("dodge", dgT * b.Length("dodge"), Env(dgT, 0.08f, 0.15f));
+            b.Apply();
+        }
+
         private void AnimateClips(float dt, float atkT, float wind, float strike, float hitT, float dgT,
                                   float relT, float leapT, float flexT, float block)
         {
@@ -997,7 +1095,7 @@ namespace PangeaSkirmish
 
             // Direção: o pai gira com a câmera (BillboardFace), então fixa o yaw em mundo.
             _yaw = Mathf.MoveTowardsAngle(_yaw, _targetYaw, TurnSpeed * dt);
-            _root.rotation = Quaternion.Euler(0f, _yaw + 90f * _squeezeK, 0f);   // espremendo: de lado, ombro para a frente
+            _root.rotation = Quaternion.Euler(0f, _yaw + (_beast != null ? 0f : 90f * _squeezeK), 0f);   // espremendo: de lado, ombro para a frente (o quadrúpede passa de frente)
             _root.position = transform.position;
             float baseScale = _scale * Mathf.Lerp(0.2f, 1f, alpha);
             _root.localScale = new Vector3(baseScale * sqW, baseScale, baseScale * sqW);   // encolhe na largura, sem esticar
@@ -1014,13 +1112,13 @@ namespace PangeaSkirmish
 
             // ---------------- timelines das ações (0→1; −1 = parada) ----------------
             float atkT  = Tick(ref _attackT, dt, _attackDur);
-            float hitT  = Tick(ref _hitT, dt, 0.28f);
+            float hitT  = Tick(ref _hitT, dt, _beast != null ? 0.4f : 0.28f);
             float blkT  = Tick(ref _blockT, dt, _blockDur);
             float dgT   = Tick(ref _dodgeT, dt, 0.38f);
-            float relT  = Tick(ref _releaseT, dt, 0.40f);
+            float relT  = Tick(ref _releaseT, dt, _beast != null ? 0.7f : 0.40f);
             float leapT = Tick(ref _leapT, dt, _leapDur);
-            float flexT = Tick(ref _flexT, dt, 0.55f);
-            if (_deathT >= 0f) _deathT = Mathf.Min(1f, _deathT + dt / 0.55f);
+            float flexT = Tick(ref _flexT, dt, _beast != null ? 1.4f : 0.55f);
+            if (_deathT >= 0f) _deathT = Mathf.Min(1f, _deathT + dt / (_beast != null ? 1.6f : 0.55f));
             bool channel = IsChanneling && _deathT < 0f;
             _castBlend = Mathf.MoveTowards(_castBlend, channel ? 1f : 0f, dt * 5f);
             UpdateCastOrb(channel);
@@ -1083,7 +1181,12 @@ namespace PangeaSkirmish
                 pitch += Mathf.Cos(leapT * Mathf.PI) * -18f;
             }
             _root.position = transform.position + leapOffset;
-            if (_clipAnim != null && !_monster)
+            if (_beast != null)
+            {   // o clipe já faz tudo com o corpo
+                _model.localPosition = new Vector3(0f, -_groundOffset, 0f);
+                _model.localRotation = Quaternion.identity;
+            }
+            else if (_clipAnim != null && !_monster)
             {
                 // A animação já inclina, avança e derruba o corpo; o código só desloca a esquiva para o lado.
                 _model.localPosition = new Vector3(side, -_groundOffset, 0f);
@@ -1095,7 +1198,11 @@ namespace PangeaSkirmish
                 _model.localRotation = Quaternion.Euler(pitch, twist, roll);
             }
             // ---------------- membros ----------------
-            if (_monster)
+            if (_beast != null)
+            {
+                AnimateBeast(dt, atkT, hitT, blkT, dgT, relT, leapT, flexT);
+            }
+            else if (_monster)
             {
                 float still = 1f - death;
                 Rot(_legFL, swing * still + death * 25f); Rot(_legBR, swing * still - death * 20f);

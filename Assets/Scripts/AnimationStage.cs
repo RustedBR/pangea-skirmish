@@ -17,10 +17,12 @@ namespace PangeaSkirmish
         public static readonly (string id, string label, float seconds)[] Clips =
         {
             ("idle", "Parado", 2.0f), ("walk", "Andar", 1.0f),
-            ("attack", "Atacar", 0.7f), ("attack-power", "Golpe poderoso", 0.9f),
+            ("attack", "Atacar", 1.4f), ("attack-power", "Golpe poderoso", 1.4f),
             ("hit", "Levar dano", 0.5f), ("block", "Bloquear", 0.9f), ("dodge", "Esquivar", 0.6f),
             ("cast", "Conjurar", 1.2f), ("release", "Soltar magia", 0.6f), ("flex", "Magia física", 0.7f),
             ("leap", "Salto", 0.6f), ("death", "Morrer", 2.2f),
+            ("counter", "Contra-ataque", 1.4f), ("intercept", "Interpor", 0.9f), ("dash", "Bote (fera)", 0.7f),
+            ("pushed", "Empurrado (fera)", 0.8f), ("squeeze", "Espremer", 1.2f), ("run", "Correr", 1.2f),
         };
 
         /// <summary>
@@ -35,6 +37,7 @@ namespace PangeaSkirmish
                 foreach (var w in WeaponCatalog.All())
                     list.Add((w.id, $"{w.displayName} ({w.id}){(Equipment.IsTwoHanded(w) ? " · 2 mãos" : "")}"));
                 list.Add(("Fera", "Fera (morder)"));
+                list.Add(("Urso", "Urso (quadrúpede)"));
                 return _actors = list.ToArray();
             }
         }
@@ -127,10 +130,10 @@ namespace PangeaSkirmish
         private void Respawn()
         {
             if (Actor != null) DestroyImmediate(Actor.gameObject);
-            bool monster = ActorId == "Fera";
+            bool monster = ActorId == "Fera" || ActorId == "Urso";
             var u = new GameObject(monster ? "Fera do palco" : "Ator do palco").AddComponent<Unit>();
             u.transform.SetParent(transform, false);
-            u.unitName = monster ? "Fera" : "Ator";
+            u.unitName = monster ? ActorId : "Ator";
             u.team = Team.Player;
             u.weaponId = monster ? "Claws" : ActorId;
             if (!monster && !string.IsNullOrEmpty(BodyId)) u.modelId = BodyId;
@@ -151,7 +154,8 @@ namespace PangeaSkirmish
         private void MeasureActor()
         {
             var b = new Bounds(Actor.transform.position, Vector3.zero); bool any = false;
-            foreach (var r in Actor.GetComponentsInChildren<MeshRenderer>())
+            foreach (var r in Actor.GetComponentsInChildren<Renderer>())
+                if (r is MeshRenderer || r is SkinnedMeshRenderer)
             {
                 if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
             }
@@ -200,8 +204,8 @@ namespace PangeaSkirmish
             switch (clip)
             {
                 case "walk": _walkLeft = ClipSeconds(clip); break;
-                case "attack": m.PlayAttack(0.6f, target, false); break;
-                case "attack-power": m.PlayAttack(0.6f, target, true); break;
+                case "attack": m.PlayAttack(BeastDur, target, false); break;
+                case "attack-power": m.PlayAttack(BeastDur, target, true); break;
                 case "hit": m.PlayHit(); break;
                 case "block": m.PlayBlock(0.7f); break;
                 case "dodge": m.PlayDodge(); break;
@@ -212,14 +216,25 @@ namespace PangeaSkirmish
                 case "release": m.PlayCastRelease(new Color(1f, 0.45f, 0.1f)); break;
                 case "flex": m.PlayFlex(); break;
                 case "leap": m.PlayLeap(pos - Forward * 3f, 0.45f); break;
+                case "counter": m.PlayAttack(BeastDur, target, false, true); break;
+                case "intercept": m.PlayBlock(0.7f, true); break;
+                case "dash": m.PlayDash(0.5f); break;
+                case "pushed": m.SetPushed(true); _pushLeft = 0.3f; break;
+                case "squeeze": m.Squeezed = true; _walkLeft = ClipSeconds(clip); break;
+                case "run": m.SetRunGait(true); _walkLeft = ClipSeconds(clip); break;
                 case "death": Actor.currentHP = 0; m.PlayDeath(); break;
             }
             return ClipSeconds(clip);
         }
 
+        /// <summary>A fera com clipes próprios toca o golpe na duração do jogo; os outros seguem na do visualizador.</summary>
+        private float BeastDur => ActorId == "Urso" ? Tuning.Get().attackAnimDuration : 0.6f;
+        private float _pushLeft;
+
         private void Update()
         {
             if (Actor == null) return;
+            if (_pushLeft > 0f && (_pushLeft -= Time.deltaTime) <= 0f && Actor.Model3D != null) Actor.Model3D.SetPushed(false);
             if (_walkLeft > 0f)
             {
                 _walkLeft -= Time.deltaTime;

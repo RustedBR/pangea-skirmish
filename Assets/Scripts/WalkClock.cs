@@ -175,7 +175,7 @@ namespace PangeaSkirmish
             bool easeIn = !(cand > 0 && inCount == cand), easeOut = !(cand > 0 && outCount == cand);
             foreach (var w in ws) w.HoldPose = !easeOut && !w.AnchorOnly && !w.Pushed;
             foreach (var w in ws) BuildWarp(w);
-            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn, w.Pushed); }
+            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn, w.Pushed); if (w.Pushed) w.U.SetPushedVisual(true); }
             total = Mathf.Max(0.05f, total);
 
             float t = 0f;
@@ -230,7 +230,7 @@ namespace PangeaSkirmish
             }
             foreach (var w in ws)
                 if (!w.Ended && w.U != null) { w.U.EndWalk(w.AnchorOnly, w.HoldPose && !w.Stopped); w.Ended = true; }
-            foreach (var w in ws) if (w.U != null) w.U.SetSqueezeVisual(false);
+            foreach (var w in ws) if (w.U != null) { w.U.SetSqueezeVisual(false); if (w.Pushed) w.U.SetPushedVisual(false); }
         }
     }
 }
