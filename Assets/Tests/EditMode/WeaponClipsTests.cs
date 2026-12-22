@@ -84,6 +84,32 @@ public class WeaponClipsTests
         Assert.AreEqual(stride * (to - from), Z(from) - Z(to), 0.012f);
     }
 
+    // Passa pela mistura que o jogo usa: a pose final tem de ser a do clipe próprio, sem a biblioteca por cima
+    // (2026-12-22: a corrida antiga cobria a nova e os testes de clipe isolado não viam).
+    [TestCase("walk")]
+    [TestCase("run")]
+    [TestCase("squeeze")]
+    public void Moving_FinalPoseIsTheOwnClip(string clip)
+    {
+        var m = Model("IronSword", "WoodenShield");
+        var anim = m.GetComponentInChildren<Animator>();
+        var c = m.GetComponentInChildren<WeaponClips>().Get(clip);
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        void Set(string n, object v) => typeof(UnitModel3D).GetField(n, F).SetValue(m, v);
+        float Get(string n) => (float)typeof(UnitModel3D).GetField(n, F).GetValue(m);
+        Set("_walkBlend", 1f); Set("_moveSpeed", 6f);
+        if (clip == "run") m.SetRunGait(true);
+        if (clip == "squeeze") Set("_squeezeK", 1f);
+        var tick = typeof(UnitModel3D).GetMethod("AnimateClips", F);
+        for (int i = 0; i < 10; i++) tick.Invoke(m, new object[] { 0.05f, -1f, 0f, 0f, -1f, -1f, -1f, -1f, -1f, 0f, -1f });
+
+        var bones = new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightUpperArm }.Select(anim.GetBoneTransform).ToArray();
+        var got = bones.Select(b => b.localRotation).ToArray();
+        float clock = Get(clip == "squeeze" ? "_squeezeClock" : "_ownWalkClock");
+        c.SampleAnimation(anim.gameObject, Mathf.Repeat(clock * c.length, c.length));
+        for (int i = 0; i < bones.Length; i++) Assert.Less(Quaternion.Angle(got[i], bones[i].localRotation), 1f, clip + ": " + bones[i].name);
+    }
+
     [Test]
     public void Block_StandsShieldInFrontOfChest()
     {

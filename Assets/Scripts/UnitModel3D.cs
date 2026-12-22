@@ -981,7 +981,7 @@ namespace PangeaSkirmish
                     if (run > 0.001f) c.LayerOwn(_ownRun, _ownWalkClock * _ownRun.length, _walkBlend * run, true);
                 }
                 else if (_runBlend < 0.999f) c.Layer("walk", _walkClock, _walkBlend);
-                if (_runBlend > 0.001f) c.Layer("run", _runClock, _walkBlend * _runBlend);
+                if (!own && _runBlend > 0.001f) c.Layer("run", _runClock, _walkBlend * _runBlend);   // a própria já foi somada acima
             }
 
             if (own && _ownSqueeze != null && _squeezeK > 0f)
