@@ -32,13 +32,20 @@ public class WeaponClipsTests
             Assert.IsTrue(set.Get(n).legacy, n + " precisa ser Legacy para mexer nos ossos de um corpo Humanoid");
         }
         Assert.Greater(set.Get("slash").length, set.StrikeTime + 0.2f);
+        foreach (var n in new[] { "idle", "walk", "run", "slash", "block", "dodge", "hit", "counter" })
+        {
+            Assert.IsNotNull(set.Get(n, false), "falta o clipe só de espada " + n);
+            Assert.IsTrue(set.Get(n, false).legacy, n);
+            Assert.AreNotSame(set.Get(n), set.Get(n, false), n + " é outro clipe");
+        }
         foreach (var r in p.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
     }
 
     [TestCase("IronSword", "WoodenShield", true)]
-    [TestCase("IronSword", "", false)]
+    [TestCase("IronSword", "", true)]
+    [TestCase("IronSword", "IronSword", false)]
     [TestCase("IronAxe", "WoodenShield", false)]
-    public void OwnClips_OnlyWithSwordAndShield(string weapon, string offhand, bool own) =>
+    public void OwnClips_OnlyWithSwordAndShieldOrFreeHand(string weapon, string offhand, bool own) =>
         Assert.AreEqual(own, Model(weapon, offhand).UsesOwnClips);
 
     [Test]
@@ -86,14 +93,16 @@ public class WeaponClipsTests
 
     // Passa pela mistura que o jogo usa: a pose final tem de ser a do clipe próprio, sem a biblioteca por cima
     // (2026-12-22: a corrida antiga cobria a nova e os testes de clipe isolado não viam).
-    [TestCase("walk")]
-    [TestCase("run")]
-    [TestCase("squeeze")]
-    public void Moving_FinalPoseIsTheOwnClip(string clip)
+    [TestCase("walk", "WoodenShield")]
+    [TestCase("run", "WoodenShield")]
+    [TestCase("squeeze", "WoodenShield")]
+    [TestCase("walk", "")]
+    [TestCase("run", "")]
+    public void Moving_FinalPoseIsTheOwnClip(string clip, string offhand)
     {
-        var m = Model("IronSword", "WoodenShield");
+        var m = Model("IronSword", offhand);
         var anim = m.GetComponentInChildren<Animator>();
-        var c = m.GetComponentInChildren<WeaponClips>().Get(clip);
+        var c = m.GetComponentInChildren<WeaponClips>().Get(clip, offhand != "");
         const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         void Set(string n, object v) => typeof(UnitModel3D).GetField(n, F).SetValue(m, v);
         float Get(string n) => (float)typeof(UnitModel3D).GetField(n, F).GetValue(m);

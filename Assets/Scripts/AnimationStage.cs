@@ -33,7 +33,7 @@ namespace PangeaSkirmish
             get
             {
                 if (_actors != null) return _actors;
-                var list = new List<(string, string)> { (SwordShieldActor, "Aventureiro (espada e escudo)") };
+                var list = new List<(string, string)> { (SwordShieldActor, "Aventureiro (espada e escudo)"), (SwordActor, "Aventureiro (só espada)") };
                 foreach (var w in WeaponCatalog.All())
                     list.Add((w.id, $"{w.displayName} ({w.id}){(Equipment.IsTwoHanded(w) ? " · 2 mãos" : "")}"));
                 list.Add(("Fera", "Fera (morder)"));
@@ -44,6 +44,8 @@ namespace PangeaSkirmish
         private static (string id, string label)[] _actors;
         /// <summary>Aventureiro com as animações próprias de espada e escudo (WeaponClips).</summary>
         public const string SwordShieldActor = "AventureiroEspadaEscudo";
+        public const string SwordActor = "AventureiroEspada";
+        private bool OwnClipsActor => ActorId == SwordShieldActor || ActorId == SwordActor;
 
         /// <summary>Mão esquerda possível: nada, armas de 1 mão e escudos.</summary>
         public static (string id, string label)[] Offhands
@@ -137,11 +139,11 @@ namespace PangeaSkirmish
             u.transform.SetParent(transform, false);
             u.unitName = monster ? ActorId : "Ator";
             u.team = Team.Player;
-            bool swordShield = ActorId == SwordShieldActor;
-            u.weaponId = monster ? "Claws" : swordShield ? "IronSword" : ActorId;
-            if (swordShield) { u.modelId = "AventureiroFbx"; u.offhandId = "WoodenShield"; }
+            bool own = OwnClipsActor;
+            u.weaponId = monster ? "Claws" : own ? "IronSword" : ActorId;
+            if (own) { u.modelId = "AventureiroFbx"; u.offhandId = ActorId == SwordShieldActor ? "WoodenShield" : ""; }
             else if (!monster && !string.IsNullOrEmpty(BodyId)) u.modelId = BodyId;
-            if (!monster && !swordShield && !Equipment.IsTwoHanded(ActorId)) u.offhandId = OffhandId;
+            if (!monster && !own && !Equipment.IsTwoHanded(ActorId)) u.offhandId = OffhandId;
             u.stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = monster ? 3 : 4 }.ToAttributeStats();
             var tint = RuntimeTuning.Active != null ? RuntimeTuning.Active.playerTeamColor : Color.white;
             u.Init(_grid, new Vector2Int(3, 3), tint, "Sprites/TinyTactics/Warrior");
@@ -232,14 +234,14 @@ namespace PangeaSkirmish
         }
 
         /// <summary>A fera com clipes próprios toca o golpe na duração do jogo; os outros seguem na do visualizador.</summary>
-        private float BeastDur => ActorId == "Urso" || ActorId == SwordShieldActor ? Tuning.Get().attackAnimDuration : 0.6f;
+        private float BeastDur => ActorId == "Urso" || OwnClipsActor ? Tuning.Get().attackAnimDuration : 0.6f;
         private float _pushLeft;
         /// <summary>Velocidade no palco. O Aventureiro anda na do jogo, senão a corrida aparece em câmera lenta.</summary>
         private float GaitSpeed
         {
             get
             {
-                if (ActorId != SwordShieldActor) return 1.8f;
+                if (!OwnClipsActor) return 1.8f;
                 float tile = Mathf.Sqrt(2f);   // lado de uma célula no mundo (_halfW = 1)
                 return ClipId == "run" ? tile / Tuning.Get().runSecondsPerTile : ClipId == "squeeze" ? tile / (Tuning.Get().walkSecondsPerTile * WalkClock.SqueezeSlow) : tile / Tuning.Get().walkSecondsPerTile;
             }

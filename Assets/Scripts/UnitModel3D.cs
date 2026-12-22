@@ -96,7 +96,7 @@ namespace PangeaSkirmish
         {
             if (_monster || _root == null) return;
             Destroy(_root.gameObject);
-            _root = null; _hasShield = false;
+            _root = null; _hasShield = _hasOffWeapon = false;
             Build(_builtTeamColor, _builtSpriteHeight, weapon);
             EquipOffhand(offhandId);
         }
@@ -327,16 +327,23 @@ namespace PangeaSkirmish
             return World3D.Has(pick) ? pick : "Monster";
         }
 
-        private bool _hasShield;
+        private bool _hasShield, _hasOffWeapon;
 
         /// <summary>Mão esquerda (GDD-021): escudo ou arma de 1 mão aparecem no modelo; armaduras não.</summary>
         public void EquipOffhand(string offhandId)
+        {
+            EquipOffhandItem(offhandId);
+            PickOwnClips();
+        }
+
+        private void EquipOffhandItem(string offhandId)
         {
             if (_armL == null) return;
             var item = ItemCatalog.Get(offhandId);
             if (item != null && item.isShield) { EquipShield(); return; }
             var w = Equipment.OffhandWeapon(offhandId);
             if (w == null) return;
+            _hasOffWeapon = true;
             string model = World3D.Has(w.id) ? w.id : (w.id.ToLowerInvariant().Contains("axe") || w.id == "Hatchet") ? "IronAxe" : "Sword";
             if (!World3D.Has(model)) model = "Sword";
             var go = World3D.Spawn(model, _armL);
@@ -586,15 +593,7 @@ namespace PangeaSkirmish
                 _runStride = _clipAnim.MeasureStride("run");
                 _headBone = anim.GetBoneTransform(HumanBodyBones.Head);
                 _own = go.GetComponentInChildren<WeaponClips>();
-                if (_own != null)
-                {
-                    _ownIdle = _own.Get("idle"); _ownWalk = _own.Get("walk"); _ownSlash = _own.Get("slash");
-                    _ownRun = _own.Get("run"); _ownBlock = _own.Get("block"); _ownHit = _own.Get("hit");
-                    _ownDodge = _own.Get("dodge"); _ownCounter = _own.Get("counter"); _ownDeath = _own.Get("death");
-                    _ownCast = _own.Get("cast"); _ownRelease = _own.Get("release"); _ownPower = _own.Get("power"); _ownIntercept = _own.Get("intercept");
-                    _ownSqueeze = _own.Get("squeeze"); _ownPushed = _own.Get("pushed");
-                    if (_ownIdle == null || _ownWalk == null || _ownSlash == null) _own = null;   // conjunto incompleto: usa a biblioteca
-                }
+                PickOwnClips();
                 Matrix4x4 Rest(Transform arm, HumanBodyBones id)
                 {
                     var t = anim.GetBoneTransform(id);
@@ -822,8 +821,21 @@ namespace PangeaSkirmish
         // Do osso da pegada (eixos do Blender: X = fio, Z = lâmina) para a convenção das armas (Y = lâmina).
         private static readonly Quaternion GripBoneToWeapon = Quaternion.LookRotation(Vector3.up, Vector3.forward);
 
-        /// <summary>Está com o par de mãos que tem animação própria (hoje, espada e escudo)?</summary>
-        public bool UsesOwnClips => _own != null && _hasShield && _weaponT != null && Style == AttackStyle.Slash;
+        /// <summary>Está com um par de mãos que tem animação própria (espada com escudo ou com a mão livre)?</summary>
+        public bool UsesOwnClips => _own != null && _ownReady && !_hasOffWeapon && _weaponT != null && Style == AttackStyle.Slash;
+        private bool _ownReady;
+
+        /// <summary>Escolhe o conjunto de clipes pela mão esquerda; sem parado, andar e golpe, vale a biblioteca.</summary>
+        private void PickOwnClips()
+        {
+            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield) : null;
+            _ownIdle = Own("idle"); _ownWalk = Own("walk"); _ownSlash = Own("slash");
+            _ownRun = Own("run"); _ownBlock = Own("block"); _ownHit = Own("hit");
+            _ownDodge = Own("dodge"); _ownCounter = Own("counter"); _ownDeath = Own("death");
+            _ownCast = Own("cast"); _ownRelease = Own("release"); _ownPower = Own("power"); _ownIntercept = Own("intercept");
+            _ownSqueeze = Own("squeeze"); _ownPushed = Own("pushed");
+            _ownReady = _ownIdle != null && _ownWalk != null && _ownSlash != null;
+        }
 
         /// <summary>
         /// A arma passa da mão para o osso da pegada, que os clipes próprios inclinam dentro do punho. Na biblioteca de
@@ -981,7 +993,7 @@ namespace PangeaSkirmish
                     if (run > 0.001f) c.LayerOwn(_ownRun, _ownWalkClock * _ownRun.length, _walkBlend * run, true);
                 }
                 else if (_runBlend < 0.999f) c.Layer("walk", _walkClock, _walkBlend);
-                if (!own && _runBlend > 0.001f) c.Layer("run", _runClock, _walkBlend * _runBlend);   // a própria já foi somada acima
+                if ((!own || _ownRun == null) && _runBlend > 0.001f) c.Layer("run", _runClock, _walkBlend * _runBlend);   // a própria já foi somada acima
             }
 
             if (own && _ownSqueeze != null && _squeezeK > 0f)
