@@ -58,6 +58,7 @@ namespace PangeaSkirmish
                     Add("WoodenShield", " + Escudo");   // os escudos do catálogo usam o mesmo modelo
                     foreach (var left in one) Add(left.id, " + " + left.displayName);
                 }
+                list.Add(("Aventureiro//", "Aventureiro: Desarmado"));
                 foreach (var w in WeaponCatalog.All())
                     if (Equipment.IsTwoHanded(w)) list.Add(($"Aventureiro/{w.id}/", $"Aventureiro: {w.displayName}"));
                 list.Add((BearActor, "Urso"));

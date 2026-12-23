@@ -59,8 +59,29 @@ public class WeaponClipsTests
     [TestCase("ArcaneStaff", "", true)]
     [TestCase("ShortBow", "", true)]
     [TestCase("LongBow", "", true)]
+    [TestCase("", "", true)]
+    [TestCase("", "WoodenShield", false)]
     public void OwnClips_WithEveryWeapon(string weapon, string offhand, bool own) =>
         Assert.AreEqual(own, Model(weapon, offhand).UsesOwnClips);
+
+    // 2026-12-23: sem arma, o ataque é um soco da direita, o poderoso é um chute e o contra-ataque é um gancho.
+    [TestCase("slash", HumanBodyBones.RightHand)]
+    [TestCase("power", HumanBodyBones.RightFoot)]
+    [TestCase("counter", HumanBodyBones.RightHand)]
+    public void Unarmed_HitsWithTheRightLimb_AtTheStrike(string clip, HumanBodyBones limb)
+    {
+        var m = Model("", "");
+        var anim = m.GetComponentInChildren<Animator>();
+        var set = m.GetComponentInChildren<WeaponClips>();
+        var c = set.Get(clip, false, unarmed: true);
+        Assert.IsNotNull(c); Assert.IsTrue(c.legacy);
+        CollectionAssert.Contains(set.Unarmed, c);
+        Vector3 At(float t) { c.SampleAnimation(anim.gameObject, t); return anim.transform.InverseTransformPoint(anim.GetBoneTransform(limb).position); }
+        Vector3 start = At(0f), hit = At(set.StrikeTime);
+        Assert.Greater(hit.z, start.z + 0.15f, "vai para a frente");
+        if (clip != "slash") Assert.Greater(hit.y, start.y + 0.15f, "sobe");
+        Assert.Less((At(c.length) - start).magnitude, 0.02f, "volta à guarda");
+    }
 
     [TestCase("", "")]
     [TestCase("WoodenShield", "_shield")]

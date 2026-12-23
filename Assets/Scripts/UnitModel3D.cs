@@ -845,8 +845,10 @@ namespace PangeaSkirmish
         // Do osso da pegada (eixos do Blender: X = fio, Z = lâmina) para a convenção das armas (Y = lâmina).
         private static readonly Quaternion GripBoneToWeapon = Quaternion.LookRotation(Vector3.up, Vector3.forward);
 
-        /// <summary>Está com um par de mãos que tem animação própria (arma de uma mão, com escudo, com a mão livre ou com uma segunda arma; ou cajado, machado de duas mãos e arco)?</summary>
-        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && (Style == AttackStyle.Slash || OneHandAxe || OneHandWand || TwoHandStaff || TwoHandAxe || Style == AttackStyle.Shoot);
+        /// <summary>Está com um par de mãos que tem animação própria (arma de uma mão, com escudo, com a mão livre ou com uma segunda arma; ou cajado, machado de duas mãos e arco) ou nenhuma arma?</summary>
+        public bool UsesOwnClips => _own != null && _ownReady && (_weaponT != null || Unarmed) && (Style == AttackStyle.Slash || OneHandAxe || OneHandWand || TwoHandStaff || TwoHandAxe || Style == AttackStyle.Shoot);
+        /// <summary>Nada em nenhuma das mãos: luta com socos e chutes.</summary>
+        private bool Unarmed => _weaponT == null && !_hasShield && !_hasOffWeapon && Style == AttackStyle.Slash;
         private bool OneHandAxe => Style == AttackStyle.Chop && !Equipment.IsTwoHanded(_mainWeaponId);
         /// <summary>Varinha ou cetro na direita (os cajados são de duas mãos).</summary>
         private bool OneHandWand => Style == AttackStyle.Thrust && !Equipment.IsTwoHanded(_mainWeaponId);
@@ -859,7 +861,7 @@ namespace PangeaSkirmish
         /// <summary>Escolhe o conjunto de clipes pela mão esquerda (e os golpes pelos machados); sem parado, andar e golpe, vale a biblioteca.</summary>
         private void PickOwnClips()
         {
-            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe, OneHandWand, _offIsWand, TwoHandStaff, TwoHandAxe, Style == AttackStyle.Shoot) : null;
+            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe, OneHandWand, _offIsWand, TwoHandStaff, TwoHandAxe, Style == AttackStyle.Shoot, Unarmed) : null;
             _ownIdle = Own("idle"); _ownWalk = Own("walk"); _ownSlash = Own("slash");
             _ownRun = Own("run"); _ownBlock = Own("block"); _ownHit = Own("hit");
             _ownDodge = Own("dodge"); _ownCounter = Own("counter"); _ownDeath = Own("death");

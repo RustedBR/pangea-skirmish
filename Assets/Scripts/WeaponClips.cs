@@ -3,7 +3,7 @@ using UnityEngine;
 namespace PangeaSkirmish
 {
     /// <summary>
-    /// Animações próprias de um personagem por par de mãos (espada + escudo, espada sozinha, duas armas, machado de uma mão, varinha e cetro, cajado, machado de duas mãos e arco; 2026-12, feitas no Blender).
+    /// Animações próprias de um personagem por par de mãos (espada + escudo, espada sozinha, duas armas, machado de uma mão, varinha e cetro, cajado, machado de duas mãos, arco e desarmado; 2026-12, feitas no Blender).
     /// Fica no prefab do corpo. Os clipes são Legacy: tocam direto nos ossos deste esqueleto, com capa e pegada da arma.
     /// O que não tiver clipe aqui continua com a biblioteca do <see cref="ClipAnimator"/>.
     /// </summary>
@@ -25,6 +25,8 @@ namespace PangeaSkirmish
         public AnimationClip[] GreatAxe = new AnimationClip[0];
         [Tooltip("Arco: os mesmos nomes do conjunto da espada, completos; arco no osso da esquerda e flecha no da direita, com a corda nos dedos.")]
         public AnimationClip[] Bow = new AnimationClip[0];
+        [Tooltip("Desarmado, sem nada nas duas mãos: os mesmos nomes do conjunto da espada, completos; soco, chute e gancho.")]
+        public AnimationClip[] Unarmed = new AnimationClip[0];
         [Tooltip("Quanto o corpo avança numa volta da andada, em unidades do modelo (casa o pé com o chão).")]
         public float WalkStride = 1f;
         [Tooltip("Quanto o corpo avança numa volta da corrida, em unidades do modelo.")]
@@ -44,11 +46,11 @@ namespace PangeaSkirmish
         [Tooltip("O mesmo para a arma da mão esquerda.")]
         public string OffWeaponBone = "Arma_L";
 
-        public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false, bool wand = false, bool offWand = false, bool staff = false, bool greatAxe = false, bool bow = false)
+        public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false, bool wand = false, bool offWand = false, bool staff = false, bool greatAxe = false, bool bow = false, bool unarmed = false)
         {
-            if (staff || greatAxe || bow)
-            {   // ocupa as duas mãos: não mistura com nenhum outro conjunto
-                foreach (var c in staff ? Staff : greatAxe ? GreatAxe : Bow) if (c != null && c.name == clip) return c;
+            if (staff || greatAxe || bow || unarmed)
+            {   // ocupa as duas mãos (ou nenhuma): não mistura com nenhum outro conjunto
+                foreach (var c in staff ? Staff : greatAxe ? GreatAxe : bow ? Bow : Unarmed) if (c != null && c.name == clip) return c;
                 return null;
             }
             if (offWand && offWeapon && !shield)

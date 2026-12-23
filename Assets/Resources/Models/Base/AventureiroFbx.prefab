@@ -266,6 +266,22 @@ MonoBehaviour:
   - {fileID: -4852805973877523299, guid: d0c3c721cf0749ea9b9fc5d2bd2ccfbf, type: 3}
   - {fileID: 6200578666267062213, guid: d0c3c721cf0749ea9b9fc5d2bd2ccfbf, type: 3}
   - {fileID: 7511727419390434357, guid: d0c3c721cf0749ea9b9fc5d2bd2ccfbf, type: 3}
+  Unarmed:
+  - {fileID: -6064320725909692092, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: -4852805973877523299, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: 5718804946982496159, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: -6758483313513240000, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: 400281881193460813, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: 2459078804267041145, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: -5252816984213320552, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: -8234372824788397598, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: 7772248818858929340, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: 7511727419390434357, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: 4378171782457239556, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: 6200578666267062213, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: -9165874271108281182, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: 1915956777598075356, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
+  - {fileID: -3419257869308726280, guid: ef1664174fb14934a5d1fed975456f5e, type: 3}
   WalkStride: 1
   RunStride: 1.6
   SqueezeStride: 0.333
