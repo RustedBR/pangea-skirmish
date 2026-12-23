@@ -96,7 +96,7 @@ namespace PangeaSkirmish
         {
             if (_monster || _root == null) return;
             Destroy(_root.gameObject);
-            _root = null; _hasShield = _hasOffWeapon = _offIsAxe = false; _offWeaponT = null;
+            _root = null; _hasShield = _hasOffWeapon = _offIsAxe = _offIsWand = false; _offWeaponT = null;
             Build(_builtTeamColor, _builtSpriteHeight, weapon);
             EquipOffhand(offhandId);
         }
@@ -329,7 +329,7 @@ namespace PangeaSkirmish
 
         private bool _hasShield, _hasOffWeapon;
         private Transform _offWeaponT;
-        private bool _offIsAxe;
+        private bool _offIsAxe, _offIsWand;
 
         /// <summary>Mão esquerda (GDD-021): escudo ou arma de 1 mão aparecem no modelo; armaduras não.</summary>
         public void EquipOffhand(string offhandId)
@@ -347,6 +347,7 @@ namespace PangeaSkirmish
             if (w == null) return;
             _hasOffWeapon = true;
             _offIsAxe = StyleFor(w.id) == AttackStyle.Chop;
+            _offIsWand = StyleFor(w.id) == AttackStyle.Thrust;
             string model = World3D.Has(w.id) ? w.id : (w.id.ToLowerInvariant().Contains("axe") || w.id == "Hatchet") ? "IronAxe" : "Sword";
             if (!World3D.Has(model)) model = "Sword";
             var go = World3D.Spawn(model, _armL);
@@ -540,12 +541,12 @@ namespace PangeaSkirmish
             }
         }
 
-        /// <summary>De onde sai a magia: a mão esquerda (livre ou com a segunda arma), quando o conjunto próprio conjura com ela; senão, a ponta da arma.</summary>
+        /// <summary>De onde sai a magia: a mão esquerda (livre ou com a segunda arma), quando o conjunto próprio conjura com ela; senão (escudo, varinha ou cetro na direita), a ponta da arma.</summary>
         public Vector3 SpellWorld
         {
             get
             {
-                bool left = UsesOwnClips && !_hasShield && _ownCast != null;
+                bool left = UsesOwnClips && !_hasShield && !OneHandWand && _ownCast != null;
                 if (left && _offWeaponT != null) return _offWeaponT.TransformPoint(new Vector3(0f, 0.45f, 0f));
                 var hand = left && _skeleton != null ? _skeleton.GetBoneTransform(HumanBodyBones.LeftHand) : null;
                 return hand != null ? hand.position + _root.forward * 0.08f * _scale : MuzzleWorld;
@@ -840,14 +841,16 @@ namespace PangeaSkirmish
         private static readonly Quaternion GripBoneToWeapon = Quaternion.LookRotation(Vector3.up, Vector3.forward);
 
         /// <summary>Está com um par de mãos que tem animação própria (espada ou machado de uma mão, com escudo, com a mão livre ou com uma segunda arma)?</summary>
-        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && (Style == AttackStyle.Slash || OneHandAxe);
+        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && (Style == AttackStyle.Slash || OneHandAxe || OneHandWand);
         private bool OneHandAxe => Style == AttackStyle.Chop && !Equipment.IsTwoHanded(_mainWeaponId);
+        /// <summary>Varinha ou cetro na direita (os cajados são de duas mãos).</summary>
+        private bool OneHandWand => Style == AttackStyle.Thrust && !Equipment.IsTwoHanded(_mainWeaponId);
         private bool _ownReady;
 
         /// <summary>Escolhe o conjunto de clipes pela mão esquerda (e os golpes pelos machados); sem parado, andar e golpe, vale a biblioteca.</summary>
         private void PickOwnClips()
         {
-            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe) : null;
+            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe, OneHandWand, _offIsWand) : null;
             _ownIdle = Own("idle"); _ownWalk = Own("walk"); _ownSlash = Own("slash");
             _ownRun = Own("run"); _ownBlock = Own("block"); _ownHit = Own("hit");
             _ownDodge = Own("dodge"); _ownCounter = Own("counter"); _ownDeath = Own("death");
@@ -1081,7 +1084,7 @@ namespace PangeaSkirmish
             if (_deathT < 0f)
             {
                 // Cajado em pé com o braço solto (senão ele aponta para a frente como lança).
-                if (Style == AttackStyle.Thrust && _weaponT != null)
+                if (!own && Style == AttackStyle.Thrust && _weaponT != null)
                     BendElbow(_skeleton, _model, false, ElbowForStaff * (1f - staffBusy));
                 // Corte: o preset de corte é o mesmo da machadada; o tronco gira para o golpe sair de lado.
                 if (!own && Style == AttackStyle.Slash && _weaponT != null && atkT >= 0f)

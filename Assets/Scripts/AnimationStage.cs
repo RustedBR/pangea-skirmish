@@ -53,8 +53,6 @@ namespace PangeaSkirmish
                 var list = new List<(string, string)>();
                 foreach (var right in one)
                 {
-                    var style = UnitModel3D.StyleFor(right.id);
-                    if (style != UnitModel3D.AttackStyle.Slash && style != UnitModel3D.AttackStyle.Chop) continue;   // cetro e varinha na direita ainda não têm conjunto
                     void Add(string left, string name) => list.Add(($"Aventureiro/{right.id}/{left}", $"Aventureiro: {right.displayName}{name}"));
                     Add("", "");
                     Add("WoodenShield", " + Escudo");   // os escudos do catálogo usam o mesmo modelo

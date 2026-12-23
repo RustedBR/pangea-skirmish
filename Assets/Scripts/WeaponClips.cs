@@ -3,7 +3,7 @@ using UnityEngine;
 namespace PangeaSkirmish
 {
     /// <summary>
-    /// Animações próprias de um personagem por par de mãos (espada + escudo, espada sozinha, duas armas e machado de uma mão; 2026-12, feitas no Blender).
+    /// Animações próprias de um personagem por par de mãos (espada + escudo, espada sozinha, duas armas, machado de uma mão, varinha e cetro; 2026-12, feitas no Blender).
     /// Fica no prefab do corpo. Os clipes são Legacy: tocam direto nos ossos deste esqueleto, com capa e pegada da arma.
     /// O que não tiver clipe aqui continua com a biblioteca do <see cref="ClipAnimator"/>.
     /// </summary>
@@ -17,6 +17,8 @@ namespace PangeaSkirmish
         public AnimationClip[] DualWield = new AnimationClip[0];
         [Tooltip("Golpes do machado de uma mão na direita: slash, power e counter, com _shield (escudo) ou _dual (segunda arma) no nome; e slash_offaxe / slash_dualaxe, o ataque com machado na esquerda (espada / machado na direita). O resto vem do conjunto da espada.")]
         public AnimationClip[] Axe = new AnimationClip[0];
+        [Tooltip("Varinha e cetro na direita: slash (tiro), power, counter, cast e release (a magia sai da ponta), com _shield ou _dual no nome; slash_offaxe, com machado na esquerda; e slash / power com varinha na esquerda: _dualwand (duas varinhas), _offwand (espada na direita) e _axewand (machado na direita). O resto vem do conjunto da espada.")]
+        public AnimationClip[] Wand = new AnimationClip[0];
         [Tooltip("Quanto o corpo avança numa volta da andada, em unidades do modelo (casa o pé com o chão).")]
         public float WalkStride = 1f;
         [Tooltip("Quanto o corpo avança numa volta da corrida, em unidades do modelo.")]
@@ -32,17 +34,22 @@ namespace PangeaSkirmish
         [Tooltip("O mesmo para a arma da mão esquerda.")]
         public string OffWeaponBone = "Arma_L";
 
-        public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false)
+        public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false, bool wand = false, bool offWand = false)
         {
+            if (offWand && offWeapon && !shield)
+            {   // varinha ou cetro na esquerda também atira, em vez de cortar
+                string shot = clip + (wand ? "_dualwand" : axe ? "_axewand" : "_offwand");
+                foreach (var c in Wand) if (c != null && c.name == shot) return c;
+            }
             if (offAxe && offWeapon && !shield)
             {   // a esquerda também desce de cima para baixo; só o ataque tem versão própria
                 string left = clip + (axe ? "_dualaxe" : "_offaxe");
-                foreach (var c in Axe) if (c != null && c.name == left) return c;
+                foreach (var c in wand ? Wand : Axe) if (c != null && c.name == left) return c;
             }
-            if (axe)
+            if (axe || wand)
             {
                 string strike = clip + (shield ? "_shield" : offWeapon ? "_dual" : "");
-                foreach (var c in Axe) if (c != null && c.name == strike) return c;
+                foreach (var c in wand ? Wand : Axe) if (c != null && c.name == strike) return c;
             }
             foreach (var c in shield ? SwordShield : offWeapon ? DualWield : Sword) if (c != null && c.name == clip) return c;
             return null;

@@ -27,7 +27,7 @@ public class AnimationStageTests
             {
                 var c = AnimationStage.Clips.First(x => x.id == clip);
                 var own = bear ? beast.Get(c.beast)
-                    : set.Get(c.human, hands[2] == "WoodenShield", hands[2] != "" && hands[2] != "WoodenShield", hands[1] == "Hatchet");
+                    : set.Get(c.human, hands[2] == "WoodenShield", hands[2] != "" && hands[2] != "WoodenShield", hands[1] == "Hatchet", false, hands[1] == "Scepter" || hands[1] == "ApprenticeWand");
                 Assert.IsNotNull(own, $"{label}: {name}");
             }
         }
@@ -39,12 +39,13 @@ public class AnimationStageTests
         var ids = AnimationStage.Actors.Select(a => a.id).ToArray();
         Assert.AreEqual(ids.Length, ids.Distinct().Count());
         foreach (var id in new[] { "Aventureiro/IronSword/", "Aventureiro/IronSword/WoodenShield", "Aventureiro/IronSword/IronSword", "Aventureiro/IronSword/Hatchet",
-                                   "Aventureiro/Hatchet/", "Aventureiro/Hatchet/WoodenShield", "Aventureiro/Hatchet/IronSword", "Aventureiro/Hatchet/Hatchet", "Urso" })
+                                   "Aventureiro/Hatchet/", "Aventureiro/Hatchet/WoodenShield", "Aventureiro/Hatchet/IronSword", "Aventureiro/Hatchet/Hatchet",
+                                   "Aventureiro/Scepter/", "Aventureiro/ApprenticeWand/WoodenShield", "Aventureiro/Scepter/Hatchet", "Urso" })
             CollectionAssert.Contains(ids, id);
         var bear = Resources.Load<GameObject>("Models/Base/Urso").GetComponentInChildren<MonsterClips>();
         foreach (var c in bear.Clips) Assert.IsTrue(AnimationStage.Clips.Any(x => x.beast == c.name), "urso sem " + c.name + " na lista");
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
-        foreach (var c in hero.Sword.Concat(hero.SwordShield).Concat(hero.DualWield).Concat(hero.Axe))
+        foreach (var c in hero.Sword.Concat(hero.SwordShield).Concat(hero.DualWield).Concat(hero.Axe).Concat(hero.Wand))
             Assert.IsTrue(AnimationStage.Clips.Any(x => x.human == c.name.Split('_')[0]), "Aventureiro sem " + c.name + " na lista");
     }
 

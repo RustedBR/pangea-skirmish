@@ -52,8 +52,13 @@ public class WeaponClipsTests
     [TestCase("Hatchet", "IronSword", true)]
     [TestCase("IronAxe", "WoodenShield", false)]
     [TestCase("IronAxe", "", false)]
-    [TestCase("Scepter", "", false)]
-    public void OwnClips_OnlyWithSwordOrOneHandAxeInTheRightHand(string weapon, string offhand, bool own) =>
+    [TestCase("Scepter", "", true)]
+    [TestCase("ApprenticeWand", "WoodenShield", true)]
+    [TestCase("Scepter", "IronSword", true)]
+    [TestCase("WoodenStaff", "", false)]
+    [TestCase("ArcaneStaff", "", false)]
+    [TestCase("ShortBow", "", false)]
+    public void OwnClips_OnlyWithOneHandWeaponsInTheRightHand(string weapon, string offhand, bool own) =>
         Assert.AreEqual(own, Model(weapon, offhand).UsesOwnClips);
 
     [TestCase("", "")]
@@ -173,6 +178,88 @@ public class WeaponClipsTests
         var toes = anim.GetBoneTransform(HumanBodyBones.LeftToes);
         float Z(float k) { c.SampleAnimation(anim.gameObject, c.length * k); return anim.transform.InverseTransformPoint(toes.position).z; }
         Assert.AreEqual(stride * (to - from), Z(from) - Z(to), 0.012f);
+    }
+
+    /// <summary>Marcus: a arma fica inclinada e o tiro sai da gema; reta, o pulso quebrava.</summary>
+    private static void AssertGemAhead(Vector3 aim, string what)
+    {
+        aim.Normalize();
+        Assert.Less(Mathf.Abs(Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg), 25f, what + ": virada para o alvo");
+        Assert.That(Mathf.Asin(aim.y) * Mathf.Rad2Deg, Is.InRange(25f, 65f), what + ": gema para cima e à frente");
+    }
+
+    // 2026-12-23: varinha e cetro atacam de longe; no acerto a ponta mira o alvo e a magia sai dela.
+    [TestCase("Scepter", "", "")]
+    [TestCase("ApprenticeWand", "", "")]
+    [TestCase("Scepter", "WoodenShield", "_shield")]
+    [TestCase("Scepter", "IronSword", "_dual")]
+    [TestCase("ApprenticeWand", "Hatchet", "_dual")]
+    public void Wand_ShootsForward_AndCastsFromTheTip(string weapon, string offhand, string suffix)
+    {
+        var m = Model(weapon, offhand);
+        var anim = m.GetComponentInChildren<Animator>();
+        var set = m.GetComponentInChildren<WeaponClips>();
+        AnimationClip Used(string f) => (AnimationClip)typeof(UnitModel3D).GetField(f, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(m);
+        var mesh = anim.GetBoneTransform(HumanBodyBones.RightHand).Find(set.WeaponBone).GetComponentInChildren<MeshFilter>();
+        var b = mesh.sharedMesh.bounds;
+        var tip = new Vector3(0f, 0f, b.max.z > -b.min.z ? b.max.z : b.min.z);
+        Assert.AreEqual(offhand == "Hatchet" ? "slash_offaxe" : "slash" + suffix, Used("_ownSlash").name);
+        Assert.AreEqual("power" + suffix, Used("_ownPower").name);
+        Assert.AreEqual("counter" + suffix, Used("_ownCounter").name);
+        foreach (var f in new[] { "_ownSlash", "_ownPower", "_ownCounter" })
+        {
+            var c = Used(f);
+            CollectionAssert.Contains(set.Wand, c, "clipe da varinha, não do machado ou da espada");
+            c.SampleAnimation(anim.gameObject, set.StrikeTime);
+            var aim = anim.transform.InverseTransformDirection(mesh.transform.TransformPoint(tip) - mesh.transform.position);
+            AssertGemAhead(aim, c.name + " no acerto");
+            // Marcus: é tiro, não corte. A gema já está à frente antes do disparo e a arma nunca vai para trás.
+            c.SampleAnimation(anim.gameObject, set.StrikeTime - 0.08f);
+            aim = anim.transform.InverseTransformDirection(mesh.transform.TransformPoint(tip) - mesh.transform.position);
+            AssertGemAhead(aim, c.name + " antes de atirar");
+            if (f == "_ownCounter") continue;   // o contra-ataque apara antes
+            for (float t = 0f; t <= set.StrikeTime; t += 0.03f)
+            {
+                c.SampleAnimation(anim.gameObject, t);
+                Assert.Greater(anim.transform.InverseTransformDirection(mesh.transform.TransformPoint(tip) - mesh.transform.position).normalized.z, 0.1f, $"{c.name}: sem levar a arma para trás em {t}");
+            }
+        }
+        Assert.AreEqual(m.MuzzleWorld, m.SpellWorld, "a magia sai da arma da direita");
+        if (offhand != "WoodenShield") { CollectionAssert.Contains(set.Wand, Used("_ownCast")); CollectionAssert.Contains(set.Wand, Used("_ownRelease")); }
+    }
+
+    [TestCase("Scepter", "ApprenticeWand", "_dualwand")]
+    [TestCase("IronSword", "Scepter", "_offwand")]
+    [TestCase("Hatchet", "Scepter", "_axewand")]
+    public void LeftWand_ShootsInsteadOfCutting(string weapon, string offhand, string suffix)
+    {
+        var m = Model(weapon, offhand);
+        var anim = m.GetComponentInChildren<Animator>();
+        var set = m.GetComponentInChildren<WeaponClips>();
+        var mesh = anim.GetBoneTransform(HumanBodyBones.LeftHand).Find(set.OffWeaponBone).GetComponentInChildren<MeshFilter>();
+        var b = mesh.sharedMesh.bounds;
+        var tip = new Vector3(0f, 0f, b.max.z > -b.min.z ? b.max.z : b.min.z);
+        foreach (var (field, name, shot) in new[] { ("_ownSlash", "slash", 0.89f), ("_ownPower", "power", suffix == "_dualwand" ? 0.65f : 0.79f) })
+        {
+            var c = (AnimationClip)typeof(UnitModel3D).GetField(field, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(m);
+            Assert.AreEqual(name + suffix, c.name);
+            foreach (float t in new[] { shot - 0.05f, shot })
+            {
+                c.SampleAnimation(anim.gameObject, t);
+                var aim = anim.transform.InverseTransformDirection(mesh.transform.TransformPoint(tip) - mesh.transform.position);
+                AssertGemAhead(aim, $"{c.name} (esquerda) em {t}");
+            }
+        }
+    }
+
+    // 2026-12-23 (Marcus): os cajados estavam quase da altura do personagem.
+    [TestCase("WoodenStaff")]
+    [TestCase("ArcaneStaff")]
+    public void Staff_IsShorterThanTheBody_AndLongerThanTheSword(string id)
+    {
+        float Len(string n) { var f = Resources.Load<GameObject>("Models/Base/" + n).GetComponentInChildren<MeshFilter>(); return f.sharedMesh.bounds.size.z * f.transform.localScale.z; }
+        Assert.Greater(Len(id), Len("IronSword"));
+        Assert.Less(Len(id), 0.75f);
     }
 
     [Test]
