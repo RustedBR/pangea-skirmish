@@ -216,8 +216,13 @@ public class WeaponClipsTests
     [TestCase("Scepter", "WoodenShield", "_shield")]
     [TestCase("Scepter", "IronSword", "_dual")]
     [TestCase("ApprenticeWand", "Hatchet", "_dual")]
-    public void Wand_ShootsForward_AndCastsFromTheTip(string weapon, string offhand, string suffix)
+    [TestCase("Scepter", "", "", "MagoFbx")]
+    [TestCase("ApprenticeWand", "", "", "MagoFbx")]
+    [TestCase("Scepter", "WoodenShield", "_shield", "MagoFbx")]
+    [TestCase("ApprenticeWand", "WoodenShield", "_shield", "MagoFbx")]
+    public void Wand_ShootsForward_AndCastsFromTheTip(string weapon, string offhand, string suffix, string body = "AventureiroFbx")
     {
+        _u.modelId = body;
         var m = Model(weapon, offhand);
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();
@@ -284,18 +289,26 @@ public class WeaponClipsTests
         Assert.Less(Len(id), 0.75f);
     }
 
-    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e só o conjunto do cajado; com as outras armas vale a biblioteca.
+    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e os conjuntos de cajado, cetro e varinha, e espada; com duas armas, machadão e arco vale a biblioteca.
     [Test]
-    public void Mago_HasClothBones_AndOnlyTheStaffSet()
+    public void Mago_HasClothBones_AndTheSameRhythmAsTheHero()
     {
         _u.modelId = "MagoFbx";
         var m = Model("WoodenStaff", "");
         var anim = m.GetComponentInChildren<Animator>();
         Assert.IsTrue(anim.avatar.isHuman);
         Assert.IsTrue(m.UsesOwnClips);
-        var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>().Staff;
-        foreach (var c in m.GetComponentInChildren<WeaponClips>().Staff)   // mesmo ritmo: o acerto e as esperas da batalha contam com ele
-            Assert.AreEqual(hero.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
+        var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
+        var mage = m.GetComponentInChildren<WeaponClips>();
+        foreach (var (mine, his, count) in new[] { (mage.Staff, hero.Staff, 15), (mage.Sword, hero.Sword, 15), (mage.SwordShield, hero.SwordShield, 15), (mage.Wand, hero.Wand, 8) })
+        {
+            Assert.AreEqual(count, mine.Length);
+            foreach (var c in mine)   // mesmo ritmo: o acerto e as esperas da batalha contam com ele
+            {
+                Assert.AreEqual(his.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
+                CollectionAssert.DoesNotContain(his, c, "o clipe é do esqueleto do Mago");
+            }
+        }
         foreach (var n in new[] { "Capa_C3", "Manga_L2", "Saia_F2" })
         {
             var bone = anim.GetComponentsInChildren<Transform>().FirstOrDefault(t => t.name == n);
@@ -306,7 +319,23 @@ public class WeaponClipsTests
             Assert.Greater(Quaternion.Angle(a, bone.localRotation), 0.5f, n + " mexe na andada");
         }
         foreach (var r in anim.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
-        Assert.IsFalse(Model("IronSword", "").UsesOwnClips);
+        foreach (var off in new[] { "", "WoodenShield", "Buckler" }) Assert.IsTrue(Model("Scepter", off).UsesOwnClips, "cetro + " + off);
+        Assert.IsFalse(Model("IronSword", "IronSword").UsesOwnClips);
+    }
+
+    // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
+    [TestCase("AventureiroFbx")]
+    [TestCase("MagoFbx")]
+    public void Shield_SitsOnTheSameSideOfTheForearm_AsInTheClips(string body)
+    {
+        _u.modelId = body;
+        var m = Model("Scepter", "WoodenShield");
+        var anim = m.GetComponentInChildren<Animator>();
+        m.GetComponentInChildren<WeaponClips>().Get("idle").SampleAnimation(anim.gameObject, 0f);
+        var fore = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+        Vector3 Side(Vector3 p) => Vector3.ProjectOnPlane(p - fore.position, anim.GetBoneTransform(HumanBodyBones.LeftHand).position - fore.position);
+        var game = m.Rigs["Shield"].GetComponentInChildren<MeshRenderer>().transform.position;
+        Assert.Less(Vector3.Angle(Side(game), Side(fore.Find("Escudo_L").position)), 12f, body);
     }
 
     // 2026-12-23: o cajado fica nas duas mãos, atira inclinado pela ponta e a magia sai dela.

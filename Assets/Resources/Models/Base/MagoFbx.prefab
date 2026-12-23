@@ -134,11 +134,49 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 860529b509e39c8519d1849b8d8e856f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: PangeaSkirmish::PangeaSkirmish.WeaponClips
-  SwordShield: []
-  Sword: []
+  SwordShield:
+  - {fileID: 5718804946982496159, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: 7772248818858929340, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: 6200578666267062213, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: 4378171782457239556, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: -6758483313513240000, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: -8234372824788397598, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: -6064320725909692092, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: -9165874271108281182, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: 2459078804267041145, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: -4852805973877523299, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: -5252816984213320552, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: -3419257869308726280, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: 7511727419390434357, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: 1915956777598075356, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  - {fileID: 400281881193460813, guid: c098d20477d84da28483c14a8579da41, type: 3}
+  Sword:
+  - {fileID: -6064320725909692092, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: 6200578666267062213, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: -9165874271108281182, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: 7772248818858929340, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: 1915956777598075356, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: -4852805973877523299, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: 5718804946982496159, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: 400281881193460813, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: -5252816984213320552, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: 4378171782457239556, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: 2459078804267041145, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: 7511727419390434357, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: -8234372824788397598, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: -6758483313513240000, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
+  - {fileID: -3419257869308726280, guid: 65c1ab95d02e4dc19c76b2cdb5adfbd0, type: 3}
   DualWield: []
   Axe: []
-  Wand: []
+  Wand:
+  - {fileID: -9165874271108281182, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}
+  - {fileID: -4852805973877523299, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}
+  - {fileID: 5718804946982496159, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}
+  - {fileID: 4378171782457239556, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}
+  - {fileID: 7772248818858929340, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}
+  - {fileID: -4095946442852387390, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}
+  - {fileID: 9201595234440070825, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}
+  - {fileID: 2663794917649876186, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}
   Staff:
   - {fileID: 400281881193460813, guid: e1740f723f5041baa744d5182cdda4ee, type: 3}
   - {fileID: 2459078804267041145, guid: e1740f723f5041baa744d5182cdda4ee, type: 3}
@@ -167,3 +205,4 @@ MonoBehaviour:
   BowGrab: 0.86
   WeaponBone: Arma_R
   OffWeaponBone: Arma_L
+  ShieldTurn: 53

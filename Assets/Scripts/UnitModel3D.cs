@@ -393,6 +393,8 @@ namespace PangeaSkirmish
             Vector3 along = (wrist - elbow).normalized;
             Vector3 outward = Vector3.ProjectOnPlane(_armL.InverseTransformDirection(-_model.right), along).normalized;
             if (along.sqrMagnitude < 0.5f || outward.sqrMagnitude < 0.5f) { BindToBone(shield, true, true); return; }
+            PickOwnClips();
+            if (UsesOwnClips) outward = Quaternion.AngleAxis(_own.ShieldTurn, along) * outward;
             Vector3 center = Vector3.Lerp(elbow, wrist, 0.5f) + outward * ShieldOffset;
             var pose = Matrix4x4.TRS(center, Quaternion.LookRotation(outward, -along), Vector3.one * ShieldScale);
             Matrix4x4 local = _foreRestL.inverse * pose;

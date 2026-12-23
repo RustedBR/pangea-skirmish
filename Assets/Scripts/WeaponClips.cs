@@ -45,6 +45,8 @@ namespace PangeaSkirmish
         public string WeaponBone = "Arma_R";
         [Tooltip("O mesmo para a arma da mão esquerda.")]
         public string OffWeaponBone = "Arma_L";
+        [Tooltip("Giro do escudo em volta do antebraço, em graus, com estes clipes: o antebraço de um corpo feito em T fica torcido em relação à pose de descanso do jogo (Mago: 53).")]
+        public float ShieldTurn = 0f;
 
         public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false, bool wand = false, bool offWand = false, bool staff = false, bool greatAxe = false, bool bow = false, bool unarmed = false)
         {
