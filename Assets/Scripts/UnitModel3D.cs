@@ -534,6 +534,16 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>De onde sai a magia: a mão livre, quando o conjunto próprio conjura com ela; senão, a ponta da arma.</summary>
+        public Vector3 SpellWorld
+        {
+            get
+            {
+                var hand = UsesOwnClips && !_hasShield && _ownCast != null && _skeleton != null ? _skeleton.GetBoneTransform(HumanBodyBones.LeftHand) : null;
+                return hand != null ? hand.position + _root.forward * 0.08f * _scale : MuzzleWorld;
+            }
+        }
+
         /// <summary>Escala do modelo em mundo (para dimensionar efeitos).</summary>
         public float ModelScale => _scale;
 
@@ -1394,7 +1404,7 @@ namespace PangeaSkirmish
                 ActionFx.Tint(_castOrb.transform, _castColor);
             }
             float progress = q.Duration > 0 ? Mathf.Clamp01((q.Elapsed + 0.5f) / q.Duration) : 1f;
-            _castOrb.transform.position = MuzzleWorld + Vector3.up * 0.12f * _scale;
+            _castOrb.transform.position = SpellWorld + Vector3.up * 0.12f * _scale;
             _castOrb.transform.rotation = Quaternion.Euler(0f, Time.time * 220f, Mathf.Sin(Time.time * 3f) * 12f);
             _castOrb.transform.localScale = Vector3.one * _scale * Mathf.Lerp(0.35f, 1.1f, progress) * (1f + Mathf.Sin(Time.time * 9f) * 0.06f);
         }

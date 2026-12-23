@@ -332,7 +332,7 @@ namespace PangeaSkirmish
             var model = caster.Model3D;
             Color col = ElementInfo.Color(s.PrimaryElement);
             float sc = model != null ? model.ModelScale : 1f;
-            Vector3 muzzle = model != null ? model.MuzzleWorld : caster.transform.position + Vector3.up * 0.6f;
+            Vector3 muzzle = model != null ? model.SpellWorld : caster.transform.position + Vector3.up * 0.6f;
 
             if (s.IsPhysical)
             {

@@ -30,14 +30,11 @@ public class WeaponClipsTests
         {
             Assert.IsNotNull(set.Get(n), "falta o clipe " + n);
             Assert.IsTrue(set.Get(n).legacy, n + " precisa ser Legacy para mexer nos ossos de um corpo Humanoid");
-        }
-        Assert.Greater(set.Get("slash").length, set.StrikeTime + 0.2f);
-        foreach (var n in new[] { "idle", "walk", "run", "slash", "block", "dodge", "hit", "counter", "power", "intercept", "death" })
-        {
             Assert.IsNotNull(set.Get(n, false), "falta o clipe só de espada " + n);
             Assert.IsTrue(set.Get(n, false).legacy, n);
             Assert.AreNotSame(set.Get(n), set.Get(n, false), n + " é outro clipe");
         }
+        Assert.Greater(set.Get("slash").length, set.StrikeTime + 0.2f);
         foreach (var r in p.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
     }
 
@@ -76,19 +73,32 @@ public class WeaponClipsTests
     }
 
     // Pé esquerdo apoiado no começo da volta: a ponta (onde ele apoia; o calcanhar sobe girando nela) recua o que o corpo avança.
-    [TestCase("walk", 0.1f, 0.35f)]
-    [TestCase("run", 0.05f, 0.2f)]
-    [TestCase("squeeze", 0.1f, 0.45f)]
-    public void PlantedFoot_MatchesStride(string clip, float from, float to)
+    [TestCase("walk", 0.1f, 0.35f, true)]
+    [TestCase("run", 0.05f, 0.2f, true)]
+    [TestCase("squeeze", 0.1f, 0.45f, true)]
+    [TestCase("run", 0.05f, 0.2f, false)]
+    [TestCase("squeeze", 0.1f, 0.45f, false)]
+    public void PlantedFoot_MatchesStride(string clip, float from, float to, bool shield)
     {
-        var m = Model("IronSword", "WoodenShield");
+        var m = Model("IronSword", shield ? "WoodenShield" : "");
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();
-        var c = set.Get(clip);
+        var c = set.Get(clip, shield);
         float stride = clip == "walk" ? set.WalkStride : clip == "run" ? set.RunStride : set.SqueezeStride;
         var toes = anim.GetBoneTransform(HumanBodyBones.LeftToes);
         float Z(float k) { c.SampleAnimation(anim.gameObject, c.length * k); return anim.transform.InverseTransformPoint(toes.position).z; }
         Assert.AreEqual(stride * (to - from), Z(from) - Z(to), 0.012f);
+    }
+
+    [Test]
+    public void Spell_LeavesTheFreeHand_OrTheWeaponWithShield()
+    {
+        var sword = Model("IronSword", "");
+        var hand = sword.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.LeftHand).position;
+        Assert.Less(Vector3.Distance(sword.SpellWorld, hand), 0.1f * sword.ModelScale);
+        Object.DestroyImmediate(_go); SetUp();
+        var shield = Model("IronSword", "WoodenShield");
+        Assert.AreEqual(shield.MuzzleWorld, shield.SpellWorld);
     }
 
     // Passa pela mistura que o jogo usa: a pose final tem de ser a do clipe próprio, sem a biblioteca por cima
@@ -98,6 +108,7 @@ public class WeaponClipsTests
     [TestCase("squeeze", "WoodenShield")]
     [TestCase("walk", "")]
     [TestCase("run", "")]
+    [TestCase("squeeze", "")]
     public void Moving_FinalPoseIsTheOwnClip(string clip, string offhand)
     {
         var m = Model("IronSword", offhand);
