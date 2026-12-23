@@ -32,7 +32,7 @@ public class WeaponClipsTests
             Assert.IsTrue(set.Get(n).legacy, n + " precisa ser Legacy para mexer nos ossos de um corpo Humanoid");
         }
         Assert.Greater(set.Get("slash").length, set.StrikeTime + 0.2f);
-        foreach (var n in new[] { "idle", "walk", "run", "slash", "block", "dodge", "hit", "counter" })
+        foreach (var n in new[] { "idle", "walk", "run", "slash", "block", "dodge", "hit", "counter", "power", "intercept", "death" })
         {
             Assert.IsNotNull(set.Get(n, false), "falta o clipe só de espada " + n);
             Assert.IsTrue(set.Get(n, false).legacy, n);
