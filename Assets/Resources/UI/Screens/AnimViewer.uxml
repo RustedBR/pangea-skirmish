@@ -7,7 +7,7 @@
             <ui:Label text="Ator" class="pg-section" />
             <ui:VisualElement style="flex-direction: row; align-items: center; margin-bottom: 8px;">
                 <ui:Button name="actor-prev" text="&lt;" class="pg-button" style="width: 18%;" />
-                <ui:Label name="actor-label" text="" class="pg-label" style="flex-grow: 1; -unity-text-align: middle-center; -unity-font-style: bold;" />
+                <ui:Label name="actor-label" text="" class="pg-label" style="width: 64%; white-space: normal; -unity-text-align: middle-center; -unity-font-style: bold;" />
                 <ui:Button name="actor-next" text="&gt;" class="pg-button" style="width: 18%;" />
             </ui:VisualElement>
             <ui:Label text="Animação" class="pg-section" />

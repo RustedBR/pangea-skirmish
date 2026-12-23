@@ -47,9 +47,85 @@ public class WeaponClipsTests
     [TestCase("IronSword", "IronSword", true)]
     [TestCase("IronSword", "Hatchet", true)]
     [TestCase("IronSword", "Scepter", true)]
+    [TestCase("Hatchet", "", true)]
+    [TestCase("Hatchet", "WoodenShield", true)]
+    [TestCase("Hatchet", "IronSword", true)]
     [TestCase("IronAxe", "WoodenShield", false)]
-    public void OwnClips_OnlyWithSwordInTheRightHand(string weapon, string offhand, bool own) =>
+    [TestCase("IronAxe", "", false)]
+    [TestCase("Scepter", "", false)]
+    public void OwnClips_OnlyWithSwordOrOneHandAxeInTheRightHand(string weapon, string offhand, bool own) =>
         Assert.AreEqual(own, Model(weapon, offhand).UsesOwnClips);
+
+    [TestCase("", "")]
+    [TestCase("WoodenShield", "_shield")]
+    [TestCase("IronSword", "_dual")]
+    public void Hatchet_HasItsOwnStrikes_WithTheEdgeLeading(string offhand, string suffix)
+    {
+        var m = Model("Hatchet", offhand);
+        var anim = m.GetComponentInChildren<Animator>();
+        var set = m.GetComponentInChildren<WeaponClips>();
+        bool shield = offhand == "WoodenShield", dual = offhand == "IronSword";
+        var grip = anim.GetBoneTransform(HumanBodyBones.RightHand).Find(set.WeaponBone);
+        var mesh = grip.GetComponentInChildren<MeshFilter>();
+        // O gume é o lado em que a cabeça avança mais; o ponto fica no espaço da malha.
+        var b = mesh.sharedMesh.bounds;
+        float front = b.max.x > -b.min.x ? b.max.x : b.min.x, rear = b.max.x > -b.min.x ? b.min.x : b.max.x;
+        Assert.Greater(Mathf.Abs(front), Mathf.Abs(rear) * 1.2f, "o gume se distingue do outro lado");
+        float head = (b.max.z > -b.min.z ? b.max.z : b.min.z) * 0.8f;   // o cabo corre em Z e a mão fica na origem
+        var edge = new Vector3(front, 0f, head); var back = new Vector3(rear, 0f, head);
+        Assert.Greater(Mathf.Abs(head), 0.2f, "a cabeça fica longe da mão");
+        foreach (var n in new[] { "slash", "power", "counter" })
+        {
+            var c = set.Get(n, shield, dual, true);
+            Assert.IsNotNull(c, n); Assert.AreEqual(n + suffix, c.name); Assert.IsTrue(c.legacy, n);
+            Assert.Greater(c.length, set.StrikeTime + 0.2f);
+            Vector3 At(Vector3 p, float t) { c.SampleAnimation(anim.gameObject, t); return anim.transform.InverseTransformPoint(mesh.transform.TransformPoint(p)); }
+            Vector3 move = At(edge, set.StrikeTime + 0.01f) - At(edge, set.StrikeTime - 0.03f);
+            Vector3 face = At(edge, set.StrikeTime) - At(back, set.StrikeTime);
+            Assert.Less(Vector3.Angle(face, move), 50f, n + ": o gume vai na frente do golpe");
+        }
+        Assert.AreSame(set.Get("walk", shield, dual), set.Get("walk", shield, dual, true), "o que não é golpe vem do conjunto da espada");
+    }
+
+    [TestCase("IronSword")]
+    [TestCase("Hatchet")]
+    public void LeftHatchet_ChopsFromAbove_WithTheEdgeLeading(string weapon)
+    {
+        var m = Model(weapon, "Hatchet");
+        var anim = m.GetComponentInChildren<Animator>();
+        var set = m.GetComponentInChildren<WeaponClips>();
+        var mesh = anim.GetBoneTransform(HumanBodyBones.LeftHand).Find(set.OffWeaponBone).GetComponentInChildren<MeshFilter>();
+        var b = mesh.sharedMesh.bounds;
+        float front = b.max.x > -b.min.x ? b.max.x : b.min.x, rear = b.max.x > -b.min.x ? b.min.x : b.max.x;
+        float head = (b.max.z > -b.min.z ? b.max.z : b.min.z) * 0.8f;
+        var c = set.Get("slash", false, true, weapon == "Hatchet", true);
+        Assert.AreEqual(weapon == "Hatchet" ? "slash_dualaxe" : "slash_offaxe", c.name);
+        var used = (AnimationClip)typeof(UnitModel3D).GetField("_ownSlash", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(m);
+        Assert.AreSame(c, used, "o jogo usa o ataque do machado da esquerda");
+        Vector3 At(float x, float t) { c.SampleAnimation(anim.gameObject, t); return anim.transform.InverseTransformPoint(mesh.transform.TransformPoint(new Vector3(x, 0f, head))); }
+        Assert.Less(At(front, 0.95f).y, At(front, 0.79f).y - 0.4f, "desce de cima para baixo");
+        foreach (float t in new[] { 0.85f, 0.87f, 0.89f })
+            Assert.Less(Vector3.Angle(At(front, t) - At(rear, t), At(0f, t + 0.017f) - At(0f, t - 0.017f)), 50f, $"o gume desce na frente em {t}");
+    }
+
+    // 2026-12-23: a esquiva se atira bem para o lado, em todas as posturas (com escudo, para a direita).
+    [TestCase("IronSword", "")]
+    [TestCase("IronSword", "WoodenShield")]
+    [TestCase("IronSword", "IronSword")]
+    [TestCase("Hatchet", "Hatchet")]
+    public void Dodge_ThrowsTheBodyToTheSide_AndComesBack(string weapon, string offhand)
+    {
+        var m = Model(weapon, offhand);
+        var anim = m.GetComponentInChildren<Animator>();
+        var c = (AnimationClip)typeof(UnitModel3D).GetField("_ownDodge", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(m);
+        var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+        Vector3 At(float t) { c.SampleAnimation(anim.gameObject, t); return anim.transform.InverseTransformPoint(hips.position); }
+        Vector3 start = At(0f), far = At(0.45f) - start;
+        Assert.Greater(Mathf.Abs(far.x), 0.3f, "vai longe para o lado");
+        Assert.Greater(Mathf.Abs(far.x), Mathf.Abs(far.z) * 3f, "mais para o lado do que para trás");
+        Assert.AreEqual(offhand == "WoodenShield" ? 1f : -1f, Mathf.Sign(far.x));
+        Assert.Less((At(c.length) - start).magnitude, 0.02f, "volta ao lugar");
+    }
 
     [Test]
     public void OtherBodies_KeepTheLibrary()

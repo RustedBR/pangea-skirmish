@@ -27,7 +27,10 @@ namespace PangeaSkirmish.UI
 
         private AnimationStage _stage;
         private NoteBook _book = new NoteBook();
-        private int _actorIdx, _clipIdx;
+        private int _actorIdx;
+        private string _clipId = "idle";
+        private List<(string id, string label)> _clips = new List<(string id, string label)>();   // as do ator atual
+        private ScrollView _clipList;
         private float _speed = 1f, _elapsed, _duration, _settle;
         private bool _paused, _loop = true, _playing;
         private Label _actorLbl, _timeLbl, _notesFor, _notesStatus;
@@ -62,14 +65,7 @@ namespace PangeaSkirmish.UI
             r.Q<Button>("btn-export").clicked += Export;
             _notes?.RegisterCallback<FocusOutEvent>(_ => SaveNote());
 
-            var list = r.Q<ScrollView>("clip-list");
-            for (int i = 0; i < AnimationStage.Clips.Length; i++)
-            {
-                int idx = i;
-                var b = new Button(() => SelectClip(idx)) { text = AnimationStage.Clips[i].label };
-                b.AddToClassList("pg-button"); b.style.marginBottom = 3;
-                list.Add(b); _clipBtns.Add(b);
-            }
+            _clipList = r.Q<ScrollView>("clip-list");
             var speeds = r.Q<VisualElement>("speeds");
             foreach (float sp in Speeds)
             {
@@ -90,10 +86,28 @@ namespace PangeaSkirmish.UI
             // lento ou parado, e o destaque do botão escolhido ficaria atrasado ou congelado.
             var instant = new StyleList<TimeValue>(new List<TimeValue> { new TimeValue(0f) });
             r.Query<Button>().ForEach(b => b.style.transitionDuration = instant);
+            _instant = instant;
             SelectActor(0);
         }
 
-        private string NoteKeyNow => $"{AnimationStage.Actors[_actorIdx].id}/{AnimationStage.Clips[_clipIdx].id}";
+        private StyleList<TimeValue> _instant;
+
+        /// <summary>Botões só das animações que o ator tem; mantém a escolhida quando ela existe nos dois.</summary>
+        private void BuildClipList()
+        {
+            _clips = AnimationStage.ClipsFor(AnimationStage.Actors[_actorIdx].id);
+            if (!_clips.Exists(c => c.id == _clipId)) _clipId = _clips[0].id;
+            _clipList.Clear(); _clipBtns.Clear();
+            foreach (var c in _clips)
+            {
+                string id = c.id;
+                var b = new Button(() => SelectClip(id)) { text = c.label };
+                b.AddToClassList("pg-button"); b.style.marginBottom = 3; b.style.transitionDuration = _instant;
+                _clipList.Add(b); _clipBtns.Add(b);
+            }
+        }
+
+        private string NoteKeyNow => $"{AnimationStage.Actors[_actorIdx].id}/{_clipId}";
 
         private Note FindNote(string key) { foreach (var n in _book.notes) if (n.key == key) return n; return null; }
 
@@ -111,7 +125,7 @@ namespace PangeaSkirmish.UI
         private void LoadNote()
         {
             if (_notes != null) _notes.SetValueWithoutNotify(FindNote(NoteKeyNow)?.text ?? "");
-            if (_notesFor != null) _notesFor.text = $"{AnimationStage.Actors[_actorIdx].label} · {AnimationStage.Clips[_clipIdx].label}";
+            if (_notesFor != null) _notesFor.text = $"{AnimationStage.Actors[_actorIdx].label} · {_clips.Find(c => c.id == _clipId).label}";
         }
 
         private void StepActor(int d) => SelectActor((_actorIdx + d + AnimationStage.Actors.Length) % AnimationStage.Actors.Length);
@@ -120,16 +134,17 @@ namespace PangeaSkirmish.UI
         {
             SaveNote();
             _actorIdx = idx;
-            if (_actorLbl != null) _actorLbl.text = AnimationStage.Actors[idx].label;
+            BuildClipList();
+            if (_actorLbl != null) _actorLbl.text = $"{AnimationStage.Actors[idx].label}\n{idx + 1} de {AnimationStage.Actors.Length}";
             _stage.SetActor(AnimationStage.Actors[idx].id);
             LoadNote();
             Replay();
         }
 
-        private void SelectClip(int idx)
+        private void SelectClip(string id)
         {
             SaveNote();
-            _clipIdx = idx;
+            _clipId = id;
             LoadNote();
             Replay();
         }
@@ -139,7 +154,7 @@ namespace PangeaSkirmish.UI
         {
             _stage.ResetActor();
             _settle = 0.35f; _playing = false; _elapsed = 0f;
-            _duration = AnimationStage.ClipSeconds(AnimationStage.Clips[_clipIdx].id);
+            _duration = AnimationStage.ClipSeconds(_clipId);
             RefreshButtons();
         }
 
@@ -158,7 +173,7 @@ namespace PangeaSkirmish.UI
 
         private void RefreshButtons()
         {
-            for (int i = 0; i < _clipBtns.Count; i++) _clipBtns[i].EnableInClassList("pg-button--primary", i == _clipIdx);
+            for (int i = 0; i < _clipBtns.Count; i++) _clipBtns[i].EnableInClassList("pg-button--primary", _clips[i].id == _clipId);
             for (int i = 0; i < _speedBtns.Count; i++) _speedBtns[i].EnableInClassList("pg-button--primary", Mathf.Approximately(Speeds[i], _speed));
             for (int i = 0; i < _viewBtns.Count; i++) _viewBtns[i].EnableInClassList("pg-button--primary", (int)_stage.CurrentView == i);
             if (_pauseBtn != null) _pauseBtn.text = _paused ? "Continuar" : "Pausar";
@@ -171,7 +186,7 @@ namespace PangeaSkirmish.UI
             if (!_playing)
             {
                 _settle -= dt;
-                if (_settle <= 0f) { _stage.Play(AnimationStage.Clips[_clipIdx].id); _playing = true; _elapsed = 0f; }
+                if (_settle <= 0f) { _stage.Play(_clipId); _playing = true; _elapsed = 0f; }
             }
             else
             {

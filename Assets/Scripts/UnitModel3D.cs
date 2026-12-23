@@ -96,7 +96,7 @@ namespace PangeaSkirmish
         {
             if (_monster || _root == null) return;
             Destroy(_root.gameObject);
-            _root = null; _hasShield = _hasOffWeapon = false; _offWeaponT = null;
+            _root = null; _hasShield = _hasOffWeapon = _offIsAxe = false; _offWeaponT = null;
             Build(_builtTeamColor, _builtSpriteHeight, weapon);
             EquipOffhand(offhandId);
         }
@@ -329,6 +329,7 @@ namespace PangeaSkirmish
 
         private bool _hasShield, _hasOffWeapon;
         private Transform _offWeaponT;
+        private bool _offIsAxe;
 
         /// <summary>Mão esquerda (GDD-021): escudo ou arma de 1 mão aparecem no modelo; armaduras não.</summary>
         public void EquipOffhand(string offhandId)
@@ -345,6 +346,7 @@ namespace PangeaSkirmish
             var w = Equipment.OffhandWeapon(offhandId);
             if (w == null) return;
             _hasOffWeapon = true;
+            _offIsAxe = StyleFor(w.id) == AttackStyle.Chop;
             string model = World3D.Has(w.id) ? w.id : (w.id.ToLowerInvariant().Contains("axe") || w.id == "Hatchet") ? "IronAxe" : "Sword";
             if (!World3D.Has(model)) model = "Sword";
             var go = World3D.Spawn(model, _armL);
@@ -454,6 +456,7 @@ namespace PangeaSkirmish
             _weaponT = weapon; Style = style;
             _weaponRest = (style == AttackStyle.Slash || style == AttackStyle.Chop) ? Quaternion.Euler(18f, 0f, 0f) : Quaternion.identity;
             weapon.localRotation = _weaponRest;
+            PickOwnClips();   // os golpes dependem da arma da direita
         }
 
         /// <summary>Quadrante de tela (0=NE, 1=SE, 2=SW, 3=NW) → para onde o modelo olha.</summary>
@@ -836,14 +839,15 @@ namespace PangeaSkirmish
         // Do osso da pegada (eixos do Blender: X = fio, Z = lâmina) para a convenção das armas (Y = lâmina).
         private static readonly Quaternion GripBoneToWeapon = Quaternion.LookRotation(Vector3.up, Vector3.forward);
 
-        /// <summary>Está com um par de mãos que tem animação própria (espada com escudo, com a mão livre ou com uma segunda arma)?</summary>
-        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && Style == AttackStyle.Slash;
+        /// <summary>Está com um par de mãos que tem animação própria (espada ou machado de uma mão, com escudo, com a mão livre ou com uma segunda arma)?</summary>
+        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && (Style == AttackStyle.Slash || OneHandAxe);
+        private bool OneHandAxe => Style == AttackStyle.Chop && !Equipment.IsTwoHanded(_mainWeaponId);
         private bool _ownReady;
 
-        /// <summary>Escolhe o conjunto de clipes pela mão esquerda; sem parado, andar e golpe, vale a biblioteca.</summary>
+        /// <summary>Escolhe o conjunto de clipes pela mão esquerda (e os golpes pelos machados); sem parado, andar e golpe, vale a biblioteca.</summary>
         private void PickOwnClips()
         {
-            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon) : null;
+            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe) : null;
             _ownIdle = Own("idle"); _ownWalk = Own("walk"); _ownSlash = Own("slash");
             _ownRun = Own("run"); _ownBlock = Own("block"); _ownHit = Own("hit");
             _ownDodge = Own("dodge"); _ownCounter = Own("counter"); _ownDeath = Own("death");

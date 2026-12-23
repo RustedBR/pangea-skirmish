@@ -1,0 +1,58 @@
+using System.Linq;
+using NUnit.Framework;
+using PangeaSkirmish;
+using UnityEngine;
+
+/// <summary>"Ver animações" (2026-12-23): só modelos e clipes novos, em todas as versões que existem.</summary>
+public class AnimationStageTests
+{
+    private AnimationStage _stage;
+    [SetUp] public void SetUp() { TestKit.LoadTuning(); _stage = AnimationStage.Create(64); }
+    [TearDown] public void TearDown() { if (_stage != null) Object.DestroyImmediate(_stage.gameObject); }
+
+    [Test]
+    public void EveryActor_HasItsOwnClip_ForEveryListedAnimation()
+    {
+        foreach (var (id, label) in AnimationStage.Actors)
+        {
+            _stage.SetActor(id);
+            var m = _stage.Actor.Model3D;
+            Assert.IsNotNull(m, label);
+            bool bear = id == AnimationStage.BearActor;
+            var beast = m.GetComponentInChildren<MonsterClips>();
+            var set = m.GetComponentInChildren<WeaponClips>();
+            if (bear) Assert.IsNotNull(beast, label); else Assert.IsTrue(m.UsesOwnClips, label + " usa a biblioteca antiga");
+            var hands = id.Split('/');
+            foreach (var (clip, name) in AnimationStage.ClipsFor(id))
+            {
+                var c = AnimationStage.Clips.First(x => x.id == clip);
+                var own = bear ? beast.Get(c.beast)
+                    : set.Get(c.human, hands[2] == "WoodenShield", hands[2] != "" && hands[2] != "WoodenShield", hands[1] == "Hatchet");
+                Assert.IsNotNull(own, $"{label}: {name}");
+            }
+        }
+    }
+
+    [Test]
+    public void List_ShowsEveryNewClip_AndEveryPairOfHands()
+    {
+        var ids = AnimationStage.Actors.Select(a => a.id).ToArray();
+        Assert.AreEqual(ids.Length, ids.Distinct().Count());
+        foreach (var id in new[] { "Aventureiro/IronSword/", "Aventureiro/IronSword/WoodenShield", "Aventureiro/IronSword/IronSword", "Aventureiro/IronSword/Hatchet",
+                                   "Aventureiro/Hatchet/", "Aventureiro/Hatchet/WoodenShield", "Aventureiro/Hatchet/IronSword", "Aventureiro/Hatchet/Hatchet", "Urso" })
+            CollectionAssert.Contains(ids, id);
+        var bear = Resources.Load<GameObject>("Models/Base/Urso").GetComponentInChildren<MonsterClips>();
+        foreach (var c in bear.Clips) Assert.IsTrue(AnimationStage.Clips.Any(x => x.beast == c.name), "urso sem " + c.name + " na lista");
+        var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
+        foreach (var c in hero.Sword.Concat(hero.SwordShield).Concat(hero.DualWield).Concat(hero.Axe))
+            Assert.IsTrue(AnimationStage.Clips.Any(x => x.human == c.name.Split('_')[0]), "Aventureiro sem " + c.name + " na lista");
+    }
+
+    [Test]
+    public void Bite_PlaysTheBite()
+    {
+        _stage.SetActor(AnimationStage.BearActor); _stage.Play("bite");
+        var f = typeof(UnitModel3D).GetField("_beastAttack", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.AreEqual("bite", f.GetValue(_stage.Actor.Model3D));
+    }
+}
