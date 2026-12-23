@@ -1873,7 +1873,7 @@ namespace PangeaSkirmish
             AudioManager.I?.Play(AudioManager.I.sfxDeath);
             if (_sr == null) yield break;
             // Com corpo 3D: primeiro ele tomba e a alma sai (UnitModel3D.PlayDeath); só depois some.
-            if (_model != null) yield return new WaitForSeconds(0.75f);
+            if (_model != null) yield return new WaitForSeconds(_model.FallSeconds);
             float dur = Tuning.Get().deathFadeDuration;
             float t = 0f;
             Color from   = _sr.color;

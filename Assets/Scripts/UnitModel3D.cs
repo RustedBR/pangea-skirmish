@@ -96,7 +96,7 @@ namespace PangeaSkirmish
         {
             if (_monster || _root == null) return;
             Destroy(_root.gameObject);
-            _root = null; _hasShield = _hasOffWeapon = _offIsAxe = _offIsWand = false; _offWeaponT = null;
+            _root = null; _hasShield = _hasOffWeapon = _offIsAxe = _offIsWand = false; _offWeaponT = null; _bow = null; _arrowT = null; _arrowSeen = null;
             Build(_builtTeamColor, _builtSpriteHeight, weapon);
             EquipOffhand(offhandId);
         }
@@ -149,7 +149,8 @@ namespace PangeaSkirmish
                 }
                 GripInHand(_weaponT, "Weapon", bowLeft);
                 BindToBone(_weaponT, bowLeft, false);
-                if (!bowLeft) BindGripBone(false);
+                BindGripBone(bowLeft);
+                if (bowLeft) SetupBow();
             }
             else
             {
@@ -501,6 +502,9 @@ namespace PangeaSkirmish
         /// <summary>Comemoração de vitória (braços erguidos) até a próxima ação; só no corpo com animações.</summary>
         public void PlayVictory() { if (_deathT < 0f) _victoryT = 0f; }
 
+        /// <summary>Quanto esperar antes de o corpo sumir (ele encolhe ao sumir): com morte própria, até a queda acabar.</summary>
+        public float FallSeconds => UsesOwnClips && _ownDeath != null ? Mathf.Max(0.75f, _ownDeath.length) : 0.75f;
+
         public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _deathClock = 0f; _victoryT = -1f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = _dashT = _pushT = -1f; } }
 
         /// <summary>Solta a magia: braços para a frente. A cor é a do elemento.</summary>
@@ -548,7 +552,8 @@ namespace PangeaSkirmish
             {
                 bool left = UsesOwnClips && !_hasShield && !OneHandWand && !TwoHandStaff && _ownCast != null;
                 if (left && _offWeaponT != null) return _offWeaponT.TransformPoint(new Vector3(0f, 0.45f, 0f));
-                var hand = left && _skeleton != null ? _skeleton.GetBoneTransform(HumanBodyBones.LeftHand) : null;
+                // Com o arco na esquerda, quem conjura é a direita.
+                var hand = left && _skeleton != null ? _skeleton.GetBoneTransform(Style == AttackStyle.Shoot ? HumanBodyBones.RightHand : HumanBodyBones.LeftHand) : null;
                 return hand != null ? hand.position + _root.forward * 0.08f * _scale : MuzzleWorld;
             }
         }
@@ -840,8 +845,8 @@ namespace PangeaSkirmish
         // Do osso da pegada (eixos do Blender: X = fio, Z = lâmina) para a convenção das armas (Y = lâmina).
         private static readonly Quaternion GripBoneToWeapon = Quaternion.LookRotation(Vector3.up, Vector3.forward);
 
-        /// <summary>Está com um par de mãos que tem animação própria (arma de uma mão, com escudo, com a mão livre ou com uma segunda arma; ou cajado e machado de duas mãos)?</summary>
-        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && (Style == AttackStyle.Slash || OneHandAxe || OneHandWand || TwoHandStaff || TwoHandAxe);
+        /// <summary>Está com um par de mãos que tem animação própria (arma de uma mão, com escudo, com a mão livre ou com uma segunda arma; ou cajado, machado de duas mãos e arco)?</summary>
+        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && (Style == AttackStyle.Slash || OneHandAxe || OneHandWand || TwoHandStaff || TwoHandAxe || Style == AttackStyle.Shoot);
         private bool OneHandAxe => Style == AttackStyle.Chop && !Equipment.IsTwoHanded(_mainWeaponId);
         /// <summary>Varinha ou cetro na direita (os cajados são de duas mãos).</summary>
         private bool OneHandWand => Style == AttackStyle.Thrust && !Equipment.IsTwoHanded(_mainWeaponId);
@@ -854,7 +859,7 @@ namespace PangeaSkirmish
         /// <summary>Escolhe o conjunto de clipes pela mão esquerda (e os golpes pelos machados); sem parado, andar e golpe, vale a biblioteca.</summary>
         private void PickOwnClips()
         {
-            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe, OneHandWand, _offIsWand, TwoHandStaff, TwoHandAxe) : null;
+            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe, OneHandWand, _offIsWand, TwoHandStaff, TwoHandAxe, Style == AttackStyle.Shoot) : null;
             _ownIdle = Own("idle"); _ownWalk = Own("walk"); _ownSlash = Own("slash");
             _ownRun = Own("run"); _ownBlock = Own("block"); _ownHit = Own("hit");
             _ownDodge = Own("dodge"); _ownCounter = Own("counter"); _ownDeath = Own("death");
@@ -871,7 +876,7 @@ namespace PangeaSkirmish
         {
             var hand = _skeleton != null ? _skeleton.GetBoneTransform(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand) : null;
             var grip = _own != null && hand != null ? hand.Find(left ? _own.OffWeaponBone : _own.WeaponBone) : null;
-            Transform top = left ? _offWeaponT : _weaponT;
+            Transform top = left && Style != AttackStyle.Shoot ? _offWeaponT : _weaponT;   // o arco é a arma principal, na esquerda
             if (grip == null || top == null) return;
             while (top.parent != null && top.parent != hand) top = top.parent;
             if (top.parent != hand) return;
@@ -879,6 +884,43 @@ namespace PangeaSkirmish
             top.SetParent(grip, false);
             top.localPosition = Vector3.zero;
             top.localRotation = GripBoneToWeapon;
+        }
+
+        // ---------------- arco: corda e flecha acompanham os dedos (2026-12-23) ----------------
+        private BowString _bow;
+        private Transform _arrowT, _nockBone;
+        private Renderer[] _arrowSeen;
+        private const float ArrowTail = 0.25f;   // do meio do modelo da flecha até o encaixe
+
+        /// <summary>Flecha presa ao osso da direita, que nos clipes do arco é o encaixe dela (Z = para onde aponta).</summary>
+        private void SetupBow()
+        {
+            _bow = _weaponT != null ? _weaponT.GetComponentInChildren<BowString>() : null;
+            var hand = _skeleton != null ? _skeleton.GetBoneTransform(HumanBodyBones.RightHand) : null;
+            _nockBone = _own != null && hand != null ? hand.Find(_own.WeaponBone) : null;
+            if (_bow == null || _nockBone == null) return;
+            var go = World3D.Spawn("Arrow", _nockBone);
+            if (go == null) return;
+            _arrowT = go.transform;
+            float k = _weaponT.lossyScale.x / Mathf.Max(1e-5f, _nockBone.lossyScale.x);   // mesmo tamanho do arco
+            _arrowT.localScale = Vector3.one * k;
+            _arrowT.localPosition = Vector3.forward * (ArrowTail * k);
+            _arrowT.localRotation = Quaternion.identity;
+            _arrowSeen = go.GetComponentsInChildren<Renderer>();
+            foreach (var r in _arrowSeen) r.enabled = false;
+        }
+
+        /// <summary><paramref name="clipT"/> = segundo do golpe próprio que está tocando (−1 = nenhum).</summary>
+        private void UpdateBow(bool own, float clipT)
+        {
+            if (_bow == null) return;
+            bool flying = clipT >= 0f && clipT >= _own.BowRelease && clipT < _own.BowGrab;
+            bool dying = own && _deathT >= 0f;   // na morte a mão larga a corda; arco e flecha caem no chão
+            bool held = own && _nockBone != null && !flying && !dying && _bow.Holds(_nockBone.position);
+            if (held) _bow.Pull(_nockBone.position); else _bow.Release();
+            if (_arrowSeen == null) return;
+            bool arrow = held || dying || (own && clipT >= _own.BowGrab);
+            foreach (var r in _arrowSeen) if (r != null) r.enabled = arrow;
         }
 
         /// <summary>Trecho de um clipe usado num golpe: começo, instante do acerto e fim (segundos).</summary>
@@ -1028,7 +1070,7 @@ namespace PangeaSkirmish
                 c.LayerOwn(_ownSqueeze, _squeezeClock * _ownSqueeze.length, Ease(_squeezeK), true);
             }
 
-            float staffBusy = 0f;
+            float staffBusy = 0f, clipT = -1f;   // clipT: em que segundo do golpe próprio está
             if (_deathT >= 0f)
             {
                 _deathClock += dt;
@@ -1056,8 +1098,8 @@ namespace PangeaSkirmish
                 {   // o acerto do clipe cai no instante em que o jogo aplica o dano
                     var k = _attackPower && _ownPower != null ? _ownPower : _attackCounter && !_attackPower && _ownCounter != null ? _ownCounter : _ownSlash;
                     float at = Mathf.Clamp(Tuning.Get().attackImpactAt, 0.05f, 0.95f);
-                    c.LayerOwn(k, atkT < at ? _own.StrikeTime * atkT / at : Mathf.Lerp(_own.StrikeTime, k.length, (atkT - at) / (1f - at)),
-                               Env(atkT, 0.06f, 0.12f), false);
+                    clipT = atkT < at ? _own.StrikeTime * atkT / at : Mathf.Lerp(_own.StrikeTime, k.length, (atkT - at) / (1f - at));
+                    c.LayerOwn(k, clipT, Env(atkT, 0.06f, 0.12f), false);
                     _victoryT = -1f;
                 }
                 else if (atkT >= 0f)
@@ -1081,6 +1123,7 @@ namespace PangeaSkirmish
                 if (leapT >= 0f) c.Layer("jump", Seg(0f, 0.5f, leapT), Env(leapT, 0.05f, 0.15f));
             }
             c.Apply();
+            UpdateBow(own, clipT);
 
             // Ajustes por cima do clipe: o que os presets não têm.
             Transform B(HumanBodyBones id) => _skeleton.GetBoneTransform(id);
@@ -1096,7 +1139,7 @@ namespace PangeaSkirmish
                     var spine = B(HumanBodyBones.Spine);
                     if (spine != null) spine.rotation = Quaternion.AngleAxis((-wind * 28f + strike * 28f) * Env(atkT), up) * spine.rotation;
                 }
-                if (Style == AttackStyle.Shoot && _weaponT != null && atkT >= 0f)
+                if (!own && Style == AttackStyle.Shoot && _weaponT != null && atkT >= 0f)
                     DrawBow(Mathf.Max(wind, strike) * Env(atkT, 0.05f, 0.2f), wind);
                 // Bloquear: cotovelo à frente e antebraço atravessado no peito: o escudo fica de frente para o golpe.
                 if (block > 0f && !(own && _ownBlock != null))
@@ -1254,10 +1297,15 @@ namespace PangeaSkirmish
                 wind   = atkT < 0.35f ? Ease(atkT / 0.35f) : atkT < 0.55f ? 1f - Ease((atkT - 0.35f) / 0.20f) : 0f;
                 strike = atkT < 0.35f ? 0f : atkT < 0.55f ? Ease((atkT - 0.35f) / 0.20f) : 1f - Ease((atkT - 0.55f) / 0.45f);
                 // Arco: a flecha sai quando a corda solta.
-                if (Style == AttackStyle.Shoot && !_shotFired && atkT >= 0.55f)
+                // Com clipe próprio ela sai um pouco antes e chega no instante em que o jogo aplica o dano.
+                bool ownShot = UsesOwnClips && Style == AttackStyle.Shoot;
+                float hitAt = Mathf.Clamp(Tuning.Get().attackImpactAt, 0.05f, 0.95f);
+                float shotAt = ownShot ? hitAt * _own.BowRelease / _own.StrikeTime : 0.55f;
+                if (Style == AttackStyle.Shoot && !_shotFired && atkT >= shotAt)
                 {
                     _shotFired = true;
-                    ActionFx.Projectile("Arrow", MuzzleWorld, _attackTarget + Vector3.up * 0.5f * _scale, 0.16f, null, 0.15f, _scale);
+                    ActionFx.Projectile("Arrow", ownShot && _arrowT != null ? _arrowT.position : MuzzleWorld, _attackTarget + Vector3.up * 0.5f * _scale,
+                                        ownShot ? Mathf.Max(0.05f, (hitAt - atkT) * _attackDur) : 0.16f, null, ownShot ? 0.05f : 0.15f, _scale);
                 }
             }
             float pw = _attackPower ? 1.35f : 1f;

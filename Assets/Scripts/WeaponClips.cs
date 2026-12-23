@@ -3,7 +3,7 @@ using UnityEngine;
 namespace PangeaSkirmish
 {
     /// <summary>
-    /// Animações próprias de um personagem por par de mãos (espada + escudo, espada sozinha, duas armas, machado de uma mão, varinha e cetro, cajado e machado de duas mãos; 2026-12, feitas no Blender).
+    /// Animações próprias de um personagem por par de mãos (espada + escudo, espada sozinha, duas armas, machado de uma mão, varinha e cetro, cajado, machado de duas mãos e arco; 2026-12, feitas no Blender).
     /// Fica no prefab do corpo. Os clipes são Legacy: tocam direto nos ossos deste esqueleto, com capa e pegada da arma.
     /// O que não tiver clipe aqui continua com a biblioteca do <see cref="ClipAnimator"/>.
     /// </summary>
@@ -23,6 +23,8 @@ namespace PangeaSkirmish
         public AnimationClip[] Staff = new AnimationClip[0];
         [Tooltip("Machado de duas mãos: os mesmos nomes do conjunto da espada, completos; a direita desliza pelo cabo no golpe.")]
         public AnimationClip[] GreatAxe = new AnimationClip[0];
+        [Tooltip("Arco: os mesmos nomes do conjunto da espada, completos; arco no osso da esquerda e flecha no da direita, com a corda nos dedos.")]
+        public AnimationClip[] Bow = new AnimationClip[0];
         [Tooltip("Quanto o corpo avança numa volta da andada, em unidades do modelo (casa o pé com o chão).")]
         public float WalkStride = 1f;
         [Tooltip("Quanto o corpo avança numa volta da corrida, em unidades do modelo.")]
@@ -33,16 +35,20 @@ namespace PangeaSkirmish
         public float WalkStart = 0.92f;
         [Tooltip("Instante do acerto no clipe de ataque, em segundos.")]
         public float StrikeTime = 0.65f;
+        [Tooltip("Instante em que a corda solta nos clipes de tiro do arco, em segundos: a flecha voa daqui até o acerto.")]
+        public float BowRelease = 0.4667f;
+        [Tooltip("Instante em que a mão pega outra flecha nas costas, nos clipes de tiro do arco.")]
+        public float BowGrab = 0.86f;
         [Tooltip("Osso que segura a arma da mão direita: o clipe inclina a pegada por ele.")]
         public string WeaponBone = "Arma_R";
         [Tooltip("O mesmo para a arma da mão esquerda.")]
         public string OffWeaponBone = "Arma_L";
 
-        public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false, bool wand = false, bool offWand = false, bool staff = false, bool greatAxe = false)
+        public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false, bool wand = false, bool offWand = false, bool staff = false, bool greatAxe = false, bool bow = false)
         {
-            if (staff || greatAxe)
+            if (staff || greatAxe || bow)
             {   // ocupa as duas mãos: não mistura com nenhum outro conjunto
-                foreach (var c in staff ? Staff : GreatAxe) if (c != null && c.name == clip) return c;
+                foreach (var c in staff ? Staff : greatAxe ? GreatAxe : Bow) if (c != null && c.name == clip) return c;
                 return null;
             }
             if (offWand && offWeapon && !shield)

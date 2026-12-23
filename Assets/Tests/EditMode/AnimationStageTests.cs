@@ -27,7 +27,7 @@ public class AnimationStageTests
             {
                 var c = AnimationStage.Clips.First(x => x.id == clip);
                 var own = bear ? beast.Get(c.beast)
-                    : set.Get(c.human, hands[2] == "WoodenShield", hands[2] != "" && hands[2] != "WoodenShield", hands[1] == "Hatchet", false, hands[1] == "Scepter" || hands[1] == "ApprenticeWand", false, hands[1].EndsWith("Staff"), hands[1] == "IronAxe");
+                    : set.Get(c.human, hands[2] == "WoodenShield", hands[2] != "" && hands[2] != "WoodenShield", hands[1] == "Hatchet", false, hands[1] == "Scepter" || hands[1] == "ApprenticeWand", false, hands[1].EndsWith("Staff"), hands[1] == "IronAxe", hands[1].EndsWith("Bow"));
                 Assert.IsNotNull(own, $"{label}: {name}");
             }
         }
@@ -40,12 +40,12 @@ public class AnimationStageTests
         Assert.AreEqual(ids.Length, ids.Distinct().Count());
         foreach (var id in new[] { "Aventureiro/IronSword/", "Aventureiro/IronSword/WoodenShield", "Aventureiro/IronSword/IronSword", "Aventureiro/IronSword/Hatchet",
                                    "Aventureiro/Hatchet/", "Aventureiro/Hatchet/WoodenShield", "Aventureiro/Hatchet/IronSword", "Aventureiro/Hatchet/Hatchet",
-                                   "Aventureiro/Scepter/", "Aventureiro/ApprenticeWand/WoodenShield", "Aventureiro/Scepter/Hatchet", "Aventureiro/WoodenStaff/", "Aventureiro/ArcaneStaff/", "Aventureiro/IronAxe/", "Urso" })
+                                   "Aventureiro/Scepter/", "Aventureiro/ApprenticeWand/WoodenShield", "Aventureiro/Scepter/Hatchet", "Aventureiro/WoodenStaff/", "Aventureiro/ArcaneStaff/", "Aventureiro/IronAxe/", "Aventureiro/ShortBow/", "Aventureiro/LongBow/", "Urso" })
             CollectionAssert.Contains(ids, id);
         var bear = Resources.Load<GameObject>("Models/Base/Urso").GetComponentInChildren<MonsterClips>();
         foreach (var c in bear.Clips) Assert.IsTrue(AnimationStage.Clips.Any(x => x.beast == c.name), "urso sem " + c.name + " na lista");
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
-        foreach (var c in hero.Sword.Concat(hero.SwordShield).Concat(hero.DualWield).Concat(hero.Axe).Concat(hero.Wand).Concat(hero.Staff).Concat(hero.GreatAxe))
+        foreach (var c in hero.Sword.Concat(hero.SwordShield).Concat(hero.DualWield).Concat(hero.Axe).Concat(hero.Wand).Concat(hero.Staff).Concat(hero.GreatAxe).Concat(hero.Bow))
             Assert.IsTrue(AnimationStage.Clips.Any(x => x.human == c.name.Split('_')[0]), "Aventureiro sem " + c.name + " na lista");
     }
 

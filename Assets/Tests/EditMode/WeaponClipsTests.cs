@@ -57,8 +57,9 @@ public class WeaponClipsTests
     [TestCase("Scepter", "IronSword", true)]
     [TestCase("WoodenStaff", "", true)]
     [TestCase("ArcaneStaff", "", true)]
-    [TestCase("ShortBow", "", false)]
-    public void OwnClips_WithEveryWeaponButBows(string weapon, string offhand, bool own) =>
+    [TestCase("ShortBow", "", true)]
+    [TestCase("LongBow", "", true)]
+    public void OwnClips_WithEveryWeapon(string weapon, string offhand, bool own) =>
         Assert.AreEqual(own, Model(weapon, offhand).UsesOwnClips);
 
     [TestCase("", "")]
@@ -343,6 +344,70 @@ public class WeaponClipsTests
             c.SampleAnimation(anim.gameObject, set.StrikeTime + 0.05f);   // acerta na altura da cabeça do alvo e segue até embaixo
             Assert.Less(P(mesh.transform.TransformPoint(tip)).y, up * 0.5f, c.name + ": desce até o fim");
         }
+    }
+
+    // 2026-12-23: o arco fica na esquerda, a flecha aponta para a frente com a corda nos dedos, e a corda solta antes do acerto.
+    [TestCase("ShortBow")]
+    [TestCase("LongBow")]
+    public void Bow_StringFollowsTheFingers_AndLetsGoBeforeTheHit(string id)
+    {
+        var m = Model(id, "");
+        var anim = m.GetComponentInChildren<Animator>();
+        var set = m.GetComponentInChildren<WeaponClips>();
+        var bow = m.GetComponentInChildren<BowString>();
+        Assert.IsNotNull(bow);
+        Assert.AreEqual(set.OffWeaponBone, FindUp(bow.transform, set.OffWeaponBone), "arco no osso da esquerda");
+        var nock = anim.GetBoneTransform(HumanBodyBones.RightHand).Find(set.WeaponBone);
+        Assert.AreEqual(15, set.Bow.Length);
+        Vector3 D(Vector3 w) => anim.transform.InverseTransformDirection(w).normalized;
+        foreach (var c in set.Bow) Assert.IsTrue(c.legacy, c.name);
+        foreach (var n in new[] { "idle", "walk", "run", "block", "intercept", "dodge", "hit", "pushed" })
+        {
+            var c = set.Get(n, false, bow: true);
+            for (float t = 0f; t <= c.length; t += 0.05f)
+            {
+                c.SampleAnimation(anim.gameObject, t);
+                Assert.IsTrue(bow.Holds(nock.position), $"{n}: dedos na corda em {t}");
+            }
+        }
+        foreach (var n in new[] { "slash", "power", "counter" })
+        {
+            var c = set.Get(n, false, bow: true);
+            c.SampleAnimation(anim.gameObject, set.BowRelease - 0.02f);
+            Assert.IsTrue(bow.Holds(nock.position), n + ": corda puxada");
+            bow.Pull(nock.position);
+            Assert.Less(bow.Nock.x, bow.Rest.x - 0.2f, n + ": puxada de verdade");
+            Assert.Greater(D(nock.forward).z, 0.97f, n + ": a flecha aponta para o alvo");
+            Assert.Greater(Vector3.Dot(D(nock.forward), D(bow.transform.right)), 0.97f, n + ": e o arco também");
+            Assert.Greater(D(bow.transform.up).y, 0.8f, n + ": arco em pé");
+            c.SampleAnimation(anim.gameObject, c.length);
+            Assert.IsTrue(bow.Holds(nock.position), n + ": termina com outra flecha encaixada");
+        }
+        Assert.Less(set.BowRelease, set.StrikeTime);
+        Assert.Greater(set.BowGrab, set.StrikeTime);
+        bow.Release();
+        Assert.AreEqual(bow.Rest, bow.Nock);
+
+        // Morte (Marcus, 2026-12-23): flecha e arco escapam da mão e terminam no chão, longe dos dedos.
+        var fall = set.Get("death", false, bow: true);
+        fall.SampleAnimation(anim.gameObject, 0f);
+        Assert.IsTrue(bow.Holds(nock.position), "death: começa com a flecha na corda");
+        Assert.AreEqual(1.5f, fall.length, 0.02f, "death: o clipe inteiro, até ele parar no chão");
+        Assert.AreEqual(fall.length, m.FallSeconds, 0.02f, "death: o corpo só some depois da queda");
+        fall.SampleAnimation(anim.gameObject, fall.length);
+        float H(Vector3 w) => anim.transform.InverseTransformPoint(w).y;
+        var bowBone = anim.GetBoneTransform(HumanBodyBones.LeftHand).Find(set.OffWeaponBone);
+        float head = H(anim.GetBoneTransform(HumanBodyBones.Head).position);
+        Assert.Less(head, 0.25f, "death: corpo no chão");
+        Assert.Less(H(nock.position), 0.05f, "death: flecha no chão");
+        Assert.Less(H(bowBone.position), 0.15f, "death: arco no chão");
+        Assert.Greater(Vector3.Distance(anim.transform.InverseTransformPoint(nock.position), anim.transform.InverseTransformPoint(anim.GetBoneTransform(HumanBodyBones.RightHand).position)), 0.15f, "death: a mão largou a flecha");
+    }
+
+    private static string FindUp(Transform t, string name)
+    {
+        for (; t != null; t = t.parent) if (t.name == name) return name;
+        return null;
     }
 
     [Test]
