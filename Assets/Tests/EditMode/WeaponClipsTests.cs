@@ -284,11 +284,39 @@ public class WeaponClipsTests
         Assert.Less(Len(id), 0.75f);
     }
 
-    // 2026-12-23: o cajado fica nas duas mãos, atira inclinado pela ponta e a magia sai dela.
-    [TestCase("WoodenStaff")]
-    [TestCase("ArcaneStaff")]
-    public void Staff_StaysInBothHands_AndShootsFromTheTip(string weapon)
+    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e só o conjunto do cajado; com as outras armas vale a biblioteca.
+    [Test]
+    public void Mago_HasClothBones_AndOnlyTheStaffSet()
     {
+        _u.modelId = "MagoFbx";
+        var m = Model("WoodenStaff", "");
+        var anim = m.GetComponentInChildren<Animator>();
+        Assert.IsTrue(anim.avatar.isHuman);
+        Assert.IsTrue(m.UsesOwnClips);
+        var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>().Staff;
+        foreach (var c in m.GetComponentInChildren<WeaponClips>().Staff)   // mesmo ritmo: o acerto e as esperas da batalha contam com ele
+            Assert.AreEqual(hero.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
+        foreach (var n in new[] { "Capa_C3", "Manga_L2", "Saia_F2" })
+        {
+            var bone = anim.GetComponentsInChildren<Transform>().FirstOrDefault(t => t.name == n);
+            Assert.IsNotNull(bone, n);
+            var walk = m.GetComponentInChildren<WeaponClips>().Get("walk", false, staff: true);
+            walk.SampleAnimation(anim.gameObject, 0f); var a = bone.localRotation;
+            walk.SampleAnimation(anim.gameObject, walk.length * 0.5f);
+            Assert.Greater(Quaternion.Angle(a, bone.localRotation), 0.5f, n + " mexe na andada");
+        }
+        foreach (var r in anim.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
+        Assert.IsFalse(Model("IronSword", "").UsesOwnClips);
+    }
+
+    // 2026-12-23: o cajado fica nas duas mãos, atira inclinado pela ponta e a magia sai dela.
+    [TestCase("WoodenStaff", "AventureiroFbx")]
+    [TestCase("ArcaneStaff", "AventureiroFbx")]
+    [TestCase("WoodenStaff", "MagoFbx")]
+    [TestCase("ArcaneStaff", "MagoFbx")]
+    public void Staff_StaysInBothHands_AndShootsFromTheTip(string weapon, string body)
+    {
+        _u.modelId = body;
         var m = Model(weapon, "");
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();

@@ -40,8 +40,8 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Atores: só os corpos com animação própria. O Aventureiro aparece com cada par de mãos que tem conjunto novo
-        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos, e o Urso.
-        /// Id do Aventureiro: "Aventureiro/direita/esquerda".
+        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, com os cajados; e o Urso.
+        /// Id dos humanos: "Aventureiro/direita/esquerda" ou "Mago/direita/esquerda".
         /// </summary>
         public static (string id, string label)[] Actors
         {
@@ -61,6 +61,8 @@ namespace PangeaSkirmish
                 list.Add(("Aventureiro//", "Aventureiro: Desarmado"));
                 foreach (var w in WeaponCatalog.All())
                     if (Equipment.IsTwoHanded(w)) list.Add(($"Aventureiro/{w.id}/", $"Aventureiro: {w.displayName}"));
+                foreach (var w in WeaponCatalog.All())   // o Mago só tem o conjunto do cajado por enquanto
+                    if (Equipment.IsTwoHanded(w) && UnitModel3D.StyleFor(w.id) == UnitModel3D.AttackStyle.Thrust) list.Add(($"Mago/{w.id}/", $"Mago: {w.displayName}"));
                 list.Add((BearActor, "Urso"));
                 return _actors = list.ToArray();
             }
@@ -141,7 +143,7 @@ namespace PangeaSkirmish
             else
             {
                 var hands = ActorId.Split('/');
-                u.modelId = "AventureiroFbx"; u.weaponId = hands[1]; u.offhandId = hands[2];
+                u.modelId = hands[0] + "Fbx"; u.weaponId = hands[1]; u.offhandId = hands[2];
             }
             u.stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = monster ? 3 : 4 }.ToAttributeStats();
             var tint = RuntimeTuning.Active != null ? RuntimeTuning.Active.playerTeamColor : Color.white;
