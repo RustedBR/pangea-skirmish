@@ -55,10 +55,10 @@ public class WeaponClipsTests
     [TestCase("Scepter", "", true)]
     [TestCase("ApprenticeWand", "WoodenShield", true)]
     [TestCase("Scepter", "IronSword", true)]
-    [TestCase("WoodenStaff", "", false)]
-    [TestCase("ArcaneStaff", "", false)]
+    [TestCase("WoodenStaff", "", true)]
+    [TestCase("ArcaneStaff", "", true)]
     [TestCase("ShortBow", "", false)]
-    public void OwnClips_OnlyWithOneHandWeaponsInTheRightHand(string weapon, string offhand, bool own) =>
+    public void OwnClips_WithOneHandWeaponsAndStaffs(string weapon, string offhand, bool own) =>
         Assert.AreEqual(own, Model(weapon, offhand).UsesOwnClips);
 
     [TestCase("", "")]
@@ -260,6 +260,45 @@ public class WeaponClipsTests
         float Len(string n) { var f = Resources.Load<GameObject>("Models/Base/" + n).GetComponentInChildren<MeshFilter>(); return f.sharedMesh.bounds.size.z * f.transform.localScale.z; }
         Assert.Greater(Len(id), Len("IronSword"));
         Assert.Less(Len(id), 0.75f);
+    }
+
+    // 2026-12-23: o cajado fica nas duas mãos, atira inclinado pela ponta e a magia sai dela.
+    [TestCase("WoodenStaff")]
+    [TestCase("ArcaneStaff")]
+    public void Staff_StaysInBothHands_AndShootsFromTheTip(string weapon)
+    {
+        var m = Model(weapon, "");
+        var anim = m.GetComponentInChildren<Animator>();
+        var set = m.GetComponentInChildren<WeaponClips>();
+        AnimationClip Used(string f) => (AnimationClip)typeof(UnitModel3D).GetField(f, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(m);
+        var mesh = anim.GetBoneTransform(HumanBodyBones.RightHand).Find(set.WeaponBone).GetComponentInChildren<MeshFilter>();
+        var b = mesh.sharedMesh.bounds;
+        var tip = new Vector3(0f, 0f, b.max.z > -b.min.z ? b.max.z : b.min.z);
+        var left = new[] { HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftIndexProximal }.Select(anim.GetBoneTransform).First(t => t != null);
+        Assert.AreEqual(15, set.Staff.Length);
+        foreach (var c in set.Staff)
+        {
+            Assert.IsTrue(c.legacy, c.name);
+            if (c.name == "death" || c.name == "squeeze") continue;   // a esquerda solta: ferimento e fresta
+            for (float t = 0f; t <= c.length; t += 0.05f)
+            {
+                c.SampleAnimation(anim.gameObject, t);
+                Vector3 P(Vector3 w) => anim.transform.InverseTransformPoint(w);
+                Vector3 grip = P(mesh.transform.position), axis = (P(mesh.transform.TransformPoint(tip)) - grip).normalized, d = P(left.position) - grip;
+                Assert.Less(Vector3.ProjectOnPlane(d, axis).magnitude, 0.085f, $"{c.name}: a esquerda segura o cabo em {t}");
+                Assert.Less(Vector3.Dot(d, axis), -0.05f, $"{c.name}: abaixo da direita em {t}");
+            }
+        }
+        foreach (var f in new[] { "_ownSlash", "_ownPower", "_ownCounter" })
+        {
+            CollectionAssert.Contains(set.Staff, Used(f));
+            foreach (float t in new[] { set.StrikeTime - 0.05f, set.StrikeTime })
+            {
+                Used(f).SampleAnimation(anim.gameObject, t);
+                AssertGemAhead(anim.transform.InverseTransformDirection(mesh.transform.TransformPoint(tip) - mesh.transform.position), $"{Used(f).name} em {t}");
+            }
+        }
+        Assert.AreEqual(m.MuzzleWorld, m.SpellWorld, "a magia sai da ponta");
     }
 
     [Test]

@@ -541,12 +541,12 @@ namespace PangeaSkirmish
             }
         }
 
-        /// <summary>De onde sai a magia: a mão esquerda (livre ou com a segunda arma), quando o conjunto próprio conjura com ela; senão (escudo, varinha ou cetro na direita), a ponta da arma.</summary>
+        /// <summary>De onde sai a magia: a mão esquerda (livre ou com a segunda arma), quando o conjunto próprio conjura com ela; senão (escudo, varinha, cetro ou cajado na direita), a ponta da arma.</summary>
         public Vector3 SpellWorld
         {
             get
             {
-                bool left = UsesOwnClips && !_hasShield && !OneHandWand && _ownCast != null;
+                bool left = UsesOwnClips && !_hasShield && !OneHandWand && !TwoHandStaff && _ownCast != null;
                 if (left && _offWeaponT != null) return _offWeaponT.TransformPoint(new Vector3(0f, 0.45f, 0f));
                 var hand = left && _skeleton != null ? _skeleton.GetBoneTransform(HumanBodyBones.LeftHand) : null;
                 return hand != null ? hand.position + _root.forward * 0.08f * _scale : MuzzleWorld;
@@ -840,17 +840,19 @@ namespace PangeaSkirmish
         // Do osso da pegada (eixos do Blender: X = fio, Z = lâmina) para a convenção das armas (Y = lâmina).
         private static readonly Quaternion GripBoneToWeapon = Quaternion.LookRotation(Vector3.up, Vector3.forward);
 
-        /// <summary>Está com um par de mãos que tem animação própria (espada ou machado de uma mão, com escudo, com a mão livre ou com uma segunda arma)?</summary>
-        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && (Style == AttackStyle.Slash || OneHandAxe || OneHandWand);
+        /// <summary>Está com um par de mãos que tem animação própria (arma de uma mão, com escudo, com a mão livre ou com uma segunda arma; ou cajado)?</summary>
+        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && (Style == AttackStyle.Slash || OneHandAxe || OneHandWand || TwoHandStaff);
         private bool OneHandAxe => Style == AttackStyle.Chop && !Equipment.IsTwoHanded(_mainWeaponId);
         /// <summary>Varinha ou cetro na direita (os cajados são de duas mãos).</summary>
         private bool OneHandWand => Style == AttackStyle.Thrust && !Equipment.IsTwoHanded(_mainWeaponId);
+        /// <summary>Cajado, que ocupa as duas mãos.</summary>
+        private bool TwoHandStaff => Style == AttackStyle.Thrust && Equipment.IsTwoHanded(_mainWeaponId);
         private bool _ownReady;
 
         /// <summary>Escolhe o conjunto de clipes pela mão esquerda (e os golpes pelos machados); sem parado, andar e golpe, vale a biblioteca.</summary>
         private void PickOwnClips()
         {
-            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe, OneHandWand, _offIsWand) : null;
+            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe, OneHandWand, _offIsWand, TwoHandStaff) : null;
             _ownIdle = Own("idle"); _ownWalk = Own("walk"); _ownSlash = Own("slash");
             _ownRun = Own("run"); _ownBlock = Own("block"); _ownHit = Own("hit");
             _ownDodge = Own("dodge"); _ownCounter = Own("counter"); _ownDeath = Own("death");
