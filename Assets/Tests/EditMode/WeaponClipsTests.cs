@@ -50,15 +50,15 @@ public class WeaponClipsTests
     [TestCase("Hatchet", "", true)]
     [TestCase("Hatchet", "WoodenShield", true)]
     [TestCase("Hatchet", "IronSword", true)]
-    [TestCase("IronAxe", "WoodenShield", false)]
-    [TestCase("IronAxe", "", false)]
+    [TestCase("IronAxe", "WoodenShield", true)]
+    [TestCase("IronAxe", "", true)]
     [TestCase("Scepter", "", true)]
     [TestCase("ApprenticeWand", "WoodenShield", true)]
     [TestCase("Scepter", "IronSword", true)]
     [TestCase("WoodenStaff", "", true)]
     [TestCase("ArcaneStaff", "", true)]
     [TestCase("ShortBow", "", false)]
-    public void OwnClips_WithOneHandWeaponsAndStaffs(string weapon, string offhand, bool own) =>
+    public void OwnClips_WithEveryWeaponButBows(string weapon, string offhand, bool own) =>
         Assert.AreEqual(own, Model(weapon, offhand).UsesOwnClips);
 
     [TestCase("", "")]
@@ -299,6 +299,50 @@ public class WeaponClipsTests
             }
         }
         Assert.AreEqual(m.MuzzleWorld, m.SpellWorld, "a magia sai da ponta");
+    }
+
+    // 2026-12-23: o machado de duas mãos fica nas duas mãos (a direita desliza pelo cabo) e o golpe desce de cima para a frente.
+    [Test]
+    public void GreatAxe_StaysInBothHands_AndChopsDown()
+    {
+        var m = Model("IronAxe", "");
+        var anim = m.GetComponentInChildren<Animator>();
+        var set = m.GetComponentInChildren<WeaponClips>();
+        Assert.IsTrue(m.UsesOwnClips);
+        AnimationClip Used(string f) => (AnimationClip)typeof(UnitModel3D).GetField(f, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(m);
+        var right = anim.GetBoneTransform(HumanBodyBones.RightHand);
+        var mesh = right.Find(set.WeaponBone).GetComponentInChildren<MeshFilter>();
+        var b = mesh.sharedMesh.bounds;
+        var tip = new Vector3(0f, 0f, b.max.z > -b.min.z ? b.max.z : b.min.z);
+        var left = new[] { HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftIndexProximal }.Select(anim.GetBoneTransform).First(t => t != null);
+        Assert.AreEqual(15, set.GreatAxe.Length);
+        Vector3 P(Vector3 w) => anim.transform.InverseTransformPoint(w);
+        Vector3 Axis() => (P(mesh.transform.TransformPoint(tip)) - P(mesh.transform.position)).normalized;
+        foreach (var c in set.GreatAxe)
+        {
+            Assert.IsTrue(c.legacy, c.name);
+            if (c.name == "death" || c.name == "squeeze" || c.name == "cast" || c.name == "release") continue;   // a esquerda solta: ferimento, fresta e magia
+            for (float t = 0f; t <= c.length; t += 0.05f)
+            {
+                c.SampleAnimation(anim.gameObject, t);
+                Assert.Less(Vector3.ProjectOnPlane(P(left.position) - P(mesh.transform.position), Axis()).magnitude, 0.1f, $"{c.name}: a esquerda segura o cabo em {t}");
+                Assert.Less(Vector3.Dot(P(left.position) - P(right.position), Axis()), 0.02f, $"{c.name}: a esquerda abaixo da direita em {t}");
+            }
+        }
+        foreach (var f in new[] { "_ownSlash", "_ownPower", "_ownCounter" })
+        {
+            var c = Used(f);
+            CollectionAssert.Contains(set.GreatAxe, c);
+            c.SampleAnimation(anim.gameObject, 0.5f);
+            float up = P(mesh.transform.TransformPoint(tip)).y;
+            Assert.Greater(up, P(anim.GetBoneTransform(HumanBodyBones.Head).position).y, c.name + ": erguido acima da cabeça");
+            c.SampleAnimation(anim.gameObject, set.StrikeTime);
+            var d = Axis();
+            Assert.Greater(d.z, 0.85f, c.name + ": bate à frente");
+            Assert.Less(P(mesh.transform.TransformPoint(tip)).y, up, c.name + ": já está descendo");
+            c.SampleAnimation(anim.gameObject, set.StrikeTime + 0.05f);   // acerta na altura da cabeça do alvo e segue até embaixo
+            Assert.Less(P(mesh.transform.TransformPoint(tip)).y, up * 0.5f, c.name + ": desce até o fim");
+        }
     }
 
     [Test]
