@@ -33,7 +33,7 @@ namespace PangeaSkirmish
             get
             {
                 if (_actors != null) return _actors;
-                var list = new List<(string, string)> { (SwordShieldActor, "Aventureiro (espada e escudo)"), (SwordActor, "Aventureiro (só espada)") };
+                var list = new List<(string, string)> { (SwordShieldActor, "Aventureiro (espada e escudo)"), (SwordActor, "Aventureiro (só espada)"), (DualActor, "Aventureiro (duas armas)") };
                 foreach (var w in WeaponCatalog.All())
                     list.Add((w.id, $"{w.displayName} ({w.id}){(Equipment.IsTwoHanded(w) ? " · 2 mãos" : "")}"));
                 list.Add(("Fera", "Fera (morder)"));
@@ -45,7 +45,8 @@ namespace PangeaSkirmish
         /// <summary>Aventureiro com as animações próprias de espada e escudo (WeaponClips).</summary>
         public const string SwordShieldActor = "AventureiroEspadaEscudo";
         public const string SwordActor = "AventureiroEspada";
-        private bool OwnClipsActor => ActorId == SwordShieldActor || ActorId == SwordActor;
+        public const string DualActor = "AventureiroDuasArmas";
+        private bool OwnClipsActor => ActorId == SwordShieldActor || ActorId == SwordActor || ActorId == DualActor;
 
         /// <summary>Mão esquerda possível: nada, armas de 1 mão e escudos.</summary>
         public static (string id, string label)[] Offhands
@@ -141,7 +142,7 @@ namespace PangeaSkirmish
             u.team = Team.Player;
             bool own = OwnClipsActor;
             u.weaponId = monster ? "Claws" : own ? "IronSword" : ActorId;
-            if (own) { u.modelId = "AventureiroFbx"; u.offhandId = ActorId == SwordShieldActor ? "WoodenShield" : ""; }
+            if (own) { u.modelId = "AventureiroFbx"; u.offhandId = ActorId == SwordShieldActor ? "WoodenShield" : ActorId == DualActor ? "IronSword" : ""; }
             else if (!monster && !string.IsNullOrEmpty(BodyId)) u.modelId = BodyId;
             if (!monster && !own && !Equipment.IsTwoHanded(ActorId)) u.offhandId = OffhandId;
             u.stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = monster ? 3 : 4 }.ToAttributeStats();

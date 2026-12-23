@@ -33,6 +33,10 @@ public class WeaponClipsTests
             Assert.IsNotNull(set.Get(n, false), "falta o clipe só de espada " + n);
             Assert.IsTrue(set.Get(n, false).legacy, n);
             Assert.AreNotSame(set.Get(n), set.Get(n, false), n + " é outro clipe");
+            var dual = set.Get(n, false, true);
+            Assert.IsNotNull(dual, "falta o clipe de duas armas " + n);
+            Assert.IsTrue(dual.legacy, n);
+            Assert.AreNotSame(set.Get(n, false), dual, n + " é outro clipe");
         }
         Assert.Greater(set.Get("slash").length, set.StrikeTime + 0.2f);
         foreach (var r in p.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
@@ -40,9 +44,11 @@ public class WeaponClipsTests
 
     [TestCase("IronSword", "WoodenShield", true)]
     [TestCase("IronSword", "", true)]
-    [TestCase("IronSword", "IronSword", false)]
+    [TestCase("IronSword", "IronSword", true)]
+    [TestCase("IronSword", "Hatchet", true)]
+    [TestCase("IronSword", "Scepter", true)]
     [TestCase("IronAxe", "WoodenShield", false)]
-    public void OwnClips_OnlyWithSwordAndShieldOrFreeHand(string weapon, string offhand, bool own) =>
+    public void OwnClips_OnlyWithSwordInTheRightHand(string weapon, string offhand, bool own) =>
         Assert.AreEqual(own, Model(weapon, offhand).UsesOwnClips);
 
     [Test]
@@ -78,12 +84,15 @@ public class WeaponClipsTests
     [TestCase("squeeze", 0.1f, 0.45f, true)]
     [TestCase("run", 0.05f, 0.2f, false)]
     [TestCase("squeeze", 0.1f, 0.45f, false)]
-    public void PlantedFoot_MatchesStride(string clip, float from, float to, bool shield)
+    [TestCase("walk", 0.1f, 0.35f, false, true)]
+    [TestCase("run", 0.05f, 0.2f, false, true)]
+    [TestCase("squeeze", 0.1f, 0.45f, false, true)]
+    public void PlantedFoot_MatchesStride(string clip, float from, float to, bool shield, bool dual = false)
     {
-        var m = Model("IronSword", shield ? "WoodenShield" : "");
+        var m = Model("IronSword", shield ? "WoodenShield" : dual ? "IronSword" : "");
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();
-        var c = set.Get(clip, shield);
+        var c = set.Get(clip, shield, dual);
         float stride = clip == "walk" ? set.WalkStride : clip == "run" ? set.RunStride : set.SqueezeStride;
         var toes = anim.GetBoneTransform(HumanBodyBones.LeftToes);
         float Z(float k) { c.SampleAnimation(anim.gameObject, c.length * k); return anim.transform.InverseTransformPoint(toes.position).z; }
@@ -101,6 +110,22 @@ public class WeaponClipsTests
         Assert.AreEqual(shield.MuzzleWorld, shield.SpellWorld);
     }
 
+    [Test]
+    public void DualWield_LeftWeaponFollowsItsGripBone_AndCastsTheSpell()
+    {
+        var m = Model("IronSword", "IronSword");
+        var anim = m.GetComponentInChildren<Animator>();
+        var set = m.GetComponentInChildren<WeaponClips>();
+        var grip = anim.GetBoneTransform(HumanBodyBones.LeftHand).Find(set.OffWeaponBone);
+        Assert.IsNotNull(grip, "o corpo precisa do osso " + set.OffWeaponBone);
+        Assert.AreEqual(1, grip.childCount, "a segunda arma fica no osso da pegada");
+        Vector3 Blade() => anim.transform.InverseTransformDirection(m.SpellWorld - grip.position).normalized;
+        set.Get("release", false, true).SampleAnimation(anim.gameObject, 0.25f);
+        Assert.Less(Vector3.Angle(Blade(), Vector3.forward), 35f, "soltar magia aponta a lâmina esquerda para o alvo");
+        set.Get("cast", false, true).SampleAnimation(anim.gameObject, 0f);
+        Assert.Less(Vector3.Angle(Blade(), Vector3.up), 45f, "conjurar ergue a lâmina esquerda");
+    }
+
     // Passa pela mistura que o jogo usa: a pose final tem de ser a do clipe próprio, sem a biblioteca por cima
     // (2026-12-22: a corrida antiga cobria a nova e os testes de clipe isolado não viam).
     [TestCase("walk", "WoodenShield")]
@@ -109,11 +134,14 @@ public class WeaponClipsTests
     [TestCase("walk", "")]
     [TestCase("run", "")]
     [TestCase("squeeze", "")]
+    [TestCase("walk", "IronSword")]
+    [TestCase("run", "IronSword")]
+    [TestCase("squeeze", "IronSword")]
     public void Moving_FinalPoseIsTheOwnClip(string clip, string offhand)
     {
         var m = Model("IronSword", offhand);
         var anim = m.GetComponentInChildren<Animator>();
-        var c = m.GetComponentInChildren<WeaponClips>().Get(clip, offhand != "");
+        var c = m.GetComponentInChildren<WeaponClips>().Get(clip, offhand == "WoodenShield", offhand == "IronSword");
         const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         void Set(string n, object v) => typeof(UnitModel3D).GetField(n, F).SetValue(m, v);
         float Get(string n) => (float)typeof(UnitModel3D).GetField(n, F).GetValue(m);

@@ -96,7 +96,7 @@ namespace PangeaSkirmish
         {
             if (_monster || _root == null) return;
             Destroy(_root.gameObject);
-            _root = null; _hasShield = _hasOffWeapon = false;
+            _root = null; _hasShield = _hasOffWeapon = false; _offWeaponT = null;
             Build(_builtTeamColor, _builtSpriteHeight, weapon);
             EquipOffhand(offhandId);
         }
@@ -149,7 +149,7 @@ namespace PangeaSkirmish
                 }
                 GripInHand(_weaponT, "Weapon", bowLeft);
                 BindToBone(_weaponT, bowLeft, false);
-                if (!bowLeft) BindGripBone();
+                if (!bowLeft) BindGripBone(false);
             }
             else
             {
@@ -328,6 +328,7 @@ namespace PangeaSkirmish
         }
 
         private bool _hasShield, _hasOffWeapon;
+        private Transform _offWeaponT;
 
         /// <summary>Mão esquerda (GDD-021): escudo ou arma de 1 mão aparecem no modelo; armaduras não.</summary>
         public void EquipOffhand(string offhandId)
@@ -353,6 +354,8 @@ namespace PangeaSkirmish
             WrapRig(go.transform, "Offhand", model, DefaultBodyFor(model));
             if (!GripInHand(go.transform, "Offhand", true)) PutInHand(go.transform, _handL);
             BindToBone(go.transform, true, false);
+            _offWeaponT = go.transform;
+            BindGripBone(true);
         }
 
         private void EquipShield()
@@ -534,12 +537,14 @@ namespace PangeaSkirmish
             }
         }
 
-        /// <summary>De onde sai a magia: a mão livre, quando o conjunto próprio conjura com ela; senão, a ponta da arma.</summary>
+        /// <summary>De onde sai a magia: a mão esquerda (livre ou com a segunda arma), quando o conjunto próprio conjura com ela; senão, a ponta da arma.</summary>
         public Vector3 SpellWorld
         {
             get
             {
-                var hand = UsesOwnClips && !_hasShield && _ownCast != null && _skeleton != null ? _skeleton.GetBoneTransform(HumanBodyBones.LeftHand) : null;
+                bool left = UsesOwnClips && !_hasShield && _ownCast != null;
+                if (left && _offWeaponT != null) return _offWeaponT.TransformPoint(new Vector3(0f, 0.45f, 0f));
+                var hand = left && _skeleton != null ? _skeleton.GetBoneTransform(HumanBodyBones.LeftHand) : null;
                 return hand != null ? hand.position + _root.forward * 0.08f * _scale : MuzzleWorld;
             }
         }
@@ -831,14 +836,14 @@ namespace PangeaSkirmish
         // Do osso da pegada (eixos do Blender: X = fio, Z = lâmina) para a convenção das armas (Y = lâmina).
         private static readonly Quaternion GripBoneToWeapon = Quaternion.LookRotation(Vector3.up, Vector3.forward);
 
-        /// <summary>Está com um par de mãos que tem animação própria (espada com escudo ou com a mão livre)?</summary>
-        public bool UsesOwnClips => _own != null && _ownReady && !_hasOffWeapon && _weaponT != null && Style == AttackStyle.Slash;
+        /// <summary>Está com um par de mãos que tem animação própria (espada com escudo, com a mão livre ou com uma segunda arma)?</summary>
+        public bool UsesOwnClips => _own != null && _ownReady && _weaponT != null && Style == AttackStyle.Slash;
         private bool _ownReady;
 
         /// <summary>Escolhe o conjunto de clipes pela mão esquerda; sem parado, andar e golpe, vale a biblioteca.</summary>
         private void PickOwnClips()
         {
-            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield) : null;
+            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon) : null;
             _ownIdle = Own("idle"); _ownWalk = Own("walk"); _ownSlash = Own("slash");
             _ownRun = Own("run"); _ownBlock = Own("block"); _ownHit = Own("hit");
             _ownDodge = Own("dodge"); _ownCounter = Own("counter"); _ownDeath = Own("death");
@@ -851,12 +856,12 @@ namespace PangeaSkirmish
         /// A arma passa da mão para o osso da pegada, que os clipes próprios inclinam dentro do punho. Na biblioteca de
         /// animações esse osso fica parado na pegada de sempre (<see cref="GripPose"/>).
         /// </summary>
-        private void BindGripBone()
+        private void BindGripBone(bool left)
         {
-            var hand = _skeleton != null ? _skeleton.GetBoneTransform(HumanBodyBones.RightHand) : null;
-            var grip = _own != null && hand != null ? hand.Find(_own.WeaponBone) : null;
-            if (grip == null || _weaponT == null) return;
-            Transform top = _weaponT;
+            var hand = _skeleton != null ? _skeleton.GetBoneTransform(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand) : null;
+            var grip = _own != null && hand != null ? hand.Find(left ? _own.OffWeaponBone : _own.WeaponBone) : null;
+            Transform top = left ? _offWeaponT : _weaponT;
+            if (grip == null || top == null) return;
             while (top.parent != null && top.parent != hand) top = top.parent;
             if (top.parent != hand) return;
             _clipAnim.SetRest(grip, top.localPosition, top.localRotation * Quaternion.Inverse(GripBoneToWeapon));

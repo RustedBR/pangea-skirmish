@@ -169,12 +169,29 @@ MonoBehaviour:
   - {fileID: 7511727419390434357, guid: b3b8284371b9454e90f02c41f8d736f3, type: 3}
   - {fileID: 4378171782457239556, guid: b3b8284371b9454e90f02c41f8d736f3, type: 3}
   - {fileID: 1915956777598075356, guid: b3b8284371b9454e90f02c41f8d736f3, type: 3}
+  DualWield:
+  - {fileID: -6064320725909692092, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: -4852805973877523299, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: 5718804946982496159, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: -6758483313513240000, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: 400281881193460813, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: 2459078804267041145, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: -5252816984213320552, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: -8234372824788397598, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: 7772248818858929340, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: 7511727419390434357, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: 4378171782457239556, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: 6200578666267062213, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: -9165874271108281182, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: 1915956777598075356, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
+  - {fileID: -3419257869308726280, guid: 9e42bbd0714b41f6981c8e4dea487831, type: 3}
   WalkStride: 1
   RunStride: 1.6
   SqueezeStride: 0.333
   WalkStart: 0.92
   StrikeTime: 0.65
   WeaponBone: Arma_R
+  OffWeaponBone: Arma_L
 --- !u!4 &792720985023971760 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 7fd47adf4e9b5dd658dff2bda3913865, type: 3}
