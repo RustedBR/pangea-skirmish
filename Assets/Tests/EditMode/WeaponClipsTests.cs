@@ -71,12 +71,15 @@ public class WeaponClipsTests
     [TestCase("slash", HumanBodyBones.RightHand, "MagoFbx")]
     [TestCase("slash", HumanBodyBones.RightHand, "GuerreiroFbx")]
     [TestCase("slash", HumanBodyBones.RightHand, "TanqueFbx")]
+    [TestCase("slash", HumanBodyBones.RightHand, "ArqueiraFbx")]
     [TestCase("power", HumanBodyBones.RightFoot, "MagoFbx")]
     [TestCase("power", HumanBodyBones.RightFoot, "GuerreiroFbx")]
     [TestCase("power", HumanBodyBones.RightFoot, "TanqueFbx")]
+    [TestCase("power", HumanBodyBones.RightFoot, "ArqueiraFbx")]
     [TestCase("counter", HumanBodyBones.RightHand, "MagoFbx")]
     [TestCase("counter", HumanBodyBones.RightHand, "GuerreiroFbx")]
     [TestCase("counter", HumanBodyBones.RightHand, "TanqueFbx")]
+    [TestCase("counter", HumanBodyBones.RightHand, "ArqueiraFbx")]
     public void Unarmed_HitsWithTheRightLimb_AtTheStrike(string clip, HumanBodyBones limb, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -206,8 +209,8 @@ public class WeaponClipsTests
     [Test]
     public void BodyWithoutTheSet_KeepsTheLibrary()
     {
-        _u.modelId = "ArqueiraFbx";   // o único corpo que ainda não tem todos os conjuntos
-        Assert.IsFalse(Model("", "").UsesOwnClips);
+        _u.modelId = "ArqueiraFbx";   // só com escudo, sem arma: nenhum corpo tem esse conjunto
+        Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);
     }
 
     [Test]
@@ -472,9 +475,9 @@ public class WeaponClipsTests
         Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como nos outros
     }
 
-    // 2026-12-24: a Arqueira usa o corpo novo, com ossos na barra do colete e na aljava; todas as armas têm conjunto próprio; desarmado ainda fica na biblioteca.
+    // 2026-12-24: a Arqueira usa o corpo novo, com ossos na barra do colete e na aljava; e todos os conjuntos do Aventureiro.
     [Test]
-    public void Arqueira_HasSkirtAndQuiverBones_AndTheSetsMadeSoFar()
+    public void Arqueira_HasSkirtAndQuiverBones_AndTheSameRhythmAsTheHero()
     {
         _u.modelId = "ArqueiraFbx";
         var m = Model("ShortBow", "");
@@ -485,7 +488,7 @@ public class WeaponClipsTests
         foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var archer = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his, count) in new[] { (archer.Bow, hero.Bow, 15), (archer.Sword, hero.Sword, 15), (archer.SwordShield, hero.SwordShield, 15), (archer.DualWield, hero.DualWield, 15), (archer.Axe, hero.Axe, 11), (archer.Wand, hero.Wand, 20), (archer.GreatAxe, hero.GreatAxe, 15), (archer.Staff, hero.Staff, 15) })
+        foreach (var (mine, his, count) in new[] { (archer.Bow, hero.Bow, 15), (archer.Sword, hero.Sword, 15), (archer.SwordShield, hero.SwordShield, 15), (archer.DualWield, hero.DualWield, 15), (archer.Axe, hero.Axe, 11), (archer.Wand, hero.Wand, 20), (archer.GreatAxe, hero.GreatAxe, 15), (archer.Staff, hero.Staff, 15), (archer.Unarmed, hero.Unarmed, 15) })
         {
             Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)
@@ -497,7 +500,7 @@ public class WeaponClipsTests
         Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
         Assert.IsTrue(Model("IronSword", "WoodenShield").UsesOwnClips);
         Assert.IsTrue(Model("LongBow", "").UsesOwnClips);
-        Assert.IsFalse(Model("", "").UsesOwnClips);
+        Assert.IsTrue(Model("", "").UsesOwnClips);
     }
 
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.

@@ -40,7 +40,7 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Atores: só os corpos com animação própria. O Aventureiro aparece com cada par de mãos que tem conjunto novo
-        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, o Guerreiro e o Tanque, com as mesmas armas; a Arqueira, com as mesmas armas, menos desarmado; e o Urso.
+        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, o Guerreiro, o Tanque e a Arqueira, com as mesmas armas; e o Urso.
         /// Id dos humanos: "corpo/direita/esquerda" (Aventureiro, Mago, Guerreiro, Tanque ou Arqueira).
         /// </summary>
         public static (string id, string label)[] Actors
@@ -93,8 +93,9 @@ namespace PangeaSkirmish
                     list.Add(($"Arqueira/{right.id}/WoodenShield", $"Arqueira: {right.displayName} + Escudo"));
                     foreach (var left in one) list.Add(($"Arqueira/{right.id}/{left.id}", $"Arqueira: {right.displayName} + {left.displayName}"));
                 }
-                foreach (var w in WeaponCatalog.All())   // a Arqueira ainda não tem o conjunto desarmado
+                foreach (var w in WeaponCatalog.All())
                     if (Equipment.IsTwoHanded(w)) list.Add(($"Arqueira/{w.id}/", $"Arqueira: {w.displayName}"));
+                list.Add(("Arqueira//", "Arqueira: Desarmado"));
                 list.Add((BearActor, "Urso"));
                 return _actors = list.ToArray();
             }
