@@ -40,7 +40,7 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Atores: só os corpos com animação própria. O Aventureiro aparece com cada par de mãos que tem conjunto novo
-        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago e o Guerreiro, com as mesmas armas; o Tanque, com as mesmas armas, menos desarmado; e o Urso.
+        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, o Guerreiro e o Tanque, com as mesmas armas; e o Urso.
         /// Id dos humanos: "corpo/direita/esquerda" (Aventureiro, Mago, Guerreiro ou Tanque).
         /// </summary>
         public static (string id, string label)[] Actors
@@ -78,7 +78,7 @@ namespace PangeaSkirmish
                 foreach (var w in WeaponCatalog.All())
                     if (Equipment.IsTwoHanded(w)) list.Add(($"Guerreiro/{w.id}/", $"Guerreiro: {w.displayName}"));
                 list.Add(("Guerreiro//", "Guerreiro: Desarmado"));
-                foreach (var right in one)   // o Tanque ainda não tem o conjunto desarmado
+                foreach (var right in one)
                 {
                     list.Add(($"Tanque/{right.id}/", $"Tanque: {right.displayName}"));
                     list.Add(($"Tanque/{right.id}/WoodenShield", $"Tanque: {right.displayName} + Escudo"));
@@ -86,6 +86,7 @@ namespace PangeaSkirmish
                 }
                 foreach (var w in WeaponCatalog.All())
                     if (Equipment.IsTwoHanded(w)) list.Add(($"Tanque/{w.id}/", $"Tanque: {w.displayName}"));
+                list.Add(("Tanque//", "Tanque: Desarmado"));
                 list.Add((BearActor, "Urso"));
                 return _actors = list.ToArray();
             }

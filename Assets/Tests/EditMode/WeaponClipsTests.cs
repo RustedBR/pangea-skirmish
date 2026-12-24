@@ -70,10 +70,13 @@ public class WeaponClipsTests
     [TestCase("counter", HumanBodyBones.RightHand)]
     [TestCase("slash", HumanBodyBones.RightHand, "MagoFbx")]
     [TestCase("slash", HumanBodyBones.RightHand, "GuerreiroFbx")]
+    [TestCase("slash", HumanBodyBones.RightHand, "TanqueFbx")]
     [TestCase("power", HumanBodyBones.RightFoot, "MagoFbx")]
     [TestCase("power", HumanBodyBones.RightFoot, "GuerreiroFbx")]
+    [TestCase("power", HumanBodyBones.RightFoot, "TanqueFbx")]
     [TestCase("counter", HumanBodyBones.RightHand, "MagoFbx")]
     [TestCase("counter", HumanBodyBones.RightHand, "GuerreiroFbx")]
+    [TestCase("counter", HumanBodyBones.RightHand, "TanqueFbx")]
     public void Unarmed_HitsWithTheRightLimb_AtTheStrike(string clip, HumanBodyBones limb, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -421,9 +424,9 @@ public class WeaponClipsTests
         Assert.IsNotNull(war.Get("slash", false));
     }
 
-    // 2026-12-24: o Tanque usa o corpo novo, com ossos no pano e nas placas do quadril; desarmado ainda fica na biblioteca.
+    // 2026-12-24: o Tanque usa o corpo novo, com ossos no pano e nas placas do quadril, e todos os conjuntos do Aventureiro.
     [Test]
-    public void Tanque_HasSkirtBones_AndTheSetsMadeSoFar()
+    public void Tanque_HasSkirtBones_AndTheSameRhythmAsTheHero()
     {
         _u.modelId = "TanqueFbx";
         var m = Model("IronSword", "WoodenShield");
@@ -434,7 +437,7 @@ public class WeaponClipsTests
         foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var tank = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his, count) in new[] { (tank.Sword, hero.Sword, 15), (tank.SwordShield, hero.SwordShield, 15), (tank.DualWield, hero.DualWield, 15), (tank.Axe, hero.Axe, 11), (tank.Wand, hero.Wand, 20), (tank.GreatAxe, hero.GreatAxe, 15), (tank.Staff, hero.Staff, 15), (tank.Bow, hero.Bow, 15) })
+        foreach (var (mine, his, count) in new[] { (tank.Sword, hero.Sword, 15), (tank.SwordShield, hero.SwordShield, 15), (tank.DualWield, hero.DualWield, 15), (tank.Axe, hero.Axe, 11), (tank.Wand, hero.Wand, 20), (tank.GreatAxe, hero.GreatAxe, 15), (tank.Staff, hero.Staff, 15), (tank.Bow, hero.Bow, 15), (tank.Unarmed, hero.Unarmed, 15) })
         {
             Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)
@@ -445,7 +448,8 @@ public class WeaponClipsTests
         }
         Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
         Assert.IsTrue(Model("IronAxe", "").UsesOwnClips);
-        Assert.IsFalse(Model("", "").UsesOwnClips);
+        Assert.IsTrue(Model("", "").UsesOwnClips);
+        Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como nos outros
     }
 
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
