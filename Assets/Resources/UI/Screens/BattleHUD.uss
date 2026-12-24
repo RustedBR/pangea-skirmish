@@ -925,3 +925,49 @@
 .bh-root .bh-inv-btn--back.bh-inv-btn--on { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); -unity-background-image-tint-color: rgb(255, 205, 150); }
 .bh-root .bh-inv-btn--small { letter-spacing: 0; }
 .bh-root .bh-inv-btn.bh-inv-tab:hover { background-image: none; background-color: rgb(36, 23, 12); border-color: rgb(240, 217, 168); }
+
+/* ---- pós-batalha no visual dos PDFs do handout (2026-12-24, Marcus escolheu "Visual dos PDFs no pós-batalha") ----
+   Referência: os decks de direção de arte (Cenários, Personagens, Splash). Fundo quase preto, painéis azul-escuros
+   (#161b23 a #1d222c), filete dourado escuro, rótulos em versalete dourado espaçado, títulos creme em Cinzel, texto
+   EB Garamond, etiqueta de borda fina e chamada com barra dourada à esquerda. A raridade fica só na barra da esquerda
+   (BattleHUD.cs pinta borderLeftColor). Só cor, fonte e moldura: tamanhos e posições seguem nas regras de cima. */
+.bh-root .bh-loot, .bh-root .bh-inv { background-color: rgb(9, 11, 16); color: rgb(216, 208, 184); }
+
+/* cabeçalho: título creme e filete por baixo, como o topo de cada slide */
+.bh-root .bh-loot-head, .bh-root .bh-inv-head { border-bottom-width: 1px; border-bottom-color: rgba(200, 160, 88, 0.32); padding-bottom: 0.8%; }
+.bh-root .bh-loot-title, .bh-root .bh-inv-title { color: rgb(232, 224, 200); letter-spacing: 4px; }
+.bh-root .bh-inv-head .bh-inv-muted, .bh-root .bh-loot-head .bh-loot-sub { -unity-font-style: italic; color: rgb(176, 166, 140); }
+
+/* rótulos de seção ("Equipado", raridade, nome do slot): versalete dourado espaçado */
+.bh-root .bh-inv-col--eq > .bh-inv-h2 { -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); font-size: 12px; letter-spacing: 4px;
+  color: rgb(200, 160, 88); -unity-font-style: normal; margin-bottom: 4%; }
+.bh-root .bh-inv-rarity, .bh-root .bh-loot-rarity { font-size: 11px; letter-spacing: 4px; -unity-font-style: normal; }
+.bh-root .bh-inv-slot .bh-inv-muted { color: rgb(200, 160, 88); letter-spacing: 3px; }
+.bh-root .bh-inv-h2, .bh-root .bh-loot-name { color: rgb(240, 216, 160); letter-spacing: 1px; }
+
+/* painéis e cartas: azul-escuro com filete dourado fino; raridade na barra da esquerda */
+.bh-root .bh-inv-col, .bh-root .bh-loot-card { background-color: rgb(22, 27, 35); border-width: 1px; border-color: rgba(200, 160, 88, 0.30); border-radius: 0; }
+.bh-root .bh-loot-card { border-left-width: 3px; }
+.bh-root .bh-inv-slot, .bh-root .bh-inv-cell { background-color: rgb(14, 17, 23); border-width: 1px; border-color: rgba(200, 160, 88, 0.26); border-left-width: 3px; border-radius: 0; }
+.bh-root .bh-inv-slot:hover, .bh-root .bh-inv-cell:hover { background-color: rgb(29, 34, 44); border-top-color: rgb(219, 203, 154); border-right-color: rgb(219, 203, 154); border-bottom-color: rgb(219, 203, 154); }
+/* escolhido: o quadro aceso do slide (borda clara, fundo escuro e quente) */
+.bh-root .bh-inv-slot--sel, .bh-root .bh-inv-cell--sel { background-color: rgb(34, 31, 25); border-top-color: rgb(240, 216, 160); border-right-color: rgb(240, 216, 160); border-bottom-color: rgb(240, 216, 160);
+  border-top-width: 1px; border-right-width: 1px; border-bottom-width: 1px; }
+.bh-root .bh-inv-cell--empty { background-color: rgb(12, 14, 19); opacity: 0.5; }
+.bh-root .bh-inv-name, .bh-root .bh-inv-cellname, .bh-root .bh-loot-details, .bh-root .bh-inv-text { color: rgb(216, 208, 184); }
+.bh-root .bh-loot-result { color: rgb(240, 216, 160); }
+
+/* abas Mochila / Baú: etiqueta de borda fina, acesa quando escolhida */
+.bh-root .bh-inv-btn.bh-inv-tab { background-color: rgb(14, 17, 23); border-color: rgba(200, 160, 88, 0.30); color: rgb(176, 166, 140); font-size: 12px; letter-spacing: 3px; }
+.bh-root .bh-inv-btn.bh-inv-tab:hover { background-color: rgb(29, 34, 44); border-color: rgb(219, 203, 154); }
+.bh-root .bh-inv-btn.bh-inv-tab.bh-inv-btn--on { background-color: rgb(34, 31, 25); border-color: rgb(240, 216, 160); color: rgb(240, 216, 160); }
+
+/* etiquetas: tempo do baú e legenda da grade, como "DUAS FAMÍLIAS · UMA ESCOLHA" no topo do slide */
+.bh-root .bh-loot-timer { -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); font-size: 11px; letter-spacing: 3px; color: rgb(219, 203, 154);
+  border-width: 1px; border-color: rgba(200, 160, 88, 0.55); padding: 4px 10px; -unity-font-style: normal; }
+.bh-root .bh-inv-gridsub { -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); font-size: 11px; letter-spacing: 3px; color: rgb(200, 160, 88); }
+
+/* rodapé: chamada com barra dourada à esquerda, como o "Veredito do diretor" */
+.bh-root .bh-inv-status, .bh-root .bh-loot-rule { -unity-font-style: italic; color: rgb(216, 208, 184); border-left-width: 2px; border-left-color: rgb(200, 160, 88);
+  padding-left: 10px; }
+.bh-root .bh-inv-foot { border-top-width: 1px; border-top-color: rgba(200, 160, 88, 0.32); padding-top: 0.8%; }

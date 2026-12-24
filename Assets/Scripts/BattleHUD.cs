@@ -2708,7 +2708,7 @@ namespace PangeaSkirmish
                 var (slot, item, unequip) = v.Equipped[ei];
                 int eqIdx = ei;
                 var row = new VisualElement(); row.AddToClassList("bh-inv-slot");
-                if (item != null) row.style.borderLeftColor = row.style.borderRightColor = row.style.borderTopColor = row.style.borderBottomColor = item.RarityColor;
+                if (item != null) row.style.borderLeftColor = item.RarityColor;   // raridade na barra da esquerda; o resto é o filete do handout (2026-12-24)
                 if (eqIdx == v.EquippedSelected) row.AddToClassList("bh-inv-slot--sel");
                 var txt = new VisualElement(); txt.style.flexGrow = 1;
                 txt.Add(L2(slot.ToUpperInvariant(), "bh-inv-muted"));
@@ -2731,7 +2731,7 @@ namespace PangeaSkirmish
             var tabs = new VisualElement(); tabs.AddToClassList("bh-inv-tabs");
             foreach (var t in v.Tabs) tabs.Add(InvBtn(t, "bh-inv-tab"));
             mid.Add(tabs);
-            mid.Add(L2(v.GridSub, "bh-inv-muted"));
+            var gsub = L2(v.GridSub, "bh-inv-muted"); gsub.AddToClassList("bh-inv-gridsub"); mid.Add(gsub);
             var grid = new VisualElement(); grid.AddToClassList("bh-inv-grid");
             for (int i = 0; i < Mathf.Max(v.GridSize, v.Grid.Count); i++)
             {
@@ -2740,7 +2740,7 @@ namespace PangeaSkirmish
                 {
                     int idx = i; var it = v.Grid[i];
                     cell.clicked += () => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); v.Select?.Invoke(idx); };
-                    cell.style.borderLeftColor = cell.style.borderRightColor = cell.style.borderTopColor = cell.style.borderBottomColor = it.RarityColor;
+                    cell.style.borderLeftColor = it.RarityColor;   // raridade na barra da esquerda (2026-12-24)
                     if (i == v.Selected) cell.AddToClassList("bh-inv-cell--sel");
                     var sw = new VisualElement(); sw.AddToClassList("bh-inv-swatch"); sw.style.backgroundColor = it.RarityColor; cell.Add(sw);
                     cell.Add(L2(it.Name, "bh-inv-cellname"));
@@ -2809,7 +2809,7 @@ namespace PangeaSkirmish
             var ttl = new Label(title); ttl.AddToClassList("bh-loot-title");
             var st = new Label(sub); st.AddToClassList("bh-loot-sub");
             tcol.Add(ttl); tcol.Add(st); head.Add(tcol);
-            _lootTimer = new Label(""); _lootTimer.AddToClassList("bh-loot-sub");
+            _lootTimer = new Label(""); _lootTimer.AddToClassList("bh-loot-sub"); _lootTimer.AddToClassList("bh-loot-timer");
             head.Add(_lootTimer);
             _lootPanel.Add(head);
 
@@ -2817,7 +2817,7 @@ namespace PangeaSkirmish
             foreach (var r in rolls)
             {
                 var card = new VisualElement(); card.AddToClassList("bh-loot-card");
-                card.style.borderTopColor = card.style.borderBottomColor = card.style.borderLeftColor = card.style.borderRightColor = r.RarityColor;
+                card.style.borderLeftColor = r.RarityColor;   // raridade na barra da esquerda; o resto é o filete do handout (2026-12-24)
                 var top = new VisualElement(); top.AddToClassList("bh-loot-row");
                 var rar = new Label(r.Rarity.ToUpperInvariant()); rar.AddToClassList("bh-loot-rarity"); rar.style.color = r.RarityColor;
                 var slot = new Label(r.Slot); slot.AddToClassList("bh-loot-sub");
@@ -2848,7 +2848,7 @@ namespace PangeaSkirmish
             _lootPanel.Add(grid);
 
             var foot = new VisualElement(); foot.AddToClassList("bh-loot-head");
-            var rule = new Label("Preciso ganha de Quero. Empate: sorteio. Ninguém quis: vira moedas para cada um."); rule.AddToClassList("bh-loot-sub");
+            var rule = new Label("Preciso ganha de Quero. Empate: sorteio. Ninguém quis: vira moedas para cada um."); rule.AddToClassList("bh-loot-sub"); rule.AddToClassList("bh-loot-rule");
             var done = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); onDone?.Invoke(); }) { text = doneLabel };
             done.AddToClassList("pg-button"); done.AddToClassList("bh-loot-done");
             foot.Add(rule); foot.Add(done);
