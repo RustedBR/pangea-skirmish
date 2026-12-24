@@ -194,7 +194,22 @@ MonoBehaviour:
   - {fileID: -4852805973877523299, guid: b4f1781baf504835b8e4850f91478a01, type: 3}
   - {fileID: 5718804946982496159, guid: b4f1781baf504835b8e4850f91478a01, type: 3}
   - {fileID: -3850935050065564473, guid: b4f1781baf504835b8e4850f91478a01, type: 3}
-  Staff: []
+  Staff:
+  - {fileID: 5718804946982496159, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: -4852805973877523299, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: -6064320725909692092, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: -9165874271108281182, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: -8234372824788397598, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: -5252816984213320552, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: 7772248818858929340, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: 2459078804267041145, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: 7511727419390434357, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: -3419257869308726280, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: -6758483313513240000, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: 1915956777598075356, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: 400281881193460813, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: 4378171782457239556, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
+  - {fileID: 6200578666267062213, guid: a8b701ea78ee4b3f8eda591bcd21f63e, type: 3}
   GreatAxe:
   - {fileID: -5252816984213320552, guid: 1295f65665c8455485706e82c3e22e70, type: 3}
   - {fileID: 6200578666267062213, guid: 1295f65665c8455485706e82c3e22e70, type: 3}
