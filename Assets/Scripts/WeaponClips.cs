@@ -55,6 +55,8 @@ namespace PangeaSkirmish
                 foreach (var c in staff ? Staff : greatAxe ? GreatAxe : bow ? Bow : Unarmed) if (c != null && c.name == clip) return c;
                 return null;
             }
+            // Corpo que ainda não tem os golpes desta arma: fica na biblioteca, em vez de cortar com a varinha ou o machado como se fosse espada.
+            if ((axe && (Axe == null || Axe.Length == 0)) || (wand && (Wand == null || Wand.Length == 0))) return null;
             if (offWand && offWeapon && !shield)
             {   // varinha ou cetro na esquerda também atira, em vez de cortar
                 string shot = clip + (wand ? "_dualwand" : axe ? "_axewand" : "_offwand");

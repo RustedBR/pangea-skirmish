@@ -155,6 +155,8 @@ public class WeaponClipsTests
     [TestCase("IronSword", "", "MagoFbx")]
     [TestCase("IronSword", "WoodenShield", "MagoFbx")]
     [TestCase("IronSword", "IronSword", "MagoFbx")]
+    [TestCase("IronSword", "", "GuerreiroFbx")]
+    [TestCase("IronSword", "WoodenShield", "GuerreiroFbx")]
     public void Dodge_ThrowsTheBodyToTheSide_AndComesBack(string weapon, string offhand, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -173,7 +175,7 @@ public class WeaponClipsTests
     [Test]
     public void OtherBodies_KeepTheLibrary()
     {
-        _u.modelId = "GuerreiroFbx";
+        _u.modelId = "TanqueFbx";
         Assert.IsFalse(Model("IronSword", "WoodenShield").UsesOwnClips);
     }
 
@@ -206,8 +208,13 @@ public class WeaponClipsTests
     [TestCase("walk", 0.1f, 0.35f, false, true)]
     [TestCase("run", 0.05f, 0.2f, false, true)]
     [TestCase("squeeze", 0.1f, 0.45f, false, true)]
-    public void PlantedFoot_MatchesStride(string clip, float from, float to, bool shield, bool dual = false)
+    [TestCase("walk", 0.1f, 0.35f, true, false, "GuerreiroFbx")]
+    [TestCase("run", 0.05f, 0.2f, true, false, "GuerreiroFbx")]
+    [TestCase("squeeze", 0.1f, 0.45f, true, false, "GuerreiroFbx")]
+    [TestCase("run", 0.05f, 0.2f, false, false, "GuerreiroFbx")]
+    public void PlantedFoot_MatchesStride(string clip, float from, float to, bool shield, bool dual = false, string body = "AventureiroFbx")
     {
+        _u.modelId = body;
         var m = Model("IronSword", shield ? "WoodenShield" : dual ? "IronSword" : "");
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();
@@ -346,13 +353,40 @@ public class WeaponClipsTests
         Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como no Aventureiro
     }
 
+    // 2026-12-24: o Guerreiro usa o corpo novo, com ossos na saia de tiras; só a espada tem conjunto próprio, as outras armas ficam na biblioteca.
+    [Test]
+    public void Guerreiro_HasSkirtBones_AndTheSameRhythmAsTheHero()
+    {
+        _u.modelId = "GuerreiroFbx";
+        var m = Model("IronSword", "WoodenShield");
+        Assert.IsTrue(m.UsesOwnClips);
+        var names = m.GetComponentsInChildren<Transform>().Select(t => t.name).ToArray();
+        foreach (var n in new[] { "Saia_F1", "Saia_F2", "Saia_FL1", "Saia_SR2", "Saia_BL2" }) CollectionAssert.Contains(names, n);
+        foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
+        var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
+        var war = m.GetComponentInChildren<WeaponClips>();
+        foreach (var (mine, his) in new[] { (war.Sword, hero.Sword), (war.SwordShield, hero.SwordShield) })
+        {
+            Assert.AreEqual(15, mine.Length);
+            foreach (var c in mine)
+            {
+                Assert.AreEqual(his.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
+                CollectionAssert.DoesNotContain(his, c, "o clipe é do esqueleto do Guerreiro");
+            }
+        }
+        Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
+        foreach (var (right, left) in new[] { ("IronAxe", ""), ("Hatchet", ""), ("Hatchet", "WoodenShield"), ("Scepter", ""), ("ApprenticeWand", "WoodenShield"), ("IronSword", "Scepter") })
+            Assert.IsFalse(Model(right, left).UsesOwnClips, right + " + " + left);
+    }
+
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
     [TestCase("AventureiroFbx")]
     [TestCase("MagoFbx")]
+    [TestCase("GuerreiroFbx")]
     public void Shield_SitsOnTheSameSideOfTheForearm_AsInTheClips(string body)
     {
         _u.modelId = body;
-        var m = Model("Scepter", "WoodenShield");
+        var m = Model("IronSword", "WoodenShield");
         var anim = m.GetComponentInChildren<Animator>();
         m.GetComponentInChildren<WeaponClips>().Get("idle").SampleAnimation(anim.gameObject, 0f);
         var fore = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
@@ -577,6 +611,7 @@ public class WeaponClipsTests
 
     [TestCase("AventureiroFbx")]
     [TestCase("MagoFbx")]
+    [TestCase("GuerreiroFbx")]
     public void Block_StandsShieldInFrontOfChest(string body)
     {
         _u.modelId = body;

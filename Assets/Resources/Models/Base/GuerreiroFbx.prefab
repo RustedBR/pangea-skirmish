@@ -1,0 +1,169 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &7545396621679864685
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4365713351759812251}
+  m_Layer: 0
+  m_Name: GuerreiroFbx
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4365713351759812251
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7545396621679864685}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 6119687855611202680}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1001 &6009990837814373267
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 4365713351759812251}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: m_Name
+      value: Guerreiro
+      objectReference: {fileID: 0}
+    - target: {fileID: 8124665611999317242, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: fd4f07ddda28be88b8f931e310541efe, type: 2}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2951926846967755087}
+  m_SourcePrefab: {fileID: 100100000, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+--- !u!4 &6119687855611202680 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+  m_PrefabInstance: {fileID: 6009990837814373267}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &6892388707077854914 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 67a71417a88b484ea96754d6517e4ceb, type: 3}
+  m_PrefabInstance: {fileID: 6009990837814373267}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &2951926846967755087
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6892388707077854914}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 860529b509e39c8519d1849b8d8e856f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: PangeaSkirmish::PangeaSkirmish.WeaponClips
+  SwordShield:
+  - {fileID: 6200578666267062213, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: 7511727419390434357, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: 1915956777598075356, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: -3419257869308726280, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: 7772248818858929340, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: 4378171782457239556, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: -8234372824788397598, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: -9165874271108281182, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: 2459078804267041145, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: -5252816984213320552, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: -6758483313513240000, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: 400281881193460813, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: -6064320725909692092, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: 5718804946982496159, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  - {fileID: -4852805973877523299, guid: b34271ea9cdb4a1b865d9a25d0b8d190, type: 3}
+  Sword:
+  - {fileID: 5718804946982496159, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: -5252816984213320552, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: 7511727419390434357, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: 4378171782457239556, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: -6758483313513240000, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: 1915956777598075356, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: 2459078804267041145, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: 7772248818858929340, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: -4852805973877523299, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: 6200578666267062213, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: -3419257869308726280, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: -6064320725909692092, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: -8234372824788397598, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: 400281881193460813, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  - {fileID: -9165874271108281182, guid: 7e680eb431214f6890a8b26e0559988e, type: 3}
+  DualWield: []
+  Axe: []
+  Wand: []
+  Staff: []
+  GreatAxe: []
+  Bow: []
+  Unarmed: []
+  WalkStride: 1
+  RunStride: 1.6
+  SqueezeStride: 0.333
+  WalkStart: 0.92
+  StrikeTime: 0.65
+  BowRelease: 0.4667
+  BowGrab: 0.86
+  WeaponBone: Arma_R
+  OffWeaponBone: Arma_L
+  ShieldTurn: 31

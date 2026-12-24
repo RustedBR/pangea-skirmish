@@ -40,8 +40,8 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Atores: só os corpos com animação própria. O Aventureiro aparece com cada par de mãos que tem conjunto novo
-        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, com as mesmas armas; e o Urso.
-        /// Id dos humanos: "Aventureiro/direita/esquerda" ou "Mago/direita/esquerda".
+        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, com as mesmas armas; o Guerreiro, com a espada sozinha ou com escudo; e o Urso.
+        /// Id dos humanos: "corpo/direita/esquerda" (Aventureiro, Mago ou Guerreiro).
         /// </summary>
         public static (string id, string label)[] Actors
         {
@@ -69,6 +69,12 @@ namespace PangeaSkirmish
                     foreach (var left in one) list.Add(($"Mago/{w.id}/{left.id}", $"Mago: {w.displayName} + {left.displayName}"));
                 }
                 list.Add(("Mago//", "Mago: Desarmado"));
+                foreach (var right in one)   // o Guerreiro vai ganhando um conjunto de cada vez: só a espada por enquanto
+                {
+                    if (UnitModel3D.StyleFor(right.id) != UnitModel3D.AttackStyle.Slash) continue;
+                    list.Add(($"Guerreiro/{right.id}/", $"Guerreiro: {right.displayName}"));
+                    list.Add(($"Guerreiro/{right.id}/WoodenShield", $"Guerreiro: {right.displayName} + Escudo"));
+                }
                 list.Add((BearActor, "Urso"));
                 return _actors = list.ToArray();
             }
