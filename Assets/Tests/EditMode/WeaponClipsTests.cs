@@ -95,10 +95,13 @@ public class WeaponClipsTests
     [TestCase("IronSword", "_dual")]
     [TestCase("", "", "MagoFbx")]
     [TestCase("", "", "GuerreiroFbx")]
+    [TestCase("", "", "TanqueFbx")]
     [TestCase("WoodenShield", "_shield", "MagoFbx")]
     [TestCase("WoodenShield", "_shield", "GuerreiroFbx")]
+    [TestCase("WoodenShield", "_shield", "TanqueFbx")]
     [TestCase("IronSword", "_dual", "MagoFbx")]
     [TestCase("IronSword", "_dual", "GuerreiroFbx")]
+    [TestCase("IronSword", "_dual", "TanqueFbx")]
     public void Hatchet_HasItsOwnStrikes_WithTheEdgeLeading(string offhand, string suffix, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -132,10 +135,13 @@ public class WeaponClipsTests
     [TestCase("Hatchet")]
     [TestCase("IronSword", "MagoFbx")]
     [TestCase("IronSword", "GuerreiroFbx")]
+    [TestCase("IronSword", "TanqueFbx")]
     [TestCase("Scepter", "MagoFbx")]
     [TestCase("Scepter", "GuerreiroFbx")]
+    [TestCase("Scepter", "TanqueFbx")]
     [TestCase("Hatchet", "MagoFbx")]
     [TestCase("Hatchet", "GuerreiroFbx")]
+    [TestCase("Hatchet", "TanqueFbx")]
     public void LeftHatchet_ChopsFromAbove_WithTheEdgeLeading(string weapon, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -165,6 +171,7 @@ public class WeaponClipsTests
     [TestCase("IronSword", "WoodenShield", "MagoFbx")]
     [TestCase("IronSword", "IronSword", "MagoFbx")]
     [TestCase("IronSword", "IronSword", "GuerreiroFbx")]
+    [TestCase("IronSword", "IronSword", "TanqueFbx")]
     [TestCase("IronSword", "", "GuerreiroFbx")]
     [TestCase("IronSword", "", "TanqueFbx")]
     [TestCase("IronSword", "WoodenShield", "GuerreiroFbx")]
@@ -257,14 +264,18 @@ public class WeaponClipsTests
     [TestCase("ApprenticeWand", "Hatchet", "_dual")]
     [TestCase("Scepter", "", "", "MagoFbx")]
     [TestCase("Scepter", "", "", "GuerreiroFbx")]
+    [TestCase("Scepter", "", "", "TanqueFbx")]
     [TestCase("ApprenticeWand", "", "", "MagoFbx")]
     [TestCase("Scepter", "WoodenShield", "_shield", "MagoFbx")]
     [TestCase("ApprenticeWand", "WoodenShield", "_shield", "MagoFbx")]
     [TestCase("ApprenticeWand", "WoodenShield", "_shield", "GuerreiroFbx")]
+    [TestCase("ApprenticeWand", "WoodenShield", "_shield", "TanqueFbx")]
     [TestCase("Scepter", "IronSword", "_dual", "MagoFbx")]
     [TestCase("Scepter", "IronSword", "_dual", "GuerreiroFbx")]
+    [TestCase("Scepter", "IronSword", "_dual", "TanqueFbx")]
     [TestCase("ApprenticeWand", "Hatchet", "_dual", "MagoFbx")]
     [TestCase("ApprenticeWand", "Hatchet", "_dual", "GuerreiroFbx")]
+    [TestCase("ApprenticeWand", "Hatchet", "_dual", "TanqueFbx")]
     public void Wand_ShootsForward_AndCastsFromTheTip(string weapon, string offhand, string suffix, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -305,10 +316,13 @@ public class WeaponClipsTests
     [TestCase("Hatchet", "Scepter", "_axewand")]
     [TestCase("Scepter", "ApprenticeWand", "_dualwand", "MagoFbx")]
     [TestCase("Scepter", "ApprenticeWand", "_dualwand", "GuerreiroFbx")]
+    [TestCase("Scepter", "ApprenticeWand", "_dualwand", "TanqueFbx")]
     [TestCase("IronSword", "Scepter", "_offwand", "MagoFbx")]
     [TestCase("IronSword", "Scepter", "_offwand", "GuerreiroFbx")]
+    [TestCase("IronSword", "Scepter", "_offwand", "TanqueFbx")]
     [TestCase("Hatchet", "Scepter", "_axewand", "MagoFbx")]
     [TestCase("Hatchet", "Scepter", "_axewand", "GuerreiroFbx")]
+    [TestCase("Hatchet", "Scepter", "_axewand", "TanqueFbx")]
     public void LeftWand_ShootsInsteadOfCutting(string weapon, string offhand, string suffix, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -407,9 +421,9 @@ public class WeaponClipsTests
         Assert.IsNotNull(war.Get("slash", false));
     }
 
-    // 2026-12-24: o Tanque usa o corpo novo, com ossos no pano e nas placas do quadril; só a espada tem conjunto próprio, as outras armas ficam na biblioteca.
+    // 2026-12-24: o Tanque usa o corpo novo, com ossos no pano e nas placas do quadril; só as armas de uma mão têm conjunto próprio, as outras ficam na biblioteca.
     [Test]
-    public void Tanque_HasSkirtBones_AndOnlyTheSwordSets()
+    public void Tanque_HasSkirtBones_AndTheOneHandedSets()
     {
         _u.modelId = "TanqueFbx";
         var m = Model("IronSword", "WoodenShield");
@@ -420,9 +434,9 @@ public class WeaponClipsTests
         foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var tank = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his) in new[] { (tank.Sword, hero.Sword), (tank.SwordShield, hero.SwordShield) })
+        foreach (var (mine, his, count) in new[] { (tank.Sword, hero.Sword, 15), (tank.SwordShield, hero.SwordShield, 15), (tank.DualWield, hero.DualWield, 15), (tank.Axe, hero.Axe, 11), (tank.Wand, hero.Wand, 20) })
         {
-            Assert.AreEqual(15, mine.Length);
+            Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)
             {
                 Assert.AreEqual(his.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
@@ -430,8 +444,7 @@ public class WeaponClipsTests
             }
         }
         Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
-        foreach (var (right, left) in new[] { ("Hatchet", "WoodenShield"), ("Scepter", ""), ("IronAxe", ""), ("WoodenStaff", ""), ("ShortBow", ""), ("IronSword", "Hatchet"), ("", "") })
-            Assert.IsFalse(Model(right, left).UsesOwnClips, right + " + " + left);
+        foreach (var right in new[] { "IronAxe", "WoodenStaff", "ShortBow", "" }) Assert.IsFalse(Model(right, "").UsesOwnClips, right);
     }
 
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.

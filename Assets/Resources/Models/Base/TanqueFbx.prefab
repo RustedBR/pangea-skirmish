@@ -150,9 +150,55 @@ MonoBehaviour:
   - {fileID: -8234372824788397598, guid: 6108af64d2bd4ec2a0631d66aadea17e, type: 3}
   - {fileID: -5252816984213320552, guid: 6108af64d2bd4ec2a0631d66aadea17e, type: 3}
   - {fileID: 400281881193460813, guid: 6108af64d2bd4ec2a0631d66aadea17e, type: 3}
-  DualWield: []
-  Axe: []
-  Wand: []
+  DualWield:
+  - {fileID: -4852805973877523299, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: 400281881193460813, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: 4378171782457239556, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: -3419257869308726280, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: 7511727419390434357, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: 1915956777598075356, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: -5252816984213320552, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: -8234372824788397598, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: 6200578666267062213, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: 7772248818858929340, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: 2459078804267041145, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: -9165874271108281182, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: 5718804946982496159, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: -6064320725909692092, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  - {fileID: -6758483313513240000, guid: 1ae3c94672c04c45b6387b1d03b2aae5, type: 3}
+  Axe:
+  - {fileID: -1565696105687495117, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: -4697687661092929572, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: -2528051979737721608, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: -4095946442852387390, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: -5326973351415232111, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: 2663794917649876186, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: 2505450766143626013, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: -9165874271108281182, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: 9201595234440070825, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: 7772248818858929340, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  - {fileID: 5718804946982496159, guid: c1c06295ac8046fcaff91f5731bad393, type: 3}
+  Wand:
+  - {fileID: 4378171782457239556, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -1198658284096985, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -2633234942124186072, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -4852805973877523299, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: 7772248818858929340, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -3850935050065564473, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: 2505450766143626013, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: 9201595234440070825, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: 9049658978167506035, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -4034077899527476130, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: 5718804946982496159, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -5326973351415232111, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -4095946442852387390, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -1565696105687495117, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: 9048069487931367443, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -1344764425132778134, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: 2663794917649876186, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -6014677083974575774, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -2528051979737721608, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
+  - {fileID: -9165874271108281182, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
   Staff: []
   GreatAxe: []
   Bow: []
