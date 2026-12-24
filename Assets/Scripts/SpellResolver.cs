@@ -133,6 +133,18 @@ namespace PangeaSkirmish
             foreach (var z in new List<SpellZone>(Zones)) Remove(z);
         }
 
+        /// <summary>
+        /// Tira as zonas com tempo (lava, lama, vapor, areia) e deixa a Muralha, que é estrutura do mapa.
+        /// Fim de luta (2026-12-24, Marcus: "a área laranja do mapa é um monstro que atacou e morreu, aquilo ficou
+        /// marcado"): a rodada para no tick em que o último lado cai, então a zona não terminava de contar e ficava
+        /// pintada no chão durante o baú, o inventário e a camada seguinte.
+        /// </summary>
+        public void ClearTimed()
+        {
+            foreach (var z in new List<SpellZone>(Zones))
+                if (z.Kind != SpellEffect.Barrier) Remove(z);
+        }
+
         private static Color ZoneColor(SpellEffect k)
         {
             switch (k)

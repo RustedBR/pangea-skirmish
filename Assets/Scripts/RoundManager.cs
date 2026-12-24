@@ -1316,6 +1316,7 @@ namespace PangeaSkirmish
         {
             _phase = RoundPhase.Resolving;
             _awaitingDescent = true;
+            _spellField.ClearTimed();   // a luta acabou no meio da rodada: lava/lama/vapor não ficam pintadas no chão
             LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: nenhuma busca da IA atravessa a troca de camada
             _hud.SetTimerVisible(false);
             _hud.SetConfirmVisible(false);
@@ -1713,6 +1714,7 @@ namespace PangeaSkirmish
             DraftStream.Reset();
             Layer = layer;
             _awaitingDescent = false;
+            _spellField.ClearTimed();   // garantia: camada nova começa sem zona da anterior
             _lootView = LootView.Closed;
             _restedThisLayer = false;
             _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
@@ -4055,6 +4057,7 @@ namespace PangeaSkirmish
             // Sandbox: sem inimigos, a partida não acaba (sai pelo Esc → Sair da sala).
             if (SandboxRules) { Debug.Log("[Sandbox] GameOver suprimido: " + message); return; }
             _phase = RoundPhase.GameOver;
+            _spellField.ClearTimed();   // idem LayerCleared: nada de zona pintada sob a tela de fim
             LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: para a busca da IA no fim da batalha
             DraftStream.Reset();
             bool victory = message.StartsWith("Vitória") || message.Contains("venceu");
