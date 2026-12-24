@@ -40,7 +40,7 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Atores: só os corpos com animação própria. O Aventureiro aparece com cada par de mãos que tem conjunto novo
-        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, o Guerreiro e o Tanque, com as mesmas armas; a Arqueira, com os arcos; e o Urso.
+        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, o Guerreiro e o Tanque, com as mesmas armas; a Arqueira, com a espada (sozinha ou com escudo) e os arcos; e o Urso.
         /// Id dos humanos: "corpo/direita/esquerda" (Aventureiro, Mago, Guerreiro, Tanque ou Arqueira).
         /// </summary>
         public static (string id, string label)[] Actors
@@ -87,7 +87,13 @@ namespace PangeaSkirmish
                 foreach (var w in WeaponCatalog.All())
                     if (Equipment.IsTwoHanded(w)) list.Add(($"Tanque/{w.id}/", $"Tanque: {w.displayName}"));
                 list.Add(("Tanque//", "Tanque: Desarmado"));
-                foreach (var w in WeaponCatalog.All())   // a Arqueira vai ganhando um conjunto de cada vez: só os arcos por enquanto
+                foreach (var right in one)   // a Arqueira vai ganhando um conjunto de cada vez: a espada e os arcos por enquanto
+                {
+                    if (UnitModel3D.StyleFor(right.id) != UnitModel3D.AttackStyle.Slash) continue;
+                    list.Add(($"Arqueira/{right.id}/", $"Arqueira: {right.displayName}"));
+                    list.Add(($"Arqueira/{right.id}/WoodenShield", $"Arqueira: {right.displayName} + Escudo"));
+                }
+                foreach (var w in WeaponCatalog.All())
                     if (UnitModel3D.StyleFor(w.id) == UnitModel3D.AttackStyle.Shoot && Equipment.IsTwoHanded(w)) list.Add(($"Arqueira/{w.id}/", $"Arqueira: {w.displayName}"));
                 list.Add((BearActor, "Urso"));
                 return _actors = list.ToArray();

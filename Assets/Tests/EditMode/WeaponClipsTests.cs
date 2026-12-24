@@ -177,8 +177,10 @@ public class WeaponClipsTests
     [TestCase("IronSword", "IronSword", "TanqueFbx")]
     [TestCase("IronSword", "", "GuerreiroFbx")]
     [TestCase("IronSword", "", "TanqueFbx")]
+    [TestCase("IronSword", "", "ArqueiraFbx")]
     [TestCase("IronSword", "WoodenShield", "GuerreiroFbx")]
     [TestCase("IronSword", "WoodenShield", "TanqueFbx")]
+    [TestCase("IronSword", "WoodenShield", "ArqueiraFbx")]
     public void Dodge_ThrowsTheBodyToTheSide_AndComesBack(string weapon, string offhand, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -195,10 +197,10 @@ public class WeaponClipsTests
     }
 
     [Test]
-    public void OtherBodies_KeepTheLibrary()
+    public void BodyWithoutTheSet_KeepsTheLibrary()
     {
-        _u.modelId = "ArqueiraFbx";
-        Assert.IsFalse(Model("IronSword", "WoodenShield").UsesOwnClips);
+        _u.modelId = "ArqueiraFbx";   // o único corpo que ainda não tem todos os conjuntos
+        Assert.IsFalse(Model("Hatchet", "WoodenShield").UsesOwnClips);
     }
 
     [Test]
@@ -232,12 +234,16 @@ public class WeaponClipsTests
     [TestCase("squeeze", 0.1f, 0.45f, false, true)]
     [TestCase("walk", 0.1f, 0.35f, true, false, "GuerreiroFbx")]
     [TestCase("walk", 0.1f, 0.35f, true, false, "TanqueFbx")]
+    [TestCase("walk", 0.1f, 0.35f, true, false, "ArqueiraFbx")]
     [TestCase("run", 0.05f, 0.2f, true, false, "GuerreiroFbx")]
     [TestCase("run", 0.05f, 0.2f, true, false, "TanqueFbx")]
+    [TestCase("run", 0.05f, 0.2f, true, false, "ArqueiraFbx")]
     [TestCase("squeeze", 0.1f, 0.45f, true, false, "GuerreiroFbx")]
     [TestCase("squeeze", 0.1f, 0.45f, true, false, "TanqueFbx")]
+    [TestCase("squeeze", 0.1f, 0.45f, true, false, "ArqueiraFbx")]
     [TestCase("run", 0.05f, 0.2f, false, false, "GuerreiroFbx")]
     [TestCase("run", 0.05f, 0.2f, false, false, "TanqueFbx")]
+    [TestCase("run", 0.05f, 0.2f, false, false, "ArqueiraFbx")]
     public void PlantedFoot_MatchesStride(string clip, float from, float to, bool shield, bool dual = false, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -452,9 +458,9 @@ public class WeaponClipsTests
         Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como nos outros
     }
 
-    // 2026-12-24: a Arqueira usa o corpo novo, com ossos na barra do colete e na aljava; só os arcos têm conjunto próprio, as outras armas ficam na biblioteca.
+    // 2026-12-24: a Arqueira usa o corpo novo, com ossos na barra do colete e na aljava; a espada e os arcos têm conjunto próprio, as outras armas ficam na biblioteca.
     [Test]
-    public void Arqueira_HasSkirtAndQuiverBones_AndOnlyTheBowSet()
+    public void Arqueira_HasSkirtAndQuiverBones_AndTheSetsMadeSoFar()
     {
         _u.modelId = "ArqueiraFbx";
         var m = Model("ShortBow", "");
@@ -465,14 +471,19 @@ public class WeaponClipsTests
         foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var archer = m.GetComponentInChildren<WeaponClips>();
-        Assert.AreEqual(15, archer.Bow.Length);
-        foreach (var c in archer.Bow)
+        foreach (var (mine, his) in new[] { (archer.Bow, hero.Bow), (archer.Sword, hero.Sword), (archer.SwordShield, hero.SwordShield) })
         {
-            Assert.AreEqual(hero.Bow.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
-            CollectionAssert.DoesNotContain(hero.Bow, c, "o clipe é do esqueleto da Arqueira");
+            Assert.AreEqual(15, mine.Length);
+            foreach (var c in mine)
+            {
+                Assert.AreEqual(his.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
+                CollectionAssert.DoesNotContain(his, c, "o clipe é do esqueleto da Arqueira");
+            }
         }
+        Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
+        Assert.IsTrue(Model("IronSword", "WoodenShield").UsesOwnClips);
         Assert.IsTrue(Model("LongBow", "").UsesOwnClips);
-        foreach (var (right, left) in new[] { ("IronSword", ""), ("IronSword", "WoodenShield"), ("Hatchet", ""), ("Scepter", ""), ("IronAxe", ""), ("WoodenStaff", ""), ("", "") })
+        foreach (var (right, left) in new[] { ("IronSword", "IronSword"), ("Hatchet", ""), ("Scepter", ""), ("IronAxe", ""), ("WoodenStaff", ""), ("", "") })
             Assert.IsFalse(Model(right, left).UsesOwnClips, right + " + " + left);
     }
 
@@ -481,6 +492,7 @@ public class WeaponClipsTests
     [TestCase("MagoFbx")]
     [TestCase("GuerreiroFbx")]
     [TestCase("TanqueFbx")]
+    [TestCase("ArqueiraFbx")]
     public void Shield_SitsOnTheSameSideOfTheForearm_AsInTheClips(string body)
     {
         _u.modelId = body;
@@ -723,6 +735,7 @@ public class WeaponClipsTests
     [TestCase("MagoFbx")]
     [TestCase("GuerreiroFbx")]
     [TestCase("TanqueFbx")]
+    [TestCase("ArqueiraFbx")]
     public void Block_StandsShieldInFrontOfChest(string body)
     {
         _u.modelId = body;
