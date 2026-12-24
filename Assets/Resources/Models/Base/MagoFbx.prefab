@@ -182,7 +182,8 @@ MonoBehaviour:
   - {fileID: 7511727419390434357, guid: 3aa231b9dda44f9e84009c6c7b3db37a, type: 3}
   - {fileID: 4378171782457239556, guid: 3aa231b9dda44f9e84009c6c7b3db37a, type: 3}
   - {fileID: -6758483313513240000, guid: 3aa231b9dda44f9e84009c6c7b3db37a, type: 3}
-  Axe: []
+  Axe:
+  - {fileID: -1565696105687495117, guid: 4fbf7b5a92c14d4686326093541a1bd4, type: 3}
   Wand:
   - {fileID: -9165874271108281182, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}
   - {fileID: -4852805973877523299, guid: 8258a5b15ae7495bb477aeb852b412cc, type: 3}

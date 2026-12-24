@@ -116,8 +116,11 @@ public class WeaponClipsTests
 
     [TestCase("IronSword")]
     [TestCase("Hatchet")]
-    public void LeftHatchet_ChopsFromAbove_WithTheEdgeLeading(string weapon)
+    [TestCase("IronSword", "MagoFbx")]
+    [TestCase("Scepter", "MagoFbx")]
+    public void LeftHatchet_ChopsFromAbove_WithTheEdgeLeading(string weapon, string body = "AventureiroFbx")
     {
+        _u.modelId = body;
         var m = Model(weapon, "Hatchet");
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();
@@ -125,7 +128,7 @@ public class WeaponClipsTests
         var b = mesh.sharedMesh.bounds;
         float front = b.max.x > -b.min.x ? b.max.x : b.min.x, rear = b.max.x > -b.min.x ? b.min.x : b.max.x;
         float head = (b.max.z > -b.min.z ? b.max.z : b.min.z) * 0.8f;
-        var c = set.Get("slash", false, true, weapon == "Hatchet", true);
+        var c = set.Get("slash", false, true, weapon == "Hatchet", true, weapon == "Scepter");
         Assert.AreEqual(weapon == "Hatchet" ? "slash_dualaxe" : "slash_offaxe", c.name);
         var used = (AnimationClip)typeof(UnitModel3D).GetField("_ownSlash", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(m);
         Assert.AreSame(c, used, "o jogo usa o ataque do machado da esquerda");
@@ -140,8 +143,12 @@ public class WeaponClipsTests
     [TestCase("IronSword", "WoodenShield")]
     [TestCase("IronSword", "IronSword")]
     [TestCase("Hatchet", "Hatchet")]
-    public void Dodge_ThrowsTheBodyToTheSide_AndComesBack(string weapon, string offhand)
+    [TestCase("IronSword", "", "MagoFbx")]
+    [TestCase("IronSword", "WoodenShield", "MagoFbx")]
+    [TestCase("IronSword", "IronSword", "MagoFbx")]
+    public void Dodge_ThrowsTheBodyToTheSide_AndComesBack(string weapon, string offhand, string body = "AventureiroFbx")
     {
+        _u.modelId = body;
         var m = Model(weapon, offhand);
         var anim = m.GetComponentInChildren<Animator>();
         var c = (AnimationClip)typeof(UnitModel3D).GetField("_ownDodge", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(m);
@@ -553,9 +560,11 @@ public class WeaponClipsTests
         for (int i = 0; i < bones.Length; i++) Assert.Less(Quaternion.Angle(got[i], bones[i].localRotation), 1f, clip + ": " + bones[i].name);
     }
 
-    [Test]
-    public void Block_StandsShieldInFrontOfChest()
+    [TestCase("AventureiroFbx")]
+    [TestCase("MagoFbx")]
+    public void Block_StandsShieldInFrontOfChest(string body)
     {
+        _u.modelId = body;
         var m = Model("IronSword", "WoodenShield");
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();
