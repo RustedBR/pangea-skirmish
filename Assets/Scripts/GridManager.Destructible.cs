@@ -124,6 +124,25 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
+        /// Nome e vida do bloco destrutível da célula, para a mira do planejamento (2026-12-24: golpe em obstáculo).
+        /// Falso se a célula não tem bloco que caia (prop sem vida, crista na borda, já derrubado).
+        /// </summary>
+        public bool BlockInfo(Vector2Int c, out string label, out int hp, out int hpMax)
+        {
+            label = null; hp = hpMax = 0;
+            if (!TryBlockAt(c, out var id)) return false;
+            if (id.Kind == BlockKind.Ridge) { label = "a crista"; hpMax = RidgeHp; }
+            else
+            {
+                var p = PropAt(c.x, c.y); var d = p != null ? PropCatalog.Get(p.id) : null;
+                if (d == null) return false;
+                label = d.TheLabel; hpMax = d.hp;
+            }
+            hp = BlockHp(id, hpMax);
+            return hp > 0;
+        }
+
+        /// <summary>
         /// Dano em lote nas células (golpe em tile, magia em área): cada bloco apanha UMA vez, em ordem total de BlockId.
         /// <paramref name="perCell"/> × (nº de células da forma sobre o bloco) se <paramref name="perBlockFlat"/> é false;
         /// o valor fixo por bloco se true. Inteiro, mínimo 1 (regra B do Marcus, 2026-12-20).

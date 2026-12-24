@@ -841,8 +841,9 @@ namespace PangeaSkirmish
             var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
             int reach = _controlled.EffectiveAttackRange;
             // Terreno alto (2026-12-19): a faixa cresce +1 por patamar acima de cada célula (arma à distância).
+            // Obstáculo que cai (árvore, rocha, crista) também é mirável (2026-12-24, Marcus: "não é possível atacar obstáculos").
             _attackable = new List<Vector2Int>(PlanGeometry.RangeBand(from, fp, reach > 1 ? reach + 4 : reach,
-                c => _grid.IsAnchorInBounds(c, 1) && GridManager.FootprintGap(from, fp, c, 1) <= _controlled.RangeTo(from, c)));
+                c => IsAimableCell(c) && GridManager.FootprintGap(from, fp, c, 1) <= _controlled.RangeTo(from, c)));
             var T = Tuning.Get();
             _overlay.SetRegion(OverlayLayer.Zone, _attackable, T.planAttackFillColor, T.planAttackEdgeColor);
             _overlay.Clear(OverlayLayer.Targets);
@@ -899,10 +900,14 @@ namespace PangeaSkirmish
             {
                 var p = PlanPreview.Attack(weapon, from, fp, cell.Value, _controlled.swingVertical, false,
                                            bodies, me, _controlled.stats.ShapeTiles);
-                DrawAttackShape(p);
+                // Golpe que só pega obstáculo: forma vermelha e etiqueta com o que racha, sem aviso de "golpe no vazio".
+                string blockLabel = p.EnemyTiles == 0 && p.AllyTiles == 0 ? BlockLabel(p.Cells) : null;
+                bool onBlock = blockLabel != null;
+                if (onBlock) p.Label = blockLabel;
+                DrawAttackShape(p, onBlock);
                 if (!AimClicked) return;
                 CommitAttackTile(cell.Value);
-                if (!p.Good) WarnAttack(p);
+                if (!p.Good && !onBlock) WarnAttack(p);
                 return;
             }
 
@@ -910,9 +915,12 @@ namespace PangeaSkirmish
             var bad = Tuning.Get().planInvalidColor;
             _overlay.Clear(OverlayLayer.Preview);
             AddPreviewFoot(cell.Value, 1, bad, 0.5f);
-            Marks?.ShowTag(cell.Value, 1, PlanPreview.OutOfBandLabel, PlanFieldMarks.TagKind.Bad);
+            bool fixedBlock = _grid.IsBlockedCell(cell.Value) && !_grid.TryBlockAt(cell.Value, out _);
+            string why = fixedBlock ? "Esse obstáculo não cai" : PlanPreview.OutOfBandLabel;
+            Marks?.ShowTag(cell.Value, 1, why, PlanFieldMarks.TagKind.Bad);
             if (AimClicked)
-                _hud.ShowPlanNote($"{PlanPreview.OutOfBandLabel}: clique no inimigo ou num tile da faixa vermelha.");
+                _hud.ShowPlanNote(fixedBlock ? "Esse obstáculo não cai (parede da borda ou objeto fixo): mire num inimigo, no chão ou numa árvore, rocha ou crista."
+                                             : $"{PlanPreview.OutOfBandLabel}: clique no inimigo ou num tile da faixa vermelha.");
         }
 
         /// <summary>Realce vermelho na unidade sob o cursor (null = nenhuma).</summary>
@@ -943,16 +951,17 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Forma do golpe no chão (vermelha; âmbar se não pega inimigo ou pega aliado) e a etiqueta embaixo dela.</summary>
-        private void DrawAttackShape(AttackPreview p)
+        private void DrawAttackShape(AttackPreview p, bool onBlock = false)
         {
             var T = Tuning.Get();
-            var color = p.Good ? T.planShapeGoodColor : T.planShapeWarnColor;
+            bool good = p.Good || onBlock;
+            var color = good ? T.planShapeGoodColor : T.planShapeWarnColor;
             var edge = color; edge.a = 0.85f;
             var cells = new List<Vector2Int>();
             Vector2Int min = p.Aim, max = p.Aim;
             foreach (var c in p.Cells)
             {
-                if (!_grid.IsAnchorInBounds(c, 1)) continue;
+                if (!IsAimableCell(c)) continue;
                 cells.Add(c);
                 min = Vector2Int.Min(min, c); max = Vector2Int.Max(max, c);
             }
@@ -962,7 +971,25 @@ namespace PangeaSkirmish
             int size = Mathf.Max(max.x - min.x, max.y - min.y) + 1;
             var anchor = new Vector2Int((min.x + max.x + 1 - size) / 2, (min.y + max.y + 1 - size) / 2);
             Marks?.ShowTag(anchor, size, p.Label + PlanPreview.SwingSuffix(p.Vertical),
-                           p.Good ? PlanFieldMarks.TagKind.Bad : PlanFieldMarks.TagKind.Warn);
+                           good ? PlanFieldMarks.TagKind.Bad : PlanFieldMarks.TagKind.Warn);
+        }
+
+        /// <summary>Célula onde a mira pode cair: chão livre ou bloco que cai (árvore, rocha, crista; 2026-12-24).</summary>
+        private bool IsAimableCell(Vector2Int c) =>
+            _grid.IsAnchorInBounds(c, 1) || (_grid.IsCellDrawn(c) && _grid.TryBlockAt(c, out _));
+
+        /// <summary>"Racha a árvore (12/20)" para os blocos que a forma do golpe cobre; null se não cobre nenhum.</summary>
+        private string BlockLabel(List<Vector2Int> cells)
+        {
+            if (cells == null) return null;
+            var seen = new HashSet<BlockId>(); var parts = new List<string>();
+            foreach (var c in cells)
+            {
+                if (!_grid.TryBlockAt(c, out var id) || !seen.Add(id)) continue;
+                if (_grid.BlockInfo(c, out string label, out int hp, out int max)) parts.Add($"{label} ({hp}/{max})");
+            }
+            if (parts.Count == 0) return null;
+            return "Racha " + (parts.Count == 1 ? parts[0] : string.Join(", ", parts.GetRange(0, parts.Count - 1)) + " e " + parts[parts.Count - 1]);
         }
 
         private void WarnAttack(AttackPreview p) =>

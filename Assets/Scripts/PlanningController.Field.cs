@@ -85,7 +85,7 @@ namespace PangeaSkirmish
                 else if (s.Type == ActionType.Attack)
                 {
                     foreach (var c in s.Cells)
-                        if (_grid.IsAnchorInBounds(c, 1)) (s.Warn ? doubts : hits).Add(c);
+                        if (IsAimableCell(c)) (s.Warn ? doubts : hits).Add(c);
                 }
                 else if (s.Spell != null)
                 {   // magia de alvo ou área: as células que a resolução vai usar, na cor do elemento
@@ -182,7 +182,7 @@ namespace PangeaSkirmish
             if (_highlight < 0) return;
             var s = _planSteps[_highlight];
             var fill = new Color(1f, 1f, 1f, 0.28f);
-            if (s.Cells != null) _overlay.AddCells(OverlayLayer.Highlight, s.Cells.FindAll(c => _grid.IsAnchorInBounds(c, 1)), fill, Color.white);
+            if (s.Cells != null) _overlay.AddCells(OverlayLayer.Highlight, s.Cells.FindAll(c => IsAimableCell(c)), fill, Color.white);
             else _overlay.AddFootprint(OverlayLayer.Highlight, s.Pos, _controlled.stats.Footprint, fill, Color.white);
         }
 

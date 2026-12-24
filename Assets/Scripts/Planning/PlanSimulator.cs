@@ -137,7 +137,15 @@ namespace PangeaSkirmish
             step.HasAim = true;
             step.Aim = p.Aim;
             step.Cells = p.Cells;
-            if (step.Warning == null && !p.Good) step.Warning = p.Label;
+            if (step.Warning == null && !p.Good && !(atk.Mode == AttackMode.Tile && p.EnemyTiles == 0 && p.AllyTiles == 0 && HitsBlock(me.Grid, p.Cells)))
+                step.Warning = p.Label;   // golpe só em obstáculo (2026-12-24) não é "golpe no vazio"
+        }
+
+        private static bool HitsBlock(GridManager grid, List<Vector2Int> cells)
+        {
+            if (grid == null || cells == null) return false;
+            foreach (var c in cells) if (grid.TryBlockAt(c, out _)) return true;
+            return false;
         }
     }
 }
