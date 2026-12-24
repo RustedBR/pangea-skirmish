@@ -133,6 +133,17 @@ namespace PangeaSkirmish
         private VisualElement _stepBox;
         private Button _next, _skip;
 
+        // Cartão móvel (2026-12-24, Marcus: "o tutorial fica em cima da seleção de magia e não é possível mover a UI").
+        // Arrastar pelo título move o cartão; "-" recolhe só o título. Enquanto o jogador não arrasta, o cartão
+        // sai de baixo de qualquer janela aberta da HUD (gaveta de magia, incrementos, ficha) e volta depois.
+        private const float CardGap = 8f;
+        private VisualElement _header, _content;
+        private Button _collapse;
+        private bool _collapsed, _userMoved, _dragging, _dodging;
+        private int _dragPointer = -1;
+        private Vector2 _dragFrom, _cardFrom;
+        private Rect _lastDodge;
+
         private static readonly string[] Titles =
         {
             "Rodada 1 de 3 · Movimento",
@@ -171,8 +182,23 @@ namespace PangeaSkirmish
             s.position = Position.Absolute; s.right = Length.Percent(1); s.top = Length.Percent(2); s.width = Length.Percent(27);   // canto direito: a esquerda tem a ficha da unidade
                         root.Add(_card);
 
+            // Cabeçalho: título (puxador de arrastar) e botão de recolher.
+            _header = new VisualElement { tooltip = "Arraste para mover" };
+            _header.style.flexDirection = FlexDirection.Row; _header.style.alignItems = Align.FlexStart; _header.style.marginBottom = 4;
             _title = new Label(); _title.style.unityFontStyleAndWeight = FontStyle.Bold;
-            _title.style.color = new Color(0.788f, 0.643f, 0.361f); _title.style.fontSize = 15; _title.style.marginBottom = 4;
+            _title.style.color = new Color(0.788f, 0.643f, 0.361f); _title.style.fontSize = 15;
+            _title.style.flexGrow = 1; _title.style.flexShrink = 1; _title.style.whiteSpace = WhiteSpace.Normal;
+            _title.pickingMode = PickingMode.Ignore;   // o clique cai no cabeçalho, que arrasta
+            _collapse = new Button(ToggleCollapse) { text = "-", tooltip = "Recolher" };
+            _collapse.AddToClassList("pg-button");
+            _collapse.style.width = 26; _collapse.style.height = 22; _collapse.style.marginLeft = 6;
+            _collapse.style.paddingLeft = 0; _collapse.style.paddingRight = 0; _collapse.style.flexShrink = 0;
+            _header.Add(_title); _header.Add(_collapse);
+            _header.RegisterCallback<PointerDownEvent>(OnHeaderDown);
+            _header.RegisterCallback<PointerMoveEvent>(OnHeaderMove);
+            _header.RegisterCallback<PointerUpEvent>(OnHeaderUp);
+            _header.RegisterCallback<PointerCaptureOutEvent>(_ => { _dragging = false; _dragPointer = -1; });
+            _content = new VisualElement();
             _body = new Label(); _body.AddToClassList("kit-text"); _body.style.color = Color.white; _body.style.whiteSpace = WhiteSpace.Normal; _body.enableRichText = true; _body.style.marginBottom = 6;
             _stepBox = new VisualElement();
             _foot = new Label(); _foot.style.whiteSpace = WhiteSpace.Normal; _foot.enableRichText = true;
@@ -181,7 +207,97 @@ namespace PangeaSkirmish
             _next.AddToClassList("pg-button"); _next.style.height = 36; _next.style.marginTop = 6;
             _skip = new Button(OnSkip) { text = "Pular tutorial" };
             _skip.AddToClassList("pg-button"); _skip.style.height = 28; _skip.style.marginTop = 6; _skip.style.fontSize = 11;
-            _card.Add(_title); _card.Add(_body); _card.Add(_stepBox); _card.Add(_foot); _card.Add(_next); _card.Add(_skip);
+            _content.Add(_body); _content.Add(_stepBox); _content.Add(_foot); _content.Add(_next); _content.Add(_skip);
+            _card.Add(_header); _card.Add(_content);
+        }
+
+        // ---------------------------------------------------------------- mover e recolher o cartão
+        private void ToggleCollapse()
+        {
+            _collapsed = !_collapsed;
+            _content.style.display = _collapsed ? DisplayStyle.None : DisplayStyle.Flex;
+            _collapse.text = _collapsed ? "+" : "-";
+            _collapse.tooltip = _collapsed ? "Abrir" : "Recolher";
+        }
+
+        /// <summary>Abre o cartão recolhido (rodada nova ou resultado: o jogador precisa ler).</summary>
+        private void Expand() { if (_collapsed) ToggleCollapse(); }
+
+        private void OnHeaderDown(PointerDownEvent e)
+        {
+            if (e.button != 0 || _card == null || _card.parent == null) return;
+            if (e.target is VisualElement t && (t == _collapse || _collapse.Contains(t))) return;
+            var wb = _card.worldBound;
+            _cardFrom = _card.parent.WorldToLocal(new Vector2(wb.xMin, wb.yMin));
+            _dragFrom = e.position;
+            _dragging = true; _dragPointer = e.pointerId;
+            _header.CapturePointer(e.pointerId);
+            e.StopPropagation();
+        }
+
+        private void OnHeaderMove(PointerMoveEvent e)
+        {
+            if (!_dragging || e.pointerId != _dragPointer) return;
+            Vector2 d = (Vector2)e.position - _dragFrom;
+            if (!_userMoved && d.sqrMagnitude < 9f) return;   // tremida de clique não conta como arrasto
+            _userMoved = true; _dodging = false;
+            PlaceCard(_cardFrom + d);
+            e.StopPropagation();
+        }
+
+        private void OnHeaderUp(PointerUpEvent e)
+        {
+            if (e.pointerId != _dragPointer) return;
+            _dragging = false; _dragPointer = -1;
+            if (_header.HasPointerCapture(e.pointerId)) _header.ReleasePointer(e.pointerId);
+            e.StopPropagation();
+        }
+
+        /// <summary>Põe o canto superior esquerdo do cartão em <paramref name="topLeft"/> (coordenadas da tela do
+        /// documento), sempre com o cabeçalho dentro da tela.</summary>
+        private void PlaceCard(Vector2 topLeft)
+        {
+            var root = _card.parent;
+            float w = root.layout.width, h = root.layout.height;
+            var size = _card.layout.size;
+            if (float.IsNaN(w) || float.IsNaN(h)) return;
+            topLeft.x = Mathf.Clamp(topLeft.x, 0f, Mathf.Max(0f, w - size.x));
+            topLeft.y = Mathf.Clamp(topLeft.y, 0f, Mathf.Max(0f, h - Mathf.Min(size.y, 40f)));
+            var s = _card.style;
+            s.right = StyleKeyword.Auto; s.left = topLeft.x; s.top = topLeft.y;
+        }
+
+        private void ResetCardPosition()
+        {
+            var s = _card.style;
+            s.left = StyleKeyword.Null; s.right = Length.Percent(1); s.top = Length.Percent(2);
+        }
+
+        /// <summary>
+        /// Enquanto o jogador não arrastou o cartão: se uma janela da HUD abrir no lugar dele, ele vai para o lado
+        /// esquerdo dela (ou para baixo, se não couber) e volta ao canto quando ela fecha.
+        /// </summary>
+        private void KeepClearOfPopups()
+        {
+            if (_card == null || _card.panel == null || _card.parent == null || _userMoved || _dragging) return;
+            var pop = _hud != null ? _hud.OpenPopup : null;
+            if (pop == null || pop.panel != _card.panel || float.IsNaN(pop.worldBound.width) || pop.worldBound.width <= 0f)
+            {
+                if (_dodging) { _dodging = false; ResetCardPosition(); }
+                return;
+            }
+            var root = _card.parent;
+            var pb = root.WorldToLocal(pop.worldBound);
+            if (_dodging && pb == _lastDodge) return;
+            float w = root.layout.width, cw = _card.layout.width;
+            if (float.IsNaN(w) || float.IsNaN(cw)) return;
+            // Só sai do lugar se de fato encostar na janela.
+            if (!_dodging && !pop.worldBound.Overlaps(_card.worldBound)) return;
+            var s = _card.style;
+            s.left = StyleKeyword.Null;
+            if (pb.xMin - CardGap >= cw + CardGap) { s.right = w - pb.xMin + CardGap; s.top = pb.yMin; }   // à esquerda
+            else { s.right = Mathf.Max(0f, w - pb.xMax); s.top = pb.yMax + CardGap; }                     // embaixo
+            _dodging = true; _lastDodge = pb;
         }
 
         private void SetSteps(params string[] texts)
@@ -270,6 +386,7 @@ namespace PangeaSkirmish
             _next.style.display = DisplayStyle.None;
             _skip.style.display = DisplayStyle.Flex;
             _card.style.display = DisplayStyle.Flex;
+            Expand();
         }
 
         private bool HasMagic(params string[] ids)
@@ -289,6 +406,7 @@ namespace PangeaSkirmish
             if (_dummy != null) { _dummy.remainingReactions = 0; _dummy.currentStamina = 0; }
             if (_beast != null && _lesson != 2) { _beast.remainingReactions = 0; _beast.currentStamina = 0; }
             if (TutorialHud.Active && _hud != null) _hud.SetTutorialVisibility();
+            KeepClearOfPopups();
 
             switch (_stage)
             {
@@ -376,6 +494,7 @@ namespace PangeaSkirmish
             _foot.text = "";
             _next.text = !ok ? "Tentar de novo" : lastLesson ? "Terminar" : "Próxima rodada";
             _next.style.display = DisplayStyle.Flex;
+            Expand();
         }
 
         /// <summary>Rodada atual (0..2) e se o cartão de feedback está aberto (testes).</summary>
@@ -433,6 +552,7 @@ namespace PangeaSkirmish
             _foot.text = "Para sair: aperte <b>Esc</b> e escolha <b>Sair da sala</b>. Depois crie seu nome e seu personagem em <b>Perfil e personagens</b>.";
             _next.text = "Entendi"; _next.style.display = DisplayStyle.Flex;
             _skip.style.display = DisplayStyle.None;
+            Expand();
         }
 
         private void OnDestroy()
