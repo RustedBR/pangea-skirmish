@@ -200,7 +200,22 @@ MonoBehaviour:
   - {fileID: -2528051979737721608, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
   - {fileID: -9165874271108281182, guid: 4750616d1f4747a298bbbaca0caa0b87, type: 3}
   Staff: []
-  GreatAxe: []
+  GreatAxe:
+  - {fileID: 2459078804267041145, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: 4378171782457239556, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: -4852805973877523299, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: 5718804946982496159, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: -6758483313513240000, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: 7772248818858929340, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: -6064320725909692092, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: -9165874271108281182, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: 1915956777598075356, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: 6200578666267062213, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: 7511727419390434357, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: -3419257869308726280, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: -5252816984213320552, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: -8234372824788397598, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
+  - {fileID: 400281881193460813, guid: 8ed76b08ef3d4b199805eff293cf3fe0, type: 3}
   Bow: []
   Unarmed: []
   WalkStride: 1

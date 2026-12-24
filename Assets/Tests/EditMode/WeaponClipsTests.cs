@@ -421,9 +421,9 @@ public class WeaponClipsTests
         Assert.IsNotNull(war.Get("slash", false));
     }
 
-    // 2026-12-24: o Tanque usa o corpo novo, com ossos no pano e nas placas do quadril; só as armas de uma mão têm conjunto próprio, as outras ficam na biblioteca.
+    // 2026-12-24: o Tanque usa o corpo novo, com ossos no pano e nas placas do quadril; cajado, arco e desarmado ainda ficam na biblioteca.
     [Test]
-    public void Tanque_HasSkirtBones_AndTheOneHandedSets()
+    public void Tanque_HasSkirtBones_AndTheSetsMadeSoFar()
     {
         _u.modelId = "TanqueFbx";
         var m = Model("IronSword", "WoodenShield");
@@ -434,7 +434,7 @@ public class WeaponClipsTests
         foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var tank = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his, count) in new[] { (tank.Sword, hero.Sword, 15), (tank.SwordShield, hero.SwordShield, 15), (tank.DualWield, hero.DualWield, 15), (tank.Axe, hero.Axe, 11), (tank.Wand, hero.Wand, 20) })
+        foreach (var (mine, his, count) in new[] { (tank.Sword, hero.Sword, 15), (tank.SwordShield, hero.SwordShield, 15), (tank.DualWield, hero.DualWield, 15), (tank.Axe, hero.Axe, 11), (tank.Wand, hero.Wand, 20), (tank.GreatAxe, hero.GreatAxe, 15) })
         {
             Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)
@@ -444,7 +444,8 @@ public class WeaponClipsTests
             }
         }
         Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
-        foreach (var right in new[] { "IronAxe", "WoodenStaff", "ShortBow", "" }) Assert.IsFalse(Model(right, "").UsesOwnClips, right);
+        Assert.IsTrue(Model("IronAxe", "").UsesOwnClips);
+        foreach (var right in new[] { "WoodenStaff", "ShortBow", "" }) Assert.IsFalse(Model(right, "").UsesOwnClips, right);
     }
 
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
@@ -512,6 +513,7 @@ public class WeaponClipsTests
     [TestCase("AventureiroFbx")]
     [TestCase("MagoFbx")]
     [TestCase("GuerreiroFbx")]
+    [TestCase("TanqueFbx")]
     public void GreatAxe_StaysInBothHands_AndChopsDown(string body)
     {
         _u.modelId = body;
