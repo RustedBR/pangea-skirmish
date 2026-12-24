@@ -166,7 +166,9 @@ public class WeaponClipsTests
     [TestCase("IronSword", "IronSword", "MagoFbx")]
     [TestCase("IronSword", "IronSword", "GuerreiroFbx")]
     [TestCase("IronSword", "", "GuerreiroFbx")]
+    [TestCase("IronSword", "", "TanqueFbx")]
     [TestCase("IronSword", "WoodenShield", "GuerreiroFbx")]
+    [TestCase("IronSword", "WoodenShield", "TanqueFbx")]
     public void Dodge_ThrowsTheBodyToTheSide_AndComesBack(string weapon, string offhand, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -185,7 +187,7 @@ public class WeaponClipsTests
     [Test]
     public void OtherBodies_KeepTheLibrary()
     {
-        _u.modelId = "TanqueFbx";
+        _u.modelId = "ArqueiraFbx";
         Assert.IsFalse(Model("IronSword", "WoodenShield").UsesOwnClips);
     }
 
@@ -219,9 +221,13 @@ public class WeaponClipsTests
     [TestCase("run", 0.05f, 0.2f, false, true)]
     [TestCase("squeeze", 0.1f, 0.45f, false, true)]
     [TestCase("walk", 0.1f, 0.35f, true, false, "GuerreiroFbx")]
+    [TestCase("walk", 0.1f, 0.35f, true, false, "TanqueFbx")]
     [TestCase("run", 0.05f, 0.2f, true, false, "GuerreiroFbx")]
+    [TestCase("run", 0.05f, 0.2f, true, false, "TanqueFbx")]
     [TestCase("squeeze", 0.1f, 0.45f, true, false, "GuerreiroFbx")]
+    [TestCase("squeeze", 0.1f, 0.45f, true, false, "TanqueFbx")]
     [TestCase("run", 0.05f, 0.2f, false, false, "GuerreiroFbx")]
+    [TestCase("run", 0.05f, 0.2f, false, false, "TanqueFbx")]
     public void PlantedFoot_MatchesStride(string clip, float from, float to, bool shield, bool dual = false, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -401,10 +407,38 @@ public class WeaponClipsTests
         Assert.IsNotNull(war.Get("slash", false));
     }
 
+    // 2026-12-24: o Tanque usa o corpo novo, com ossos no pano e nas placas do quadril; só a espada tem conjunto próprio, as outras armas ficam na biblioteca.
+    [Test]
+    public void Tanque_HasSkirtBones_AndOnlyTheSwordSets()
+    {
+        _u.modelId = "TanqueFbx";
+        var m = Model("IronSword", "WoodenShield");
+        Assert.IsTrue(m.UsesOwnClips);
+        Assert.IsTrue(m.GetComponentInChildren<Animator>().avatar.isHuman);
+        var names = m.GetComponentsInChildren<Transform>().Select(t => t.name).ToArray();
+        foreach (var n in new[] { "Saia_F1", "Saia_F2", "Saia_B2", "Saia_SL1", "Saia_SR1" }) CollectionAssert.Contains(names, n);
+        foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
+        var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
+        var tank = m.GetComponentInChildren<WeaponClips>();
+        foreach (var (mine, his) in new[] { (tank.Sword, hero.Sword), (tank.SwordShield, hero.SwordShield) })
+        {
+            Assert.AreEqual(15, mine.Length);
+            foreach (var c in mine)
+            {
+                Assert.AreEqual(his.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
+                CollectionAssert.DoesNotContain(his, c, "o clipe é do esqueleto do Tanque");
+            }
+        }
+        Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
+        foreach (var (right, left) in new[] { ("Hatchet", "WoodenShield"), ("Scepter", ""), ("IronAxe", ""), ("WoodenStaff", ""), ("ShortBow", ""), ("IronSword", "Hatchet"), ("", "") })
+            Assert.IsFalse(Model(right, left).UsesOwnClips, right + " + " + left);
+    }
+
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
     [TestCase("AventureiroFbx")]
     [TestCase("MagoFbx")]
     [TestCase("GuerreiroFbx")]
+    [TestCase("TanqueFbx")]
     public void Shield_SitsOnTheSameSideOfTheForearm_AsInTheClips(string body)
     {
         _u.modelId = body;
@@ -639,6 +673,7 @@ public class WeaponClipsTests
     [TestCase("AventureiroFbx")]
     [TestCase("MagoFbx")]
     [TestCase("GuerreiroFbx")]
+    [TestCase("TanqueFbx")]
     public void Block_StandsShieldInFrontOfChest(string body)
     {
         _u.modelId = body;
