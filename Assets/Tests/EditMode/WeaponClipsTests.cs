@@ -307,7 +307,7 @@ public class WeaponClipsTests
         Assert.Less(Len(id), 0.75f);
     }
 
-    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e os conjuntos de cajado, machado de duas mãos e armas de uma mão; com arco vale a biblioteca.
+    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e os conjuntos de todas as armas; desarmado vale a biblioteca.
     [Test]
     public void Mago_HasClothBones_AndTheSameRhythmAsTheHero()
     {
@@ -318,7 +318,7 @@ public class WeaponClipsTests
         Assert.IsTrue(m.UsesOwnClips);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var mage = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his, count) in new[] { (mage.Staff, hero.Staff, 15), (mage.Sword, hero.Sword, 15), (mage.SwordShield, hero.SwordShield, 15), (mage.DualWield, hero.DualWield, 15), (mage.Wand, hero.Wand, 20), (mage.Axe, hero.Axe, 11), (mage.GreatAxe, hero.GreatAxe, 15) })
+        foreach (var (mine, his, count) in new[] { (mage.Staff, hero.Staff, 15), (mage.Sword, hero.Sword, 15), (mage.SwordShield, hero.SwordShield, 15), (mage.DualWield, hero.DualWield, 15), (mage.Wand, hero.Wand, 20), (mage.Axe, hero.Axe, 11), (mage.GreatAxe, hero.GreatAxe, 15), (mage.Bow, hero.Bow, 15) })
         {
             Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)   // mesmo ritmo: o acerto e as esperas da batalha contam com ele
@@ -338,7 +338,7 @@ public class WeaponClipsTests
         }
         foreach (var r in anim.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         foreach (var off in new[] { "", "WoodenShield", "Buckler" }) Assert.IsTrue(Model("Scepter", off).UsesOwnClips, "cetro + " + off);
-        Assert.IsFalse(Model("ShortBow", "").UsesOwnClips);
+        Assert.IsFalse(Model("", "").UsesOwnClips);
     }
 
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
@@ -447,8 +447,11 @@ public class WeaponClipsTests
     // 2026-12-23: o arco fica na esquerda, a flecha aponta para a frente com a corda nos dedos, e a corda solta antes do acerto.
     [TestCase("ShortBow")]
     [TestCase("LongBow")]
-    public void Bow_StringFollowsTheFingers_AndLetsGoBeforeTheHit(string id)
+    [TestCase("ShortBow", "MagoFbx")]
+    [TestCase("LongBow", "MagoFbx")]
+    public void Bow_StringFollowsTheFingers_AndLetsGoBeforeTheHit(string id, string body = "AventureiroFbx")
     {
+        _u.modelId = body;
         var m = Model(id, "");
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();

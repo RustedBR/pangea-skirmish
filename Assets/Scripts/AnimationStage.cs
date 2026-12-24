@@ -40,7 +40,7 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Atores: só os corpos com animação própria. O Aventureiro aparece com cada par de mãos que tem conjunto novo
-        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, com os cajados, o machado de duas mãos e as armas de uma mão (sozinhas, com escudo ou com segunda arma); e o Urso.
+        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, com as mesmas armas, menos desarmado: as de duas mãos, os arcos e as de uma mão (sozinhas, com escudo ou com segunda arma); e o Urso.
         /// Id dos humanos: "Aventureiro/direita/esquerda" ou "Mago/direita/esquerda".
         /// </summary>
         public static (string id, string label)[] Actors
@@ -61,9 +61,8 @@ namespace PangeaSkirmish
                 list.Add(("Aventureiro//", "Aventureiro: Desarmado"));
                 foreach (var w in WeaponCatalog.All())
                     if (Equipment.IsTwoHanded(w)) list.Add(($"Aventureiro/{w.id}/", $"Aventureiro: {w.displayName}"));
-                foreach (var w in WeaponCatalog.All())   // o Mago vai ganhando um conjunto de cada vez: faltam os arcos e desarmado
+                foreach (var w in WeaponCatalog.All())   // o Mago ainda não tem o conjunto desarmado
                 {
-                    if (UnitModel3D.StyleFor(w.id) == UnitModel3D.AttackStyle.Shoot) continue;
                     list.Add(($"Mago/{w.id}/", $"Mago: {w.displayName}"));
                     if (Equipment.IsTwoHanded(w)) continue;
                     list.Add(($"Mago/{w.id}/WoodenShield", $"Mago: {w.displayName} + Escudo"));
