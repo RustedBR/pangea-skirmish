@@ -971,3 +971,27 @@
 .bh-root .bh-inv-status, .bh-root .bh-loot-rule { -unity-font-style: italic; color: rgb(216, 208, 184); border-left-width: 2px; border-left-color: rgb(200, 160, 88);
   padding-left: 10px; }
 .bh-root .bh-inv-foot { border-top-width: 1px; border-top-color: rgba(200, 160, 88, 0.32); padding-top: 0.8%; }
+
+/* ---- legibilidade do pós-batalha (2026-12-24, Marcus testou: "muitos textos ficaram bem difíceis de ler por serem pequenos") ----
+   O painel é encolhido pelo HudScale e o EB Garamond tem letra baixa: o texto corrido fica em 16–18px e os rótulos em
+   versalete não descem de 14px. */
+.bh-root .bh-loot-title, .bh-root .bh-inv-title { font-size: 30px; }
+.bh-root .bh-loot-head .bh-loot-sub, .bh-root .bh-inv-head .bh-inv-muted { font-size: 17px; }
+.bh-root .bh-loot-timer { font-size: 15px; letter-spacing: 2px; padding: 5px 12px; }
+.bh-root .bh-inv-col--eq > .bh-inv-h2 { font-size: 15px; letter-spacing: 3px; }
+.bh-root .bh-inv-rarity, .bh-root .bh-loot-rarity { font-size: 14px; letter-spacing: 3px; }
+.bh-root .bh-loot-card .bh-loot-row .bh-loot-sub { font-size: 15px; }
+.bh-root .bh-inv-h2 { font-size: 22px; }
+.bh-root .bh-loot-name { font-size: 22px; }
+.bh-root .bh-loot-details, .bh-root .bh-inv-text { font-size: 17px; }
+.bh-root .bh-loot-result { font-size: 17px; }
+.bh-root .bh-loot-card .bh-loot-sub { font-size: 15px; }
+.bh-root .bh-inv-slot .bh-inv-muted { font-size: 14px; letter-spacing: 2px; }
+.bh-root .bh-inv-name { font-size: 18px; }
+.bh-root .bh-inv-cellname { font-size: 15px; }
+.bh-root .bh-inv-gridsub { font-size: 14px; letter-spacing: 2px; }
+.bh-root .bh-inv-col--det > .bh-inv-muted { font-size: 17px; }
+.bh-root .bh-inv-btn.bh-inv-tab { font-size: 15px; letter-spacing: 2px; }
+.bh-root .bh-inv-status, .bh-root .bh-loot-rule { font-size: 17px; }
+.bh-root .bh-loot-btn, .bh-root .bh-inv-btn--small { font-size: 15px; }
+.bh-root .bh-loot-done, .bh-root .bh-inv-btn--descent { font-size: 16px; }
