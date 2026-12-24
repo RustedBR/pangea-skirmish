@@ -11,6 +11,9 @@ namespace PangeaSkirmish
         /// <summary>Folga acima do topo lógico da célula (o topo desenhado fica World3D.BlockSink abaixo dele).</summary>
         private const float OverlayLift = 0.005f;
 
+        /// <summary>Sobe a cada RebuildFromMap (camada nova, expansão): o desenho dos obstáculos refaz a varredura (2026-12-24).</summary>
+        public int MapBuildVersion { get; private set; }
+
         /// <summary>A faixa nova do mapa está subindo: quem desenha sobre o topo precisa refazer a cada quadro.</summary>
         public bool IsExpansionAnimating => _expansionProgress != null;
 

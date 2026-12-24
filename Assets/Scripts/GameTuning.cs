@@ -514,12 +514,16 @@ namespace PangeaSkirmish
         public float planOverlayEdgeWidth = 0.08f;
         [Tooltip("Período do contorno tracejado no chão, em células.")]
         public float planDashPeriod = 0.5f;
+        [Tooltip("Obstáculos (árvore, rocha, crista, objeto-parede) com o contorno tracejado no mapa todo, o tempo todo (2026-12-24). Desligado: só perto da área da ação armada.")]
+        public bool showObstaclesAlways = true;
         [Tooltip("Prévia sob o cursor: pegada válida.")]
         public Color planPreviewOkColor = new Color(0.890f, 0.929f, 1f, 1f);
         [Tooltip("Prévia sob o cursor: não pode ir ali.")]
         public Color planInvalidColor = new Color(1f, 0.416f, 0.314f, 1f);
         [Tooltip("Espremer (2026-12-20): corpo N×N passa por vão de N−1 (4×4 vira 3×3), +1 tick por vão. Igual em todos os clientes.")]
         public bool squeezeEnabled = true;
+        [Tooltip("Espremer, só desenho: quantas vezes mais devagar o corpo anda em cada célula do vão (era 8; issue #126 achou lento demais).")]
+        public float squeezeWalkSlow = 2f;
         [Tooltip("Trecho espremido no planejamento: contorno tracejado e nota de tick.")]
         public Color planSqueezeColor = new Color(0.62f, 0.78f, 1f, 1f);
         [Tooltip("Prévia sob o cursor: pode, mas com aviso (em cima de alguém, Dash curto).")]

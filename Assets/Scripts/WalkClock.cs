@@ -69,8 +69,11 @@ namespace PangeaSkirmish
             return Vector3.Lerp(w.U.WalkWorldOf(a), w.U.WalkWorldOf(b), f - i);
         }
 
-        /// <summary>Espremer: no trecho apertado o corpo leva SqueezeSlow vezes o tempo de uma célula normal (só desenho).</summary>
-        public const float SqueezeSlow = 8f;
+        /// <summary>
+        /// Espremer: no trecho apertado o corpo leva SqueezeSlow vezes o tempo de uma célula normal (só desenho).
+        /// Era 8 fixo: vão comprido virava andada de 15 s (issue #126, 2026-12-24). Agora vem do GameTuning.
+        /// </summary>
+        public static float SqueezeSlow => Mathf.Max(1f, Tuning.Get().squeezeWalkSlow);
 
         private static void BuildWarp(Walker w)
         {

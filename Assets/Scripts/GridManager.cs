@@ -626,6 +626,7 @@ namespace PangeaSkirmish
             // Atualizar dimensões
             width = map.width;
             height = map.height;
+            MapBuildVersion++;
 
             // Recriar arrays
             _tiles = new SpriteRenderer[width, height];
