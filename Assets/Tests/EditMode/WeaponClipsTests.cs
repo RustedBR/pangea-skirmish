@@ -86,8 +86,12 @@ public class WeaponClipsTests
     [TestCase("", "")]
     [TestCase("WoodenShield", "_shield")]
     [TestCase("IronSword", "_dual")]
-    public void Hatchet_HasItsOwnStrikes_WithTheEdgeLeading(string offhand, string suffix)
+    [TestCase("", "", "MagoFbx")]
+    [TestCase("WoodenShield", "_shield", "MagoFbx")]
+    [TestCase("IronSword", "_dual", "MagoFbx")]
+    public void Hatchet_HasItsOwnStrikes_WithTheEdgeLeading(string offhand, string suffix, string body = "AventureiroFbx")
     {
+        _u.modelId = body;
         var m = Model("Hatchet", offhand);
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();
@@ -118,6 +122,7 @@ public class WeaponClipsTests
     [TestCase("Hatchet")]
     [TestCase("IronSword", "MagoFbx")]
     [TestCase("Scepter", "MagoFbx")]
+    [TestCase("Hatchet", "MagoFbx")]
     public void LeftHatchet_ChopsFromAbove_WithTheEdgeLeading(string weapon, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -302,7 +307,7 @@ public class WeaponClipsTests
         Assert.Less(Len(id), 0.75f);
     }
 
-    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e os conjuntos de cajado, cetro e varinha, espada e duas armas; com machadão e arco vale a biblioteca.
+    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e os conjuntos de cajado e das armas de uma mão; com machadão e arco vale a biblioteca.
     [Test]
     public void Mago_HasClothBones_AndTheSameRhythmAsTheHero()
     {
@@ -313,7 +318,7 @@ public class WeaponClipsTests
         Assert.IsTrue(m.UsesOwnClips);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var mage = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his, count) in new[] { (mage.Staff, hero.Staff, 15), (mage.Sword, hero.Sword, 15), (mage.SwordShield, hero.SwordShield, 15), (mage.DualWield, hero.DualWield, 15), (mage.Wand, hero.Wand, 20) })
+        foreach (var (mine, his, count) in new[] { (mage.Staff, hero.Staff, 15), (mage.Sword, hero.Sword, 15), (mage.SwordShield, hero.SwordShield, 15), (mage.DualWield, hero.DualWield, 15), (mage.Wand, hero.Wand, 20), (mage.Axe, hero.Axe, 11) })
         {
             Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)   // mesmo ritmo: o acerto e as esperas da batalha contam com ele
