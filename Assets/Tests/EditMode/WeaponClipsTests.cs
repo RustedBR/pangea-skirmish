@@ -91,8 +91,11 @@ public class WeaponClipsTests
     [TestCase("WoodenShield", "_shield")]
     [TestCase("IronSword", "_dual")]
     [TestCase("", "", "MagoFbx")]
+    [TestCase("", "", "GuerreiroFbx")]
     [TestCase("WoodenShield", "_shield", "MagoFbx")]
+    [TestCase("WoodenShield", "_shield", "GuerreiroFbx")]
     [TestCase("IronSword", "_dual", "MagoFbx")]
+    [TestCase("IronSword", "_dual", "GuerreiroFbx")]
     public void Hatchet_HasItsOwnStrikes_WithTheEdgeLeading(string offhand, string suffix, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -125,8 +128,11 @@ public class WeaponClipsTests
     [TestCase("IronSword")]
     [TestCase("Hatchet")]
     [TestCase("IronSword", "MagoFbx")]
+    [TestCase("IronSword", "GuerreiroFbx")]
     [TestCase("Scepter", "MagoFbx")]
+    [TestCase("Scepter", "GuerreiroFbx")]
     [TestCase("Hatchet", "MagoFbx")]
+    [TestCase("Hatchet", "GuerreiroFbx")]
     public void LeftHatchet_ChopsFromAbove_WithTheEdgeLeading(string weapon, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -155,6 +161,7 @@ public class WeaponClipsTests
     [TestCase("IronSword", "", "MagoFbx")]
     [TestCase("IronSword", "WoodenShield", "MagoFbx")]
     [TestCase("IronSword", "IronSword", "MagoFbx")]
+    [TestCase("IronSword", "IronSword", "GuerreiroFbx")]
     [TestCase("IronSword", "", "GuerreiroFbx")]
     [TestCase("IronSword", "WoodenShield", "GuerreiroFbx")]
     public void Dodge_ThrowsTheBodyToTheSide_AndComesBack(string weapon, string offhand, string body = "AventureiroFbx")
@@ -240,11 +247,15 @@ public class WeaponClipsTests
     [TestCase("Scepter", "IronSword", "_dual")]
     [TestCase("ApprenticeWand", "Hatchet", "_dual")]
     [TestCase("Scepter", "", "", "MagoFbx")]
+    [TestCase("Scepter", "", "", "GuerreiroFbx")]
     [TestCase("ApprenticeWand", "", "", "MagoFbx")]
     [TestCase("Scepter", "WoodenShield", "_shield", "MagoFbx")]
     [TestCase("ApprenticeWand", "WoodenShield", "_shield", "MagoFbx")]
+    [TestCase("ApprenticeWand", "WoodenShield", "_shield", "GuerreiroFbx")]
     [TestCase("Scepter", "IronSword", "_dual", "MagoFbx")]
+    [TestCase("Scepter", "IronSword", "_dual", "GuerreiroFbx")]
     [TestCase("ApprenticeWand", "Hatchet", "_dual", "MagoFbx")]
+    [TestCase("ApprenticeWand", "Hatchet", "_dual", "GuerreiroFbx")]
     public void Wand_ShootsForward_AndCastsFromTheTip(string weapon, string offhand, string suffix, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -284,8 +295,11 @@ public class WeaponClipsTests
     [TestCase("IronSword", "Scepter", "_offwand")]
     [TestCase("Hatchet", "Scepter", "_axewand")]
     [TestCase("Scepter", "ApprenticeWand", "_dualwand", "MagoFbx")]
+    [TestCase("Scepter", "ApprenticeWand", "_dualwand", "GuerreiroFbx")]
     [TestCase("IronSword", "Scepter", "_offwand", "MagoFbx")]
+    [TestCase("IronSword", "Scepter", "_offwand", "GuerreiroFbx")]
     [TestCase("Hatchet", "Scepter", "_axewand", "MagoFbx")]
+    [TestCase("Hatchet", "Scepter", "_axewand", "GuerreiroFbx")]
     public void LeftWand_ShootsInsteadOfCutting(string weapon, string offhand, string suffix, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -353,7 +367,7 @@ public class WeaponClipsTests
         Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como no Aventureiro
     }
 
-    // 2026-12-24: o Guerreiro usa o corpo novo, com ossos na saia de tiras; espada e machado de duas mãos têm conjunto próprio, as outras armas ficam na biblioteca.
+    // 2026-12-24: o Guerreiro usa o corpo novo, com ossos na saia de tiras; as armas de uma mão e o machado de duas mãos têm conjunto próprio; cajado, arco e desarmado ficam na biblioteca.
     [Test]
     public void Guerreiro_HasSkirtBones_AndTheSameRhythmAsTheHero()
     {
@@ -365,9 +379,9 @@ public class WeaponClipsTests
         foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var war = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his) in new[] { (war.Sword, hero.Sword), (war.SwordShield, hero.SwordShield), (war.GreatAxe, hero.GreatAxe) })
+        foreach (var (mine, his, count) in new[] { (war.Sword, hero.Sword, 15), (war.SwordShield, hero.SwordShield, 15), (war.DualWield, hero.DualWield, 15), (war.Axe, hero.Axe, 11), (war.Wand, hero.Wand, 20), (war.GreatAxe, hero.GreatAxe, 15) })
         {
-            Assert.AreEqual(15, mine.Length);
+            Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)
             {
                 Assert.AreEqual(his.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
@@ -376,8 +390,11 @@ public class WeaponClipsTests
         }
         Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
         Assert.IsTrue(Model("IronAxe", "").UsesOwnClips);
-        foreach (var (right, left) in new[] { ("WoodenStaff", ""), ("ShortBow", ""), ("Hatchet", ""), ("Hatchet", "WoodenShield"), ("Scepter", ""), ("ApprenticeWand", "WoodenShield"), ("IronSword", "Scepter") })
-            Assert.IsFalse(Model(right, left).UsesOwnClips, right + " + " + left);
+        foreach (var right in new[] { "WoodenStaff", "ShortBow", "" }) Assert.IsFalse(Model(right, "").UsesOwnClips, right);
+        // Um corpo sem os golpes de machado ou varinha fica na biblioteca, em vez de cortar com a espada.
+        war.Axe = war.Wand = new AnimationClip[0];
+        Assert.IsNull(war.Get("slash", false, axe: true)); Assert.IsNull(war.Get("idle", true, wand: true));
+        Assert.IsNotNull(war.Get("slash", false));
     }
 
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
