@@ -307,7 +307,7 @@ public class WeaponClipsTests
         Assert.Less(Len(id), 0.75f);
     }
 
-    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e os conjuntos de cajado e das armas de uma mão; com machadão e arco vale a biblioteca.
+    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e os conjuntos de cajado, machado de duas mãos e armas de uma mão; com arco vale a biblioteca.
     [Test]
     public void Mago_HasClothBones_AndTheSameRhythmAsTheHero()
     {
@@ -318,7 +318,7 @@ public class WeaponClipsTests
         Assert.IsTrue(m.UsesOwnClips);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var mage = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his, count) in new[] { (mage.Staff, hero.Staff, 15), (mage.Sword, hero.Sword, 15), (mage.SwordShield, hero.SwordShield, 15), (mage.DualWield, hero.DualWield, 15), (mage.Wand, hero.Wand, 20), (mage.Axe, hero.Axe, 11) })
+        foreach (var (mine, his, count) in new[] { (mage.Staff, hero.Staff, 15), (mage.Sword, hero.Sword, 15), (mage.SwordShield, hero.SwordShield, 15), (mage.DualWield, hero.DualWield, 15), (mage.Wand, hero.Wand, 20), (mage.Axe, hero.Axe, 11), (mage.GreatAxe, hero.GreatAxe, 15) })
         {
             Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)   // mesmo ritmo: o acerto e as esperas da batalha contam com ele
@@ -338,7 +338,7 @@ public class WeaponClipsTests
         }
         foreach (var r in anim.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         foreach (var off in new[] { "", "WoodenShield", "Buckler" }) Assert.IsTrue(Model("Scepter", off).UsesOwnClips, "cetro + " + off);
-        Assert.IsFalse(Model("IronAxe", "").UsesOwnClips);
+        Assert.IsFalse(Model("ShortBow", "").UsesOwnClips);
     }
 
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
@@ -399,9 +399,11 @@ public class WeaponClipsTests
     }
 
     // 2026-12-23: o machado de duas mãos fica nas duas mãos (a direita desliza pelo cabo) e o golpe desce de cima para a frente.
-    [Test]
-    public void GreatAxe_StaysInBothHands_AndChopsDown()
+    [TestCase("AventureiroFbx")]
+    [TestCase("MagoFbx")]
+    public void GreatAxe_StaysInBothHands_AndChopsDown(string body)
     {
+        _u.modelId = body;
         var m = Model("IronAxe", "");
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();
