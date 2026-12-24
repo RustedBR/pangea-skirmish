@@ -452,6 +452,30 @@ public class WeaponClipsTests
         Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como nos outros
     }
 
+    // 2026-12-24: a Arqueira usa o corpo novo, com ossos na barra do colete e na aljava; só os arcos têm conjunto próprio, as outras armas ficam na biblioteca.
+    [Test]
+    public void Arqueira_HasSkirtAndQuiverBones_AndOnlyTheBowSet()
+    {
+        _u.modelId = "ArqueiraFbx";
+        var m = Model("ShortBow", "");
+        Assert.IsTrue(m.UsesOwnClips);
+        Assert.IsTrue(m.GetComponentInChildren<Animator>().avatar.isHuman);
+        var names = m.GetComponentsInChildren<Transform>().Select(t => t.name).ToArray();
+        foreach (var n in new[] { "Saia_F1", "Saia_F2", "Saia_BL2", "Saia_SL1", "Saia_SR1", "Aljava" }) CollectionAssert.Contains(names, n);
+        foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
+        var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
+        var archer = m.GetComponentInChildren<WeaponClips>();
+        Assert.AreEqual(15, archer.Bow.Length);
+        foreach (var c in archer.Bow)
+        {
+            Assert.AreEqual(hero.Bow.First(h => h.name == c.name).length, c.length, 0.02f, c.name);
+            CollectionAssert.DoesNotContain(hero.Bow, c, "o clipe é do esqueleto da Arqueira");
+        }
+        Assert.IsTrue(Model("LongBow", "").UsesOwnClips);
+        foreach (var (right, left) in new[] { ("IronSword", ""), ("IronSword", "WoodenShield"), ("Hatchet", ""), ("Scepter", ""), ("IronAxe", ""), ("WoodenStaff", ""), ("", "") })
+            Assert.IsFalse(Model(right, left).UsesOwnClips, right + " + " + left);
+    }
+
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
     [TestCase("AventureiroFbx")]
     [TestCase("MagoFbx")]
@@ -569,9 +593,11 @@ public class WeaponClipsTests
     [TestCase("ShortBow", "MagoFbx")]
     [TestCase("ShortBow", "GuerreiroFbx")]
     [TestCase("ShortBow", "TanqueFbx")]
+    [TestCase("ShortBow", "ArqueiraFbx")]
     [TestCase("LongBow", "MagoFbx")]
     [TestCase("LongBow", "GuerreiroFbx")]
     [TestCase("LongBow", "TanqueFbx")]
+    [TestCase("LongBow", "ArqueiraFbx")]
     public void Bow_StringFollowsTheFingers_AndLetsGoBeforeTheHit(string id, string body = "AventureiroFbx")
     {
         _u.modelId = body;
