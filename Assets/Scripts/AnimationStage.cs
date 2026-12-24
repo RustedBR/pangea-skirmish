@@ -40,7 +40,7 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Atores: só os corpos com animação própria. O Aventureiro aparece com cada par de mãos que tem conjunto novo
-        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, com as mesmas armas; o Guerreiro, com as armas de uma mão, os cajados e o machado de duas mãos; e o Urso.
+        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, com as mesmas armas; o Guerreiro, com as mesmas armas, menos desarmado; e o Urso.
         /// Id dos humanos: "corpo/direita/esquerda" (Aventureiro, Mago ou Guerreiro).
         /// </summary>
         public static (string id, string label)[] Actors
@@ -69,14 +69,14 @@ namespace PangeaSkirmish
                     foreach (var left in one) list.Add(($"Mago/{w.id}/{left.id}", $"Mago: {w.displayName} + {left.displayName}"));
                 }
                 list.Add(("Mago//", "Mago: Desarmado"));
-                foreach (var right in one)   // o Guerreiro vai ganhando um conjunto de cada vez: faltam os arcos e desarmado
+                foreach (var right in one)   // o Guerreiro ainda não tem o conjunto desarmado
                 {
                     list.Add(($"Guerreiro/{right.id}/", $"Guerreiro: {right.displayName}"));
                     list.Add(($"Guerreiro/{right.id}/WoodenShield", $"Guerreiro: {right.displayName} + Escudo"));
                     foreach (var left in one) list.Add(($"Guerreiro/{right.id}/{left.id}", $"Guerreiro: {right.displayName} + {left.displayName}"));
                 }
                 foreach (var w in WeaponCatalog.All())
-                    if (Equipment.IsTwoHanded(w) && UnitModel3D.StyleFor(w.id) != UnitModel3D.AttackStyle.Shoot) list.Add(($"Guerreiro/{w.id}/", $"Guerreiro: {w.displayName}"));
+                    if (Equipment.IsTwoHanded(w)) list.Add(($"Guerreiro/{w.id}/", $"Guerreiro: {w.displayName}"));
                 list.Add((BearActor, "Urso"));
                 return _actors = list.ToArray();
             }
