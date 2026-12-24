@@ -80,6 +80,8 @@ namespace PangeaSkirmish
                     int x = a.x + dx, y = a.y + dy;
                     if (x >= m.width || y >= m.height) return false;
                     if (m.HeightAt(x, y) != ForestGenerator.MesaLevel || (m.wallCells != null && m.wallCells[m.Flat(x, y)])) return false;
+                    foreach (var p in m.props)
+                        if (p.Covers(x, y) && PropCatalog.Get(p.id)?.block != PropBlock.None) return false;   // objeto em cima da mesa
                 }
             return true;
         }

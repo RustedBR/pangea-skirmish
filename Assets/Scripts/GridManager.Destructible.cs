@@ -86,7 +86,7 @@ namespace PangeaSkirmish
             }
             else { _hp[id] = left; r.HpLeft = left; }
             r.Pos = cell;
-            BattleFeedback.Terrain(CellTopCorner(cell, cell.x + 0.5f, cell.y + 0.5f) + Vector3.up * 1.2f, d.id == "GiantTree" ? "Árvore" : d.id, r.HpLeft, r.HpMax, r.Destroyed);
+            BattleFeedback.Terrain(CellTopCorner(cell, cell.x + 0.5f, cell.y + 0.5f) + Vector3.up * 1.2f, d.Label, r.HpLeft, r.HpMax, r.Destroyed, d.fell);
             return r;
         }
 
@@ -193,8 +193,12 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Texto de log de um dano a bloco.</summary>
-        public static string Describe(DestructResult r, string by) =>
-            r.Destroyed ? $"{by} derruba {(r.Name == "crista" ? "a crista" : "o " + r.Name)}" : $"{by} racha {(r.Name == "crista" ? "a crista" : "o " + r.Name)} ({r.HpLeft}/{r.HpMax})";
+        public static string Describe(DestructResult r, string by)
+        {
+            var d = r.Name == "crista" ? null : PropCatalog.Get(r.Name);
+            string what = r.Name == "crista" ? "a crista" : d != null ? d.TheLabel : "o " + r.Name;
+            return r.Destroyed ? $"{by} {(d != null ? d.fellVerb : "derruba")} {what}" : $"{by} racha {what} ({r.HpLeft}/{r.HpMax})";
+        }
 
         // ================================================================ cristas (paredes do gerador)
 
