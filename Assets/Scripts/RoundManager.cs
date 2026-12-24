@@ -106,8 +106,13 @@ namespace PangeaSkirmish
 
         public RoundPhase Phase => _phase;
 
+        /// <summary>Troca de estado para a música dinâmica (só apresentação: não entra na simulação).</summary>
+        public static event System.Action<MusicState> OnMusicState;
+        private static void Music(MusicState s) => OnMusicState?.Invoke(s);
+
         private void OnDestroy()
         {
+            Music(MusicState.ReacaoFim);
             _spellField.Clear();
             if (SpellField.Current == _spellField) SpellField.Current = null;
             Time.timeScale = 1f;   // sair da batalha no meio de uma câmera lenta (reação, câmera de ação) não pode levar a lentidão ao menu
@@ -256,6 +261,7 @@ namespace PangeaSkirmish
             // Reações renovam por "round de ticks" (ver AdvanceGlobalTick), não por ponto de decisão.
             if (_round == 1) foreach (var u in _units) if (!u.IsDead) u.ResetReactionsForRound();
             AudioManager.I?.Play(AudioManager.I.sfxRound);
+            if (_round == 1) Music(MusicState.Intro);
             _hud.SetPhase(PlateText("PLANEJANDO"));
             _hud.SetTimerVisible(false);
             _hud.SetConfirmVisible(false);
@@ -415,6 +421,7 @@ namespace PangeaSkirmish
         private void EnterPlanning()
         {
             _phase = RoundPhase.Planning;
+            Music(MusicState.Planejamento);
             _gracePeriodUsed = false;
             _pauseUsed = 0f;
             _waitingLockstep = false;
@@ -650,6 +657,7 @@ namespace PangeaSkirmish
         {
             if (!TutorialSession.Active) return;
             StopAllCoroutines();
+            Music(MusicState.ReacaoFim);
             Time.timeScale = 1f;   // a rotina cancelada podia estar numa câmera lenta (reação, câmera de ação) e não volta sozinha
             _camCtrl?.EndActionCam();
             _phase = RoundPhase.Planning;
@@ -825,6 +833,7 @@ namespace PangeaSkirmish
             // Iniciativa em cascata (2026-12-05): todos rolam antes do round; o 1º age sozinho; o 2º começa quando o 1º termina;
             // cada seguinte entra quando o anterior cumpriu 2 ações do round.
             yield return RollRoundInitiative();
+            Music(MusicState.Acoes);
 
             for (int t = 0; ; t++)
             {
@@ -1316,6 +1325,7 @@ namespace PangeaSkirmish
         {
             _phase = RoundPhase.Resolving;
             _awaitingDescent = true;
+            Music(MusicState.FimDeBatalha);
             _spellField.ClearTimed();   // a luta acabou no meio da rodada: lava/lama/vapor não ficam pintadas no chão
             LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: nenhuma busca da IA atravessa a troca de camada
             _hud.SetTimerVisible(false);
@@ -1876,7 +1886,7 @@ namespace PangeaSkirmish
             var sb = new System.Text.StringBuilder("Iniciativa:");
             for (int i = 0; i < live.Count; i++) sb.Append($" {i + 1}º {live[i].unitName} ({totals[live[i]]})");
             _hud.LogAction($"<color=#2456a8>◎</color> {sb}", null);
-            if (live.Count > 1) yield return InitiativeReveal(live, totals);
+            if (live.Count > 1) { Music(MusicState.Iniciativa); yield return InitiativeReveal(live, totals); }
             else foreach (var u in live) u.initiativeRevealed = true;
         }
 
@@ -2710,6 +2720,7 @@ namespace PangeaSkirmish
                 float swingAt = animStart.TryGetValue(u, out var st0) ? st0 : slotStart;
                 while (Time.time - swingAt < impactAt) yield return null;
                 yield return SlowBeat(Tv.attackImpactSlowMo);
+                Music(MusicState.Ataque);
 
                 // O golpe fica nos tiles de onde foi mirado: quem esquivou para fora da forma escapa.
                 AttackResolver.AimLock = aimCell;
@@ -3436,6 +3447,7 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             float prevScale = Time.timeScale;
             Time.timeScale = Mathf.Clamp(T.reactionSlowMo, 0.01f, 1f);   // câmera lenta enquanto escolhe
+            Music(MusicState.ReacaoInicio);
 
             // Tela de reação v3 (2026-11-29): a tela abre para TODOS. A IA "passa o mouse" pelas opções
             // e para na escolhida (igual em toda máquina: a escolha é determinística, o hover é só visual).
@@ -3453,7 +3465,7 @@ namespace PangeaSkirmish
                     _hud.ShowReactionMenu(u, trigger, o, beat, null, interactive: false);
                     yield return AiHover(o, k, beat);
                     _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
-                    Time.timeScale = prevScale;
+                    Time.timeScale = prevScale; Music(MusicState.ReacaoFim);
                     if (k == ReactionKind.HitAgain) _hitAgainAim = HitAgainFallback();
                     DoApply(u, k, trigger);
                     ShowReactionChoice(u, k);
@@ -3467,7 +3479,7 @@ namespace PangeaSkirmish
 
             if (RuntimeMultiplayerSession.IsMultiplayer && sync == null)
             {
-                Time.timeScale = prevScale; EndSpotlight(spot);
+                Time.timeScale = prevScale; Music(MusicState.ReacaoFim); EndSpotlight(spot);
                 yield break;   // rede sem a sincronização (testes, queda): sem janela, ninguém reage
             }
             if (!mp)
@@ -3493,7 +3505,7 @@ namespace PangeaSkirmish
                 ActionFx.ClearMarks(marks);
                 if (!done && aiming) { pick = ReactionKind.HitAgain; _hitAgainAim = HitAgainFallback(); }
                 _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
-                Time.timeScale = prevScale;
+                Time.timeScale = prevScale; Music(MusicState.ReacaoFim);
                 if (pick != ReactionKind.None) DoApply(me, pick, trigger);
                 ShowReactionChoice(me, pick);
                 EndSpotlight(spot);
@@ -3543,7 +3555,7 @@ namespace PangeaSkirmish
             }
             ActionFx.ClearMarks(mMarks);
             _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
-            Time.timeScale = prevScale;
+            Time.timeScale = prevScale; Music(MusicState.ReacaoFim);
             _curReactSeq = 0; _curReactLocalChooser = false;
 
             // Aplica o que o anfitrião repassou (igual em todas as máquinas).
@@ -4057,6 +4069,7 @@ namespace PangeaSkirmish
             // Sandbox: sem inimigos, a partida não acaba (sai pelo Esc → Sair da sala).
             if (SandboxRules) { Debug.Log("[Sandbox] GameOver suprimido: " + message); return; }
             _phase = RoundPhase.GameOver;
+            Music(MusicState.FimDeBatalha);
             _spellField.ClearTimed();   // idem LayerCleared: nada de zona pintada sob a tela de fim
             LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: para a busca da IA no fim da batalha
             DraftStream.Reset();
