@@ -69,8 +69,11 @@ public class WeaponClipsTests
     [TestCase("power", HumanBodyBones.RightFoot)]
     [TestCase("counter", HumanBodyBones.RightHand)]
     [TestCase("slash", HumanBodyBones.RightHand, "MagoFbx")]
+    [TestCase("slash", HumanBodyBones.RightHand, "GuerreiroFbx")]
     [TestCase("power", HumanBodyBones.RightFoot, "MagoFbx")]
+    [TestCase("power", HumanBodyBones.RightFoot, "GuerreiroFbx")]
     [TestCase("counter", HumanBodyBones.RightHand, "MagoFbx")]
+    [TestCase("counter", HumanBodyBones.RightHand, "GuerreiroFbx")]
     public void Unarmed_HitsWithTheRightLimb_AtTheStrike(string clip, HumanBodyBones limb, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -367,7 +370,7 @@ public class WeaponClipsTests
         Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como no Aventureiro
     }
 
-    // 2026-12-24: o Guerreiro usa o corpo novo, com ossos na saia de tiras; todas as armas têm conjunto próprio; desarmado fica na biblioteca.
+    // 2026-12-24: o Guerreiro usa o corpo novo, com ossos na saia de tiras, e todos os conjuntos do Aventureiro.
     [Test]
     public void Guerreiro_HasSkirtBones_AndTheSameRhythmAsTheHero()
     {
@@ -379,7 +382,7 @@ public class WeaponClipsTests
         foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var war = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his, count) in new[] { (war.Sword, hero.Sword, 15), (war.SwordShield, hero.SwordShield, 15), (war.DualWield, hero.DualWield, 15), (war.Axe, hero.Axe, 11), (war.Wand, hero.Wand, 20), (war.GreatAxe, hero.GreatAxe, 15), (war.Staff, hero.Staff, 15), (war.Bow, hero.Bow, 15) })
+        foreach (var (mine, his, count) in new[] { (war.Sword, hero.Sword, 15), (war.SwordShield, hero.SwordShield, 15), (war.DualWield, hero.DualWield, 15), (war.Axe, hero.Axe, 11), (war.Wand, hero.Wand, 20), (war.GreatAxe, hero.GreatAxe, 15), (war.Staff, hero.Staff, 15), (war.Bow, hero.Bow, 15), (war.Unarmed, hero.Unarmed, 15) })
         {
             Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)
@@ -390,7 +393,8 @@ public class WeaponClipsTests
         }
         Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
         Assert.IsTrue(Model("IronAxe", "").UsesOwnClips);
-        Assert.IsFalse(Model("", "").UsesOwnClips);
+        Assert.IsTrue(Model("", "").UsesOwnClips);
+        Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como nos outros
         // Um corpo sem os golpes de machado ou varinha fica na biblioteca, em vez de cortar com a espada.
         war.Axe = war.Wand = new AnimationClip[0];
         Assert.IsNull(war.Get("slash", false, axe: true)); Assert.IsNull(war.Get("idle", true, wand: true));
