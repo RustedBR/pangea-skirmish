@@ -40,7 +40,7 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Atores: só os corpos com animação própria. O Aventureiro aparece com cada par de mãos que tem conjunto novo
-        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, com os cajados e com cetro ou varinha (sozinhos ou com escudo); e o Urso.
+        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, com os cajados e com cetro ou varinha (sozinhos, com escudo ou com segunda arma); e o Urso.
         /// Id dos humanos: "Aventureiro/direita/esquerda" ou "Mago/direita/esquerda".
         /// </summary>
         public static (string id, string label)[] Actors
@@ -65,7 +65,9 @@ namespace PangeaSkirmish
                 {
                     if (UnitModel3D.StyleFor(w.id) != UnitModel3D.AttackStyle.Thrust) continue;
                     list.Add(($"Mago/{w.id}/", $"Mago: {w.displayName}"));
-                    if (!Equipment.IsTwoHanded(w)) list.Add(($"Mago/{w.id}/WoodenShield", $"Mago: {w.displayName} + Escudo"));
+                    if (Equipment.IsTwoHanded(w)) continue;
+                    list.Add(($"Mago/{w.id}/WoodenShield", $"Mago: {w.displayName} + Escudo"));
+                    foreach (var left in one) list.Add(($"Mago/{w.id}/{left.id}", $"Mago: {w.displayName} + {left.displayName}"));
                 }
                 list.Add((BearActor, "Urso"));
                 return _actors = list.ToArray();
@@ -292,6 +294,9 @@ namespace PangeaSkirmish
         private void OnDestroy()
         {
             if (Texture != null) { Texture.Release(); Destroy(Texture); }
+            // O chão e o ator ficam no GridRig, na raiz da cena: sem isto, o último ator sobrava por baixo do próximo palco.
+            var rig = _grid?.GridRig;
+            if (rig != null) Destroy(rig.gameObject);
         }
     }
 }

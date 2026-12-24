@@ -220,6 +220,8 @@ public class WeaponClipsTests
     [TestCase("ApprenticeWand", "", "", "MagoFbx")]
     [TestCase("Scepter", "WoodenShield", "_shield", "MagoFbx")]
     [TestCase("ApprenticeWand", "WoodenShield", "_shield", "MagoFbx")]
+    [TestCase("Scepter", "IronSword", "_dual", "MagoFbx")]
+    [TestCase("ApprenticeWand", "Hatchet", "_dual", "MagoFbx")]
     public void Wand_ShootsForward_AndCastsFromTheTip(string weapon, string offhand, string suffix, string body = "AventureiroFbx")
     {
         _u.modelId = body;
@@ -258,8 +260,12 @@ public class WeaponClipsTests
     [TestCase("Scepter", "ApprenticeWand", "_dualwand")]
     [TestCase("IronSword", "Scepter", "_offwand")]
     [TestCase("Hatchet", "Scepter", "_axewand")]
-    public void LeftWand_ShootsInsteadOfCutting(string weapon, string offhand, string suffix)
+    [TestCase("Scepter", "ApprenticeWand", "_dualwand", "MagoFbx")]
+    [TestCase("IronSword", "Scepter", "_offwand", "MagoFbx")]
+    [TestCase("Hatchet", "Scepter", "_axewand", "MagoFbx")]
+    public void LeftWand_ShootsInsteadOfCutting(string weapon, string offhand, string suffix, string body = "AventureiroFbx")
     {
+        _u.modelId = body;
         var m = Model(weapon, offhand);
         var anim = m.GetComponentInChildren<Animator>();
         var set = m.GetComponentInChildren<WeaponClips>();
@@ -289,7 +295,7 @@ public class WeaponClipsTests
         Assert.Less(Len(id), 0.75f);
     }
 
-    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e os conjuntos de cajado, cetro e varinha, e espada; com duas armas, machadão e arco vale a biblioteca.
+    // 2026-12-23: o Mago tem ossos de capa, manga e saia, e os conjuntos de cajado, cetro e varinha, espada e duas armas; com machadão e arco vale a biblioteca.
     [Test]
     public void Mago_HasClothBones_AndTheSameRhythmAsTheHero()
     {
@@ -300,7 +306,7 @@ public class WeaponClipsTests
         Assert.IsTrue(m.UsesOwnClips);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var mage = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his, count) in new[] { (mage.Staff, hero.Staff, 15), (mage.Sword, hero.Sword, 15), (mage.SwordShield, hero.SwordShield, 15), (mage.Wand, hero.Wand, 8) })
+        foreach (var (mine, his, count) in new[] { (mage.Staff, hero.Staff, 15), (mage.Sword, hero.Sword, 15), (mage.SwordShield, hero.SwordShield, 15), (mage.DualWield, hero.DualWield, 15), (mage.Wand, hero.Wand, 20) })
         {
             Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)   // mesmo ritmo: o acerto e as esperas da batalha contam com ele
@@ -320,7 +326,7 @@ public class WeaponClipsTests
         }
         foreach (var r in anim.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         foreach (var off in new[] { "", "WoodenShield", "Buckler" }) Assert.IsTrue(Model("Scepter", off).UsesOwnClips, "cetro + " + off);
-        Assert.IsFalse(Model("IronSword", "IronSword").UsesOwnClips);
+        Assert.IsFalse(Model("IronAxe", "").UsesOwnClips);
     }
 
     // 2026-12-23: as animações foram feitas com o escudo no osso Escudo_L (Y = frente do escudo para dentro); o jogo tem que prender no mesmo lado do antebraço.
