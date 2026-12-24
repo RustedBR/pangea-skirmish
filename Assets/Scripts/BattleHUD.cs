@@ -2648,7 +2648,12 @@ namespace PangeaSkirmish
         /// <summary>Janela de escolha no canto inferior esquerdo, com título próprio (ex.: INCREMENTAR).</summary>
         // ── Inventário do coop (2026-11-30): equipado · mochila/baú · detalhe · descida ──
         public class InvItem { public string Name, Rarity, Slot; public Color RarityColor; }
-        public class InvButton { public string Label; public System.Action Act; public bool Enabled = true, On; }
+        public class InvButton
+        {
+            public string Label; public System.Action Act; public bool Enabled = true, On;
+            /// <summary>Classe extra do botão (2026-12-24, arte do handoff): ex. bh-inv-btn--go (descer, âmbar) e bh-inv-btn--back (recuar, vermelho).</summary>
+            public string Cls;
+        }
         public class InventoryView
         {
             public string Title, Sub, GridTitle, GridSub, DetailTitle, DetailRarity, DetailText, Status;
@@ -2670,6 +2675,7 @@ namespace PangeaSkirmish
         {
             var btn = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); b.Act?.Invoke(); }) { text = b.Label };
             btn.AddToClassList("bh-inv-btn"); if (cls != null) btn.AddToClassList(cls);
+            if (!string.IsNullOrEmpty(b.Cls)) btn.AddToClassList(b.Cls);
             if (b.On) btn.AddToClassList("bh-inv-btn--on");
             btn.SetEnabled(b.Enabled);
             return btn;

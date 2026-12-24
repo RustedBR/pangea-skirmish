@@ -1634,10 +1634,10 @@ namespace PangeaSkirmish
                 v.Status = $"<b>Votação</b> · {string.Join(" · ", parts)}" + (names.Count > 0 ? $"\nAguardando: {string.Join(", ", names)}" : "");
             }
             void Vote(PlacementSync.DescentChoice c) => ps.DescentVoteServerRpc(id, Layer, (int)c);
-            v.Descent.Add(new BattleHUD.InvButton { Label = "Recuar", On = myChoice == PlacementSync.DescentChoice.Retreat, Act = () => Vote(PlacementSync.DescentChoice.Retreat) });
+            v.Descent.Add(new BattleHUD.InvButton { Label = "Recuar", Cls = "bh-inv-btn--back", On = myChoice == PlacementSync.DescentChoice.Retreat, Act = () => Vote(PlacementSync.DescentChoice.Retreat) });
             if (!_restedThisLayer)
                 v.Descent.Add(new BattleHUD.InvButton { Label = $"Descansar ({DayNight.Name(next).ToLower()})", On = myChoice == PlacementSync.DescentChoice.Rest, Act = () => Vote(PlacementSync.DescentChoice.Rest) });
-            v.Descent.Add(new BattleHUD.InvButton { Label = $"Descer para a camada {Layer + 1}", On = myChoice == PlacementSync.DescentChoice.Descend, Act = () => Vote(PlacementSync.DescentChoice.Descend) });
+            v.Descent.Add(new BattleHUD.InvButton { Label = $"Descer para a camada {Layer + 1}", Cls = "bh-inv-btn--go", On = myChoice == PlacementSync.DescentChoice.Descend, Act = () => Vote(PlacementSync.DescentChoice.Descend) });
             _hud.ShowInventory(v);
         }
 

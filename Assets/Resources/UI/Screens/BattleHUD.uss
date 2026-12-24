@@ -884,3 +884,44 @@
 .bh-mobile .bh-dock-box--planning .bh-tick-row--plan { flex-grow: 0; height: 48px; }
 .bh-mobile .bh-dock-box--planning .bh-tick-row--plan .bh-tick-track { min-height: 48px; }
 .bh-mobile .bh-dock .bh-ticks { padding-top: 2px; padding-bottom: 2px; min-height: 0; }
+
+/* ---- telas pós-batalha na arte do handoff (2026-12-24, Marcus: "nenhuma dessa parte pós batalha está com a identidade do handout") ----
+   Baú do grupo e inventário com a mesma moldura, fontes e botões das janelas de batalha (.bh-window, gaveta de magia).
+   Primeiro passe pelo padrão que o jogo já tem; o acabamento fino segue o handout. Só cores, fontes e molduras: tamanhos e
+   posições continuam nas regras de cima (e nas do celular). */
+.bh-root .bh-loot, .bh-root .bh-inv { background-image: url("../PangeaDark/Frames/ui-frame-column.png"); background-color: rgb(30, 31, 35);
+  border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; border-radius: 2px;
+  -unity-slice-left: 100; -unity-slice-right: 100; -unity-slice-top: 100; -unity-slice-bottom: 100; -unity-slice-scale: 0.1px;
+  padding: 2.2% 2.6%; -unity-font-definition: url("../PangeaDark/Fonts/EBGaramond-Variable.ttf"); }
+.bh-root .bh-loot-title, .bh-root .bh-inv-title { -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); color: rgb(240, 217, 168);
+  letter-spacing: 6px; font-size: 24px; }
+.bh-root .bh-inv-h2, .bh-root .bh-loot-name { -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); color: rgb(240, 217, 168); letter-spacing: 2px; }
+.bh-root .bh-loot-rarity, .bh-root .bh-inv-rarity { -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); letter-spacing: 2px; }
+.bh-root .bh-loot-sub, .bh-root .bh-inv-muted, .bh-root .bh-inv-status { color: rgb(185, 169, 138); }
+.bh-root .bh-inv-slot .bh-inv-muted { -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); font-size: 11px; letter-spacing: 2px; }
+
+/* colunas e cartas: fundo escuro com filete dourado, cantos retos (como as linhas da criação de personagem) */
+.bh-root .bh-inv-col, .bh-root .bh-loot-card { background-color: rgb(24, 17, 11); border-width: 1px; border-color: rgba(201, 164, 92, 0.38); border-radius: 0; }
+.bh-root .bh-inv-slot, .bh-root .bh-inv-cell { background-color: rgb(11, 9, 6); border-color: rgba(201, 164, 92, 0.38); border-radius: 0; }
+.bh-root .bh-inv-slot:hover, .bh-root .bh-inv-cell:hover { background-color: rgb(36, 23, 12); border-color: rgb(240, 217, 168); }
+.bh-root .bh-inv-slot--sel, .bh-root .bh-inv-cell--sel { background-color: rgb(58, 44, 22); }
+.bh-root .bh-inv-cell--empty { opacity: 0.35; }
+.bh-root .bh-inv-swatch { border-radius: 0; }
+
+/* abas Mochila / Baú: como as abas Personagem / Equipamento */
+.bh-root .bh-inv-btn.bh-inv-tab { background-image: none; background-color: rgb(24, 17, 11); border-width: 1px; border-color: rgba(201, 164, 92, 0.38); border-radius: 0;
+  -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); letter-spacing: 2px; color: rgb(185, 169, 138); }
+.bh-root .bh-inv-btn.bh-inv-tab.bh-inv-btn--on { background-image: none; background-color: rgb(58, 44, 22); border-color: rgb(240, 217, 168); color: rgb(255, 246, 214); }
+
+/* botões desenhados: teal no comum, âmbar no principal/escolhido, vermelho para voltar */
+.bh-root .bh-loot-btn, .bh-root .bh-loot-done, .bh-root .bh-inv-btn { background-image: url("../PangeaDark/Buttons/btn-teal-a.png"); -unity-background-scale-mode: stretch-to-fill;
+  background-color: rgba(0, 0, 0, 0); border-left-width: 0; border-right-width: 0; border-top-width: 0; border-bottom-width: 0; border-radius: 0;
+  -unity-font-definition: url("../PangeaDark/Fonts/Cinzel-Variable.ttf"); color: rgb(240, 217, 168); letter-spacing: 1px; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.85); }
+.bh-root .bh-loot-btn:hover, .bh-root .bh-loot-done:hover, .bh-root .bh-inv-btn:hover { background-color: rgba(0, 0, 0, 0); -unity-background-image-tint-color: rgb(255, 240, 200); color: rgb(255, 246, 214); }
+.bh-root .bh-loot-btn:disabled, .bh-root .bh-inv-btn:disabled { -unity-background-image-tint-color: rgb(120, 120, 120); }
+.bh-root .bh-loot-btn--on, .bh-root .bh-inv-btn--on, .bh-root .bh-inv-btn--primary, .bh-root .bh-inv-btn--go, .bh-root .bh-loot-done {
+  background-image: url("../PangeaDark/Frames/ui-btn-amber-plaque.png"); background-color: rgba(0, 0, 0, 0); color: rgb(255, 253, 242); }
+.bh-root .bh-inv-btn--back { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); }
+.bh-root .bh-inv-btn--back.bh-inv-btn--on { background-image: url("../PangeaDark/Buttons/btn-red-a.png"); -unity-background-image-tint-color: rgb(255, 205, 150); }
+.bh-root .bh-inv-btn--small { letter-spacing: 0; }
+.bh-root .bh-inv-btn.bh-inv-tab:hover { background-image: none; background-color: rgb(36, 23, 12); border-color: rgb(240, 217, 168); }
