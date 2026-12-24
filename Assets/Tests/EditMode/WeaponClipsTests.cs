@@ -472,7 +472,7 @@ public class WeaponClipsTests
         Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como nos outros
     }
 
-    // 2026-12-24: a Arqueira usa o corpo novo, com ossos na barra do colete e na aljava; as armas de uma mão e os arcos têm conjunto próprio; cajado, machado de duas mãos e desarmado ficam na biblioteca.
+    // 2026-12-24: a Arqueira usa o corpo novo, com ossos na barra do colete e na aljava; as armas de uma mão, o machado de duas mãos e os arcos têm conjunto próprio; cajado e desarmado ficam na biblioteca.
     [Test]
     public void Arqueira_HasSkirtAndQuiverBones_AndTheSetsMadeSoFar()
     {
@@ -485,7 +485,7 @@ public class WeaponClipsTests
         foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var archer = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his, count) in new[] { (archer.Bow, hero.Bow, 15), (archer.Sword, hero.Sword, 15), (archer.SwordShield, hero.SwordShield, 15), (archer.DualWield, hero.DualWield, 15), (archer.Axe, hero.Axe, 11), (archer.Wand, hero.Wand, 20) })
+        foreach (var (mine, his, count) in new[] { (archer.Bow, hero.Bow, 15), (archer.Sword, hero.Sword, 15), (archer.SwordShield, hero.SwordShield, 15), (archer.DualWield, hero.DualWield, 15), (archer.Axe, hero.Axe, 11), (archer.Wand, hero.Wand, 20), (archer.GreatAxe, hero.GreatAxe, 15) })
         {
             Assert.AreEqual(count, mine.Length);
             foreach (var c in mine)
@@ -497,7 +497,7 @@ public class WeaponClipsTests
         Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
         Assert.IsTrue(Model("IronSword", "WoodenShield").UsesOwnClips);
         Assert.IsTrue(Model("LongBow", "").UsesOwnClips);
-        foreach (var (right, left) in new[] { ("IronAxe", ""), ("WoodenStaff", ""), ("", "") })
+        foreach (var (right, left) in new[] { ("WoodenStaff", ""), ("", "") })
             Assert.IsFalse(Model(right, left).UsesOwnClips, right + " + " + left);
     }
 
@@ -570,6 +570,7 @@ public class WeaponClipsTests
     [TestCase("MagoFbx")]
     [TestCase("GuerreiroFbx")]
     [TestCase("TanqueFbx")]
+    [TestCase("ArqueiraFbx")]
     public void GreatAxe_StaysInBothHands_AndChopsDown(string body)
     {
         _u.modelId = body;
