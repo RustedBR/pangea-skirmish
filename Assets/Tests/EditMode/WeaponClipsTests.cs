@@ -353,7 +353,7 @@ public class WeaponClipsTests
         Assert.IsFalse(Model("", "WoodenShield").UsesOwnClips);   // só com escudo, como no Aventureiro
     }
 
-    // 2026-12-24: o Guerreiro usa o corpo novo, com ossos na saia de tiras; só a espada tem conjunto próprio, as outras armas ficam na biblioteca.
+    // 2026-12-24: o Guerreiro usa o corpo novo, com ossos na saia de tiras; espada e machado de duas mãos têm conjunto próprio, as outras armas ficam na biblioteca.
     [Test]
     public void Guerreiro_HasSkirtBones_AndTheSameRhythmAsTheHero()
     {
@@ -365,7 +365,7 @@ public class WeaponClipsTests
         foreach (var r in m.GetComponentsInChildren<SkinnedMeshRenderer>()) Assert.IsNotNull(r.sharedMaterial.mainTexture, r.name);
         var hero = Resources.Load<GameObject>("Models/Base/AventureiroFbx").GetComponentInChildren<WeaponClips>();
         var war = m.GetComponentInChildren<WeaponClips>();
-        foreach (var (mine, his) in new[] { (war.Sword, hero.Sword), (war.SwordShield, hero.SwordShield) })
+        foreach (var (mine, his) in new[] { (war.Sword, hero.Sword), (war.SwordShield, hero.SwordShield), (war.GreatAxe, hero.GreatAxe) })
         {
             Assert.AreEqual(15, mine.Length);
             foreach (var c in mine)
@@ -375,7 +375,8 @@ public class WeaponClipsTests
             }
         }
         Assert.IsTrue(Model("IronSword", "").UsesOwnClips);
-        foreach (var (right, left) in new[] { ("IronAxe", ""), ("Hatchet", ""), ("Hatchet", "WoodenShield"), ("Scepter", ""), ("ApprenticeWand", "WoodenShield"), ("IronSword", "Scepter") })
+        Assert.IsTrue(Model("IronAxe", "").UsesOwnClips);
+        foreach (var (right, left) in new[] { ("WoodenStaff", ""), ("ShortBow", ""), ("Hatchet", ""), ("Hatchet", "WoodenShield"), ("Scepter", ""), ("ApprenticeWand", "WoodenShield"), ("IronSword", "Scepter") })
             Assert.IsFalse(Model(right, left).UsesOwnClips, right + " + " + left);
     }
 
@@ -440,6 +441,7 @@ public class WeaponClipsTests
     // 2026-12-23: o machado de duas mãos fica nas duas mãos (a direita desliza pelo cabo) e o golpe desce de cima para a frente.
     [TestCase("AventureiroFbx")]
     [TestCase("MagoFbx")]
+    [TestCase("GuerreiroFbx")]
     public void GreatAxe_StaysInBothHands_AndChopsDown(string body)
     {
         _u.modelId = body;
