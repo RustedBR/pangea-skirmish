@@ -146,18 +146,18 @@ namespace PangeaSkirmish
             // A laje de musgo da base foi cortada no Blender; o resto das raízes afunda um pouco no chão.
             // Colisão 4×4 = tronco e começo das raízes (2026-12-19, Marcus: "colisão poderia ser um pouco menor");
             // o visual segue do tamanho de antes (6 × 1,35 ≈ 8 células), com as raízes passando da área bloqueada.
-            Add(new PropDef { id = "GiantTree", model = "GiantTree", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 2.0f, sink = 0.025f, hp = 15, weak = Fire, heals = Water, burns = true, label = "Árvore", theLabel = "a árvore" });
+            Add(new PropDef { id = "GiantTree", model = "GiantTree", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 2.0f, sink = 0.025f, hp = 30, weak = Fire, heals = Water, burns = true, label = "Árvore", theLabel = "a árvore" });
 
-            // Vida ÷ 4 e elementos (2026-12-24, Marcus): fraqueza = dano triplo, resistência = cura. Arma não tem elemento: sempre fere.
+            // Vida ÷ 2 (2026-12-25, Marcus: ÷ 4 caía de um golpe) e elementos (2026-12-24): fraqueza = dano triplo, resistência = cura. Arma não tem elemento: sempre fere.
             // 2026-12-24: os outros objetos da arte do Mario. Quem segura o tiro tem pelo menos 2/3 da altura de um personagem;
             // quem deixa o tiro passar não chega à metade.
-            Add(new PropDef { id = "HollowTree", model = "HollowTree", sizeX = 5, sizeY = 5, block = PropBlock.High, fill = 1.9f, sink = 0.006f, hp = 20, weak = FireAir, heals = Water, burns = true, label = "Árvore oca", theLabel = "a árvore oca" });
-            Add(new PropDef { id = "FallenLog", model = "FallenLog", sizeX = 8, sizeY = 3, block = PropBlock.High, fill = 1.08f, sink = 0.06f, hp = 10, weak = Fire, heals = Water, burns = true, label = "Tronco", theLabel = "o tronco", fell = "quebrou!", fellVerb = "quebra" });
-            Add(new PropDef { id = "MossBoulder", model = "MossRock", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 1.05f, sink = 0.16f, hp = 20, weak = Earth, heals = FireAir, label = "Pedregulho", theLabel = "o pedregulho", fell = "quebrou!", fellVerb = "quebra" });
-            Add(new PropDef { id = "MossRock", model = "MossRock", sizeX = 3, sizeY = 3, block = PropBlock.High, fill = 1.08f, sink = 0.10f, hp = 14, weak = Earth, heals = FireAir, label = "Rocha", theLabel = "a rocha", fell = "quebrou!", fellVerb = "quebra" });
-            Add(new PropDef { id = "SmallRock", model = "MossRock", sizeX = 2, sizeY = 2, block = PropBlock.Low, fill = 1.1f, sink = 0.30f, hp = 5, weak = Earth, heals = Fire, label = "Pedra", theLabel = "a pedra", fell = "quebrou!", fellVerb = "quebra" });
-            Add(new PropDef { id = "EdgeRoots", model = "EdgeRoots", sizeX = 7, sizeY = 3, block = PropBlock.Low, fill = 1.1f, sink = 0.14f, hp = 8, weak = FireEarth, heals = Water, burns = true, label = "Raízes", theLabel = "as raízes", fell = "quebraram!", fellVerb = "quebra" });
-            Add(new PropDef { id = "Stump", model = "Stump", sizeX = 4, sizeY = 4, block = PropBlock.Low, fill = 1.35f, sink = 0.03f, hp = 9, weak = Fire, heals = Water, burns = true, label = "Toco", theLabel = "o toco", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "HollowTree", model = "HollowTree", sizeX = 5, sizeY = 5, block = PropBlock.High, fill = 1.9f, sink = 0.006f, hp = 40, weak = FireAir, heals = Water, burns = true, label = "Árvore oca", theLabel = "a árvore oca" });
+            Add(new PropDef { id = "FallenLog", model = "FallenLog", sizeX = 8, sizeY = 3, block = PropBlock.High, fill = 1.08f, sink = 0.06f, hp = 20, weak = Fire, heals = Water, burns = true, label = "Tronco", theLabel = "o tronco", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "MossBoulder", model = "MossRock", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 1.05f, sink = 0.16f, hp = 40, weak = Earth, heals = FireAir, label = "Pedregulho", theLabel = "o pedregulho", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "MossRock", model = "MossRock", sizeX = 3, sizeY = 3, block = PropBlock.High, fill = 1.08f, sink = 0.10f, hp = 28, weak = Earth, heals = FireAir, label = "Rocha", theLabel = "a rocha", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "SmallRock", model = "MossRock", sizeX = 2, sizeY = 2, block = PropBlock.Low, fill = 1.1f, sink = 0.30f, hp = 10, weak = Earth, heals = Fire, label = "Pedra", theLabel = "a pedra", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "EdgeRoots", model = "EdgeRoots", sizeX = 7, sizeY = 3, block = PropBlock.Low, fill = 1.1f, sink = 0.14f, hp = 16, weak = FireEarth, heals = Water, burns = true, label = "Raízes", theLabel = "as raízes", fell = "quebraram!", fellVerb = "quebra" });
+            Add(new PropDef { id = "Stump", model = "Stump", sizeX = 4, sizeY = 4, block = PropBlock.Low, fill = 1.35f, sink = 0.03f, hp = 18, weak = Fire, heals = Water, burns = true, label = "Toco", theLabel = "o toco", fell = "quebrou!", fellVerb = "quebra" });
             Add(new PropDef { id = "Fern", model = "Fern", sizeX = 2, sizeY = 2, block = PropBlock.None, fill = 1.6f, sink = 0.01f, label = "Samambaia", theLabel = "a samambaia" });
         }
 

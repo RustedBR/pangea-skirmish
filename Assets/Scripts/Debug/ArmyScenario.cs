@@ -119,7 +119,7 @@ namespace PangeaSkirmish
             Pending = false;
             // Ritmo de multidão, só nesta batalha: sem câmera por ação nem pausas longas. Volta ao normal no Stop.
             _oldTuning = Tuning.Get();
-            var t = Object.Instantiate(_oldTuning); t.actionCamEnabled = false; t.spellFxPause = 0.05f; t.reactionAiBeat = 0.05f; t.reactionSlowMo = 1f;
+            var t = Object.Instantiate(_oldTuning); t.actionCamEnabled = false; t.spellFxPause = 0.05f; t.reactionSlowMo = 1f; t.dodgeSlowMo = 1f; t.attackImpactSlowMo = 0f; t.attackImpactPause = 0f;
             RuntimeTuning.Active = t;
             var units = Muster(grid);
             planner.Setup(grid, Camera.main, units);

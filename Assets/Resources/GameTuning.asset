@@ -95,7 +95,7 @@ MonoBehaviour:
   reactionSlowMo: 0.15
   dodgeSlowMo: 0.4
   tickDuration: 0.5
-  reactionAiBeat: 0.75
+  reactionAiBeat: 1.5
   unarmedDamage: 1
   unarmedRange: 0
   baseAttackRange: 1
@@ -329,7 +329,8 @@ MonoBehaviour:
   attackAnimDuration: 1.3
   attackImpactAt: 0.5
   attackImpactSlowMo: 0.1
-  attackImpactPause: 0.3
+  attackImpactPause: 0.1
+  attackRecoverAt: 0.75
   walkAnimFps: 8
   idleFrameInterval: 0.55
   moveDurationBase: 3
@@ -388,9 +389,9 @@ MonoBehaviour:
   initiativeContestZoomPadding: 6.3
   camMoveDuration: 0.25
   preActionPause: 0.1
-  postActionPause: 0.25
+  postActionPause: 0
   initiativeHold: 0
-  slotPause: 0.1
+  slotPause: 0
   roundBannerHold: 0.15
   roundEndPause: 0.15
   initiativeCollapseExtraPause: 0

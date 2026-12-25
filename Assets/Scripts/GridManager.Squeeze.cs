@@ -94,9 +94,11 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Vãos da andada de from até to (−1 = sem rota). 0 para corpo 1×1 ou espremer desligado.</summary>
-        public int MoveGaps(Vector2Int from, Vector2Int to, int n)
+        /// <remarks><paramref name="step"/> = passos de uma andada: se um caminho sem vão cabe nela, é ele que a unidade faz (WalkRoute, 2026-12-25) e não há custo. 0 = só o mais curto.</remarks>
+        public int MoveGaps(Vector2Int from, Vector2Int to, int n, int step = 0)
         {
             if (n < 2 || !SqueezeOn || from == to) return 0;
+            if (step > 0 && ReachSearch.Chebyshev(from, to) <= step && GetRoute(from, to, n, WalkRoute.Limit(step, n)) != null) return 0;
             var r = GetMoveRoute(from, to, n, SqueezeRule.CostSearchSteps);
             if (r == null) return -1;
             return SqueezeRule.CountGaps(r, a => IsSqueezedAnchor(a, n));

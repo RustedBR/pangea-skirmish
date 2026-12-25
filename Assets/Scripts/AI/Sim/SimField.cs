@@ -165,6 +165,7 @@ namespace PangeaSkirmish
         private readonly Dictionary<int, sbyte[]> _inBounds = new Dictionary<int, sbyte[]>();   // por fp: 0 = ?, 1 = sim, −1 = não
         private readonly Dictionary<int, sbyte[]> _moveFit = new Dictionary<int, sbyte[]>();   // por fp: código de encaixe + 1 (0 = não calculado)
         private readonly Dictionary<int, bool> _hasSqueeze = new Dictionary<int, bool>();
+        private readonly Dictionary<long, HashSet<Vector2Int>> _wide = new Dictionary<long, HashSet<Vector2Int>>();   // casas a que se chega sem se espremer
         private readonly Dictionary<long, short[]> _gapFields = new Dictionary<long, short[]>();
         private readonly Dictionary<long, Vector2Int[]> _reachMove = new Dictionary<long, Vector2Int[]>();
         private sbyte[] _step;            // 8 bits por célula (+1 = calculado): passo para cada vizinho
@@ -353,10 +354,18 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Vãos (corridas de âncoras espremidas) da andada de from a to: custo em ticks. 0 sem vão ou corpo 1×1; −1 sem rota.</summary>
-        public int MoveGaps(Vector2Int from, Vector2Int to, int fp)
+        /// <remarks><paramref name="step"/>: igual a GridManager.MoveGaps — caminho inteiro que cabe na andada não paga vão.</remarks>
+        public int MoveGaps(Vector2Int from, Vector2Int to, int fp, int step = 0)
         {
             if (from == to || !HasSqueeze(fp)) return 0;
             if (to.x < 0 || to.y < 0 || to.x >= W || to.y >= H) return -1;
+            if (step > 0 && ReachSearch.Chebyshev(from, to) <= step)
+            {
+                step = WalkRoute.Limit(step, fp);
+                long key = ((long)(from.x & 0xFFFF) << 40) | ((long)(from.y & 0xFFFF) << 24) | ((long)(step & 0xFF) << 16) | (long)(fp & 0xFFFF);
+                if (!_wide.TryGetValue(key, out var set)) { if (_wide.Count > 256) _wide.Clear(); _wide[key] = set = new HashSet<Vector2Int>(Reachable(from, step, fp)); }
+                if (set.Contains(to)) return 0;
+            }
             var f = GapField(from, fp);
             int v = f[to.y * W + to.x];
             return v < 0 ? -1 : v;

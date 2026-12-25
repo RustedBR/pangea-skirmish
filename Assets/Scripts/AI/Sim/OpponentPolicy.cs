@@ -151,7 +151,7 @@ namespace PangeaSkirmish
                 if (gc < bc || (gc == bc && d < bestD)) { best = a; bestGap = g; bestD = d; }
             }
             if (best == u.Anchor) return Wait();
-            return new SimQueueItem { Type = ActionType.Move, Dest = best, Duration = Mathf.Max(1, s.Consts.TicksMove) + Mathf.Max(0, s.Shared.Terrain.MoveGaps(u.Anchor, best, u.Fp)), TargetIdx = -1, PlanIndex = -1 };
+            return new SimQueueItem { Type = ActionType.Move, Dest = best, Duration = Mathf.Max(1, s.Consts.TicksMove) + Mathf.Max(0, s.Shared.Terrain.MoveGaps(u.Anchor, best, u.Fp, Mathf.Max(1, u.MoveStep(s.Field)))), TargetIdx = -1, PlanIndex = -1 };
         }
 
         private static SimQueueItem Attack(SimState s, int idx, int t) => new SimQueueItem

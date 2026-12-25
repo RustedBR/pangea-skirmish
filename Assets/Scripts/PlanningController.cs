@@ -1649,6 +1649,8 @@ namespace PangeaSkirmish
             _overlay.AddFootprint(OverlayLayer.Preview, anchor, fp, fill, color, dashed);
         }
 
+        /// <summary>Rota da prévia sob o cursor (refeita quando a casa muda, ou a cada meio segundo).</summary>
+        private List<Vector2Int> _previewRoute; private Vector2Int _previewFrom, _previewTo; private float _previewUntil;
         private void UpdateMovePreview()
         {
             if (AimOverUI()) { ClearPreview(); return; }
@@ -1670,10 +1672,12 @@ namespace PangeaSkirmish
             AddPreviewFoot(to, fp, color, T.planPreviewFillAlpha);
             if (over && p.SepSteps > 0) AddPreviewFoot(p.SepAnchor, fp, T.planWarnColor, T.planPreviewFillAlpha * 0.4f, true);
             // Espremer: o trecho em que o corpo passa apertado sai tracejado, e o rótulo avisa o custo (+1 ação por vão).
-            string squeezeNote = "";
+            if (_previewFrom != from || _previewTo != to || Time.unscaledTime > _previewUntil)
+            { _previewFrom = from; _previewTo = to; _previewUntil = Time.unscaledTime + 0.5f; _previewRoute = p.CanCommit ? WalkRoute.Preview(_controlled, from, to, _allUnits, _grid) : null; }
+            string squeezeNote = p.CanCommit && _previewRoute != null && _previewRoute.Count > p.Dist && !_previewRoute.Exists(a => _grid.IsSqueezedAnchor(a, fp)) ? " · contorna" : "";
+            var route = _previewRoute;
             if (p.CanCommit && fp >= 2 && _grid.SqueezeOn)
             {
-                var route = _grid.GetMoveRoute(from, to, fp);
                 int gaps = route != null ? SqueezeRule.CountGaps(route, a => _grid.IsSqueezedAnchor(a, fp)) : 0;
                 if (gaps > 0)
                 {
@@ -1684,7 +1688,7 @@ namespace PangeaSkirmish
             }
             if (Marks != null)
             {
-                if (p.CanCommit) Marks.ShowLine(from, to, fp, color); else Marks.HideLine();
+                if (p.CanCommit) Marks.ShowLine(from, to, fp, color, route); else Marks.HideLine();
                 Marks.ShowTag(to, fp, p.Label + squeezeNote, !p.CanCommit ? PlanFieldMarks.TagKind.Bad
                               : over ? PlanFieldMarks.TagKind.Warn : PlanFieldMarks.TagKind.Ok);
             }

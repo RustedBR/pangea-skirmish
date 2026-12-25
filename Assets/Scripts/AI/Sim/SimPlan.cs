@@ -255,7 +255,7 @@ namespace PangeaSkirmish
         public void AddMove(Vector2Int dest)
         {
             // Espremer: +1 tick por vão da rota (mesma conta de Unit.RefreshSqueeze; corpo 1×1 e espremer desligado pagam 0).
-            int gaps = Mathf.Max(0, _s.Shared.Terrain.MoveGaps(ProjAnchor, dest, U.Fp));
+            int gaps = Mathf.Max(0, _s.Shared.Terrain.MoveGaps(ProjAnchor, dest, U.Fp, ProjMoveStep()));
             var a = new SimAction { Type = ActionType.Move, Dest = dest, TargetIdx = -1, Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Move, false, null) + gaps };
             ProjAnchor = dest;
             Push(ref a);

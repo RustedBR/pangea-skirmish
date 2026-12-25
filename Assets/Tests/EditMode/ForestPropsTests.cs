@@ -87,7 +87,7 @@ public class ForestPropsTests
         Assert.IsFalse(ShotLine.Blocked(g, new Vector2Int(5, 17), Body, new Vector2Int(26, 17), Body).HasValue, "o tiro passa por cima das raízes");
         Assert.IsTrue(ShotLine.Blocked(g, new Vector2Int(5, 29), Body, new Vector2Int(26, 29), Body).HasValue, "o tronco segura");
         Assert.IsFalse(g.IsDestructible(new Vector2Int(15, 5)), "samambaia não tem vida");
-        Assert.IsTrue(g.Hit(new Vector2Int(16, 28), 10).Destroyed, "tronco: 10 de vida");
+        Assert.IsTrue(g.Hit(new Vector2Int(16, 28), 20).Destroyed, "tronco: 20 de vida");
         Assert.IsTrue(g.IsAnchorInBounds(new Vector2Int(14, 28), Body), "sem o tronco, passa");
     }
 

@@ -304,7 +304,7 @@ namespace PangeaSkirmish
         // ================================================================ cristas (paredes do gerador)
 
         /// <summary>Vida de um bloco de crista (fixa: não muda quando a expansão completa um bloco na costura).</summary>
-        public const int RidgeHp = 10;
+        public const int RidgeHp = 20;
         private static readonly SpellElement[] RidgeWeak = { SpellElement.Water, SpellElement.Earth }, RidgeHeals = { SpellElement.Fire };
         public const int RidgeBlockSize = 3;
 

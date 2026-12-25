@@ -75,7 +75,7 @@ namespace PangeaSkirmish
                     _overlay.AddFootprint(OverlayLayer.Plan, s.Pos, fp, fill, s.Warn ? T.planWarnColor : T.planMoveEdgeColor, !final);
                     if (s.Gaps > 0 && fp >= 2)
                     {   // trecho espremido da andada, tracejado
-                        var route = _grid.GetMoveRoute(s.At, s.Pos, fp);
+                        var route = WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid);
                         var sq = T.planSqueezeColor; var sqFill = sq; sqFill.a = 0.16f;
                         if (route != null)
                             foreach (var c in route) if (_grid.SqueezedBody(c, fp, out var sb)) _overlay.AddFootprint(OverlayLayer.Plan, sb, fp - 1, sqFill, sq, true);
@@ -109,10 +109,15 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             int fp = _controlled.stats.Footprint;
             var path = new List<Vector2Int> { _controlled.PlanStartAnchor };
-            var chips = new List<PlanFieldMarks.Chip>();
+            var chips = new List<PlanFieldMarks.Chip>(); var stops = new HashSet<int>();
             foreach (var s in _planSteps)
             {
-                if (s.Moves) path.Add(s.Pos);
+                if (s.Moves)
+                {   // o caminho que o corpo vai fazer, com seta só nas paradas (2026-12-25)
+                    var way = s.Type == ActionType.Move ? WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid) : null;
+                    if (way != null) for (int i = 0; i < way.Count - 1; i++) path.Add(way[i]);
+                    path.Add(s.Pos); stops.Add(path.Count - 1);
+                }
                 chips.Add(new PlanFieldMarks.Chip
                 {
                     Anchor = s.HasAim ? s.Aim : s.Pos,
@@ -121,7 +126,7 @@ namespace PangeaSkirmish
                     Color = s.Warn ? T.planChipWarnColor : ChipColor(s)
                 });
             }
-            marks.SetPath(path, fp, T.planMoveEdgeColor);
+            marks.SetPath(path, fp, T.planMoveEdgeColor, stops);
             marks.SetChips(chips, T.planChipSizePct);
         }
 

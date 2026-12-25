@@ -62,4 +62,27 @@ public class ArmyScenarioTests
         Assert.GreaterOrEqual(moved, 45, "quase todos têm o que fazer");
         Assert.Less(sw.ElapsedMilliseconds, 5000);
     }
+
+    [Test]
+    public void SoldiersDoNotPileUp_AndTheWalkGetsCloserByRoute()
+    {
+        var ends = new List<(Unit u, Vector2Int a)>();
+        foreach (var u in _units) { u.BeginPlanning(); BeastAI.Plan(u, _units, _grid); u.BuildQueueFromPlan(); var last = u.queue.LastOrDefault(q => q.Type == ActionType.Move); ends.Add((u, last != null ? last.Dest : u.anchor)); }
+        int piled = 0;
+        for (int i = 0; i < ends.Count; i++) for (int j = i + 1; j < ends.Count; j++)
+            if (ends[i].u.teamId == ends[j].u.teamId && GridManager.FootprintsOverlap(ends[i].a, 4, ends[j].a, 4)) piled++;
+        Assert.AreEqual(0, piled, "companheiros não terminam um em cima do outro");
+        foreach (var (u, a) in ends) Assert.IsTrue(a != u.anchor || u.queue.Any(q => q.Type == ActionType.Attack), $"{u.name}: ou avança, ou já golpeia de onde está");
+        foreach (var (u, a) in ends) if (u.queue.Count > 2 && u.queue[0].Type == ActionType.Move && u.queue[1].Type == ActionType.Move) Assert.Greater(ReachSearch.Chebyshev(u.anchor, u.queue[1].Dest), u.EffectiveMoveStep / 2, u.name + ": usa o movimento");
+    }
+
+    [Test]
+    public void Replan_KeepsAStartedAction_AndRefillsTheRest()
+    {
+        var u = _units[0]; u.BeginPlanning(); BeastAI.Plan(u, _units, _grid); u.BuildQueueFromPlan();
+        var head = u.queue[0]; head.IsReaction = true; SoldierAI.Replan(u, _units, _grid, 3); Assert.AreSame(head, u.queue[0], "a espera da reação fica");
+        head.IsReaction = false; SoldierAI.Replan(u, _units, _grid, 2);
+        Assert.LessOrEqual(ReachSearch.Chebyshev(u.anchor, u.queue[0].Dest), u.EffectiveMoveStep, "a primeira andada parte de onde o corpo está"); Assert.AreEqual(ActionType.Move, u.queue[0].Type, "longe do inimigo: anda, não gasta Fúria à toa");
+        Assert.LessOrEqual(u.queue.Sum(q => q.Duration), 2, "só o que cabe no resto do round"); Assert.Greater(u.queue.Count, 0);
+    }
 }

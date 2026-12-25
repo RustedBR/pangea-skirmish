@@ -174,7 +174,7 @@ namespace PangeaSkirmish
         [Tooltip("Fluxo contínuo: duração fixa de uma ação (s). Animações mais longas seguem tocando na ação seguinte.")]
         public float tickDuration = 0.5f;
         [Tooltip("Reações v2: segundos (tempo real) de câmera lenta antes da reação da IA, para ser vista.")]
-        public float reactionAiBeat = 0.75f;
+        public float reactionAiBeat = 1.5f;
         [Tooltip("Dano de ataque sem arma equipada.")]
         public int unarmedDamage = 1;
         [Tooltip("Alcance (tiles) do ataque sem arma equipada. 0 = só alcança com a base.")]
@@ -265,7 +265,9 @@ namespace PangeaSkirmish
         [Tooltip("2026-11-29: câmera lenta no impacto do golpe (segundos reais).")]
         public float attackImpactSlowMo = 0.1f;
         [Tooltip("2026-11-29: pausa curta de leitura depois do golpe (segundos reais).")]
-        public float attackImpactPause = 0.3f;
+        public float attackImpactPause = 0.1f;
+        [Range(0.5f, 1f), Tooltip("2026-12-25: fração do golpe em que quem golpeou já pode começar a ação seguinte. Depois do impacto; menor = emenda mais cedo.")]
+        public float attackRecoverAt = 0.75f;
         [Tooltip("Frames por segundo da caminhada durante o movimento. Maior = pernas mais rápidas (não muda a velocidade real).")]
         public float walkAnimFps = 8f;
         [Tooltip("Segundos entre os frames do balanço parado (alterna 2 poses eretas). Maior = idle mais calmo.")]

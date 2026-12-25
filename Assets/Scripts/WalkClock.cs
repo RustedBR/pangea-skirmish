@@ -23,20 +23,25 @@ namespace PangeaSkirmish
         internal int Token;
         internal Vector3 Lead;           // quanto o corpo já estava adiantado ao ligar com a andada anterior
         internal float[] Cum;
+        internal int[] Weight;           // peso inteiro de cada casa (vão = mais tempo): a ordem das casas sai daqui
         /// <summary>Espremer: segundos de cada célula do caminho (quem chama define); null = ritmo igual.</summary>
         public float[] SegTime;            // espremer: tempo acumulado (0..1) no fim de cada célula; null = ritmo igual
         internal bool Ended;
+        /// <summary>Segundos desta andada (2026-12-25): cada um anda no próprio ritmo. 0 = o tempo todo do relógio.</summary>
+        public float Dur;
+        internal int Ms;                 // duração em milésimos inteiros: decide a ORDEM das casas (igual em toda máquina)
+        internal float Credit;           // tempo já andado ao ligar com a andada anterior
         /// <summary>A andada terminou sem frear: a próxima (se vier) continua na mesma velocidade.</summary>
         public bool Unbraked => HoldPose && !Stopped;
     }
 
     /// <summary>
     /// Anda unidades CÉLULA A CÉLULA com o anchor junto do corpo (2026-12-03, pedido do Marcus: "quero que o
-    /// anchor ande junto com a representação para o player"). A regra avança em sub-passos numerados
-    /// (1..M, M = o maior caminho); em cada um, quem anda N células está na célula ⌊passo·N/M⌋ — todos chegam
-    /// juntos (arredondado: o anchor fica a no máximo meia célula do desenho). A ordem e o resultado dependem só do número do sub-passo, nunca de quadros ou do tempo: duas
-    /// máquinas do lockstep fazem igual. O tempo só decide QUANDO o sub-passo acontece na tela: o corpo desliza
-    /// contínuo e a regra troca a célula no instante em que o desenho chega nela.
+    /// anchor ande junto com a representação para o player"). Cada corpo anda no PRÓPRIO ritmo (2026-12-25): antes todos
+    /// chegavam juntos, e um soldado se espremendo punha os outros 42 em câmera lenta.
+    /// A regra é uma lista de casas a entrar, em ordem fixa: a hora de cada casa em milésimos inteiros e, no empate, a ordem dos
+    /// andarilhos (id). Só essa lista decide o resultado, nunca quadros ou tempo real: duas máquinas do lockstep fazem igual.
+    /// O tempo só decide QUANDO a casa seguinte da lista acontece na tela: quando o desenho passa da metade do caminho até ela.
     /// Um gancho (<c>beforeEnter</c>) roda antes de cada célula nova com o relógio parado — é onde o golpe de
     /// oportunidade na borda do alcance acontece.
     /// </summary>
@@ -86,7 +91,7 @@ namespace PangeaSkirmish
 
         private static void BuildWarp(Walker w)
         {
-            w.Cum = null;
+            w.Cum = null; w.Weight = null;
             if (w.Pushed || w.AnchorOnly || w.U == null) return;
             var g = w.U.Grid; int fp = w.U.stats.Footprint;
             if (g == null || fp < 2 || !g.SqueezeOn) return;
@@ -95,6 +100,7 @@ namespace PangeaSkirmish
             {   // tempos absolutos dados pela rodada (o tick extra gasto dentro do vão)
                 float tot = 0f; foreach (var x in w.SegTime) tot += x;
                 if (tot <= 0f) return;
+                w.Weight = new int[n]; for (int i = 0; i < n; i++) w.Weight[i] = Mathf.Max(1, Mathf.RoundToInt(w.SegTime[i] * 1000f));
                 w.Cum = new float[n + 1]; float run = 0f;
                 for (int i = 0; i < n; i++) { run += w.SegTime[i]; w.Cum[i + 1] = run / tot; }
                 return;
@@ -107,6 +113,7 @@ namespace PangeaSkirmish
                 wt[i] = sq ? SqueezeSlow : 1f; any |= sq; sum += wt[i];
             }
             if (!any) return;
+            w.Weight = new int[n]; for (int i = 0; i < n; i++) w.Weight[i] = Mathf.RoundToInt(wt[i] * 1000f);
             w.Cum = new float[n + 1];
             float acc = 0f;
             for (int i = 0; i < n; i++) { acc += wt[i]; w.Cum[i + 1] = acc / sum; }
@@ -166,9 +173,48 @@ namespace PangeaSkirmish
             return new Walker { U = u, From = from, Dest = dest, Cells = cells };
         }
 
+        /// <summary>Quanto um andarilho ligado à ação seguinte pode andar mais devagar para chegar junto com o último, em vez de parar e esperar.</summary>
+        private const int StretchPercent = 135;
+        /// <summary>Chegou até este tempo (ms) antes do fim: segue sem frear para a ação seguinte.</summary>
+        private const int LinkSlackMs = 150;
+
         /// <summary>
-        /// Anda todos juntos em <paramref name="total"/> segundos. Quem chama ESPERA terminar: enquanto o relógio
-        /// anda, nenhuma outra regra pode ler os anchors (eles estão no meio do caminho).
+        /// As casas a entrar, em ordem: (hora em ms, andarilho, casa). Só inteiros. A hora é a do meio do caminho até a casa;
+        /// num vão, a casa pesa mais (SegTime ou SqueezeSlow).
+        /// </summary>
+        public static List<(int at, int who, int cell)> Order(List<Walker> ws)
+        {
+            var ev = new List<(int at, int who, int cell)>();
+            for (int i = 0; i < ws.Count; i++)
+            {
+                var w = ws[i]; int n = w.Cells.Count; long sum = 0, acc = 0;
+                var wt = new int[n];
+                for (int c = 0; c < n; c++)
+                {
+                    wt[c] = w.Cum == null || w.Weight == null ? 1000 : w.Weight[c];
+                    sum += wt[c];
+                }
+                for (int c = 0; c < n; c++) { ev.Add(((int)(w.Ms * (2 * acc + wt[c]) / (2 * sum)), i, c)); acc += wt[c]; }
+            }
+            ev.Sort((a, b) => a.at != b.at ? a.at.CompareTo(b.at) : a.who != b.who ? a.who.CompareTo(b.who) : a.cell.CompareTo(b.cell));
+            return ev;
+        }
+
+        /// <summary>Acerta o ritmo de cada um dentro de <paramref name="total"/> segundos: quem segue andando estica um pouco para chegar junto; quem sobra muito tempo freia e espera.</summary>
+        public static void SetPace(List<Walker> ws, float total)
+        {
+            int all = Mathf.Max(50, Mathf.RoundToInt(total * 1000f));
+            foreach (var w in ws)
+            {
+                w.Ms = w.Dur > 0f ? Mathf.Clamp(Mathf.RoundToInt(w.Dur * 1000f), 50, all) : all;
+                if (w.ChainedOut && !w.Pushed && !w.AnchorOnly && (long)w.Ms * StretchPercent >= (long)all * 100) w.Ms = all;
+                w.HoldPose = w.ChainedOut && !w.AnchorOnly && !w.Pushed && all - w.Ms <= LinkSlackMs;
+            }
+        }
+
+        /// <summary>
+        /// Anda todos, cada um no próprio ritmo (<see cref="Walker.Dur"/>), em até <paramref name="total"/> segundos. Quem chama ESPERA
+        /// terminar: enquanto o relógio anda, nenhuma outra regra pode ler os anchors (eles estão no meio do caminho).
         /// </summary>
         public static IEnumerator Run(List<Walker> walkers, float total, System.Func<Walker, Vector2Int, IEnumerator> beforeEnter = null)
         {
@@ -177,87 +223,82 @@ namespace PangeaSkirmish
                 if (w != null && w.U != null && !w.U.IsDead && w.Cells != null && w.Cells.Count > 0) ws.Add(w);
             if (ws.Count == 0) yield break;
 
-            int M = 0;
-            foreach (var w in ws) M = Mathf.Max(M, w.Cells.Count);
-            // Cada corpo acelera e freia por conta própria (2026-12-24): antes bastava UM parar para todos frearem. O relógio da regra é um
-            // só — a ordem dos sub-passos depende apenas do número deles —, então isto só muda o desenho.
-            int cand = 0, inCount = 0, outCount = 0;
-            foreach (var w in ws) { if (w.AnchorOnly || w.Pushed) continue; cand++; if (w.ChainedIn) inCount++; if (w.ChainedOut) outCount++; }
-            bool allIn = cand > 0 && inCount == cand, sameIn = inCount == 0 || allIn, sameOut = outCount == 0 || outCount == cand;
-            foreach (var w in ws) w.HoldPose = w.ChainedOut && !w.AnchorOnly && !w.Pushed;
-            foreach (var w in ws) BuildWarp(w);
-            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn, w.Pushed); if (w.Pushed) w.U.SetPushedVisual(true); }
             total = Mathf.Max(0.05f, total);
+            foreach (var w in ws) BuildWarp(w);
+            SetPace(ws, total);
+            var order = Order(ws);
+            foreach (var w in ws) { w.U.anchor = w.From; w.Token = w.U.BeginWalk(w.Dest, w.AnchorOnly, w.ChainedIn, w.Pushed); if (w.Pushed) w.U.SetPushedVisual(true); }
 
             // Quem já vinha andando seguiu em frente nos quadros entre uma ação e outra (Unit.Glide): retoma dali, sem voltar nem parar.
-            float t = 0f, credit = float.MaxValue;
             foreach (var w in ws)
             {
-                if (w.AnchorOnly || w.Pushed) continue;
-                w.Lead = w.ChainedIn ? w.U.transform.position - w.U.WalkWorldOf(w.From) : Vector3.zero;
-                credit = Mathf.Min(credit, w.Lead.magnitude / Mathf.Max(0.01f, PathWorld(w) / total));
+                w.Lead = Vector3.zero; w.Credit = 0f;
+                if (w.AnchorOnly || w.Pushed || !w.ChainedIn) continue;
+                float T = w.Ms / 1000f;
+                w.Lead = w.U.transform.position - w.U.WalkWorldOf(w.From);
+                w.Credit = Mathf.Min(w.Lead.magnitude / Mathf.Max(0.01f, PathWorld(w) / T), Mathf.Min(0.2f, T * 0.4f));
+                w.Lead -= PoseOnPath(w, PathAt(w, 0f)) - w.U.WalkWorldOf(w.From);
             }
-            if (allIn && credit < float.MaxValue) t = Mathf.Min(credit, Mathf.Min(0.2f, total * 0.4f));
-            float t0 = t;
-            foreach (var w in ws) if (w.Lead != Vector3.zero) w.Lead -= PoseOnPath(w, Warp(w, Ease(t / total, !w.ChainedIn, !w.ChainedOut, w.Cells.Count))) - w.U.WalkWorldOf(w.From);
-            int step = 0;
-            // Segue desenhando até o fim do TEMPO, mesmo depois do último sub-passo da regra: o último sub-passo
-            // dispara na metade da última célula, e parar aí deixava o corpo parado até o fim do tick.
-            while (step < M || t < total)
+            float t = 0f; int next = 0; bool first = true;
+            while (true)
             {
-                t += Time.deltaTime;
-                float k = Mathf.Clamp01(t / total);
-                float q = sameIn && sameOut ? Ease(k, inCount == 0, outCount == 0, M) : k;   // relógio da regra
-                float blend = Mathf.Clamp01(1f - (t - t0) / 0.15f);
+                if (!first) t += Time.deltaTime;   // o quadro em que começa já foi andado pela ação anterior
+                first = false;
+                float blend = Mathf.Clamp01(1f - t / 0.15f);
                 foreach (var w in ws)
                     if (!w.Ended && !w.AnchorOnly && w.U.WalkToken == w.Token)
                     {
-                        float qp = Warp(w, w.Pushed ? q : Ease(k, !w.ChainedIn, !w.ChainedOut, w.Cells.Count));
-                        w.U.WalkPose(PoseOnPath(w, qp) + w.Lead * blend + (w.Bump != null ? w.Bump(k) : Vector3.zero));
+                        float qp = PathAt(w, t);
+                        w.U.WalkPose(PoseOnPath(w, qp) + w.Lead * blend + (w.Bump != null ? w.Bump(TimeAt(w, t)) : Vector3.zero));
                         w.U.SetSqueezeVisual(OnSqueezedStretch(w, qp));
                     }
 
-                // Sub-passos que o desenho já alcançou. Vários num quadro lento, sempre na mesma ordem.
-                // O sub-passo s dispara quando o desenho passa da METADE do caminho até ele: o anchor fica a no
-                // máximo meia célula do corpo, à frente ou atrás.
-                while (step < M && (q * M >= step + 0.5f || k >= 1f))
+                // Casas que o desenho já alcançou, sempre na ordem da lista (várias num quadro lento). A casa entra quando o desenho passa
+                // da METADE do caminho até ela: o anchor fica a no máximo meia célula do corpo.
+                while (next < order.Count)
                 {
-                    step++;
-                    foreach (var w in ws)
+                    var (_, who, c) = order[next]; var w = ws[who];
+                    bool gone = w.Ended || w.Stopped || w.U == null || w.U.IsDead || w.U.WalkToken != w.Token;
+                    if (!gone && TimeAt(w, t) < 1f && PathAt(w, t) * w.Cells.Count < c + 0.5f) break;
+                    next++;
+                    if (!gone)
                     {
-                        if (w.Ended || w.Stopped || w.U == null || w.U.IsDead || w.U.WalkToken != w.Token) continue;
-                        int n = w.Cells.Count;
-                        int target = w.Cum != null ? Mathf.RoundToInt(Warp(w, step / (float)M) * n)
-                                                   : (2 * step * n + M) / (2 * M);   // célula mais perto do desenho (≤ meia célula)
-                        while (w.Done < target)
-                        {
-                            var next = w.Cells[w.Done];
-                            if (beforeEnter != null)
-                            {
-                                yield return beforeEnter(w, next);   // relógio parado (reação, golpe)
-                                if (w.U == null || w.U.IsDead || w.Stopped) break;
-                            }
-                            w.U.StepAnchor(next);
-                            w.Done++;
+                        if (beforeEnter != null)
+                        {   // relógio parado só se houver mesmo uma reação ou golpe: casa sem nada não gasta quadro (2026-12-25)
+                            var gate = beforeEnter(w, w.Cells[c]);
+                            while (gate != null && gate.MoveNext()) yield return gate.Current;
                         }
-                        if (w.Stopped || w.U == null || w.U.IsDead)
-                        {
-                            // Parou na borda: o corpo (no máximo uma célula à frente) volta para o anchor.
-                            if (w.U != null) { w.U.EndWalk(w.AnchorOnly, false); w.U.SetSqueezeVisual(false); }
-                            w.Ended = true;
-                        }
+                        if (w.U != null && !w.U.IsDead && !w.Stopped) { w.U.StepAnchor(w.Cells[c]); w.Done = c + 1; }
+                    }
+                    if (!w.Ended && (w.Stopped || w.U == null || w.U.IsDead))
+                    {
+                        // Parou na borda: o corpo (no máximo uma célula à frente) volta para o anchor.
+                        if (w.U != null) { w.U.EndWalk(w.AnchorOnly, false); w.U.SetSqueezeVisual(false); }
+                        w.Ended = true;
                     }
                 }
-                if (step < M || t < total) yield return null;
-            }
-            foreach (var w in ws)
-                if (!w.Ended && w.U != null)
+                // Quem chegou assenta na hora: segue para a próxima andada sem frear, ou para e respira enquanto os outros chegam.
+                bool walking = next < order.Count;
+                foreach (var w in ws)
                 {
+                    if (w.Ended) continue;
+                    if (w.U == null) { w.Ended = true; continue; }
+                    bool taken = w.U.IsDead || w.U.WalkToken != w.Token;   // morreu ou outro movimento assumiu o corpo: não espera as casas que faltam
+                    if (TimeAt(w, t) < 1f || (w.Done < w.Cells.Count && !taken)) { walking |= !w.U.IsDead; continue; }
                     bool goesOn = w.HoldPose && !w.Stopped;
-                    w.U.EndWalk(w.AnchorOnly, goesOn); w.Ended = true;
-                    if (goesOn && w.U.queue.Count > 0) w.U.Glide(w.U.queue[0].Dest, PathWorld(w) / total);
+                    w.U.EndWalk(w.AnchorOnly, goesOn); w.Ended = true; w.U.SetSqueezeVisual(false); if (w.Pushed) w.U.SetPushedVisual(false);
+                    if (goesOn && w.U.queue.Count > 0) w.U.Glide(w.U.queue[0].Dest, PathWorld(w) / (w.Ms / 1000f));
                 }
-            foreach (var w in ws) if (w.U != null) { w.U.SetSqueezeVisual(false); if (w.Pushed) w.U.SetPushedVisual(false); }
+                if (!walking) break;
+                yield return null;
+            }
+            foreach (var w in ws) if (w.U != null) { if (!w.Ended) { w.U.EndWalk(w.AnchorOnly, false); w.Ended = true; } w.U.SetSqueezeVisual(false); if (w.Pushed) w.U.SetPushedVisual(false); }
         }
+
+        /// <summary>Fração do TEMPO deste andarilho no instante <paramref name="t"/> do relógio.</summary>
+        private static float TimeAt(Walker w, float t) => Mathf.Clamp01((t + w.Credit) / (w.Ms / 1000f));
+
+        /// <summary>Fração do CAMINHO deste andarilho no instante <paramref name="t"/>: acelera e freia por conta própria; ponta ligada segue em velocidade cheia.</summary>
+        private static float PathAt(Walker w, float t) => Warp(w, Ease(TimeAt(w, t), !w.ChainedIn, !w.HoldPose, w.Cells.Count));
     }
 }

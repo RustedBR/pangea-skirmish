@@ -246,7 +246,7 @@ namespace PangeaSkirmish
                             if (sq.index < 0 || sq.index >= w.pathX.Count || sq.index >= w.pathY.Count) { why = "índice de andada"; return false; }
                             {
                                 var vd = new Vector2Int(w.pathX[sq.index], w.pathY[sq.index]);
-                                if (!sq.isBonus && beast.Grid != null && beast.stats.Footprint >= 2) st.Gaps = Mathf.Max(0, beast.Grid.MoveGaps(vpos, vd, beast.stats.Footprint));
+                                if (!sq.isBonus && beast.Grid != null && beast.stats.Footprint >= 2) st.Gaps = Mathf.Max(0, beast.Grid.MoveGaps(vpos, vd, beast.stats.Footprint, beast.EffectiveMoveStep));
                                 vpos = vd;
                             }
                             break;
@@ -362,7 +362,7 @@ namespace PangeaSkirmish
                                 b.Tiles = Mathf.Max(Mathf.Abs(dest.x - prev.x), Mathf.Abs(dest.y - prev.y));
                                 // Espremer: cada vão da rota soma 1 tick (como Validate e a fila real).
                                 if (!s.isBonus && !s.carried && beast != null && beast.Grid != null && beast.stats.Footprint >= 2)
-                                    full += Mathf.Max(0, beast.Grid.MoveGaps(prev, dest, beast.stats.Footprint));
+                                    full += Mathf.Max(0, beast.Grid.MoveGaps(prev, dest, beast.stats.Footprint, beast.EffectiveMoveStep));
                                 prev = dest;
                             }
                             break;

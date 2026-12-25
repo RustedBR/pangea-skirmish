@@ -83,7 +83,7 @@ namespace PangeaSkirmish
             return Finish(self);
         }
 
-        private static bool TrySelfSpell(Unit self, string id)
+        internal static bool TrySelfSpell(Unit self, string id)
         {
             var s = SpellCatalog.Get(id);
             if (s == null || !self.CanFitSpell(s, out _)) return false;
@@ -236,7 +236,7 @@ namespace PangeaSkirmish
             GridManager.FootprintGap(from, fp, target.anchor, target.stats.Footprint);
 
         /// <summary>Desempate fixo entre âncoras (x, depois y) — a ordem da lista nunca decide.</summary>
-        private static bool Before(Vector2Int a, Vector2Int b) => a.x < b.x || (a.x == b.x && a.y < b.y);
+        internal static bool Before(Vector2Int a, Vector2Int b) => a.x < b.x || (a.x == b.x && a.y < b.y);
 
         private static int NearestHostileGap(Unit self, Vector2Int from, List<Unit> units)
         {
@@ -249,7 +249,7 @@ namespace PangeaSkirmish
             return best;
         }
 
-        private static void AddMove(Unit self, Vector2Int dest)
+        internal static void AddMove(Unit self, Vector2Int dest)
         {
             self.plannedPath.Add(dest);
             self.actionSequence.Add(new ScheduledAction { Type = ActionType.Move, Index = self.plannedMoveCount });
@@ -280,11 +280,13 @@ namespace PangeaSkirmish
                 int here = Gap(pos, fp, target);
                 if (here <= self.EffectiveAttackRange) break;
                 Vector2Int best = pos; int bestGap = here;
-                foreach (var a in grid.GetReachableAnchors(pos, self.EffectiveMoveStep, fp, blockers))
-                {
-                    int g = Gap(a, fp, target);
-                    if (g < bestGap || (g == bestGap && best != pos && Before(a, best))) { bestGap = g; best = a; }
-                }
+                if (TutorialHud.Active || TutorialSession.Active)   // lições roteirizadas: a investida de sempre
+                    foreach (var a in grid.GetReachableAnchors(pos, self.EffectiveMoveStep, fp, blockers))
+                    {
+                        int g = Gap(a, fp, target);
+                        if (g < bestGap || (g == bestGap && best != pos && Before(a, best))) { bestGap = g; best = a; }
+                    }
+                else best = SoldierAI.StepToward(self, pos, target, blockers, grid);   // pelo caminho real, contornando árvores e corpos (2026-12-25)
                 if (best == pos) break; // sem caminho melhor
                 AddMove(self, best);
             }

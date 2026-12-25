@@ -216,7 +216,7 @@ namespace PangeaSkirmish
             {
                 var a = reach[i];
                 if (a == from) continue;
-                int moveTa = moveT + (s.Shared.Terrain.HasSqueeze(u.Fp) ? Mathf.Max(0, s.Shared.Terrain.MoveGaps(from, a, u.Fp)) : 0);   // espremer: +1 tick por vão
+                int moveTa = moveT + (s.Shared.Terrain.HasSqueeze(u.Fp) ? Mathf.Max(0, s.Shared.Terrain.MoveGaps(from, a, u.Fp, p.ProjMoveStep())) : 0);   // espremer: +1 tick por vão
                 if (!CellAllowed(self, a, u.Fp, startT + moveTa - 1)) continue;
                 if (!_canLeaveMelee && !OpponentModel.InHostileMeleeReach(s, self, a, u.Fp)) _canLeaveMelee = true;
                 int prior = 0;

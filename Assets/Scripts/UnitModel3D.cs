@@ -1272,7 +1272,9 @@ namespace PangeaSkirmish
             float idle  = Mathf.Sin(Time.time * 2.2f + transform.GetSiblingIndex() * 0.7f);
 
             // ---------------- timelines das ações (0→1; −1 = parada) ----------------
-            float atkT  = Tick(ref _attackT, dt, _attackDur);
+            // O corpo já saiu andando e o golpe acabou de acertar (2026-12-25): a volta da arma acelera e a caminhada entra logo, sem deslizar.
+            bool walkOff = _attackT >= 0f && speed > 0.2f && _attackT > Mathf.Clamp(Tuning.Get().attackImpactAt, 0.05f, 0.95f) + 0.1f;
+            float atkT  = Tick(ref _attackT, walkOff ? dt * 3f : dt, _attackDur);
             float hitT  = Tick(ref _hitT, dt, UsesOwnClips && _ownHit != null ? _ownHit.length : _beast != null ? 0.4f : 0.28f);
             float blkT  = Tick(ref _blockT, dt, _blockDur);
             float dgT   = Tick(ref _dodgeT, dt, UsesOwnClips && _ownDodge != null ? _ownDodge.length : 0.38f);

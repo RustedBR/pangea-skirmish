@@ -244,7 +244,7 @@ namespace PangeaSkirmish
                 if (a.Type == ActionType.Move)
                 {
                     var dest = a.Index >= 0 && a.Index < plannedPath.Count ? plannedPath[a.Index] : pos;
-                    if (!a.IsBonus && !(a.Carried && a.CarriedDuration > 0) && dest != pos) k = Mathf.Max(0, g.MoveGaps(pos, dest, fp));
+                    if (!a.IsBonus && !(a.Carried && a.CarriedDuration > 0) && dest != pos) k = Mathf.Max(0, g.MoveGaps(pos, dest, fp, EffectiveMoveStep));
                     pos = dest;
                 }
                 else if (a.Type == ActionType.Spell && a.Index >= 0 && a.Index < plannedSpells.Count)

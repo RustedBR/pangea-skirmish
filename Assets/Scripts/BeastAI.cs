@@ -48,6 +48,7 @@ namespace PangeaSkirmish
         public static void Plan(Unit self, List<Unit> units, GridManager grid, bool preview = false)
         {
             if (self == null || self.IsDead || grid == null) return;
+            if (ArmyScenario.Running) { SoldierAI.Plan(self, units, grid, self.remainingAP); return; }
             var target = NearestHostile(self, units, self.anchor);
             if (target == null) { self.ResetPlan(); return; } // sem alvo: fila vira "Esperar"
             // 2026-11-29: o round é planejado inteiro de uma vez, então 1 andada por round deixava a fera

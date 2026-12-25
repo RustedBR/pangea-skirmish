@@ -32,7 +32,7 @@ namespace PangeaSkirmish
         private bool[] _only = new bool[8];
         private bool[] _escaped = new bool[8];
         private int[] _order = new int[8];
-        private Vector2Int[] _wFrom = new Vector2Int[8]; private bool[] _wStop = new bool[8]; private Vector2Int[][] _wRoute = new Vector2Int[8][];
+        private Vector2Int[] _wFrom = new Vector2Int[8]; private bool[] _wStop = new bool[8]; private Vector2Int[][] _wRoute = new Vector2Int[8][], _wAround = new Vector2Int[8][];
         private int _missed0; private bool _anyHit, _emptyMiss; private int _missedN; private Vector2Int _emptyMissAim;
         private int _blockedBy = -1;      // AttackResolver.Last.BlockedBy: quem segurou o golpe inteiro (-1 = ninguém)
         private bool[] _hitT = new bool[8];  // AttackResolver.Last.Hit: quem levou dano no último Strike
@@ -51,7 +51,7 @@ namespace PangeaSkirmish
             _earlyIdx = new int[m]; _earlyDest = new Vector2Int[m]; _earlyBonus = new bool[m];
             _atIdx = new int[m]; _atItem = new SimQueueItem[m]; _spIdx = new int[m]; _spItem = new SimQueueItem[m];
             _tick = new int[m]; _adT = new int[m * 4]; _adA = new int[m * 4]; _tiles = new int[m]; _defFix = new int[m]; _defBlock = new int[m];
-            _only = new bool[m]; _escaped = new bool[m]; _order = new int[m]; _wFrom = new Vector2Int[m]; _wStop = new bool[m]; _wRoute = new Vector2Int[m][];
+            _only = new bool[m]; _escaped = new bool[m]; _order = new int[m]; _wFrom = new Vector2Int[m]; _wStop = new bool[m]; _wRoute = new Vector2Int[m][]; _wAround = new Vector2Int[m][];
             _pendingMove = new bool[m];
             _hitT = new bool[m];
         }
@@ -993,6 +993,7 @@ namespace PangeaSkirmish
             for (int k = 0; k < n; k++)
             {
                 var u = S.Units[idx[k]];
+                _wAround[k] = null;
                 if (u.IsDead) { dest[k] = u.Anchor; continue; }
                 dest[k] = c.UnitsOverlapInAction ? LimitOverlap(idx[k], u.Anchor, dest[k], idx, dest, k) : PartialDest(idx[k], dest[k], idx, dest, k);
             }
@@ -1001,7 +1002,7 @@ namespace PangeaSkirmish
             {
                 var u = S.Units[idx[k]];
                 if (u.IsDead || dest[k] == u.Anchor) { _wRoute[k] = null; _wStop[k] = true; _wFrom[k] = u.Anchor; continue; }
-                var route = Sh.Terrain.Route(u.Anchor, dest[k], u.Fp, Mathf.Max(1, u.MoveStep(S.Field)), S.Field);
+                var route = _wAround[k] ?? Sh.Terrain.Route(u.Anchor, dest[k], u.Fp, Mathf.Max(1, u.MoveStep(S.Field)), S.Field);
                 _wRoute[k] = route;
                 if (route == null || route.Length == 0) { dest[k] = u.Anchor; _wStop[k] = true; }
                 else _wStop[k] = false;
@@ -1113,6 +1114,13 @@ namespace PangeaSkirmish
                 var p = route[i];
                 if (!Fits(m, fp, p, from, idx, dest, k)) break;
                 if (!SqueezeRule.IsSqueezed(Sh.Terrain.MoveFit(p, fp))) best = p;   // só para num encaixe inteiro
+            }
+            // Contorna quem está no caminho (RoundManager.LimitOverlap, 2026-12-25).
+            if (best != to && !Sh.Terrain.Flat && Sh.Terrain.InBounds(to, fp) && Fits(m, fp, to, from, idx, dest, k))
+            {
+                var T = Sh.Terrain; bool wall = S.Field.BarrierHash() != 0UL;
+                var around = ReachSearch.Path(from, to, a => T.InBounds(a, fp) && !(wall && S.Field.BarrierOverlaps(a, fp)) && Fits(m, fp, a, from, idx, dest, k), T.CanStep, WalkRoute.Limit(Mathf.Max(1, u.MoveStep(S.Field)), fp));
+                if (around != null && around.Count > 0) { _wAround[k] = around.ToArray(); return to; }
             }
             return best;
         }
