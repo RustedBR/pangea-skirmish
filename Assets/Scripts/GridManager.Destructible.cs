@@ -25,7 +25,9 @@ namespace PangeaSkirmish
     /// <summary>Resultado de um dano a bloco. <see cref="Hit"/> false = nada a ferir naquela célula.</summary>
     public struct DestructResult
     {
-        public bool Hit, Destroyed; public int HpLeft, HpMax; public string Name; public BlockId Id; public Vector2Int Pos;
+        public bool Hit, Destroyed; public int HpLeft, HpMax;
+        /// <summary>O elemento curou em vez de ferir (e quanto); ficou em chamas.</summary>
+        public bool Cured, Burning; public int Healed; public string Name; public BlockId Id; public Vector2Int Pos;
     }
 
     /// <summary>
@@ -41,6 +43,22 @@ namespace PangeaSkirmish
         public int TerrainVersion { get; private set; }
         /// <summary>Disparado depois de um bloco cair (para o planejamento aberto refazer zona e bloqueios).</summary>
         public static event Action<GridManager> OnTerrainChanged;
+
+        /// <summary>
+        /// Troca o mapa inteiro no meio da partida (descida do cooperativo, 2026-12-24). Diferente do rebuild da expansão, nada do antigo
+        /// segue: vida e fogo dos objetos, muralhas e o deslocamento do mundo recomeçam.
+        /// </summary>
+        public void LoadNewMap(MapData map)
+        {
+            SpellField.Current?.Clear();
+            SpellResolver.WallBlocks.Clear();
+            _hp.Clear(); _burn.Clear();
+            positionOffset = Vector3.zero;
+            sourceMap = map;
+            RebuildFromMap(map);
+            TerrainVersion++;
+            OnTerrainChanged?.Invoke(this);
+        }
 
         public BlockId PropBlockId(PropPlacement p) => new BlockId(BlockKind.Prop, p.x + GenOrigin.x, p.y + GenOrigin.y);
 
@@ -67,27 +85,81 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
-        /// ÚNICA porta de dano a bloco. <paramref name="dmg"/> inteiro (≥1); a sobra se perde. Nada de RNG: o BattleRng não avança.
+        /// ÚNICA porta de dano a bloco. <paramref name="dmg"/> inteiro (≥1); a sobra se perde. <paramref name="elements"/> é o da magia
+        /// (arma = nenhum): fraqueza triplica, resistência cura (<see cref="BlockElements"/>). Nada de RNG: o BattleRng não avança.
         /// </summary>
-        public DestructResult Hit(Vector2Int cell, int dmg)
+        public DestructResult Hit(Vector2Int cell, int dmg, SpellElement[] elements = null)
         {
-            var r = new DestructResult();
             var p = PropAt(cell.x, cell.y); var d = p != null ? PropCatalog.Get(p.id) : null;
-            if (d == null && IsRidgeCell(cell.x, cell.y)) return HitRidge(cell, dmg);
-            if (d == null || d.hp <= 0) return r;
-            dmg = Mathf.Max(1, dmg);
+            if (d == null && IsRidgeCell(cell.x, cell.y)) return HitRidge(cell, BlockElements.Signed(dmg, elements, RidgeWeak, RidgeHeals));
+            if (d == null || d.hp <= 0) return new DestructResult();
             var id = PropBlockId(p);
-            int left = BlockHp(id, d.hp) - dmg;
-            r.Hit = true; r.Id = id; r.Name = d.id; r.HpMax = d.hp;
+            if (BlockElements.Has(elements, SpellElement.Water)) SetBurn(id, p, 0);
+            var r = WoundProp(p, d, id, BlockElements.Signed(dmg, elements, d.weak, d.heals), cell);
+            if (d.burns && !r.Destroyed && BlockElements.Has(elements, SpellElement.Fire)) { SetBurn(id, p, BlockElements.BurnRounds); r.Burning = true; }
+            return r;
+        }
+
+        /// <summary>Aplica dano (positivo) ou cura (negativo, até a vida cheia) já com o elemento contado.</summary>
+        private DestructResult WoundProp(PropPlacement p, PropDef d, BlockId id, int signed, Vector2Int cell)
+        {
+            int cur = BlockHp(id, d.hp), left = Mathf.Min(d.hp, cur - signed);
+            var r = new DestructResult { Hit = true, Id = id, Name = d.id, HpMax = d.hp, Pos = cell, Cured = signed < 0, Healed = signed < 0 ? left - cur : 0 };
             if (left <= 0)
             {
                 _hp[id] = 0; r.Destroyed = true; r.HpLeft = 0;
+                _burn.Remove(id);
                 RemoveProp(p);
             }
             else { _hp[id] = left; r.HpLeft = left; }
-            r.Pos = cell;
-            BattleFeedback.Terrain(CellTopCorner(cell, cell.x + 0.5f, cell.y + 0.5f) + Vector3.up * 1.2f, d.Label, r.HpLeft, r.HpMax, r.Destroyed, d.fell);
+            BattleFeedback.Terrain(CellTopCorner(cell, cell.x + 0.5f, cell.y + 0.5f) + Vector3.up * 1.2f, d.Label, r.HpLeft, r.HpMax, r.Destroyed, d.fell, signed < 0);
             return r;
+        }
+
+        // ---------------------------------------------------------------- fogo em madeira (2026-12-24)
+
+        /// <summary>Rounds de fogo que faltam em cada objeto de madeira. Entra no hash e no snapshot junto com a vida.</summary>
+        private readonly Dictionary<BlockId, int> _burn = new Dictionary<BlockId, int>();
+
+        public int BurnRoundsLeft(BlockId id) => _burn.TryGetValue(id, out int n) ? n : 0;
+
+        private void SetBurn(BlockId id, PropPlacement p, int rounds)
+        {
+            if (rounds > 0) _burn[id] = rounds; else _burn.Remove(id);
+            if (p != null && _propVisuals.TryGetValue(p, out var go) && go != null) PropFire.Set(go, rounds > 0);
+        }
+
+        /// <summary>Fim de round: cada objeto em chamas perde <see cref="BlockElements.BurnDamage"/>, em ordem total de BlockId.</summary>
+        public List<DestructResult> BurnTick()
+        {
+            var res = new List<DestructResult>();
+            if (_burn.Count == 0) return res;
+            var ids = new List<BlockId>(_burn.Keys); ids.Sort();
+            foreach (var id in ids)
+            {
+                var p = PropById(id); var d = p != null ? PropCatalog.Get(p.id) : null;
+                if (d == null) { _burn.Remove(id); continue; }
+                int rounds = _burn[id] - 1;
+                var r = WoundProp(p, d, id, BlockElements.BurnDamage, p.Anchor);
+                if (!r.Destroyed) SetBurn(id, p, rounds);
+                r.Burning = !r.Destroyed && rounds > 0;
+                res.Add(r);
+            }
+            return res;
+        }
+
+        private PropPlacement PropById(BlockId id)
+        {
+            if (id.Kind == BlockKind.Prop) foreach (var q in _props) if (PropBlockId(q).Equals(id)) return q;
+            return null;
+        }
+
+        /// <summary>Fogo em área leva embora a samambaia (só enfeite: não bloqueia, não tem vida e não entra no hash).</summary>
+        private void BurnFerns(ICollection<Vector2Int> cells)
+        {
+            var gone = new List<PropPlacement>();
+            foreach (var c in cells) { var p = PropAt(c.x, c.y); if (p != null && p.id == "Fern" && !gone.Contains(p)) gone.Add(p); }
+            foreach (var p in gone) RemoveProp(p);
         }
 
         /// <summary>
@@ -147,10 +219,11 @@ namespace PangeaSkirmish
         /// <paramref name="perCell"/> × (nº de células da forma sobre o bloco) se <paramref name="perBlockFlat"/> é false;
         /// o valor fixo por bloco se true. Inteiro, mínimo 1 (regra B do Marcus, 2026-12-20).
         /// </summary>
-        public List<DestructResult> HitCells(ICollection<Vector2Int> cells, int perCell, bool perBlockFlat = false)
+        public List<DestructResult> HitCells(ICollection<Vector2Int> cells, int perCell, bool perBlockFlat = false, SpellElement[] elements = null)
         {
             var res = new List<DestructResult>();
             if (cells == null || perCell <= 0) return res;
+            if (BlockElements.Has(elements, SpellElement.Fire)) BurnFerns(cells);
             var count = new Dictionary<BlockId, int>(); var first = new Dictionary<BlockId, Vector2Int>();
             foreach (var c in cells)
                 if (TryBlockAt(c, out var id))
@@ -161,7 +234,7 @@ namespace PangeaSkirmish
             var ids = new List<BlockId>(count.Keys); ids.Sort();
             foreach (var id in ids)
             {
-                var r = Hit(first[id], perBlockFlat ? perCell : perCell * count[id]);
+                var r = Hit(first[id], perBlockFlat ? perCell : perCell * count[id], elements);
                 if (r.Hit) res.Add(r);
             }
             return res;
@@ -196,6 +269,13 @@ namespace PangeaSkirmish
             return changed;
         }
 
+        /// <summary>Copia o fogo do host (depois da vida): só os objetos de pé da lista queimam.</summary>
+        public void ApplyBurnStates(List<KeyValuePair<BlockId, int>> host)
+        {
+            foreach (var id in new List<BlockId>(_burn.Keys)) SetBurn(id, PropById(id), 0);
+            foreach (var kv in host) if (kv.Value > 0 && PropById(kv.Key) is PropPlacement p) SetBurn(kv.Key, p, kv.Value);
+        }
+
         /// <summary>Mistura (FNV-1a) a vida dos blocos feridos/mortos, em ordem total, no hash de estado do lockstep.</summary>
         public ulong MixTerrainHash(ulong hash, ulong prime)
         {
@@ -207,6 +287,7 @@ namespace PangeaSkirmish
                 hash = (hash ^ (ulong)(uint)kv.Key.Gx) * prime;
                 hash = (hash ^ (ulong)(uint)kv.Key.Gy) * prime;
                 hash = (hash ^ (ulong)(uint)kv.Value) * prime;
+                hash = (hash ^ (ulong)(uint)BurnRoundsLeft(kv.Key)) * prime;   // quem queima já foi ferido: está na lista
             }
             return hash;
         }
@@ -216,13 +297,15 @@ namespace PangeaSkirmish
         {
             var d = r.Name == "crista" ? null : PropCatalog.Get(r.Name);
             string what = r.Name == "crista" ? "a crista" : d != null ? d.TheLabel : "o " + r.Name;
-            return r.Destroyed ? $"{by} {(d != null ? d.fellVerb : "derruba")} {what}" : $"{by} racha {what} ({r.HpLeft}/{r.HpMax})";
+            if (r.Cured) return r.Healed > 0 ? $"{by} fortalece {what} (+{r.Healed}, {r.HpLeft}/{r.HpMax})" : $"{by} não fere {what}: o elemento fortalece";
+            return r.Destroyed ? $"{by} {(d != null ? d.fellVerb : "derruba")} {what}" : $"{by} racha {what} ({r.HpLeft}/{r.HpMax}){(r.Burning ? " · em chamas" : "")}";
         }
 
         // ================================================================ cristas (paredes do gerador)
 
         /// <summary>Vida de um bloco de crista (fixa: não muda quando a expansão completa um bloco na costura).</summary>
-        public const int RidgeHp = 40;
+        public const int RidgeHp = 10;
+        private static readonly SpellElement[] RidgeWeak = { SpellElement.Water, SpellElement.Earth }, RidgeHeals = { SpellElement.Fire };
         public const int RidgeBlockSize = 3;
 
         private bool[,] _ridgeCells;   // identidade: a célula nasceu como crista (IMUTÁVEL; a altura real fica em _heights)
@@ -260,20 +343,19 @@ namespace PangeaSkirmish
             return false;
         }
 
-        private DestructResult HitRidge(Vector2Int cell, int dmg)
+        private DestructResult HitRidge(Vector2Int cell, int signed)
         {
             var r = new DestructResult();
             var id = RidgeBlockOf(cell);
             if (RidgeBlockTouchesBorder(id)) return r;
             int cur = BlockHp(id, RidgeHp);
             if (cur <= 0) return r;
-            dmg = Mathf.Max(1, dmg);
-            int left = cur - dmg;
-            r.Hit = true; r.Id = id; r.Name = "crista"; r.HpMax = RidgeHp;
+            int left = Mathf.Min(RidgeHp, cur - signed);
+            r.Hit = true; r.Id = id; r.Name = "crista"; r.HpMax = RidgeHp; r.Cured = signed < 0; r.Healed = signed < 0 ? left - cur : 0;
             if (left <= 0) { _hp[id] = 0; r.Destroyed = true; r.HpLeft = 0; LowerRidgeBlock(id); }
             else { _hp[id] = left; r.HpLeft = left; }
             r.Pos = cell;
-            BattleFeedback.Terrain(CellTopCorner(cell, cell.x + 0.5f, cell.y + 0.5f) + Vector3.up * 1.2f, "Crista", r.HpLeft, r.HpMax, r.Destroyed);
+            BattleFeedback.Terrain(CellTopCorner(cell, cell.x + 0.5f, cell.y + 0.5f) + Vector3.up * 1.2f, "Crista", r.HpLeft, r.HpMax, r.Destroyed, cured: r.Cured);
             return r;
         }
 

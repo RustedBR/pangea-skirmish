@@ -45,6 +45,8 @@ namespace PangeaSkirmish
         public ulong ownerId = 0;
         /// <summary>Time numérico (TDM: 0 ou 1; FFA: índice do slot; SP: irrelevante).</summary>
         public int teamId = 0;
+        /// <summary>Cor do exército (cenário "Batalha dos exércitos"); null = azul do jogador ou vermelho do inimigo.</summary>
+        [System.NonSerialized] public Color? armyColor;
         public AttributeStats stats = new AttributeStats();
 
         public Vector2Int anchor;
@@ -854,6 +856,7 @@ namespace PangeaSkirmish
         public bool IsHostileTo(Unit other)
         {
             if (other == null) return false;
+            if (ArmyScenario.Running) return teamId != other.teamId;   // cenário dos exércitos: cada um contra os outros quatro
             if (BattleScenario.Running) return other != this;   // cenário "Batalha grande": todos contra todos
             if (!RuntimeMultiplayerSession.IsMultiplayer)
                 return team != other.team;
@@ -863,7 +866,7 @@ namespace PangeaSkirmish
             return ownerId != other.ownerId;
         }
         /// <summary>Mesmo lado (cura em área, empurrão): o time; no todos contra todos, só a própria unidade.</summary>
-        public bool IsSameSide(Unit other) => other != null && (BattleScenario.Running ? other == this : team == other.team);
+        public bool IsSameSide(Unit other) => other != null && (ArmyScenario.Running ? teamId == other.teamId : BattleScenario.Running ? other == this : team == other.team);
         public Vector2Int CenterCell => anchor;
 
         public Sprite CurrentSprite => _sr != null ? _sr.sprite : null;
@@ -961,9 +964,9 @@ namespace PangeaSkirmish
             footprintGo.transform.SetParent(transform, false);
             _footprint = footprintGo.AddComponent<SpriteRenderer>();
             _footprint.sprite = BuildFootprintSprite();
-            _footprintBaseColor = team == Team.Player
+            _footprintBaseColor = armyColor ?? (team == Team.Player
                 ? T.playerFootprintColor
-                : T.enemyFootprintColor;
+                : T.enemyFootprintColor);
             // O slider footprintAlpha do GameTuning é a fonte de verdade do alpha do
             // losango (a cor do time define só o RGB). Antes o alpha vinha embutido na
             // cor e o slider não fazia nada.
@@ -1125,7 +1128,7 @@ namespace PangeaSkirmish
             // Placa escura atrás de nome + vida.
             _plateBg = MakeBar(_barsRoot, "PlateBg", 0.10f, new Vector2(sz.x + 0.16f, sz.y + 0.34f), new Color(0.05f, 0.07f, 0.13f, 0.82f), sortBg - 1);
 
-            Color team = this.team == Team.Player ? T.playerTeamColor : T.enemyTeamColor;
+            Color team = armyColor ?? (this.team == Team.Player ? T.playerTeamColor : T.enemyTeamColor);
             _nameText = MakeText("Name", new Vector3(0.06f, sz.y * 0.5f + 0.13f, 0f), 0.034f, TextAnchor.MiddleCenter,
                                  Color.Lerp(team, Color.white, 0.55f), sortBg + 3);
             _nameText.text = unitName ?? "";
@@ -1911,6 +1914,12 @@ namespace PangeaSkirmish
         /// Duração visual de uma andada de <paramref name="tiles"/> casas na fase de ação (2026-12-19: "andar MUITO
         /// rápido" — 12+ casas cabiam em meio segundo). O tick espera o corpo chegar; a regra não muda.
         /// </summary>
+        /// <summary>A última andada foi correndo? (a seguinte, se ligada, segue correndo mesmo que seja curta)</summary>
+        [System.NonSerialized] public bool lastWalkRan;
+
+        /// <summary>Corrida ligada a outra: sempre a mesma velocidade, sem o tempo mínimo de uma andada solta.</summary>
+        public float LinkedRunDuration(int tiles) => Mathf.Max(0.08f, tiles * Tuning.Get().runSecondsPerTile);
+
         public float WalkDuration(int tiles)
         {
             float d = StepDuration();
@@ -1957,7 +1966,7 @@ namespace PangeaSkirmish
             ActionFx.ClearMarks(_moveMarks);
             if (IsDead || _grid == null || !gameObject.activeInHierarchy) return;
             var T = Tuning.Get();
-            var c = _bodyTint ?? (team == Team.Player ? T.playerTeamColor : T.enemyTeamColor);
+            var c = _bodyTint ?? armyColor ?? (team == Team.Player ? T.playerTeamColor : T.enemyTeamColor);
             // Todos os sub-tiles na mesma cor (2026-11-29: a borda destacada formava triângulos; o Marcus tirou).
             // Espremido (2026-12-20): no mapa o corpo ocupa só o subcorpo N−1 (4×4 vira 3×3).
             var paint = cell; int paintFp = fp;
@@ -2024,8 +2033,28 @@ namespace PangeaSkirmish
         /// <summary>A andada seguinte não veio: volta ao idle.</summary>
         public void ReleaseWalkPose()
         {
+            bool ahead = HoldingWalkPose && !IsDead && _grid != null && (transform.position - WorldOf(anchor)).sqrMagnitude > 0.0001f;
             _holdWalkUntil = 0f; lastWalkTick = int.MinValue;
+            if (ahead) StartCoroutine(SettleTo(anchor, 0.12f));   // tinha seguido um pouco em frente: volta à casa sem pulo
             if (!IsDead && !_bodyMoving) { ShowFrame("walking", 0); StartIdleAnim(); }
+        }
+
+        /// <summary>
+        /// Entre duas ações de andar passam alguns quadros (regra, efeitos do tick): em vez de congelar no meio do passo, o corpo segue na
+        /// mesma velocidade rumo à próxima parada, no máximo 0,2 s. Só desenho; a andada seguinte retoma de onde ele estiver.
+        /// </summary>
+        public void Glide(Vector2Int nextDest, float speed)
+        {
+            if (_grid == null || nextDest == anchor || !gameObject.activeInHierarchy) return;
+            var dir = WorldOf(nextDest) - WorldOf(anchor); dir.y = 0f;
+            StartCoroutine(GlideOn(dir.normalized * speed, _moveToken));
+        }
+
+        private System.Collections.IEnumerator GlideOn(Vector3 v, int token)
+        {
+            float t = 0f;
+            yield return null;
+            while (t < 0.2f && HoldingWalkPose && !IsDead && _moveToken == token) { t += Time.deltaTime; WalkPose(transform.position + v * Time.deltaTime); yield return null; }
         }
 
         /// <summary>Espremer: o corpo 3D encolhe na largura enquanto passa por um vão (só visual).</summary>

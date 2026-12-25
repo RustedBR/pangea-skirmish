@@ -101,7 +101,7 @@ namespace PangeaSkirmish
             var head = El("up-head", p.root);
             p.posture = El("up-icon", head);
             p.name = Lbl("up-name", head);
-            p.name.style.color = u.team == Team.Player ? Gold : EnemyName;
+            p.name.style.color = u.armyColor ?? (u.team == Team.Player ? Gold : EnemyName);
             p.act = El("up-act", head);
             p.actFill = El("up-actfill", p.act);
             p.actIcon = El("up-icon up-icon--small", p.act);

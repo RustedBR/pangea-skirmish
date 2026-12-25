@@ -87,6 +87,7 @@ namespace PangeaSkirmish
         /// <summary>O grupo já descansou nesta camada (tutorial, Cap. 9).</summary>
         public bool RestedThisLayer => _restedThisLayer;
         private bool _awaitingDescent;   // camada vencida, esperando "descer ou recuar"
+        private bool _choosingSpawn;     // descendo: o mapa novo já está na tela e o grupo escolhe onde nascer
         public const string DeepestLayerKey = "pangea.coop.deepestLayer";
 
         // pose-base da câmera (alvo do overview entre rounds)
@@ -538,7 +539,7 @@ namespace PangeaSkirmish
             {
                 _hud.SetTimerVisible(false);
                 _hud.SetConfirmVisible(false);
-                _hud.LogAction("<color=#a82c2c>Guerreiro eliminado — rodada automática.</color>");
+                if (!ArmyScenario.Running) _hud.LogAction("<color=#a82c2c>Guerreiro eliminado — rodada automática.</color>");
                 StartCoroutine(ActionRoutine());
                 return;
             }
@@ -553,7 +554,7 @@ namespace PangeaSkirmish
         private const float UndoConfirmMinSeconds = 3f;
 
         /// <summary>Regras da sala Sandbox (30 s, sem fim). O cenário "Batalha grande" roda nela, mas joga para valer.</summary>
-        private static bool SandboxRules => SandboxLauncher.Active && !BattleScenario.Running;
+        private static bool SandboxRules => SandboxLauncher.Active && !BattleScenario.Running && !ArmyScenario.Running;
 
         private string PlateText(string state) => $"ROUND {_round}  ·  {state}";
 
@@ -840,6 +841,7 @@ namespace PangeaSkirmish
                 var attacksThisSlot = new List<(Unit u, PlannedAttack atk, bool incr, bool aimed)>();
                 var spellsThisSlot  = new List<(Unit u, PlannedSpell sp)>();
                 _provokedThisTick.Clear();
+                bool didOther = false;        // concentrou, respirou ou bebeu: tem aviso na tela para ler
                 _tickHeadsAdvanced = false;   // só HUD: a reação antes do avanço ainda conta este tick na fila
                 // A magia paga Mana/Stamina no tick em que começa (2026-11-14): Concentrar/Respirar antes
                 // dela já contam. Sem recurso na hora (ex.: drenado), a magia falha e sai da fila.
@@ -896,6 +898,7 @@ namespace PangeaSkirmish
                         case ActionType.Move:   movesThisSlot.Add((u, head.Dest, head.IsBonus)); break;
                         case ActionType.Attack: attacksThisSlot.Add((u, head.Attack, head.IsBonus, head.IsAimed)); break;
                         case ActionType.Concentrate:
+                            didOther = true;
                             // Concentrar dá Mana imediata, além da regeneração por tick (GDD-019 §4).
                             int regen = u.stats.ConcentrateMana;
                             u.GainMana(regen);
@@ -903,6 +906,7 @@ namespace PangeaSkirmish
                             _hud.LogAction($"✦ {u.unitName} concentrou +{regen} Mana", u);
                             break;
                         case ActionType.Breathe:
+                            didOther = true;
                             // Respirar: espelho do Concentrar para o Corpo (GDD-020 §9).
                             int breath = Mathf.Max(0, Tuning.Get().breatheStamina);
                             u.GainStamina(breath);
@@ -914,6 +918,7 @@ namespace PangeaSkirmish
                             break;
                         case ActionType.UseItem:
                         {
+                            didOther = true;
                             // Poção (2026-11-30): sai da mochila e faz efeito no fim do tick; sem poção, nada.
                             int bi = head.ItemId != null ? u.backpack.IndexOf(head.ItemId) : -1;
                             if (bi < 0) { _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName}: a poção não está mais na mochila", u); break; }
@@ -967,7 +972,7 @@ namespace PangeaSkirmish
                 {
                     foreach (var m in earlyMoves) _hud.LogAction($"<color=#2456a8>»</color> {m.u.unitName} é mais ágil: sai antes do golpe", m.u);
                     CombatTimeline.Step("andar", "Andada (antes)", TimelineNames(earlyMoves.ConvertAll(m => m.u)), _globalTick);
-                    if (earlyMoves.Count > 0) yield return ActionCam(earlyMoves[0].u, null, false);
+                    if (earlyMoves.Count > 0) yield return ActionCam(earlyMoves[0].u, null, false, wait: false);
                     yield return ResolveMovementSlot(earlyMoves);
                     CombatTimeline.EndGroup("andar");
                 }
@@ -1106,7 +1111,7 @@ namespace PangeaSkirmish
                     foreach (var (u, _, _) in movesThisSlot)
                         beforeAnchor[u] = u.anchor;
                     CombatTimeline.Step("andar", "Andada", TimelineNames(movesThisSlot.ConvertAll(m => m.u)), _globalTick);
-                    yield return ActionCam(movesThisSlot[0].u, null, false);
+                    yield return ActionCam(movesThisSlot[0].u, null, false, wait: false);
                     yield return ResolveMovementSlot(movesThisSlot);
                     CombatTimeline.EndGroup("andar");
                 }
@@ -1196,7 +1201,9 @@ namespace PangeaSkirmish
                 // Fluxo contínuo (2026-11-29): sem janela de Golpe Poderoso/Mirar entre ticks (só no planejamento).
                 // Tick de duração fixa: se tudo acabou antes, completa o tempo; animações longas seguem no próximo.
                 CombatTimeline.Step("espera", "Espera do tick", "", _globalTick);
-                while (Time.time - _tickStart < Tuning.Get().tickDuration) yield return null;
+                // Ninguém fez nada visível (só preparo): passa rápido, para uma ação emendar na outra (2026-12-24).
+                float hold = anyAction || didOther || _provokedThisTick.Count > 0 ? Tuning.Get().tickDuration : Mathf.Min(Tuning.Get().tickDuration, QuietTick);
+                while (Time.time - _tickStart < hold) yield return null;
                 CombatTimeline.EndGroup("espera");
 
                 if (!CheckAnyFactionAlive()) break;
@@ -1285,9 +1292,14 @@ namespace PangeaSkirmish
             }
             else
             {
-                if (!AnyAlive(Team.Player)) { GameOver("Derrota! Inimigos venceram."); yield break; }
+                if (ArmyScenario.Running)
+                {
+                    int left = ArmyScenario.AliveArmies(_units, out int survivor);
+                    if (left <= 1) { GameOver(left == 0 ? "Empate! Todos eliminados." : $"Vitória! {ArmyScenario.ArmyName(survivor)} venceram a batalha."); yield break; }
+                }
+                else if (!AnyAlive(Team.Player)) { GameOver("Derrota! Inimigos venceram."); yield break; }
                 // Sandbox: não há inimigos, então "sem inimigos vivos" não é vitória — segue para o próximo round.
-                if (!AnyAlive(Team.Enemy) && !SandboxRules) { GameOver("Vitória! Todos os inimigos eliminados."); yield break; }
+                else if (!AnyAlive(Team.Enemy) && !SandboxRules) { GameOver("Vitória! Todos os inimigos eliminados."); yield break; }
             }
 
             if (RuntimeMultiplayerSession.IsMultiplayer)
@@ -1707,13 +1719,28 @@ namespace PangeaSkirmish
             _hud.ShowChoice($"Camada {Layer} vencida. Aguardando o grupo decidir...");
         }
 
+        /// <summary>Todas as máquinas: fecha as telas da camada vencida; o mapa novo entra e cada um escolhe a entrada (PlacementSync).</summary>
+        public void EnterLayerPlacement(int layer)
+        {
+            LockstepBattleSync.Instance?.OnBattleFlowReset();
+            Layer = layer;
+            _awaitingDescent = false; _choosingSpawn = true;
+            _lootView = LootView.Closed;
+            _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
+            _hud.HideReactionMenu();
+            _hud.SetPhase($"Camada {layer}: escolha onde nascer");
+        }
+
+        /// <summary>Quem reconecta no meio da descida: em que camada o grupo está.</summary>
+        public void SetLayer(int layer) => Layer = layer;
+
         /// <summary>Todas as máquinas: a próxima camada começa (unidades já preparadas e feras criadas).</summary>
         public void BeginNextLayer(int layer)
         {
             LockstepBattleSync.Instance?.OnBattleFlowReset();
             DraftStream.Reset();
             Layer = layer;
-            _awaitingDescent = false;
+            _awaitingDescent = false; _choosingSpawn = false;
             _spellField.ClearTimed();   // garantia: camada nova começa sem zona da anterior
             _lootView = LootView.Closed;
             _restedThisLayer = false;
@@ -1873,6 +1900,12 @@ namespace PangeaSkirmish
             {
                 live[i].initiativeRoll = totals[live[i]]; live[i].initiativeRank = i; live[i].initiativeWaiting = i > 0;
             }
+            if (ArmyScenario.Running)
+            {
+                // Multidão: ninguém espera a vez nem ganha zoom na rolagem; a ordem ainda decide quem golpeia primeiro no tick.
+                foreach (var u in live) { _released.Add(u); u.initiativeWaiting = false; u.initiativeRevealed = true; }
+                yield break;
+            }
             var sb = new System.Text.StringBuilder("Iniciativa:");
             for (int i = 0; i < live.Count; i++) sb.Append($" {i + 1}º {live[i].unitName} ({totals[live[i]]})");
             _hud.LogAction($"<color=#2456a8>◎</color> {sb}", null);
@@ -2024,6 +2057,8 @@ namespace PangeaSkirmish
                     StatusEffectSystem.TickEndOfRound(u.statusEffects);
                     u.ResetReactionsForRound();
                 }
+            if (_grid != null)
+                foreach (var r in _grid.BurnTick()) _hud?.LogAction(GridManager.Describe(r, "O fogo"));
             if (_tileFx != null) yield return _tileFx.EndOfRoundTick(_units, null);
         }
 
@@ -2082,7 +2117,7 @@ namespace PangeaSkirmish
         {
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
             // Batalha encerrada ou camada vencida: quem decide o próximo passo é a descida.
-            if (_phase == RoundPhase.GameOver || _awaitingDescent) return;
+            if (_phase == RoundPhase.GameOver || _awaitingDescent || _choosingSpawn) return;
             StartCoroutine(NextRoundAfterPause());
         }
 
@@ -2396,13 +2431,18 @@ namespace PangeaSkirmish
                 }
                 walkers.Add(w);
                 int tiles = route != null ? route.Count : Mathf.Max(Mathf.Abs(dest.x - u.anchor.x), Mathf.Abs(dest.y - u.anchor.y));
-                walkDur = Mathf.Max(walkDur, sqDur > 0f ? sqDur : u.WalkDuration(tiles));
+                // Várias ações de andar seguidas são UMA caminhada (2026-12-24): se o trajeto todo é corrida, corre do começo ao fim.
+                bool linkedIn = u.lastWalkTick == _globalTick - 1; int ahead = 0; var leg = dest;
+                foreach (var nq in u.queue) { if (nq.Type != ActionType.Move) break; ahead += Mathf.Max(Mathf.Abs(nq.Dest.x - leg.x), Mathf.Abs(nq.Dest.y - leg.y)); leg = nq.Dest; }
+                bool linked = linkedIn || ahead > 0, run = Unit.IsRun(tiles + ahead) || (linkedIn && u.lastWalkRan);
+                walkDur = Mathf.Max(walkDur, sqDur > 0f ? sqDur : run && linked ? u.LinkedRunDuration(tiles) : u.WalkDuration(tiles));
+                u.lastWalkRan = run;
                 if (u.Model3D != null)
                 {   // Espremendo: passo lento sempre (não corre), do começo ao fim da andada.
                     bool squeezing = false;
                     if (route != null && u.stats.Footprint >= 2 && _grid.SqueezeOn)
                         foreach (var rc in route) if (_grid.IsSqueezedAnchor(rc, u.stats.Footprint)) { squeezing = true; break; }
-                    u.Model3D.SetRunGait(!squeezing && Unit.IsRun(tiles));
+                    u.Model3D.SetRunGait(!squeezing && run);
                 }
             }
             walkers.AddRange(pushedWalkers);
@@ -2959,7 +2999,8 @@ namespace PangeaSkirmish
         /// para o lado da ação. Enquanto a câmera anda o mundo fica lento; a ação só começa quando ela chegou (ou no
         /// tempo máximo). Não mexe em regra nem em lockstep: é só visual e espera em tempo real.
         /// </summary>
-        private IEnumerator ActionCam(Unit actor, Unit target, bool closeUp, Vector3? impact = null)
+        private Unit _camActor;
+        private IEnumerator ActionCam(Unit actor, Unit target, bool closeUp, Vector3? impact = null, bool wait = true)
         {
             var T = Tuning.Get();
             if (_camCtrl == null || actor == null || actor.IsDead || !T.actionCamEnabled) yield break;
@@ -2983,10 +3024,12 @@ namespace PangeaSkirmish
                 side = Mathf.Sign((point - a).x == 0f ? 1f : (point - a).x);
                 hasPoint = true;
             }
-            else { side = _camYawFlip; _camYawFlip = -_camYawFlip; }
+            else { if (_camActor != actor) _camYawFlip = -_camYawFlip; side = _camYawFlip; }   // o mesmo personagem de novo: não balança de lado
+            _camActor = actor;
             // 2026-12-20 (Marcus): a câmera fica presa no corpo de quem age (e no alvo/ponto de impacto), não no ponto onde a ação começou.
             _camCtrl.ActionFollow(actor.transform, followTarget != null ? followTarget.transform : null, point, hasPoint, size, closeUp, T.actionCamYaw * side);
-            if (_camCtrl.ActionSettled) yield break;
+            // Andada (2026-12-24): a câmera acompanha andando junto. Parar o jogo para ela chegar congelava o corpo no meio da corrida.
+            if (!wait || _camCtrl.ActionSettled) yield break;
             CombatTimeline.Step("camera", "Câmera", actor.unitName, _globalTick);
             float prev = Time.timeScale;
             Time.timeScale = Mathf.Min(prev, Mathf.Clamp(T.actionCamSlowMo, 0.05f, 1f));
@@ -3449,7 +3492,7 @@ namespace PangeaSkirmish
                     && (BeastAI.Controls(u) || (!RuntimeMultiplayerSession.IsMultiplayer && u.team == Team.Enemy)))
                 {
                     var k = AutoPickReaction(u, o);
-                    float beat = Mathf.Max(0.5f, T.reactionAiBeat);
+                    float beat = Mathf.Max(ArmyScenario.Running ? 0.05f : 0.5f, T.reactionAiBeat);
                     _hud.ShowReactionMenu(u, trigger, o, beat, null, interactive: false);
                     yield return AiHover(o, k, beat);
                     _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
@@ -4174,8 +4217,11 @@ namespace PangeaSkirmish
         /// Retorna true se ainda existem 2+ facções vivas (a batalha continua).
         /// SP: 2 teams; MP-TDM: 2+ teamIds; MP-FFA: 2+ ownerIds.
         /// </summary>
+        private const float QuietTick = 0.12f;
+
         private bool CheckAnyFactionAlive()
         {
+            if (ArmyScenario.Running) return ArmyScenario.AliveArmies(_units, out _) >= 2;   // sem jogador: antes o round acabava na 1ª ação
             if (RuntimeMultiplayerSession.IsMultiplayer)
             {
                 if (GameModes.IsTeamBased)

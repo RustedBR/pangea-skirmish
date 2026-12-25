@@ -453,6 +453,7 @@ namespace PangeaSkirmish
 
         private void LateUpdate()
         {
+            HandleHudKeys();
             UpdateStepDrag();
             UpdatePhoneLayout();
             if (Time.unscaledTime >= _cardNextRefresh) RefreshUnitCard();
@@ -824,17 +825,27 @@ namespace PangeaSkirmish
         // ── NAVEGAÇÃO CASCATA (removida; no-ops de compatibilidade) ──
         public void ShowMainMenu() { }
         /// <summary>
-        /// Esc alterna o quanto a tela mostra (2026-11-14). Padrão (0): só a inspeção — o histórico e as
-        /// ações das outras unidades ficam escondidos. 1: mostra tudo. 2: esconde também a inspeção.
+        /// Quanto a tela mostra (2026-11-14; teclas próprias desde 2026-12-24, Marcus: o Esc é só o menu do jogo).
+        /// F1 = só a inspeção (padrão); F2 = tudo, com histórico e ações das outras unidades; F3 = esconde também a inspeção.
         /// </summary>
-        public void GoBack()
+        public void SetHudMode(int mode)
         {
-            _escLevel = (_escLevel + 1) % 3;
+            _escLevel = Mathf.Clamp(mode, 0, 2);
             ApplyEscLevel();
             RebuildTickRows();
-            string[] msg = { "Só a inspeção (Esc mostra tudo)", "Mostrando tudo: histórico e ações das outras unidades (Esc)", "Tudo escondido (Esc volta ao padrão)" };
+            string[] msg = { "F1: só a inspeção", "F2: tudo na tela, com histórico e ações das outras unidades", "F3: tela limpa (F1 volta ao padrão)" };
             ShowPlanNote(msg[_escLevel]);
         }
+
+        private void HandleHudKeys()
+        {
+            var kb = Keyboard.current;
+            if (kb == null || SandboxLauncher.MenuOpen) return;
+            if (kb.f1Key.wasPressedThisFrame) SetHudMode(0);
+            else if (kb.f2Key.wasPressedThisFrame) SetHudMode(1);
+            else if (kb.f3Key.wasPressedThisFrame) SetHudMode(2);
+        }
+
         /// <summary>O histórico e as linhas das outras unidades aparecem? (só no nível "mostrando tudo")</summary>
         public static bool ShowsOthers => _escLevel == 1;
         private static int _escLevel;
@@ -1472,7 +1483,22 @@ namespace PangeaSkirmish
             }
             else foreach (var u in draftUnits) AddBuiltRow(u, c);
             if (hiddenEnemies > 0 && !Phone) _ticksRows.Add(HiddenEnemiesRow(hiddenEnemies));
+            // Muita gente em ação (2026-12-24, batalha dos exércitos): a lista não pode cobrir o campo. Aliados primeiro, depois a iniciativa.
+            int rowsMax = c.mobile ? 4 : MaxOtherRows, over = otherUnits.Count - rowsMax;
+            if (over > 0)
+            {
+                var keep = otherUnits.FindAll(u => IsMineRow(u) || IsAllyRow(u, c));
+                foreach (var u in otherUnits) { if (keep.Count >= rowsMax) break; if (!keep.Contains(u)) keep.Add(u); }
+                over = otherUnits.Count - keep.Count;
+                otherUnits = otherUnits.FindAll(keep.Contains);
+            }
             foreach (var u in otherUnits) AddBuiltRow(u, c);
+            if (over > 0)
+            {
+                var more = new Label($"+{over} em ação") { pickingMode = PickingMode.Ignore, name = "tick-more" };
+                more.style.fontSize = Fb(13); more.style.color = new Color(0.725f, 0.663f, 0.541f); more.style.marginBottom = 2;
+                _ticksRows.Add(more);
+            }
             if (planRowUnit != null) AddBuiltRow(planRowUnit, c);
             _rowCtx = c;
             // Mudou o número de fileiras: o menu do bloco ficou ancorado na altura antiga e cobriria as fileiras novas.
@@ -1488,6 +1514,7 @@ namespace PangeaSkirmish
             }
         }
 
+        private const int MaxOtherRows = 8;
         private readonly HashSet<Unit> _intelUnits = new HashSet<Unit>();
 
         /// <summary>Escolhe os inimigos mais próximos sem rascunho à vista. Devolve quantos ficaram de fora.</summary>
@@ -3014,6 +3041,9 @@ namespace PangeaSkirmish
             UI.HudScale.Shrink(_leaveButton, 100, 0);
                         _leaveRoot.Add(_leaveButton);
         }
+
+        /// <summary>"Sair da partida" do menu do Esc.</summary>
+        public void AskLeave() => ShowLeaveConfirm();
 
         private void ShowLeaveConfirm()
         {

@@ -23,6 +23,9 @@ namespace PangeaSkirmish
         /// <summary>Mapa saiu do gerador: a expansão pede a faixa nova a ele (pela semente e pela coordenada global).</summary>
         public bool Generated { get; private set; }
         public int GenSeed { get; private set; }
+        /// <summary>Planta de batalha do mapa (0 = floresta antiga) e as entradas dos times, em coordenada local do mapa inicial.</summary>
+        public int GenPlan { get; private set; }
+        public IReadOnlyList<SpawnArea> Spawns { get; private set; } = System.Array.Empty<SpawnArea>();
         /// <summary>Coordenada global da célula (0,0) (muda quando o mapa cresce para a esquerda/baixo).</summary>
         public Vector2Int GenOrigin { get; private set; }
 
@@ -55,6 +58,8 @@ namespace PangeaSkirmish
                         _ridgeCells[x, y] = map.wallCells[map.Flat(x, y)];
             Generated = map != null && map.generated;
             GenSeed = map != null ? map.genSeed : 0;
+            GenPlan = map != null ? map.genPlan : 0;
+            Spawns = map != null && map.spawns != null ? map.spawns.ToArray() : System.Array.Empty<SpawnArea>();
             GenOrigin = map != null ? new Vector2Int(map.genOriginX, map.genOriginY) : Vector2Int.zero;
             if (map == null || map.rampCells == null) return;
             for (int x = 0; x < width && x < map.width; x++)
@@ -64,7 +69,7 @@ namespace PangeaSkirmish
 
         private void ExportRelief(MapData map)
         {
-            map.generated = Generated; map.genSeed = GenSeed; map.genOriginX = GenOrigin.x; map.genOriginY = GenOrigin.y;
+            map.generated = Generated; map.genSeed = GenSeed; map.genPlan = GenPlan; map.spawns = new List<SpawnArea>(Spawns); map.genOriginX = GenOrigin.x; map.genOriginY = GenOrigin.y;
             map.rampCells = new bool[width * height];
             map.wallCells = new bool[width * height];
             for (int x = 0; x < width; x++)
@@ -234,6 +239,7 @@ namespace PangeaSkirmish
             go.transform.rotation = Quaternion.Euler(0f, 45f + p.rot * 90f + _viewOrientation, 0f);
             // Pé no chão: o ponto mais baixo do modelo encosta no topo das células e afunda o "sink" do catálogo.
             go.transform.position = center - Vector3.up * ((b.min.y + b.size.y * d.sink) * k);
+            if (BurnRoundsLeft(PropBlockId(p)) > 0) PropFire.Set(go, true);
         }
 
         /// <summary>Caixa do modelo em escala 1, giro 0 (medida uma vez por modelo).</summary>

@@ -169,6 +169,7 @@ namespace PangeaSkirmish
             // inscrito duas vezes.
             _placementDone = false;
             _battleJoined = false;
+            _choosingLayer = false; _placingLayer = 0; _mapLayer = 1; _layerPlaced.Clear();
             _controlled = null;
             _allUnits.Clear();
             _myZoneHighlights.Clear();
@@ -282,6 +283,7 @@ namespace PangeaSkirmish
             }
             var target = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } } };
             int sent = 0;
+            if (_mapLayer > 1) LayerMapClientRpc(_mapLayer, target);
             foreach (var u in _allUnits)
             {
                 if (u == null) continue;
@@ -390,7 +392,7 @@ namespace PangeaSkirmish
                 if (slots[i].ClientId == myId) { mySlotIdx = i; break; }
             if (mySlotIdx < 0) { Debug.LogWarning($"[PlacementSync] slot nao encontrado p/ LocalClientId={myId} (zona vazia)"); return result; }
 
-            var zone = SpawnZone.ZoneRect(IsFreeForAll, mySlotIdx, slots[mySlotIdx].Team, _grid.width, _grid.height);
+            foreach (var zone in SpawnZone.Zones(_grid, IsFreeForAll, mySlotIdx, slots[mySlotIdx].Team))
             for (int x = zone.xMin; x < zone.xMax; x++)
             for (int y = zone.yMin; y < zone.yMax; y++)
                 if (!_grid.IsVoid(x, y)) result.Add(new Vector2Int(x, y));
@@ -403,7 +405,8 @@ namespace PangeaSkirmish
         // =========================================================================
         private static bool IsFreeForAll => RuntimeMultiplayerSession.CurrentConfig.gameMode == GameModes.PvpFreeForAll;
 
-        private bool TryMyZone(out RectInt zone)
+        /// <summary>A entrada do jogador que contém a célula apontada.</summary>
+        private bool TryMyZone(Vector2Int hit, out RectInt zone)
         {
             zone = default;
             if (_grid == null || RoomManager.Instance == null) return false;
@@ -411,8 +414,8 @@ namespace PangeaSkirmish
             for (int i = 0; i < slots.Count; i++)
                 if (slots[i].ClientId == LocalId)
                 {
-                    zone = SpawnZone.ZoneRect(IsFreeForAll, i, slots[i].Team, _grid.width, _grid.height);
-                    return true;
+                    foreach (var z in SpawnZone.Zones(_grid, IsFreeForAll, i, slots[i].Team)) if (z.Contains(hit)) { zone = z; return true; }
+                    return false;
                 }
             return false;
         }
@@ -423,6 +426,7 @@ namespace PangeaSkirmish
             foreach (var u in _allUnits)
             {
                 if (u == null || u.stats == null) continue;
+                if (_choosingLayer && !_layerPlaced.Contains(UnitRegistry.GetId(u))) continue;   // ainda não escolheu: só está de passagem
                 int o = u.stats.Footprint;
                 if (anchor.x < u.anchor.x + o && u.anchor.x < anchor.x + fp &&
                     anchor.y < u.anchor.y + o && u.anchor.y < anchor.y + fp) return true;
@@ -440,7 +444,7 @@ namespace PangeaSkirmish
             var slots = RoomManager.Instance.Slots;
             for (int i = 0; i < slots.Count; i++)
                 if (slots[i].ClientId == clientId)
-                    return SpawnZone.BodyInZone(SpawnZone.ZoneRect(IsFreeForAll, i, slots[i].Team, _grid.width, _grid.height), anchor, fp);
+                    return SpawnZone.Zones(_grid, IsFreeForAll, i, slots[i].Team).Exists(z => SpawnZone.BodyInZone(z, anchor, fp));
             return false;
         }
 
@@ -533,18 +537,120 @@ namespace PangeaSkirmish
             // Cartas (GDD-021 §7) saíram em 2026-11-30 (Marcus): a recompensa é o baú por votação.
             PrepareLayerClientRpc(layer, rest, _timeOfDay);
 
-            // Ocupação calculada no servidor a partir dos pontos de partida (não depende da
-            // ordem de execução do RPC acima).
+            // Mapa novo e todo mundo escolhe de novo onde nascer (2026-12-24, Marcus). As feras só entram quando o último escolher.
+            LoadLayerMap(layer);   // o host valida os cliques no mapa novo, mesmo que o RPC acima ainda não tenha rodado aqui
             _occupiedCells.Clear();
+            _hostPlaced.Clear();
+            _placingLayer = layer;
+            _placingUntil = Time.realtimeSinceStartup + LayerPlacementSeconds;
+        }
+
+        // ── Escolha do lugar a cada camada ──
+        /// <summary>Quem não escolher neste tempo (ou caiu) entra num lugar livre da entrada.</summary>
+        private const float LayerPlacementSeconds = 60f;
+        private int _placingLayer;                                             // host: camada esperando as escolhas (0 = nenhuma)
+        private float _placingUntil;
+        private readonly HashSet<uint> _hostPlaced = new HashSet<uint>();      // host: quem já tem lugar
+        private readonly HashSet<uint> _layerPlaced = new HashSet<uint>();     // toda máquina: quem já aparece no lugar escolhido
+        private bool _choosingLayer;                                           // toda máquina: o grupo está escolhendo
+        private int _mapLayer = 1;                                             // camada do mapa carregado nesta máquina
+
+        private void LoadLayerMap(int layer)
+        {
+            if (_grid == null || _mapLayer == layer) return;
+            _mapLayer = layer;
+            _grid.LoadNewMap(GameBootstrap.LayerMap(layer));
+            GameBootstrap.FrameMap(_grid, _camCtrl);
+        }
+
+        /// <summary>Lugares livres nas entradas do grupo, em ordem fixa.</summary>
+        private IEnumerable<Vector2Int> EntrySpots(int fp)
+        {
+            foreach (var z in SpawnZone.Zones(_grid, false, 0, 0))
+                for (int x = z.xMin; x + fp <= z.xMax; x += fp + 1)
+                    for (int y = z.yMin; y + fp <= z.yMax; y += fp + 1)
+                        if (_grid.IsAnchorInBounds(new Vector2Int(x, y), fp)) yield return new Vector2Int(x, y);
+        }
+
+        private bool AllFree(List<Vector2Int> cells) { foreach (var c in cells) if (_occupiedCells.Contains(c)) return false; return true; }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void RePlaceServerRpc(int x, int y, ServerRpcParams rpc = default)
+        {
+            ulong sender = rpc.Receive.SenderClientId;
+            if (_placingLayer == 0) return;
+            var u = _allUnits.Find(o => o != null && !BeastAI.Controls(o) && o.ownerId == sender);
+            if (u == null || _hostPlaced.Contains(UnitRegistry.GetId(u))) return;
+            var at = new Vector2Int(x, y); int fp = u.stats.Footprint;
+            if (_grid.IsAnchorInBounds(at, fp) && IsInSpawnZone(sender, at, fp) && AllFree(FootprintCells(at, fp))) { HostRePlace(u, at); return; }
+            Debug.Log($"[PlacementSync] camada {_placingLayer}: ({x},{y}) recusado para {sender}");
+            RePlaceRefusedClientRpc(new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { sender } } });
+        }
+
+        private void HostRePlace(Unit u, Vector2Int at)
+        {
+            uint id = UnitRegistry.GetId(u);
+            foreach (var c in FootprintCells(at, u.stats.Footprint)) _occupiedCells.Add(c);
+            _hostPlaced.Add(id);
+            _unitSpawn[id] = (u.ownerId, u.teamId, at.x, at.y);
+            RePlaceClientRpc(id, at.x, at.y);
             int players = 0;
-            foreach (var u in _allUnits)
-            {
-                if (u == null || BeastAI.Controls(u)) continue;
-                players++;
-                foreach (var c in FootprintCells(u.spawnAnchor, u.stats.Footprint)) _occupiedCells.Add(c);
-            }
+            foreach (var o in _allUnits) if (o != null && !BeastAI.Controls(o)) { players++; if (!_hostPlaced.Contains(UnitRegistry.GetId(o))) return; }
+            int layer = _placingLayer; _placingLayer = 0;
             SpawnBeastsForCoop(players, layer);
             StartLayerClientRpc(layer);
+        }
+
+        /// <summary>Host: põe num lugar livre quem caiu, ou todos os que faltam quando o tempo acaba.</summary>
+        private void HostFillMissing()
+        {
+            bool late = Time.realtimeSinceStartup >= _placingUntil; var nm = NetworkManager.Singleton;
+            foreach (var u in new List<Unit>(_allUnits))
+            {
+                if (_placingLayer == 0) return;
+                if (u == null || BeastAI.Controls(u) || _hostPlaced.Contains(UnitRegistry.GetId(u))) continue;
+                if (!late && nm != null && nm.ConnectedClients.ContainsKey(u.ownerId)) continue;
+                int fp = u.stats.Footprint; var at = new Vector2Int(-1, -1);
+                foreach (var s in EntrySpots(fp)) if (AllFree(FootprintCells(s, fp))) { at = s; break; }
+                HostRePlace(u, at.x >= 0 ? at : _grid.NearestFreeAnchor(u.spawnAnchor, fp));
+            }
+        }
+
+        [ClientRpc]
+        private void RePlaceClientRpc(uint unitId, int x, int y)
+        {
+            var u = UnitRegistry.Get(unitId);
+            if (u == null) return;
+            _layerPlaced.Add(unitId);
+            u.spawnAnchor = new Vector2Int(x, y);
+            u.TeleportTo(u.spawnAnchor);
+            if (u.ownerId == LocalId) { _placementDone = true; _grid.ClearHighlight(); }
+            RefreshLayerWaiting();
+        }
+
+        [ClientRpc]
+        private void RePlaceRefusedClientRpc(ClientRpcParams target = default)
+        {
+            if (!_choosingLayer) return;
+            _placementDone = false;
+            ShowPlacementZone();
+            _hud?.SetWaitingText("Outro jogador pegou esse lugar. Escolha outro.");
+        }
+
+        /// <summary>Quem reconecta depois da primeira descida precisa do mapa da camada atual antes de receber as unidades.</summary>
+        [ClientRpc]
+        private void LayerMapClientRpc(int layer, ClientRpcParams target = default)
+        {
+            LoadLayerMap(layer);
+            if (_round != null) _round.SetLayer(layer);
+        }
+
+        private void RefreshLayerWaiting()
+        {
+            if (!_choosingLayer || !_placementDone) return;
+            var names = new List<string>();
+            foreach (var u in _allUnits) if (u != null && !BeastAI.Controls(u) && !_layerPlaced.Contains(UnitRegistry.GetId(u))) names.Add(u.unitName);
+            _hud?.SetWaitingText(names.Count > 0 ? $"Você já escolheu.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", names)}</b></color>" : "Todos prontos. A camada vai começar...");
         }
 
         // ── Cartas da descida (GDD-021 §7): cada jogador escolhe 1 de 3; o host repassa para todos ──
@@ -948,6 +1054,12 @@ namespace PangeaSkirmish
         private void PrepareLayerClientRpc(int layer, bool rest, int timeOfDay)
         {
             DayNight.Set(timeOfDay);
+            if (_round != null) _round.EnterLayerPlacement(layer);
+            LoadLayerMap(layer);
+            _layerPlaced.Clear();
+            // Enquanto escolhem, os personagens esperam lado a lado na primeira entrada do mapa novo.
+            using (var spots = EntrySpots(AttributeStats.DefaultFootprint).GetEnumerator())
+                foreach (var u in _allUnits) if (u != null && !BeastAI.Controls(u)) u.spawnAnchor = spots.MoveNext() ? spots.Current : _grid.NearestFreeAnchor(new Vector2Int(_grid.width / 2, _grid.height / 2), u.stats.Footprint);
             // Feras mortas saem de cena; jogadores voltam ao ponto de partida com cura parcial.
             for (int i = _allUnits.Count - 1; i >= 0; i--)
             {
@@ -963,11 +1075,22 @@ namespace PangeaSkirmish
                 else u.RestoreForNextLayer(LayerHealFraction, LayerManaFraction, LayerReviveFraction);
             }
             Debug.Log($"[PlacementSync] Coop: preparando camada {layer} ({_allUnits.Count} unidades de jogadores)");
+
+            _choosingLayer = true;
+            _placementDone = !_allUnits.Exists(u => u != null && u.ownerId == LocalId);   // quem só assiste não escolhe
+            _lastHover = new Vector2Int(int.MinValue, int.MinValue);
+            _hud?.ShowWaitingForPlacement();
+            if (_placementDone) { RefreshLayerWaiting(); return; }
+            ShowPlacementZone();
+            _hud?.SetWaitingText($"Camada {layer}: escolha onde nascer nas entradas destacadas");
         }
 
         [ClientRpc]
         private void StartLayerClientRpc(int layer)
         {
+            _choosingLayer = false; _placementDone = true;
+            _grid?.ClearHighlight();
+            _hud?.HideWaitingForPlacement();
             if (_round != null) _round.BeginNextLayer(layer);
         }
 
@@ -981,13 +1104,34 @@ namespace PangeaSkirmish
         /// Coop (host): posiciona as feras na metade direita do mapa, em células livres, e as
         /// replica pelo mesmo RPC dos jogadores. Quantidade = jogadores + camada − 1 (GDD-015 §3.3).
         /// </summary>
+        /// <summary>
+        /// Onde pôr a fera nº <paramref name="index"/>: primeiro nas tocas da planta (uma de cada vez), depois, como sempre foi, da borda
+        /// direita para o centro, alternando em torno do meio.
+        /// </summary>
+        private IEnumerable<Vector2Int> BeastSpots(int index, int fp)
+        {
+            int w = _grid.width, h = _grid.height;
+            var dens = new List<RectInt>();
+            foreach (var z in _grid.Spawns) if (z.team == BeastAI.TeamId) dens.Add(z.Rect);
+            for (int i = 0; i < dens.Count; i++)
+            {
+                var z = dens[(index + i) % dens.Count];
+                for (int x = z.xMin; x + fp <= z.xMax; x += fp + 1) for (int y = z.yMin; y + fp <= z.yMax; y += fp + 1) yield return new Vector2Int(x, y);
+            }
+            for (int x = w - fp; x >= w / 2; x -= fp + 1)
+                for (int k = 0; k < h; k++)
+                {
+                    int step = (k + 1) / 2 * (fp + 1);
+                    yield return new Vector2Int(x, h / 2 - fp / 2 + ((k % 2 == 0) ? step : -step));
+                }
+        }
+
         public void SpawnBeastsForCoop(int playerCount, int layer)
         {
             if (!IsServer || _grid == null) return;
             int count = Mathf.Max(1, Mathf.Max(1, playerCount) + layer - 1); // camada 1: uma fera por jogador
             // GDD-024: as feras acompanham os pontos médios do grupo (níveis) e ficam mais fortes à noite.
             int budget = Mathf.RoundToInt(GroupAveragePoints() * DayNight.BeastMult(_timeOfDay));
-            int w = _grid.width, h = _grid.height;
             int spawned = 0;
 
             // Tamanhos (teste 2026-11-13): Pequena 1x1 fraca, Media 2x2 ~2x, Grande 4x4 ~4x + alcance.
@@ -1007,14 +1151,9 @@ namespace PangeaSkirmish
                 bool placed = false;
                 foreach (int fp in fps)
                 {
-                    // Varre da borda direita para o centro, espalhando no eixo Y.
-                    for (int x = w - fp; x >= w / 2 && !placed; x -= fp + 1)
-                    for (int k = 0; k < h && !placed; k++)
+                    foreach (var anchor in BeastSpots(spawned, fp))
                     {
-                        // Alterna em torno do meio: h/2, h/2+passo, h/2-passo...
-                        int step = (k + 1) / 2 * (fp + 1);
-                        int y = h / 2 - fp / 2 + ((k % 2 == 0) ? step : -step);
-                        var anchor = new Vector2Int(x, y);
+                        int x = anchor.x, y = anchor.y;
                         if (y < 0 || !_grid.IsAnchorInBounds(anchor, fp)) continue;
                         var cells = FootprintCells(anchor, fp);
                         bool free = true;
@@ -1153,10 +1292,11 @@ namespace PangeaSkirmish
         // =========================================================================
         private void Update()
         {
+            if (_placingLayer != 0 && IsServer) HostFillMissing();
             if (!_gridReady || _placementDone) return;
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
             if (_grid == null || _cam == null) return;
-            if (!PointerInput.Available) return;
+            if (!PointerInput.Available || SandboxLauncher.MenuOpen) return;
 
             Vector2 screen = PointerInput.Position;
             // Migração XY→XZ (2026-07-20): raycast no plano y=0 (ScreenToGround),
@@ -1168,7 +1308,7 @@ namespace PangeaSkirmish
             var hit = new Vector2Int(Mathf.RoundToInt(at.x), Mathf.RoundToInt(at.y));
             // O cursor fica no CENTRO do footprint (a âncora é o canto). Na beirada o corpo encosta para dentro.
             int fp = GetMyFootprint();
-            bool inZone = TryMyZone(out var zone) && zone.Contains(hit);
+            bool inZone = TryMyZone(hit, out var zone);
             var cell = SpawnZone.SnapAnchor(zone, hit, fp);
             bool validTarget = inZone && SpawnZone.BodyInZone(zone, cell, fp) && _grid.IsAnchorInBounds(cell, fp) && !TakenByOther(cell, fp);
 
@@ -1189,9 +1329,10 @@ namespace PangeaSkirmish
                 Debug.Log($"[PlacementSync] clique em {hit} (âncora {cell}) — válido={validTarget}");
                 if (validTarget)
                 {
-                    PlaceUnitServerRpc(cell.x, cell.y);
                     _grid.ClearHighlight();
                     _placementDone = true;
+                    if (_choosingLayer) { RePlaceServerRpc(cell.x, cell.y); RefreshLayerWaiting(); return; }
+                    PlaceUnitServerRpc(cell.x, cell.y);
                     RefreshPlacementWaiting();
                     if (RoomManager.Instance != null) { RoomManager.Instance.OnSlotsChanged -= RefreshPlacementWaiting; RoomManager.Instance.OnSlotsChanged += RefreshPlacementWaiting; }
                 }

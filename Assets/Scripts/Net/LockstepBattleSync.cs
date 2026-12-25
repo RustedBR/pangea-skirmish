@@ -799,7 +799,7 @@ namespace PangeaSkirmish
             var grid = _round != null ? _round.Grid : null;
             if (grid == null) return;
             foreach (var kv in grid.DamagedBlocks())
-                snapshot.terrainBlocks.Add(new TerrainBlockEntry { kind = (int)kv.Key.Kind, gx = kv.Key.Gx, gy = kv.Key.Gy, hp = kv.Value });
+                snapshot.terrainBlocks.Add(new TerrainBlockEntry { kind = (int)kv.Key.Kind, gx = kv.Key.Gx, gy = kv.Key.Gy, hp = kv.Value, burn = grid.BurnRoundsLeft(kv.Key) });
         }
 
         private void ApplyTerrain(StateSnapshot snapshot)
@@ -808,6 +808,7 @@ namespace PangeaSkirmish
             if (grid != null && snapshot.terrainBlocks != null)
             {
                 int changed = grid.ApplyBlockStates(snapshot.terrainBlocks.ConvertAll(t => new KeyValuePair<BlockId, int>(new BlockId((BlockKind)t.kind, t.gx, t.gy), t.hp)));
+                grid.ApplyBurnStates(snapshot.terrainBlocks.ConvertAll(t => new KeyValuePair<BlockId, int>(new BlockId((BlockKind)t.kind, t.gx, t.gy), t.burn)));
                 if (changed > 0) Debug.Log($"[Lockstep] snapshot: terreno destrutível — {changed} bloco(s) alinhado(s) com o host");
             }
             if (grid == null || snapshot.walls == null) return;
@@ -1289,5 +1290,5 @@ namespace PangeaSkirmish
     }
 
     [Serializable]
-    public class TerrainBlockEntry { public int kind, gx, gy, hp; }
+    public class TerrainBlockEntry { public int kind, gx, gy, hp, burn; }
 }

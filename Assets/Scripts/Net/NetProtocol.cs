@@ -10,9 +10,10 @@ namespace PangeaSkirmish
         /// <summary>
         /// Versão atual. Histórico: 1 = antes da IA nova (sem campo); 2 = IA do host (hostAi/reactionMode no plano,
         /// rascunhos da Visão arcana, envelope em pedaços, UnitStateEntry com postura); 3 = hash e snapshot do terreno
-        /// destrutível; 4 = a floresta ganhou objetos: a mesma semente só dá o mesmo mapa entre versões iguais.
+        /// destrutível; 4 = a floresta ganhou objetos: a mesma semente só dá o mesmo mapa entre versões iguais;
+        /// 5 = vida e elemento dos objetos mudaram, o fogo deles entra no hash e no snapshot, o mapa sai das plantas (BattlePlan) e muda a cada camada da descida, com nova escolha de lugar.
         /// </summary>
-        public const int Version = 4;   // 4: objetos novos no gerador da floresta (2026-12-24)
+        public const int Version = 5;   // 5: elemento, cura e fogo nos objetos (2026-12-24)
 
         /// <summary>Chave pública do lobby com a versão do host.</summary>
         public const string LobbyKey = "proto";

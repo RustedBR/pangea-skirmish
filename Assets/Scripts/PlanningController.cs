@@ -1109,16 +1109,12 @@ namespace PangeaSkirmish
         /// <summary>O Esc tem dono aqui (janela aberta ou algo armado)? O menu da Sandbox não abre junto.</summary>
         public bool ConsumesBack => IsPicking || (_hud != null && _hud.HasOpenPopup);
 
-        /// <summary>Esc, nesta ordem: fecha a janela, desarma o que estiver armado, senão alterna a HUD. Não desfaz.</summary>
+        /// <summary>Esc, nesta ordem: fecha a janela, desarma o que estiver armado; sem nada disso, quem responde é o menu do jogo. Não desfaz.</summary>
         private void HandleBack()
         {
             if (_hud.CloseOpenPopup()) { BackHandledFrame = Time.frameCount; return; }
             if (_hasPending) { CancelPending(); BackHandledFrame = Time.frameCount; return; }
-            if (_mode == PlanMode.Idle)
-            {
-                if (!SandboxLauncher.Active) _hud.GoBack();   // na Sandbox o Esc sem nada armado abre o menu da sala
-                return;
-            }
+            if (_mode == PlanMode.Idle) return;   // nada armado: o Esc é do menu do jogo (SandboxController)
             BackHandledFrame = Time.frameCount;
             if (_mode == PlanMode.SpellTilePicking)
             {
@@ -1556,7 +1552,7 @@ namespace PangeaSkirmish
             AimingAttacker = _active && _mode == PlanMode.AttackUnitPicking ? _controlled : null;
             RefreshTouchBar();
             if (!_active || !PointerInput.Available) return;
-            // Sandbox: com o menu da sala aberto, o mapa não recebe nada.
+            // Com o menu do jogo aberto, o mapa não recebe nada.
             if (SandboxLauncher.MenuOpen) return;
             
             if (PointerInput.BackThisFrame) { HandleBack(); return; }

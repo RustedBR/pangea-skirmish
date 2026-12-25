@@ -392,7 +392,7 @@ namespace PangeaSkirmish
                 {
                     BattleFeedback.Status(caster, "Sem linha de visão", new Color(0.75f, 0.70f, 0.62f));
                     log.Add($"{head}: <color=#6f6a5e>a parede no caminho segurou a magia</color>");
-                    if (grid != null && s.effect == SpellEffect.Damage) { var hr = grid.Hit(stopCell, 1 + Mathf.RoundToInt(caster.stats.INT)); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
+                    if (grid != null && s.effect == SpellEffect.Damage) { var hr = grid.Hit(stopCell, 1 + Mathf.RoundToInt(caster.stats.INT), s.elements); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
                     return log;
                 }
             }
@@ -470,7 +470,7 @@ namespace PangeaSkirmish
             {
                 var ac = new HashSet<Vector2Int>();
                 for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++) ac.Add(center + new Vector2Int(dx, dy));
-                foreach (var r in caster.Grid.HitCells(ac, 1 + Mathf.RoundToInt(caster.stats.INT), perBlockFlat: true)) log.Add(GridManager.Describe(r, caster.unitName));
+                foreach (var r in caster.Grid.HitCells(ac, 1 + Mathf.RoundToInt(caster.stats.INT), perBlockFlat: true, elements: s.elements)) log.Add(GridManager.Describe(r, caster.unitName));
             }
 
             switch (s.effect)
@@ -607,7 +607,7 @@ namespace PangeaSkirmish
             {
                 BattleFeedback.Absorbed(targets[0], "a árvore segurou a magia");
                 log.Add($"{head}: <color=#6f6a5e>parou no tronco no caminho</color>");
-                if (s.effect == SpellEffect.Damage && caster.Grid != null) { var hr = caster.Grid.Hit(stopAt, amount); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
+                if (s.effect == SpellEffect.Damage && caster.Grid != null) { var hr = caster.Grid.Hit(stopAt, amount, s.elements); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
                 return log;
             }
             if (!curved && s.area == 0 && field != null && targets.Count == 1)

@@ -34,7 +34,7 @@ namespace PangeaSkirmish
 
         // ---------------------------------------------------------------- ruído determinístico
 
-        private static uint Hash(int seed, int x, int y)
+        internal static uint Hash(int seed, int x, int y)
         {
             unchecked
             {
@@ -50,7 +50,7 @@ namespace PangeaSkirmish
         private static int Mod(int a, int b) { int m = a % b; return m < 0 ? m + b : m; }
 
         /// <summary>Ruído de valor em grade inteira de passo <paramref name="cell"/> (interpolação suave), 0..1.</summary>
-        private static float ValueNoise(int seed, int gx, int gy, int cell)
+        internal static float ValueNoise(int seed, int gx, int gy, int cell)
         {
             int ix = FloorDiv(gx, cell), iy = FloorDiv(gy, cell);
             float fx = (gx - ix * cell) / (float)cell, fy = (gy - iy * cell) / (float)cell;
@@ -362,11 +362,13 @@ namespace PangeaSkirmish
         }
 
         /// <summary>O pedaço do mapa que está recebendo objetos: o que já foi ocupado e as regras para caber mais um.</summary>
-        private sealed class Plot
+        internal sealed class Plot
         {
             public readonly MapData Map;
             public readonly Vector2Int Origin;
             private readonly RectInt _area;
+            /// <summary>Lugares onde nada que barre pode entrar (as entradas dos times).</summary>
+            public IReadOnlyList<SpawnArea> Reserved = System.Array.Empty<SpawnArea>();
             private readonly bool[,] _taken, _blocked;   // qualquer objeto / objeto que barra a passagem
 
             public RectInt GlobalArea => new RectInt(_area.xMin + Origin.x, _area.yMin + Origin.y, _area.width, _area.height);
@@ -401,16 +403,17 @@ namespace PangeaSkirmish
             /// <summary>
             /// Põe o objeto com o canto na célula global (gx,gy), se couber: dentro da área, chão plano (e <paramref name="ring"/>
             /// células em volta também), <paramref name="gap"/> células livres até outro objeto, fora dos corredores se pedido, e sem
-            /// fechar passagem de um corpo 4×4.
+            /// fechar passagem de um corpo 4×4 (<paramref name="force"/> = pode fechar: tronco que tranca um atalho).
             /// </summary>
-            public bool TryAt(string id, int gx, int gy, int rot, int gap = 1, int ring = 1, bool corridors = true)
+            public bool TryAt(string id, int gx, int gy, int rot, int gap = 1, int ring = 1, bool corridors = true, bool force = false)
             {
                 var d = PropCatalog.Get(id);
                 if (d == null) return false;
                 var p = new PropPlacement(id, gx - Origin.x, gy - Origin.y, rot);
                 var s = p.Size;
                 if (!FlatFree(p.x, p.y, s.x, s.y, gap, ring, corridors)) return false;
-                if (d.block != PropBlock.None && !KeepsPassage(p.x, p.y, s.x, s.y)) return false;
+                if (d.block != PropBlock.None) foreach (var z in Reserved) if (p.x < z.x + z.w && z.x < p.x + s.x && p.y < z.y + z.h && z.y < p.y + s.y) return false;
+                if (!force && d.block != PropBlock.None && !KeepsPassage(p.x, p.y, s.x, s.y)) return false;
                 Map.props.Add(p);
                 Mark(p);
                 return true;
