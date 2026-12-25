@@ -3574,7 +3574,7 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             float prevScale = Time.timeScale;
             Time.timeScale = Mathf.Clamp(T.reactionSlowMo, 0.01f, 1f);   // câmera lenta enquanto escolhe
-            Music(MusicState.ReacaoInicio);
+            if (!crowd) Music(MusicState.ReacaoInicio);   // sem janela, a música não abafa
 
             // Tela de reação v3 (2026-11-29): a tela abre para TODOS. A IA "passa o mouse" pelas opções
             // e para na escolhida (igual em toda máquina: a escolha é determinística, o hover é só visual).
