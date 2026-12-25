@@ -23,14 +23,9 @@ namespace PangeaSkirmish
                 mpRow, mpFill, stRow, stFill, status, posture, act, actFill, actIcon, ini, iniIcon;
             public Label name, hp, physVal, magVal, mp, st, actText, iniText, threat;
             public readonly List<Chip> chips = new List<Chip>();
+            public readonly Dictionary<string, (int count, float at)> buffs = new Dictionary<string, (int, float)>();   // quantos usos tinha e quando mudou
             public float trail = -1f, hold, act01;
             public bool open;
-        }
-
-        private struct StatusInfo
-        {
-            public string Icon, Name, Val; public Color Col;
-            public StatusInfo(string icon, string name, string val, Color col) { Icon = icon; Name = name; Val = val; Col = col; }
         }
 
         private static readonly Color Gold = new Color32(0xF2, 0xB5, 0x44, 0xFF);
@@ -44,7 +39,7 @@ namespace PangeaSkirmish
         private VisualElement _layer;
         private readonly Dictionary<Unit, Plate> _plates = new Dictionary<Unit, Plate>();
         private static readonly Dictionary<string, Texture2D> _tex = new Dictionary<string, Texture2D>();
-        private readonly List<StatusInfo> _status = new List<StatusInfo>();
+        private readonly List<UnitBuff> _status = new List<UnitBuff>();
 
         /// <summary>Quantas placas estão visíveis agora (testes).</summary>
         public int VisibleCount { get; private set; }
@@ -319,26 +314,11 @@ namespace PangeaSkirmish
             p.physVal.text = phys.ToString(); p.magVal.text = mag.ToString();
         }
 
-        /// <summary>Status em chips da cor do elemento: ícone e ticks no compacto; nome e duração aberta.</summary>
+        /// <summary>Efeitos em chips da cor do elemento (UnitBuffs): ícone e o que resta no compacto; nome e tudo por extenso aberta.</summary>
         private void UpdateStatus(Unit u, Plate p)
         {
-            _status.Clear();
-            Color fire = ElementInfo.Color(SpellElement.Fire), water = ElementInfo.Color(SpellElement.Water),
-                  air = ElementInfo.Color(SpellElement.Air), magic = ElementInfo.Color(SpellElement.Magic);
-            if (u.burningTicks > 0) _status.Add(new StatusInfo("burn", "Queimando", $"{u.burningTicks}t", fire));
-            if (u.soakedTicks > 0) _status.Add(new StatusInfo("soaked", "Encharcado", $"{u.soakedTicks}t", water));
-            if (u.stoneSkinTicks > 0) _status.Add(new StatusInfo("shield", "Escudo físico", $"{u.stoneSkinTicks}t", PhysCol));
-            if (u.magicShieldTicks > 0) _status.Add(new StatusInfo("mdef", "Escudo mágico", $"{u.magicShieldTicks}t", MagCol));
-            if (u.perfectDodges > 0) _status.Add(new StatusInfo("dodge", "Esquiva perfeita", $"×{u.perfectDodges} · {u.perfectTicks}t", water));
-            if (u.flowTicks > 0) _status.Add(new StatusInfo("wind", "Fluxo", $"{u.flowTicks}t", water));
-            if (u.furyReady > 0f) _status.Add(new StatusInfo("fury", "Fúria", "próx. golpe", fire));
-            if (u.curveReady) _status.Add(new StatusInfo("eye", "Teleguiado", "próx. tiro", air));
-            if (u.trueAimCrit > 0f) _status.Add(new StatusInfo("eye", "Olho certeiro", "próx. golpe", air));
-            if (u.foresightTicks > 0) _status.Add(new StatusInfo("cast", "Visão arcana", $"{u.foresightTicks}t", magic));
-            else if (u.foresightPlans > 0) _status.Add(new StatusInfo("eye", "Visão arcana", "vê o planejamento", magic));   // 2026-12-06
-            if (u.blockFlat > 0) _status.Add(new StatusInfo("def", "Bloqueando", $"{u.blockFlat}", PhysCol));
-            if (u.dodgeReactTiles > 0) _status.Add(new StatusInfo("dodge", "Esquivando", "", water));
-            if (u.IsDulled) _status.Add(new StatusInfo("dulled", "Embotado", "", OtherCol));
+            UnitBuffs.Collect(u, _status);
+            if (p.buffs.Count > 0) foreach (var gone in new List<string>(p.buffs.Keys)) if (!_status.Exists(b => b.Name == gone)) p.buffs.Remove(gone);
 
             p.status.style.display = _status.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             while (p.chips.Count < _status.Count)
@@ -358,10 +338,13 @@ namespace PangeaSkirmish
                 var s = _status[i];
                 SetIcon(c.icon, s.Icon);
                 if (c.name.text != s.Name) c.name.text = s.Name;
-                // compacto: só os ticks que faltam ("×2 · 8t" → "8"; "próx. tiro" some)
-                string last = s.Val.Contains(" ") ? s.Val.Substring(s.Val.LastIndexOf(' ') + 1) : s.Val;
-                string v = p.open ? s.Val : last.Length > 1 && last.EndsWith("t") && char.IsDigit(last[0]) ? last.TrimEnd('t') : "";
+                // compacto: quantos usos ou ações restam; aberta: por extenso
+                string v = p.open ? s.Full : s.Short;
                 if (c.val.text != v) c.val.text = v;
+                // Ganhou o efeito ou gastou uma carga: o chip pulsa.
+                if (!p.buffs.TryGetValue(s.Name, out var was) || was.count != s.Count) p.buffs[s.Name] = was = (s.Count, Time.time);
+                float pulse = UnitBuffs.Pulse(Time.time - was.at);
+                c.root.style.scale = new Scale(new Vector2(pulse, pulse));
                 c.val.style.display = string.IsNullOrEmpty(v) ? DisplayStyle.None : DisplayStyle.Flex;
                 c.root.style.borderTopColor = c.root.style.borderBottomColor = c.root.style.borderLeftColor = c.root.style.borderRightColor = s.Col;
                 c.root.style.backgroundColor = Color.Lerp(new Color(0.110f, 0.078f, 0.047f), s.Col, 0.2f);

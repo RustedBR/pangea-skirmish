@@ -392,6 +392,7 @@ namespace PangeaSkirmish
                 if (u.ProvokeImmuneTick >= before) u.ProvokeImmuneTick = S.GlobalTick;
                 if (u.IsDead) continue;
                 if (C.PassiveRegen) { u.GainStamina(u.S.StaRegenRound); if (u.S.MaxMana > 0) u.GainMana(u.S.ManaRegenRound); }
+                u.EndRoundBuffs();
                 u.ReactionsLeft = 1;
                 u.CarriedTicks = Mathf.Min(u.QueueTicksRemaining(), C.MaxQueueTicks);
             }
@@ -744,7 +745,7 @@ namespace PangeaSkirmish
                         t.BurnTicks = Mathf.Max(t.BurnTicks, t.Info.FireResist ? Mathf.Max(1, bt / 2) : bt);
                         t.BurnDmg = Mathf.Max(t.BurnDmg, 1);
                     }
-                    if (t.Thorns > 0 && t.StoneSkinTicks > 0 && !ranged && !au.IsDead) TakeDamage(a, t.Thorns * 100, 0, i);
+                    if (t.Thorns > 0 && t.StoneSkinRounds > 0 && !ranged && !au.IsDead) TakeDamage(a, t.Thorns * 100, 0, i);
                     if (ricochet && !ricocheted)
                     {
                         ricocheted = true;
@@ -1274,7 +1275,7 @@ namespace PangeaSkirmish
             switch (s.effect)
             {
                 case SpellEffect.Foresight:
-                    cu.ForesightTicks = Mathf.Max(cu.ForesightTicks, SimRules.DurationTicks(c, s));
+                    cu.ForesightRounds = Mathf.Max(cu.ForesightRounds, SpellResolver.DurationRounds(s)); cu.FreshBuffs |= Unit.RoundBuff.Sight;
                     cu.ForesightPlans = Mathf.Max(cu.ForesightPlans, Mathf.Max(1, s.durationRounds));
                     return;
                 case SpellEffect.Teleport:
@@ -1294,7 +1295,7 @@ namespace PangeaSkirmish
                         int before = u.Hp;
                         u.Hp = Mathf.Min(u.S.MaxHp * 100, u.Hp + amount * 100);
                         u.AccHeal += u.Hp - before;
-                        u.BurnTicks = 0; u.SoakTicks = 0;
+                        u.BurnTicks = 0; u.SoakRounds = 0;
                     }
                     return;
                 case SpellEffect.ZoneLava: case SpellEffect.ZoneMud: case SpellEffect.ZoneSteam: case SpellEffect.ZoneSandstorm:
@@ -1370,7 +1371,7 @@ namespace PangeaSkirmish
                 int raw = Mathf.RoundToInt(amount * Mathf.Min(left, whole) / (float)whole);
                 if (s.range > 0) raw += Sh.Terrain.HighSteps(cu.Anchor, cu.Fp, SimRules.Center(t.Anchor, t.Fp));   // + terreno alto
                 int dmg = Mathf.Max(c.MinDamageFloor, raw - def);
-                if (t.MagicShieldTicks > 0 && t.MagicBarrier > 0)
+                if (t.MagicShieldRounds > 0 && t.MagicBarrier > 0)
                 {
                     int used = Mathf.Min(dmg, t.MagicBarrier);
                     t.MagicBarrier -= used; dmg -= used;
@@ -1388,7 +1389,7 @@ namespace PangeaSkirmish
                 }
                 if (!t.IsDead && s.appliesStatus == "Soaked")
                 {
-                    if (!t.Info.Dry) t.SoakTicks = Mathf.Max(t.SoakTicks, SimRules.DurationTicks(c, s));
+                    if (!t.Info.Dry) { t.SoakRounds = Mathf.Max(t.SoakRounds, SpellResolver.DurationRounds(s)); t.FreshBuffs |= Unit.RoundBuff.Soaked; }
                     if (t.BurnTicks > 0) t.BurnTicks = 0;
                 }
                 if (!t.IsDead && s.effect == SpellEffect.CancelMove)
@@ -1409,7 +1410,6 @@ namespace PangeaSkirmish
         private void ApplyPrep(SimUnit caster, SimUnit u, SpellDef s)
         {
             int echo = s.BoostLevel(SpellBoost.Echo), elem = s.BoostLevel(SpellBoost.Element);
-            int roundTicks = C.TicksPerRound;
             switch (s.effect)
             {
                 case SpellEffect.PrepFury:
@@ -1417,16 +1417,16 @@ namespace PangeaSkirmish
                 case SpellEffect.PrepCurve:
                     u.CurveReady = true; u.CurveCharges = echo; u.CurveRicochet = elem > 0; break;
                 case SpellEffect.PrepStoneSkin:
-                    u.StoneSkinTicks = roundTicks * 2 + SimRules.DurationTicks(C, s);
+                    u.StoneSkinRounds = SpellResolver.PrepRounds(s); u.FreshBuffs |= Unit.RoundBuff.Stone;
                     u.PhysBarrier = Mathf.RoundToInt((u.S.STR + u.S.VIT) * s.multiplier);
                     u.Thorns = elem; break;
                 case SpellEffect.PrepMagicShield:
-                    u.MagicShieldTicks = roundTicks * 2 + SimRules.DurationTicks(C, s);
+                    u.MagicShieldRounds = SpellResolver.PrepRounds(s); u.FreshBuffs |= Unit.RoundBuff.Magic;
                     u.MagicBarrier = Mathf.RoundToInt((u.S.VIT + u.S.WIS) * s.multiplier);
                     u.ShieldAbsorb = elem > 0; break;
                 case SpellEffect.PrepFlow:
                     u.PerfectDodges = 2 + s.BoostLevel(SpellBoost.Power);
-                    u.PerfectTicks = roundTicks * 2 + SimRules.DurationTicks(C, s);
+                    u.PerfectRounds = SpellResolver.PrepRounds(s); u.FreshBuffs |= Unit.RoundBuff.Dodge;
                     u.FlowDodgeBonus = elem; break;
             }
         }
@@ -1535,12 +1535,6 @@ namespace PangeaSkirmish
                 var u = S.Units[i];
                 if (u.IsDead || (onlyActive && !Active(u))) continue;
                 if (u.BurnTicks > 0) { TakeDamage(i, u.BurnDmg * 100, 0, -1); u.BurnTicks--; }
-                if (u.SoakTicks > 0) u.SoakTicks--;
-                if (u.StoneSkinTicks > 0 && --u.StoneSkinTicks == 0) { u.Thorns = 0; u.PhysBarrier = 0; }
-                if (u.MagicShieldTicks > 0 && --u.MagicShieldTicks == 0) { u.ShieldAbsorb = false; u.MagicBarrier = 0; }
-                if (u.FlowTicks > 0) u.FlowTicks--;
-                if (u.PerfectTicks > 0 && --u.PerfectTicks == 0) { u.PerfectDodges = 0; u.FlowDodgeBonus = 0; }
-                if (u.ForesightTicks > 0) u.ForesightTicks--;
             }
             if (!zones) return;
             for (int z = S.Field.Count - 1; z >= 0; z--)

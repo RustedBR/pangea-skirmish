@@ -155,7 +155,7 @@ namespace PangeaSkirmish
             P("StoneSkin", "Pele de pedra", Attr.VIT, 1, 1, SpellEffect.PrepStoneSkin, mult: 1f, with: SpellElement.Earth,
               desc: "Barreira de STR+VIT contra dano físico: absorve antes da vida. Dura 2 rounds ou até quebrar."),
             P("Curve",     "Teleguiado",    Attr.AGI, 1, 1, SpellEffect.PrepCurve, with: SpellElement.Air,
-              desc: "Seu próximo ataque à distância (arma ou magia) é teleguiado: se errar, pode refazer o tiro sem custo de Stamina, saindo do ponto do erro com alcance igual a DEX+INT."),
+              desc: "Seu próximo ataque à distância (arma ou magia) é teleguiado: a flecha contorna árvores e rochas no caminho e, se errar, pode refazer o tiro sem custo de Stamina, saindo do ponto do erro com alcance igual a DEX+INT."),
 
             P("MagicShield", "Escudo mágico", Attr.WIS, 1, 1, SpellEffect.PrepMagicShield, mult: 1f, with: SpellElement.Magic,
               desc: "Barreira de VIT+WIS contra dano mágico: absorve antes da vida. Dura 2 rounds ou até quebrar."),

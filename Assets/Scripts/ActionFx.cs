@@ -71,6 +71,51 @@ namespace PangeaSkirmish
             Runner.StartCoroutine(Runner.Fly(go, model, from, to, Mathf.Max(0.03f, duration), arc, scale, onArrive));
         }
 
+        /// <summary>
+        /// Voo teleguiado (2026-12-25, Marcus): sai reto para o lugar ERRADO (<paramref name="wrong"/>), faz a curva passando por
+        /// <paramref name="via"/> e chega em <paramref name="to"/> (lido a cada quadro: segue quem ainda anda). Deixa um rastro de luz.
+        /// Devolve quem voa, para a câmera seguir.
+        /// </summary>
+        public static Transform Homing(string model, Vector3 from, Vector3 wrong, Vector3 via, System.Func<Vector3> to, float duration, Color glow, float scale)
+        {
+            if (!Application.isPlaying || !World3D.Has(model)) return null;
+            var go = World3D.Spawn(model, Runner.transform);
+            if (go == null) return null;
+            Spawned++; LastModel = model;
+            go.transform.position = from;
+            Runner.StartCoroutine(Runner.FlyHoming(go, from, wrong, via, to, Mathf.Max(0.05f, duration), glow, scale));
+            return go.transform;
+        }
+
+        /// <summary>Ponto do voo teleguiado em <paramref name="k"/> (0..1): quase metade do tempo indo para o lugar errado, depois a curva.</summary>
+        public static Vector3 HomingPoint(Vector3 from, Vector3 wrong, Vector3 via, Vector3 to, float k)
+        {
+            const float a = 0.45f, b = 0.72f;
+            if (k <= a) return Spline(from + (from - wrong), from, wrong, via, k / a);
+            if (k <= b) return Spline(from, wrong, via, to, (k - a) / (b - a));
+            return Spline(wrong, via, to, to + (to - via), Mathf.Clamp01((k - b) / (1f - b)));
+        }
+
+        private static Vector3 Spline(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t) =>
+            0.5f * (2f * p1 + (p2 - p0) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * (t * t) + (3f * p1 - p0 - 3f * p2 + p3) * (t * t * t));
+
+        private IEnumerator FlyHoming(GameObject go, Vector3 from, Vector3 wrong, Vector3 via, System.Func<Vector3> to, float dur, Color glow, float scale)
+        {
+            var t = go.transform; t.localScale = Vector3.one * scale;
+            var prev = from; float puff = 0f;
+            for (float e = 0f; e < dur; e += Time.deltaTime)
+            {
+                var p = HomingPoint(from, wrong, via, to(), e / dur); var d = p - prev;
+                t.position = p;
+                if (d.sqrMagnitude > 1e-8f) t.rotation = Quaternion.LookRotation(d.normalized, Vector3.up);
+                prev = p; puff += Time.deltaTime;
+                if (puff >= dur * 0.04f) { puff = 0f; Burst("SpellOrb", p, dur * 0.35f, glow, scale * 0.35f, 0f); }
+                yield return null;
+            }
+            Burst("SpellOrb", to(), 0.25f, glow, scale * 1.4f, 0f);
+            Destroy(go);
+        }
+
         /// <summary>Impacto no lugar: o modelo cresce, gira e encolhe.</summary>
         public static void Burst(string model, Vector3 at, float duration, Color? tint, float scale = 1f, float rise = 0.2f)
         {

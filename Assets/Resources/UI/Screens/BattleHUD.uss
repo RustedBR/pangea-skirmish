@@ -331,13 +331,14 @@
 .up-status { flex-direction: row; flex-wrap: wrap; margin-top: 4px; }
 .up-threat { margin-top: 3px; font-size: 10px; -unity-font-style: bold; white-space: nowrap; color: rgb(255, 107, 99); }
 .up-plate--open .up-threat { font-size: 12px; }
-.up-chip { flex-direction: row; align-items: center; height: 16px; padding: 0 5px 0 3px; margin: 0 3px 2px 0;
-  border-width: 1px; border-radius: 8px; }
+.up-chip { flex-direction: row; align-items: center; height: 20px; padding: 0 6px 0 4px; margin: 0 3px 2px 0;
+  border-width: 1px; border-radius: 10px; }
+.up-chip .up-icon--small { width: 15px; height: 15px; }
 .up-plate--open .up-chip { height: 20px; padding: 0 8px 0 5px; border-radius: 10px; }
 .up-chipname { display: none; font-size: 11px; color: rgb(246, 231, 194); -unity-font-style: bold; padding: 0; margin: 0 4px 0 1px; }
 .up-plate--open .up-chipname { display: flex; }
-.up-chipval { font-size: 10px; -unity-font-style: bold; padding: 0; margin: 0; }
-.up-plate--open .up-chipval { font-size: 11px; }
+.up-chipval { font-size: 12px; -unity-font-style: bold; padding: 0; margin: 0; }
+.up-plate--open .up-chipval { font-size: 12px; }
 
 .bh-abtn-icon { position: absolute; left: 50%; top: 6px; width: 22px; height: 22px; translate: -50% 0; -unity-background-scale-mode: scale-to-fit; }
 .bh-itoggle { flex-direction: row; align-items: center; }
@@ -732,6 +733,11 @@
 .bh-uc-fill { position: absolute; left: 0; top: 0; bottom: 0; }
 .bh-uc-text { position: absolute; left: 0; right: 0; top: 0; bottom: 0; margin: 0; padding: 0 8px; font-size: 16px;
   -unity-font-style: bold; -unity-text-align: middle-left; color: rgb(255, 255, 255); }
+/* Efeitos ativos na ficha: um por linha quando não cabe, com o que resta (2026-12-25). */
+.bh-uc-buffs { flex-direction: row; flex-wrap: wrap; margin-top: 6px; }
+.bh-uc-buff { flex-direction: row; align-items: center; height: 24px; padding: 0 9px 0 5px; margin: 0 5px 4px 0; border-width: 1px; border-radius: 12px; }
+.bh-uc-bufficon { width: 16px; height: 16px; margin-right: 5px; flex-shrink: 0; -unity-background-scale-mode: scale-to-fit; }
+.bh-uc-bufftext { margin: 0; padding: 0; font-size: 15px; -unity-font-style: bold; color: rgb(246, 231, 194); }
 .bh-minilog { top: 25%; }
 
 /* Etapa 10: placa do round no topo central, faixa de confirmado logo abaixo e Sair no canto. */
@@ -783,6 +789,9 @@
 .bh-pc .bh-uc-posture { font-size: 21px; }
 .bh-pc .bh-uc-bar { height: 32px; }
 .bh-pc .bh-uc-text { font-size: 21px; }
+.bh-pc .bh-uc-buff { height: 30px; border-radius: 15px; }
+.bh-pc .bh-uc-bufficon { width: 20px; height: 20px; }
+.bh-pc .bh-uc-bufftext { font-size: 18px; }
 
 /* GAVETA DE MAGIA (etapa 12): à direita, tamanho fixo, duas colunas, sem rolagem. */
 .bh-sd { position: absolute; right: 1.2%; top: 2%; width: 46%; min-width: 640px; max-width: 800px; height: 68%; max-height: 620px; flex-direction: row; padding: 14px 16px; }
@@ -871,6 +880,8 @@
 .bh-root.bh-mobile .bh-uc-posture, .bh-mobile .bh-root .bh-uc-posture { font-size: 13px; min-height: 40px; margin-top: 2px; }
 .bh-mobile .bh-uc-bar { height: 18px; margin-top: 3px; }
 .bh-mobile .bh-uc-text { font-size: 12px; padding: 0 5px; }
+.bh-mobile .bh-uc-buff { height: 20px; padding: 0 6px 0 4px; margin: 0 3px 3px 0; }
+.bh-mobile .bh-uc-bufftext { font-size: 12px; }
 .bh-mobile .bh-minilog { top: 44%; }
 /* posturas em duas colunas */
 .bh-mobile .bh-posture-menu { flex-direction: row; flex-wrap: wrap; width: 56%; min-width: 0; max-width: none; padding: 8px; }

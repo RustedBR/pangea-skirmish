@@ -302,6 +302,10 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Duração da magia em ticks: rounds × ticks por round (2026-11-14).</summary>
+        /// <summary>Duração em rounds dos efeitos que ficam na unidade (Unit.RoundBuff).</summary>
+        public static int DurationRounds(SpellDef s) => s == null ? 0 : Mathf.Max(0, s.durationRounds);
+        /// <summary>Escudos e Esquiva perfeita: 2 rounds, +1 por nível do incremento Duração. O jogo, a IA e a gaveta de magia leem daqui.</summary>
+        public static int PrepRounds(SpellDef s) => 2 + DurationRounds(s);
         public static int DurationTicks(SpellDef s) => s == null ? 0 : Mathf.Max(0, s.durationRounds) * Mathf.Max(1, Tuning.Get().ticksPerRound);
         /// <summary>"1 round", "2 rounds" (descrições e histórico).</summary>
         public static string DurationText(SpellDef s) { int r = s != null ? s.durationRounds : 0; return $"{r} round{(r == 1 ? "" : "s")}"; }
@@ -476,7 +480,7 @@ namespace PangeaSkirmish
             switch (s.effect)
             {
                 case SpellEffect.Foresight:
-                    caster.foresightTicks = Mathf.Max(caster.foresightTicks, DurationTicks(s));
+                    caster.foresightRounds = Mathf.Max(caster.foresightRounds, DurationRounds(s)); caster.freshBuffs |= Unit.RoundBuff.Sight;
                     // 2026-12-06: Visão arcana também vale nas próximas fases de PLANEJAMENTO (rascunhos/IA pensando).
                     // Determinístico (toda máquina resolve igual); só cai no início do ActionRoutine.
                     caster.foresightPlans = Mathf.Max(caster.foresightPlans, Mathf.Max(1, s.durationRounds));
@@ -515,7 +519,7 @@ namespace PangeaSkirmish
                         if (u.IsDead || u.IsHostileTo(caster) || !InArea(u, center, radius)) continue;
                         int before = u.currentHP;
                         u.currentHP = Mathf.Min(u.stats.MaxHP, u.currentHP + amount);
-                        u.burningTicks = 0; u.soakedTicks = 0;
+                        u.burningTicks = 0; u.soakedRounds = 0;
                         healed++;
                         BattleFeedback.Heal(u, u.currentHP - before);
                         log.Add($"{head}: {u.unitName} +{u.currentHP - before} HP ({u.currentHP}/{u.stats.MaxHP})");
@@ -674,7 +678,7 @@ namespace PangeaSkirmish
                 if (s.range > 0) raw += HighGround.Steps(caster, t);   // terreno alto (2026-12-19): +1 por patamar acima do alvo
                 int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def);
                 dmg = StoneSkin(t, dmg, physical: false);
-                if (t.magicShieldTicks > 0 && t.magicBarrier > 0)   // Escudo mágico (2026-12-04): barreira absorve antes da vida
+                if (t.magicShieldRounds > 0 && t.magicBarrier > 0)   // Escudo mágico (2026-12-04): barreira absorve antes da vida
                 {
                     int beforeShield = dmg;
                     dmg = t.AbsorbMagBarrier(dmg);
@@ -694,7 +698,7 @@ namespace PangeaSkirmish
                 if (!t.IsDead && s.appliesStatus == "Burning")
                 { t.burningTicks = Mathf.Max(t.burningTicks, Equipment.HasEffect(t, ItemEffect.FireResist) ? Mathf.Max(1, DurationTicks(s) / 2) : DurationTicks(s)); t.burningDamage = Mathf.Max(t.burningDamage, TickDamage(s)); extra += " · Queimando"; BattleFeedback.Status(t, "Queimando", new Color(1f, 0.55f, 0.20f)); }
                 if (!t.IsDead && s.appliesStatus == "Soaked")
-                { if (!Equipment.HasEffect(t, ItemEffect.Dry)) t.soakedTicks = Mathf.Max(t.soakedTicks, DurationTicks(s)); if (t.burningTicks > 0) { t.burningTicks = 0; extra += " · apagou o fogo"; } extra += " · Encharcado"; BattleFeedback.Status(t, "Encharcado", new Color(0.45f, 0.72f, 1f)); }
+                { if (!Equipment.HasEffect(t, ItemEffect.Dry)) { t.soakedRounds = Mathf.Max(t.soakedRounds, DurationRounds(s)); t.freshBuffs |= Unit.RoundBuff.Soaked; } if (t.burningTicks > 0) { t.burningTicks = 0; extra += " · apagou o fogo"; } extra += " · Encharcado"; BattleFeedback.Status(t, "Encharcado", new Color(0.45f, 0.72f, 1f)); }
                 if (!t.IsDead && s.effect == SpellEffect.CancelMove)
                 {
                     // A andada que termina neste tick também para: a magia resolve antes dela (2026-11-14).
@@ -732,12 +736,6 @@ namespace PangeaSkirmish
                     log.Add($"🔥 {u.unitName} queima: {u.burningDamage}  ({(u.IsDead ? "MORTO" : u.currentHP + "/" + u.stats.MaxHP + " HP")})");
                     u.burningTicks--;
                 }
-                if (u.soakedTicks > 0) u.soakedTicks--;
-                if (u.stoneSkinTicks > 0 && --u.stoneSkinTicks == 0) { u.thornsDamage = 0; u.physBarrier = 0; }
-                if (u.magicShieldTicks > 0 && --u.magicShieldTicks == 0) { u.shieldAbsorb = false; u.magicBarrier = 0; }
-                if (u.flowTicks > 0) u.flowTicks--;
-                if (u.perfectTicks > 0 && --u.perfectTicks == 0) { u.perfectDodges = 0; u.flowDodgeBonus = 0; }
-                if (u.foresightTicks > 0) u.foresightTicks--;
             }
             if (field == null || !zones) return log;
             foreach (var z in new List<SpellZone>(field.Zones))
@@ -766,7 +764,6 @@ namespace PangeaSkirmish
         {
             int echo = s.BoostLevel(SpellBoost.Echo);
             int elem = s.BoostLevel(SpellBoost.Element);
-            int roundTicks = Mathf.Max(1, Tuning.Get().ticksPerRound);
             switch (s.effect)
             {
                 case SpellEffect.PrepFury:
@@ -780,7 +777,7 @@ namespace PangeaSkirmish
                     u.curveReady = true; u.curveCharges = echo; u.curveRicochet = elem > 0;
                     // 2026-12-05 (log: o texto antigo da Curva ainda aparecia): o Teleguiado só age se o tiro errar.
                     BattleFeedback.Status(u, "Teleguiado", ElementInfo.Color(SpellElement.Air));   // 2026-12-05: cor do elemento, como no resto da HUD
-                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância são teleguiados" : "o próximo ataque à distância é teleguiado")}: se errar, pode refazer o tiro sem Stamina");
+                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância são teleguiados" : "o próximo ataque à distância é teleguiado")}: a flecha contorna a cobertura e, se errar, pode refazer o tiro sem Stamina");
                     break;
                 case SpellEffect.PrepTrueAim:
                     u.trueAimCrit = Mathf.Max(0.0001f, s.critBonus);
@@ -789,30 +786,30 @@ namespace PangeaSkirmish
                 case SpellEffect.PrepStoneSkin:
                     // 2026-12-04 (Marcus, Escudo físico): barreira de STR+VIT que absorve dano físico antes da vida, por 2 rounds
                     // (ou até quebrar). O incremento Efeito soma tempo, como antes.
-                    u.stoneSkinTicks = roundTicks * 2 + DurationTicks(s);
+                    u.stoneSkinRounds = PrepRounds(s); u.freshBuffs |= Unit.RoundBuff.Stone;
                     u.physBarrier = Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * s.multiplier);
                     u.stoneSkinMult = s.multiplier;
                     u.thornsDamage = elem;   // Espinhos
                     BattleFeedback.Status(u, "Escudo físico", ElementInfo.Color(SpellElement.Earth));
-                    log.Add($"{head}: barreira de {u.physBarrier} contra dano físico (STR+VIT), por {u.stoneSkinTicks} ações ou até quebrar");
+                    log.Add($"{head}: barreira de {u.physBarrier} contra dano físico (STR+VIT), por {u.stoneSkinRounds} rounds ou até quebrar");
                     break;
                 case SpellEffect.PrepMagicShield:
                     // 2026-12-04 (Marcus, Escudo mágico): barreira de VIT+WIS contra dano mágico, por 2 rounds ou até quebrar.
-                    u.magicShieldTicks = roundTicks * 2 + DurationTicks(s);
+                    u.magicShieldRounds = PrepRounds(s); u.freshBuffs |= Unit.RoundBuff.Magic;
                     u.magicShieldMult = s.multiplier;
                     u.magicBarrier = Mathf.RoundToInt((u.stats.VIT + u.stats.WIS) * s.multiplier);
                     u.shieldAbsorb = elem > 0;   // Absorver
                     BattleFeedback.Status(u, "Escudo mágico", ElementInfo.Color(SpellElement.Magic));
-                    log.Add($"{head}: barreira de {u.magicBarrier} contra dano mágico (VIT+WIS), por {u.magicShieldTicks} ações ou até quebrar");
+                    log.Add($"{head}: barreira de {u.magicBarrier} contra dano mágico (VIT+WIS), por {u.magicShieldRounds} rounds ou até quebrar");
                     break;
                 case SpellEffect.PrepFlow:
                     // 2026-12-04 (Esquiva perfeita, Marcus): 2 esquivas automáticas por 2 rounds. O incremento de Poder
                     // soma esquivas; o de Efeito soma rounds.
                     u.perfectDodges = 2 + s.BoostLevel(SpellBoost.Power);
-                    u.perfectTicks = roundTicks * 2 + DurationTicks(s);
+                    u.perfectRounds = PrepRounds(s); u.freshBuffs |= Unit.RoundBuff.Dodge;
                     u.flowDodgeBonus = elem;   // Correnteza: +1 tile de esquiva por nível enquanto durar a Esquiva perfeita
                     BattleFeedback.Status(u, "Fluxo", new Color(0.29f, 0.64f, 0.91f));
-                    log.Add($"{head}: esquiva automática em {u.perfectDodges} ataque(s) por {u.perfectTicks} ações");
+                    log.Add($"{head}: esquiva automática em {u.perfectDodges} ataque(s) por {u.perfectRounds} rounds");
                     break;
             }
         }
@@ -847,7 +844,7 @@ namespace PangeaSkirmish
         /// <summary>Pele de pedra: a defesa fixa da VIT conta ×N (a ×1 já foi aplicada). Só dano físico.</summary>
         public static int StoneSkin(Unit target, int dmg, bool physical)
         {
-            if (!physical || target.stoneSkinTicks <= 0) return dmg;
+            if (!physical || target.stoneSkinRounds <= 0) return dmg;
             int extra = Mathf.RoundToInt(target.stats.VIT * Mathf.Max(0f, target.stoneSkinMult));   // 2026-11-29: +VIT
             return Mathf.Max(Tuning.Get().minDamageFloor, dmg - extra);
         }
@@ -936,6 +933,13 @@ namespace PangeaSkirmish
         /// </summary>
         public static (Vector2Int anchor, int footprint) VisualAim(Unit caster, PlannedSpell ps)
         {
+            // Parede, tronco ou rocha no caminho (mesma conta de Resolve): o desenho para ali (2026-12-25).
+            var d = ps.Def;
+            if (caster != null && caster.Grid != null && d != null && d.range > 0 && d.effect != SpellEffect.Teleport && d.effect != SpellEffect.Leap && ps.TargetUnit != caster)
+            {
+                bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
+                if (ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, onUnit ? ps.TargetUnit.anchor : ps.TargetTile, onUnit ? ps.TargetUnit.stats.Footprint : 1) is Vector2Int stop) return (stop, 1);
+            }
             if (ps.TargetUnit != null && !ps.TargetUnit.IsDead)
                 return ps.TargetUnit == caster || LockedInReach(caster, ps)
                     ? (ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)

@@ -68,4 +68,11 @@ public class StrikeTogetherTests
         while (x.MoveNext()) { }
         Assert.IsTrue(ended);
     }
+
+    [Test]
+    public void Initiative_IsShort_AfterTheFirstRound([Values(2, 4, 8, 12)] int people)
+    {
+        var (spin, step, hold) = RoundManager.InitiativeTimes(people, false); Assert.LessOrEqual(spin + step * people + hold, 2.11f); Assert.Greater(step, 0.05f, "dá para ver um parar depois do outro");
+        var full = RoundManager.InitiativeTimes(people, true); Assert.Greater(full.spin + full.step * people, 4f, "a apresentação do 1º round continua");
+    }
 }

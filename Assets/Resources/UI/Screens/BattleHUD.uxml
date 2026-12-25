@@ -47,6 +47,7 @@
         </ui:VisualElement>
       </ui:VisualElement>
       <ui:VisualElement name="uc-bars" picking-mode="Ignore" />
+      <ui:VisualElement name="uc-buffs" class="bh-uc-buffs" picking-mode="Ignore" />
     </ui:VisualElement>
 
     <ui:VisualElement name="inspect-panel" class="bh-window bh-inspect">

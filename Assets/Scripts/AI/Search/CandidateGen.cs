@@ -700,8 +700,8 @@ namespace PangeaSkirmish
             switch (e)
             {
                 case SpellEffect.PrepFury: return u.FuryPotency > 0;
-                case SpellEffect.PrepStoneSkin: return u.StoneSkinTicks > 0 && u.PhysBarrier > 0;
-                case SpellEffect.PrepMagicShield: return u.MagicShieldTicks > 0 && u.MagicBarrier > 0;
+                case SpellEffect.PrepStoneSkin: return u.StoneSkinRounds > 0 && u.PhysBarrier > 0;
+                case SpellEffect.PrepMagicShield: return u.MagicShieldRounds > 0 && u.MagicBarrier > 0;
                 case SpellEffect.PrepFlow: return u.PerfectDodges > 0;
                 case SpellEffect.PrepCurve: return u.CurveReady;
             }

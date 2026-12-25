@@ -1039,7 +1039,7 @@ namespace PangeaSkirmish
                                 var ps2 = sp; ps2.TargetTile = spAim; ps2.TargetUnit = null;
                                 // Mira com a forma da magia (2026-12-04): a área que ela vai cobrir, não só uma célula.
                                 ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air), 0.8f, 0.6f);
-                                BattleFeedback.Status(su, "Teleguiado!", ElementInfo.Color(SpellElement.Air));
+                                yield return FlyBack(su, "SpellOrb", spOrigin, spAim, ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air));
                                 List<string> relaunch;
                                 SpellResolver.NoDodge = true;
                                 try { relaunch = SpellResolver.Resolve(su, ps2, _units, _grid, _spellField); }
@@ -1919,10 +1919,15 @@ namespace PangeaSkirmish
         /// <summary>
         /// Rolagem de iniciativa na tela (2026-12-05): zoom out mostrando todos com os números girando (3 a 6 s);
         /// depois um zoom em cada unidade, na ordem, 0,7 s, onde o número para e mostra a posição.
+        /// 2026-12-25 (Marcus): isso levava 10 s com 4 pessoas, em todo round. Fica só no 1º round da batalha ou da camada; nos outros a câmera
+        /// mostra todos e os números param um atrás do outro (<see cref="InitiativeTimes"/>).
         /// </summary>
         private IEnumerator InitiativeReveal(List<Unit> order, Dictionary<Unit, int> totals)
         {
             foreach (var u in order) u.initiativeRevealed = false;
+            bool intro = _introLayer.HasValue ? _introLayer.Value != Layer : _round <= 1;   // quem reconecta no meio não repete a apresentação
+            _introLayer = Layer; _camActor = null;   // a câmera sai de quem agiu por último
+            var time = InitiativeTimes(order.Count, intro);
             var T = Tuning.Get();
             bool cam = _camCtrl != null && _camCtrl.Mode != CameraMode.Manual;
             bool dyn = cam && T.actionCamEnabled;
@@ -1948,11 +1953,11 @@ namespace PangeaSkirmish
             }
             AudioManager.I?.Play(AudioManager.I.sfxDice);
             _hud.SetPhase("Rolando iniciativa…");
-            yield return new WaitForSeconds(Mathf.Clamp(1.5f + 0.35f * order.Count, 1.5f, 5f));
+            yield return new WaitForSeconds(time.spin);
             for (int i = 0; i < order.Count; i++)
             {
                 var u = order[i];
-                bool autoNow = cam && _camCtrl != null && _camCtrl.Mode != CameraMode.Manual;
+                bool autoNow = intro && cam && _camCtrl != null && _camCtrl.Mode != CameraMode.Manual;
                 if (dyn && autoNow)
                 {
                     var pos = u.transform.position;
@@ -1967,7 +1972,7 @@ namespace PangeaSkirmish
                     while (!_camCtrl.ActionFramed && waited < T.actionCamMaxWait && _camCtrl.Mode != CameraMode.Manual)
                     { waited += Time.unscaledDeltaTime; yield return null; }
                 }
-                else if (cam && _camCtrl != null && _camCtrl.Mode != CameraMode.Manual)
+                else if (intro && cam && _camCtrl != null && _camCtrl.Mode != CameraMode.Manual)
                 {
                     var pos = u.transform.position;
                     _camCtrl.FocusOnArea(pos, Mathf.Max(CalcZoomForPositions(new[] { pos }, 3.5f), T.tickFrameMinSize));
@@ -1977,10 +1982,19 @@ namespace PangeaSkirmish
                 var col = i == 0 ? new Color(1f, 0.82f, 0.30f) : i == 1 ? new Color(0.80f, 0.84f, 0.90f) : i == 2 ? new Color(0.80f, 0.55f, 0.32f) : new Color(0.62f, 0.62f, 0.62f);
                 BattleFeedback.Status(u, $"{i + 1}º · {totals[u]}" + (i == 0 ? "  AGE PRIMEIRO" : ""), col);
                 AudioManager.I?.Play(AudioManager.I.sfxDice);
-                yield return new WaitForSeconds(1.3f);
+                yield return new WaitForSeconds(time.step);
             }
+            if (!intro) _hud.SetPhase($"Iniciativa: {order[0].unitName} age primeiro");
+            if (time.hold > 0f) yield return new WaitForSeconds(time.hold);
             if (dyn) _camCtrl?.LevelActionCam(gen);   // volta o giro ao alinhado, mantendo o foco na última
         }
+
+        /// <summary>Camada em que a apresentação completa da iniciativa já passou (null = nenhuma ainda).</summary>
+        private int? _introLayer;
+
+        /// <summary>Segundos da rolagem: números girando, intervalo entre uma parada e outra, e o tempo de ler o resultado. Na curta, cerca de 2 s com qualquer número de pessoas.</summary>
+        public static (float spin, float step, float hold) InitiativeTimes(int count, bool intro) =>
+            intro ? (Mathf.Clamp(1.5f + 0.35f * count, 1.5f, 5f), 1.3f, 0f) : (0.6f, Mathf.Min(0.25f, 1f / Mathf.Max(1, count)), 0.5f);
 
         private static bool IsFinished(Unit u, int segment, Dictionary<Unit, int> own) =>
             u == null || u.IsDead || u.queue.Count == 0 || (own.TryGetValue(u, out var n) && n >= segment);
@@ -2058,6 +2072,7 @@ namespace PangeaSkirmish
                         if (u.stats.MaxMana > 0) u.GainMana(u.stats.ManaPerRound);
                     }
                     StatusEffectSystem.TickEndOfRound(u.statusEffects);
+                    u.EndRoundBuffs();   // escudos, Esquiva perfeita, Visão arcana, Encharcado (2026-12-25)
                     u.ResetReactionsForRound();
                 }
             if (_grid != null)
@@ -2620,6 +2635,7 @@ namespace PangeaSkirmish
                 if (atk.Mode == AttackMode.Unit && !willHit) continue;
                 // 2026-12-01 (Marcus): quem vai provocar ao atirar só puxa o arco DEPOIS do golpe de oportunidade —
                 // a flecha não sai na tela se a regra atrasar o tiro.
+                if (IsHoming(u, atk)) { slot.Homing[u] = atk.TargetUnit.anchor; continue; }   // teleguiada: sai depois das reações, já sabendo para onde o alvo fugiu
                 if (WillProvokeShot(u)) { slot.Deferred.Add(u); continue; }
                 StartAttackAnim(u, atk, incr);
                 slot.AnimStart[u] = slot.Start;
@@ -2639,6 +2655,7 @@ namespace PangeaSkirmish
             public readonly Dictionary<Unit, bool> WillHit = new Dictionary<Unit, bool>();
             public readonly Dictionary<Unit, float> AnimStart = new Dictionary<Unit, float>();
             public readonly HashSet<Unit> Deferred = new HashSet<Unit>();
+            public readonly Dictionary<Unit, Vector2Int> Homing = new Dictionary<Unit, Vector2Int>();   // flecha teleguiada → onde o alvo estava
             public float Start;
         }
 
@@ -2755,6 +2772,14 @@ namespace PangeaSkirmish
             if (guardUnit != null && !guardUnit.IsDead && guardUnit.CanReact())
                 yield return React(guardUnit, DefenseOptions(guardUnit, u), u, shapeCells);
 
+            Unit homingAt = null; Vector2Int homingFrom = default;
+            if (slot.Homing.TryGetValue(u, out homingFrom) && attackTarget != null)
+            {
+                homingAt = attackTarget;
+                StartHoming(u, atk, incr, attackTarget, homingFrom);
+                slot.AnimStart[u] = Time.time;
+            }
+
             // Golpe visível (2026-11-29): a forma acende no chão até o dano sair; o dano espera o
             // meio da animação, tem um instante de câmera lenta no impacto e uma pausa curta depois.
             var Tv = Tuning.Get();
@@ -2764,7 +2789,8 @@ namespace PangeaSkirmish
             yield return PlayDodgesBeforeImpact(shapeCells);
             float impactAt = Mathf.Max(0f, Tv.attackAnimDuration * Tv.attackImpactAt);
             float swingAt = slot.AnimStart.TryGetValue(u, out var st0) ? st0 : slot.Start;
-            while (Time.time - swingAt < impactAt) yield return null;
+            if (homingAt != null) yield return WatchHoming(u, homingAt, swingAt, impactAt);
+            else while (Time.time - swingAt < impactAt) yield return null;
             yield return SlowBeat(Tv.attackImpactSlowMo);
 
             // O golpe fica nos tiles de onde foi mirado: quem esquivou para fora da forma escapa.
@@ -2828,9 +2854,7 @@ namespace PangeaSkirmish
                     var teleFrom = u.teleguiadoOrigin;
                     if (teleFrom.HasValue && u.Model3D != null)
                     {
-                        float sc = u.Model3D.ProjectileScale;
-                        ActionFx.Projectile("Arrow", _grid.AnchorToWorldCenter(teleFrom.Value, 1) + Vector3.up * 0.5f * sc,
-                                            _grid.AnchorToWorldCenter(hitAim, 1) + Vector3.up * 0.5f * sc, 0.25f, null, 0.15f, sc);
+                        yield return FlyBack(u, "Arrow", teleFrom.Value, hitAim, ElementInfo.Color(SpellElement.Air));   // a flecha volta, e o dano entra quando ela chega
                     }
                     log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
                 }
@@ -2901,7 +2925,10 @@ namespace PangeaSkirmish
         {
             BattleLabel.CreateAttack(_cam, u.HeadWorld, u.unitName);
             ActionFx.MarkAttack(_grid, u, atk);      // onde na grade o golpe acontece
-            StartCoroutine(u.PlayAttackAnim(AttackAimPos(u, atk), incr));
+            // A flecha voa até onde a regra diz: para na cobertura (2026-12-25). Com o Teleguiado ela faz a curva: RoundManager.Homing.cs.
+            var aim = AttackAimPos(u, atk); var (stop, curved) = AttackResolver.ShotStop(u, atk, _units);
+            if (stop.HasValue && !curved && !CanCounterWith(u)) aim = _grid.AnchorToWorldCenter(stop.Value, 1);
+            StartCoroutine(u.PlayAttackAnim(aim, incr));
         }
 
         /// <summary>Este tiro vai provocar golpe de oportunidade? (arma à distância e um inimigo corpo a corpo que alcança)</summary>
@@ -3312,7 +3339,7 @@ namespace PangeaSkirmish
         public static int DodgeMoveTiles(Unit u) =>
             // 2026-11-29: em sub-tiles (×3 — a fórmula era da escala de tile cheio e andava só 1 sub-tile).
             Mathf.Max(1, 1 + Mathf.FloorToInt(u.stats.AGI / Mathf.Max(1f, Tuning.Get().dodgeAgiPerMoveTile))
-                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0) + (u.perfectTicks > 0 ? u.flowDodgeBonus : 0)) * 3;   // Correnteza (Esquiva perfeita ativa)
+                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0) + (u.perfectRounds > 0 ? u.flowDodgeBonus : 0)) * 3;   // Correnteza (Esquiva perfeita ativa)
 
         private ReactionKind _lastApplied;
         private bool _reactionApplied;

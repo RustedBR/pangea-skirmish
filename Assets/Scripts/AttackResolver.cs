@@ -49,6 +49,25 @@ namespace PangeaSkirmish
             return best;
         }
 
+        /// <summary>
+        /// Onde a cobertura segura o tiro que vai sair agora (2026-12-25, Marcus: "minhas flechas não estavam parando na cobertura": a regra
+        /// parava, o desenho atravessava). Mesma conta de <see cref="Strike"/>. <c>curved</c>: o Teleguiado passa ao lado dela. null = caminho livre.
+        /// </summary>
+        public static (Vector2Int? stop, bool curved) ShotStop(Unit attacker, PlannedAttack atk, IEnumerable<Unit> all)
+        {
+            if (attacker == null || attacker.Grid == null) return (null, false);
+            var target = atk.Mode == AttackMode.Unit ? atk.TargetUnit : atk.Mode == AttackMode.Auto ? FindTargetInRange(attacker, all) : null;
+            if (target == null && atk.Mode == AttackMode.Tile)
+            {
+                var cells = CellsFor(attacker, atk.TargetTile);
+                foreach (var u in Sorted(all))
+                    if (u != attacker && !u.IsDead && u.IsHostileTo(attacker) && AttackShape.TilesOn(cells, u.anchor, u.stats.Footprint) > 0) { target = u; break; }
+            }
+            if (target == null || target.IsDead || GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, target.anchor, target.stats.Footprint) <= 1) return (null, false);
+            var stop = ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint, target.anchor, target.stats.Footprint);
+            return (stop, stop.HasValue && attacker.curveReady);
+        }
+
         /// <summary>Contra-atacar (golpe de oportunidade, GDD-020 §8): golpe comum centralizado no provocador.</summary>
         public static string ResolveOpportunityStrike(Unit attacker, Unit target, IEnumerable<Unit> all, Vector2Int? aim = null)
         {
@@ -400,12 +419,13 @@ namespace PangeaSkirmish
             var field = SpellField.Current;
             var lineTarget = primary ?? order[0];
             Last.Ranged = GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint) > 1;
-            bool ricochet = false;
+            bool ricochet = false, pastCover = false;
             if (curve && Last.Ranged)
             {
                 ricochet = attacker.curveRicochet;
+                pastCover = ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint).HasValue;
                 attacker.SpendCurve();
-                BattleFeedback.Status(attacker, "Curva!", new Color(0.55f, 0.85f, 1f));
+                BattleFeedback.Status(attacker, pastCover ? "Contornou a cobertura!" : "Curva!", new Color(0.55f, 0.85f, 1f));
             }
             else if (curve && freeAim)
             {
@@ -556,7 +576,7 @@ namespace PangeaSkirmish
                         t.burningDamage = Mathf.Max(t.burningDamage, 1);
                         BattleFeedback.Status(t, "Queimando", new Color(1f, 0.55f, 0.20f));
                     }
-                    if (t.thornsDamage > 0 && t.stoneSkinTicks > 0 && !Last.Ranged && !attacker.IsDead)   // Espinhos
+                    if (t.thornsDamage > 0 && t.stoneSkinRounds > 0 && !Last.Ranged && !attacker.IsDead)   // Espinhos
                     {
                         attacker.TakeDamage(t.thornsDamage);
                         BattleFeedback.Status(attacker, $"Espinhos −{t.thornsDamage}", new Color(0.82f, 0.63f, 0.44f));

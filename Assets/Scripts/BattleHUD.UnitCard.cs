@@ -21,6 +21,9 @@ namespace PangeaSkirmish
         public Action<Posture> OnPostureSet;
         private CardBar _cardHp, _cardMana, _cardStamina;
         private Unit _cardPortraitOf;
+        private VisualElement _cardBuffs;
+        private readonly System.Collections.Generic.List<UnitBuff> _cardBuffList = new System.Collections.Generic.List<UnitBuff>();
+        private string _cardBuffKey;
         private float _cardNextRefresh;
         private const float CardRefreshSeconds = 0.15f;
 
@@ -38,6 +41,7 @@ namespace PangeaSkirmish
             _cardHp      = AddCardBar(bars, "uc-hp", new Color(0.24f, 0.56f, 0.29f));
             _cardMana    = AddCardBar(bars, "uc-mana", new Color(0.24f, 0.40f, 0.74f));
             _cardStamina = AddCardBar(bars, "uc-stamina", new Color(0.66f, 0.47f, 0.12f));
+            _cardBuffs = _unitCard.Q<VisualElement>("uc-buffs"); _cardBuffKey = null;
             _cardPortraitOf = null;
             _unitCard.style.display = DisplayStyle.None;
         }
@@ -144,6 +148,29 @@ namespace PangeaSkirmish
             if (threat > 0) _cardHp.Text.text += $"  (golpes −{threat})";
             SetCardBar(_cardMana, "Mana", u.currentMana, end.mana, planning ? u.PlanMaxMana : u.stats.MaxMana);
             SetCardBar(_cardStamina, "Stamina", u.currentStamina, end.stamina, planning ? u.PlanMaxStamina : u.stats.MaxStamina);
+            RefreshCardBuffs(u);
+        }
+
+        /// <summary>Efeitos ativos embaixo das barras, com o que resta: "Fúria ×3", "Escudo físico 2 rounds" (UnitBuffs, a mesma lista da placa).</summary>
+        private void RefreshCardBuffs(Unit u)
+        {
+            if (_cardBuffs == null) return;
+            UnitBuffs.Collect(u, _cardBuffList);
+            string key = ""; foreach (var b in _cardBuffList) key += b.Name + b.Full + "|";
+            if (key == _cardBuffKey) return;
+            _cardBuffKey = key;
+            _cardBuffs.Clear();
+            _cardBuffs.style.display = _cardBuffList.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            foreach (var b in _cardBuffList)
+            {
+                var chip = new VisualElement { pickingMode = PickingMode.Ignore }; chip.AddToClassList("bh-uc-buff");
+                chip.style.borderTopColor = chip.style.borderBottomColor = chip.style.borderLeftColor = chip.style.borderRightColor = b.Col;
+                chip.style.backgroundColor = Color.Lerp(new Color(0.110f, 0.078f, 0.047f), b.Col, 0.2f);
+                var icon = new VisualElement { pickingMode = PickingMode.Ignore }; icon.AddToClassList("bh-uc-bufficon");
+                var tex = IconTex(b.Icon); if (tex != null) icon.style.backgroundImage = new StyleBackground(tex);
+                var text = new Label(string.IsNullOrEmpty(b.Full) ? b.Name : $"{b.Name} · {b.Full}") { pickingMode = PickingMode.Ignore }; text.AddToClassList("bh-uc-bufftext");
+                chip.Add(icon); chip.Add(text); _cardBuffs.Add(chip);
+            }
         }
     }
 }

@@ -122,7 +122,7 @@ namespace PangeaSkirmish
         {
             var u = U;
             if (_s.Field.InZone(ProjAnchor, u.Fp, SpellEffect.ZoneMud)) return 1;
-            return Mathf.Max(1, _p.MoveStep - (u.SoakTicks > 0 ? 1 : 0) + (u.FlowTicks > 0 ? 1 : 0));
+            return Mathf.Max(1, _p.MoveStep - (u.SoakRounds > 0 ? 1 : 0) + (u.FlowRounds > 0 ? 1 : 0));
         }
 
         /// <summary>Alcance do Dash com o passo de andada do fim do plano (SpellResolver.Reach, caso Leap).</summary>

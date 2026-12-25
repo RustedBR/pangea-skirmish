@@ -51,7 +51,7 @@ namespace PangeaSkirmish
             foreach (var u in units)
             {
                 if (u == null || u.IsDead) continue;
-                u.foresightTicks = Mathf.Max(u.foresightTicks, 3);
+                u.foresightRounds = Mathf.Max(u.foresightRounds, 3);
                 u.foresightPlans = Mathf.Max(u.foresightPlans, 1);
             }
         }
@@ -78,7 +78,7 @@ namespace PangeaSkirmish
             units.Add(beast);
 
             // Visão arcana de verdade: mesmos campos que SpellResolver define ao lançar ArcaneSight.
-            hero.foresightTicks = Mathf.Max(hero.foresightTicks, 3);
+            hero.foresightRounds = Mathf.Max(hero.foresightRounds, 3);
             hero.foresightPlans = Mathf.Max(hero.foresightPlans, 1);
 
             _beast = beast;

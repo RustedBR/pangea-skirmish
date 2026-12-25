@@ -687,7 +687,30 @@ namespace PangeaSkirmish
         [System.NonSerialized] public Vector2Int? teleguiadoOrigin;
         public bool curveReadyForSpell => curveReady;
         [System.NonSerialized] public float trueAimCrit;    // Olho certeiro: bônus de crítico do próximo ataque (0 = nada)
-        [System.NonSerialized] public int   stoneSkinTicks; // Pele de pedra (agora: tempo da barreira física)
+        /// <summary>
+        /// Efeitos que duram ROUNDS (2026-12-25, Marcus: "era para durar rounds"). Antes contavam ações, e o round em cascata tem mais de 4: o
+        /// escudo de "2 rounds" acabava antes. O round em que o efeito entra não conta; cada fim de round tira 1 (<see cref="EndRoundBuffs"/>).
+        /// Queimando e lava seguem por ação: causam dano a cada uma.
+        /// </summary>
+        [System.Flags] public enum RoundBuff { None = 0, Stone = 1, Magic = 2, Dodge = 4, Sight = 8, Soaked = 16, Flow = 32 }
+        /// <summary>Efeitos que entraram neste round: o fim dele não os gasta.</summary>
+        [System.NonSerialized] public RoundBuff freshBuffs;
+
+        /// <summary>Quantos rounds sobram no fim deste: quem entrou agora não perde nada.</summary>
+        public static int RoundsLeft(int rounds, RoundBuff fresh, RoundBuff which) => rounds <= 0 ? 0 : (fresh & which) != 0 ? rounds : rounds - 1;
+
+        public void EndRoundBuffs()
+        {
+            bool stone = stoneSkinRounds > 0, magic = magicShieldRounds > 0, dodge = perfectRounds > 0; var f = freshBuffs;
+            stoneSkinRounds = RoundsLeft(stoneSkinRounds, f, RoundBuff.Stone); magicShieldRounds = RoundsLeft(magicShieldRounds, f, RoundBuff.Magic); perfectRounds = RoundsLeft(perfectRounds, f, RoundBuff.Dodge);
+            foresightRounds = RoundsLeft(foresightRounds, f, RoundBuff.Sight); soakedRounds = RoundsLeft(soakedRounds, f, RoundBuff.Soaked); flowRounds = RoundsLeft(flowRounds, f, RoundBuff.Flow);
+            freshBuffs = RoundBuff.None;
+            if (stone && stoneSkinRounds == 0) { thornsDamage = 0; physBarrier = 0; }
+            if (magic && magicShieldRounds == 0) { shieldAbsorb = false; magicBarrier = 0; }
+            if (dodge && perfectRounds == 0) { perfectDodges = 0; flowDodgeBonus = 0; }
+        }
+
+        [System.NonSerialized] public int   stoneSkinRounds; // Pele de pedra (agora: tempo da barreira física)
         /// <summary>Barreira física (2026-12-04, Escudo físico): absorve dano físico ANTES da vida. Some quando acaba o tempo ou quando quebra.</summary>
         [System.NonSerialized] public int   physBarrier;
         /// <summary>Barreira mágica (2026-12-04, Escudo mágico): absorve dano mágico antes da vida. Some com o tempo ou ao quebrar.</summary>
@@ -708,19 +731,19 @@ namespace PangeaSkirmish
             return dmg - used;
         }
         [System.NonSerialized] public float stoneSkinMult = 1f;
-        [System.NonSerialized] public int   magicShieldTicks; // Escudo mágico (Física + Mágico)
+        [System.NonSerialized] public int   magicShieldRounds; // Escudo mágico (Física + Mágico)
         [System.NonSerialized] public float magicShieldMult = 1f;
-        [System.NonSerialized] public int   flowTicks;
+        [System.NonSerialized] public int   flowRounds;
         /// <summary>Esquiva perfeita (2026-12-04, antes Fluxo): esquivas automáticas restantes e o tempo delas.</summary>
-        [System.NonSerialized] public int   perfectDodges, perfectTicks;
+        [System.NonSerialized] public int   perfectDodges, perfectRounds;
         /// <summary>Tiles extras na próxima esquiva automática (AGI+DEX da Esquiva perfeita). Zera depois de andar.</summary>
         [System.NonSerialized] public int   autoDodgeExtraTiles;
         /// <summary>A Esquiva perfeita já tirou o corpo antes deste golpe: o dano vem só do que ficou na forma.</summary>
         [System.NonSerialized] public bool  perfectDodged;
         [System.NonSerialized] public int   physDamageTaken, magicDamageTaken;   // desde o último plano (IA das feras)        // Fluxo (Física + Água): +1 andada e Esquiva
         [System.NonSerialized] public int   burningTicks, burningDamage; // Queimando
-        [System.NonSerialized] public int   soakedTicks;    // Encharcado: −1 tile de andada
-        [System.NonSerialized] public int   foresightTicks; // Visão arcana
+        [System.NonSerialized] public int   soakedRounds;    // Encharcado: −1 tile de andada
+        [System.NonSerialized] public int   foresightRounds; // Visão arcana
 
         /// <summary>Andada com Lama (= 1) e Encharcado (−1). GDD-019 §3.</summary>
         public int EffectiveMoveStep
@@ -728,7 +751,7 @@ namespace PangeaSkirmish
             get
             {
                 if (SpellField.Current != null && SpellField.Current.InZone(this, SpellEffect.ZoneMud)) return 1;
-                return Mathf.Max(1, stats.MoveStep - (soakedTicks > 0 ? 1 : 0) + (flowTicks > 0 ? 1 : 0));
+                return Mathf.Max(1, stats.MoveStep - (soakedRounds > 0 ? 1 : 0) + (flowRounds > 0 ? 1 : 0));
             }
         }
 
@@ -737,13 +760,13 @@ namespace PangeaSkirmish
         {
             var p = new System.Collections.Generic.List<string>();
             if (posture != Posture.Neutral) p.Add($"Postura {PostureRules.Name(posture)} ({PostureRules.Effect(posture)})");
-            if (furyReady > 0f) p.Add($"Fúria (próximo golpe ×{furyReady:0.#})");
+            if (furyReady > 0f) p.Add($"Fúria ({(furyCharges > 0 ? $"próximos {furyCharges + 1} golpes" : "próximo golpe")} +{Mathf.RoundToInt((stats.STR + stats.VIT) * furyReady)})");
             if (trueAimCrit > 0f) p.Add("Olho certeiro (próximo golpe não erra)");
-            if (curveReady) p.Add("Curva (próximo ataque à distância segue o alvo)");
-            if (stoneSkinTicks > 0) p.Add($"Pele de pedra {stoneSkinTicks}t (defesa física ×{stoneSkinMult:0.#})");
+            if (curveReady) p.Add($"Teleguiado ({(curveCharges > 0 ? $"próximos {curveCharges + 1} tiros" : "próximo tiro")})");
+            if (stoneSkinRounds > 0) p.Add($"Pele de pedra {stoneSkinRounds}r (defesa física ×{stoneSkinMult:0.#})");
             if (burningTicks > 0) p.Add($"Queimando {burningTicks}t (−{burningDamage}/ação)");
-            if (soakedTicks > 0) p.Add($"Encharcado {soakedTicks}t (−1 andada)");
-            if (foresightTicks > 0) p.Add($"Visão arcana {foresightTicks}t");
+            if (soakedRounds > 0) p.Add($"Encharcado {soakedRounds}r (−1 andada)");
+            if (foresightRounds > 0) p.Add($"Visão arcana {foresightRounds}r");
             if (foresightPlans > 0) p.Add(foresightPlans > 1 ? $"Visão arcana: vê o planejamento ({foresightPlans} rounds)" : "Visão arcana: vê o planejamento");
             if (dodgeReactTiles > 0) p.Add("Esquivando");
             if (blockFlat > 0) p.Add($"Bloqueando ({blockFlat})");
@@ -1191,11 +1214,11 @@ namespace PangeaSkirmish
             var l = new List<string>();
             if (IsDead) return l;
             if (burningTicks > 0) l.Add("burn");
-            if (soakedTicks > 0) l.Add("soaked");
-            if (stoneSkinTicks > 0) l.Add("stone");
+            if (soakedRounds > 0) l.Add("soaked");
+            if (stoneSkinRounds > 0) l.Add("stone");
             if (furyReady > 0f) l.Add("fury");
             if (curveReady || trueAimCrit > 0f) l.Add("eye");
-            if (foresightTicks > 0 || foresightPlans > 0) l.Add("cast");
+            if (foresightRounds > 0 || foresightPlans > 0) l.Add("cast");
             if (blockFlat > 0) l.Add("def");
             if (dodgeReactTiles > 0) l.Add("dodge");
             if (IsDulled) l.Add("dulled");
@@ -1372,12 +1395,12 @@ namespace PangeaSkirmish
         {
             var p = new List<string>();
             if (burningTicks > 0) p.Add($"Queimando {burningTicks}");
-            if (soakedTicks > 0) p.Add($"Encharcado {soakedTicks}");
-            if (stoneSkinTicks > 0) p.Add($"Pele de pedra {stoneSkinTicks}");
+            if (soakedRounds > 0) p.Add($"Encharcado {soakedRounds}");
+            if (stoneSkinRounds > 0) p.Add($"Pele de pedra {stoneSkinRounds}");
             if (furyReady > 0f) p.Add("Fúria");
             if (trueAimCrit > 0f) p.Add("Olho certeiro");
             if (curveReady) p.Add("Curva");
-            if (foresightTicks > 0) p.Add($"Visão {foresightTicks}");
+            if (foresightRounds > 0) p.Add($"Visão {foresightRounds}");
             else if (foresightPlans > 0) p.Add("Visão (plano)");
             if (blockFlat > 0) p.Add($"Escudo {blockFlat}");
             if (dodgeReactTiles > 0) p.Add("Esquivando");

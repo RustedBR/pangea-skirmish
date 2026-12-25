@@ -16,9 +16,9 @@ public class SpellFixesTests
     {
         var u = _b.Add("Ágil", Team.Player, new Vector2Int(6, 6), "IronSword", 0);
         int baseTiles = RoundManager.DodgeMoveTiles(u);
-        u.perfectTicks = 4; u.flowDodgeBonus = 2;
+        u.perfectRounds = 4; u.flowDodgeBonus = 2;
         Assert.AreEqual(baseTiles + 2 * 3, RoundManager.DodgeMoveTiles(u), "Correnteza soma 1 tile (×3) por nível");
-        u.perfectTicks = 0;
+        u.perfectRounds = 0;
         Assert.AreEqual(baseTiles, RoundManager.DodgeMoveTiles(u), "sem Esquiva perfeita ativa não soma");
         yield return null;
     }

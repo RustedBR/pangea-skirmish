@@ -38,8 +38,8 @@ namespace PangeaSkirmish
             var blockers = Blockers(self, units);
             int fp = self.stats.Footprint;
 
-            if (hitPhysical && self.stoneSkinTicks <= 0) TrySelfSpell(self, "StoneSkin");
-            if (hitMagical && self.magicShieldTicks <= 0) TrySelfSpell(self, "MagicShield");
+            if (hitPhysical && self.stoneSkinRounds <= 0) TrySelfSpell(self, "StoneSkin");
+            if (hitMagical && self.magicShieldRounds <= 0) TrySelfSpell(self, "MagicShield");
 
             // 2026-12-01 (Marcus): feras com pequenas diferenças por tamanho.
             // Pequena pula sempre que o alvo está fora do alcance; média/grande só quando está longe.

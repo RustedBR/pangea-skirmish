@@ -41,6 +41,8 @@ namespace PangeaSkirmish
         private bool _attackPower;
         private bool _shotFired;
         private Vector3 _attackTarget;
+        /// <summary>A próxima flecha é desenhada por outro (voo teleguiado): recebe de onde sai e quanto tempo tem até o impacto.</summary>
+        public System.Action<Vector3, float> ShotOverride;
         private Transform _weaponT, _torso;
         private Quaternion _weaponRest = Quaternion.identity;
         private float _hitT = -1f, _blockT = -1f, _dodgeT = -1f, _deathT = -1f, _releaseT = -1f, _leapT = -1f, _flexT = -1f;
@@ -468,7 +470,7 @@ namespace PangeaSkirmish
                 _beastAttack = power ? "smash" : counter ? "counter" : Style == AttackStyle.Bite ? "bite" : "slash";
                 if (!power && !counter) Style = Style == AttackStyle.Bite ? AttackStyle.Slash : AttackStyle.Bite;
             }
-            _attackT = 0f; _attackPower = power; _attackCounter = counter; _attackTarget = targetWorld; _shotFired = false;
+            _attackT = 0f; _attackPower = power; _attackCounter = counter; _attackTarget = targetWorld; _shotFired = false; if (counter) ShotOverride = null;
         }
 
         /// <summary>Recuo ao levar dano.</summary>
@@ -1300,7 +1302,9 @@ namespace PangeaSkirmish
                 if (Style == AttackStyle.Shoot && !_shotFired && atkT >= shotAt)
                 {
                     _shotFired = true;
-                    ActionFx.Projectile("Arrow", ownShot && _arrowT != null ? _arrowT.position : MuzzleWorld, _attackTarget + Vector3.up * 0.5f * _scale,
+                    var fly = ShotOverride; ShotOverride = null;
+                    if (fly != null) fly(ownShot && _arrowT != null ? _arrowT.position : MuzzleWorld, ownShot ? Mathf.Max(0.05f, (hitAt - atkT) * _attackDur) : 0.16f);
+                    else ActionFx.Projectile("Arrow", ownShot && _arrowT != null ? _arrowT.position : MuzzleWorld, _attackTarget + Vector3.up * 0.5f * _scale,
                                         ownShot ? Mathf.Max(0.05f, (hitAt - atkT) * _attackDur) : 0.16f, null, ownShot ? 0.05f : 0.15f, _scale);
                 }
             }

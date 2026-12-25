@@ -111,6 +111,30 @@ public class WalkRouteTests
     }
 
     [Test]
+    public void Arrow_StopsAtTheTree_AndTheHomingOneGoesAround()
+    {
+        Map(new PropPlacement("GiantTree", 18, 18), new PropPlacement("Stump", 18, 30));
+        var me = Put("arqueira", new Vector2Int(8, 18), Team.Player, "LongBow"); var foe = Put("rival", new Vector2Int(26, 18), Team.Enemy);
+        var atk = new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = foe, TargetTile = foe.anchor };
+        var (stop, curved) = AttackResolver.ShotStop(me, atk, _units); Assert.IsTrue(stop.HasValue); Assert.IsFalse(curved); Assert.AreEqual("GiantTree", _grid.PropAt(stop.Value.x, stop.Value.y).id, "o desenho para no que a regra segura");
+        int life = foe.currentHP; string log = AttackResolver.ResolveAttack(me, atk, _units); Assert.AreEqual(life, foe.currentHP, log); StringAssert.Contains("parou", log);
+        me.curveReady = true; Assert.IsTrue(AttackResolver.ShotStop(me, atk, _units).curved, "Teleguiado: passa ao lado");
+        me.curveReady = false; me.anchor = new Vector2Int(8, 30); foe.anchor = new Vector2Int(26, 30); Assert.IsFalse(AttackResolver.ShotStop(me, atk, _units).stop.HasValue, "toco é baixo: o tiro passa por cima");
+        me.anchor = new Vector2Int(8, 18); foe.anchor = new Vector2Int(26, 18);
+        var ps = new PlannedSpell { SpellId = "Ember", TargetUnit = foe, TargetTile = foe.anchor }; Assert.AreEqual((stop.Value, 1), SpellResolver.VisualAim(me, ps), "a magia também para no tronco");
+    }
+
+    [Test]
+    public void HomingArrow_HeadsTheWrongWay_ThenTurnsToTheTarget()
+    {
+        Vector3 from = Vector3.zero, wrong = new Vector3(10, 0, 0), via = new Vector3(12, 0, 4.5f), to = new Vector3(20, 0, 0);
+        Assert.Less((ActionFx.HomingPoint(from, wrong, via, to, 0f) - from).magnitude, 1e-3f); Assert.Less((ActionFx.HomingPoint(from, wrong, via, to, 1f) - to).magnitude, 1e-3f, "chega no alvo");
+        Assert.Less(Mathf.Abs(ActionFx.HomingPoint(from, wrong, via, to, 0.25f).z), 1.2f, "começa indo para o lugar errado"); Assert.Greater(ActionFx.HomingPoint(from, wrong, via, to, 0.7f).z, 3.5f, "e contorna");
+        var prev = from; for (int i = 1; i <= 100; i++) { var p = ActionFx.HomingPoint(from, wrong, via, to, i / 100f); Assert.Less((p - prev).magnitude, 1f, "sem saltos"); prev = p; }
+        Assert.AreEqual(0.1f, RoundManager.SlowFor(0.13f, 1f), 1e-3f); Assert.AreEqual(0.15f, RoundManager.SlowFor(5f, 0.15f), 1e-3f, "nunca acelera quem já está lento");
+    }
+
+    [Test]
     public void NestedRoutines_DoNotWasteFrames()
     {
         System.Collections.IEnumerator Empty() { yield break; }

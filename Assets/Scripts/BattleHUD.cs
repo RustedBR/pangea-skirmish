@@ -142,8 +142,8 @@ namespace PangeaSkirmish
             if (s.effect == SpellEffect.PrepFury || s.effect == SpellEffect.PrepCurve)
                 { int n = 1 + s.BoostLevel(SpellBoost.Echo); return n == 1 ? "1 ataque" : $"{n} ataques"; }
             if (s.effect == SpellEffect.PrepStoneSkin || s.effect == SpellEffect.PrepMagicShield || s.effect == SpellEffect.PrepFlow)
-            { int r = 1 + Mathf.Max(0, s.durationRounds); return $"{r} rodada{(r == 1 ? "" : "s")}"; }   // 1 round + incremento Efeito
-            if (s.durationRounds > 0) return $"{s.durationRounds} rodada{(s.durationRounds == 1 ? "" : "s")}";
+            { int r = SpellResolver.PrepRounds(s); return $"{r} round{(r == 1 ? "" : "s")}"; }   // 2 rounds + incremento Duração
+            if (s.durationRounds > 0) return SpellResolver.DurationText(s);
             return "Instantânea";
         }
 
@@ -702,11 +702,11 @@ namespace PangeaSkirmish
             }
             void St(string icon, string name, string tip) => states.Add(Chip(icon, name, tip, "bh-ichip bh-ichip--state"));
             if (u.burningTicks > 0) St("burn", $"{u.burningTicks}t", $"Queimando: −{u.burningDamage} por ação.");
-            if (u.soakedTicks > 0) St("soaked", $"{u.soakedTicks}t", "Encharcado: −1 tile de andada. Apaga Queimando.");
-            if (u.stoneSkinTicks > 0) St("stone", $"{u.stoneSkinTicks}t", $"Pele de pedra: defesa física fixa ×{u.stoneSkinMult:0.#}.");
+            if (u.soakedRounds > 0) St("soaked", $"{u.soakedRounds}r", "Encharcado: −1 tile de andada. Apaga Queimando.");
+            if (u.stoneSkinRounds > 0) St("stone", $"{u.stoneSkinRounds}r", $"Pele de pedra: barreira de {u.physBarrier} contra dano físico.");
             if (u.furyReady > 0f) St("fury", "Fúria", $"Próximo golpe ×{u.furyReady:0.#}.");
             if (u.curveReady) St("eye", "Curva", "Próximo ataque à distância segue o alvo e contorna obstáculos.");
-            if (u.foresightTicks > 0) St("cast", $"{u.foresightTicks}t", "Visão arcana: vê a fila inimiga mais à frente.");
+            if (u.foresightRounds > 0) St("cast", $"{u.foresightRounds}r", "Visão arcana: vê a fila inimiga mais à frente.");
             if (u.IsDulled) St("dulled", "Embotado", $"Pouca Mana: −{T.dullRangePenalty} de alcance (ataques e magias) e −{T.dullHitPenalty * 100:0}% de acerto.");
             if (u.IsDead) St("hp", "Morto", "Fora da luta.");
             if (states.childCount > 0) _inspectBody.Add(states);
@@ -1269,7 +1269,7 @@ namespace PangeaSkirmish
             }
 
             if (me.perfectDodges > 0)
-                AddHint($"Esquiva perfeita: {me.perfectDodges} carga{(me.perfectDodges == 1 ? "" : "s")}, vence em {me.perfectTicks} {(me.perfectTicks == 1 ? "ação" : "ações")}", water);
+                AddHint($"Esquiva perfeita: {me.perfectDodges} carga{(me.perfectDodges == 1 ? "" : "s")}, vence em {me.perfectRounds} {(me.perfectRounds == 1 ? "round" : "rounds")}", water);
         }
 
         private void AddHint(string text, Color bar)
@@ -1425,13 +1425,13 @@ namespace PangeaSkirmish
             if (meRef == null) meRef = planUnit;
             c.meRef = meRef;
 
-            // Visão arcana (2026-12-06): resolvendo, foresightTicks revela as filas de todos; planejando, a visão do
+            // Visão arcana (2026-12-06): resolvendo, foresightRounds revela as filas de todos; planejando, a visão do
             // planejamento (foresightPlans) mostra os rascunhos ao vivo (feras pensando e outros jogadores).
             bool reveal = false, planSight = false;
             foreach (var o in _tlUnits)
             {
                 if (o == null || o.IsDead || !IsMineRow(o)) continue;
-                if (o.foresightTicks > 0) reveal = true;
+                if (o.foresightRounds > 0) reveal = true;
                 if (o.HasPlanningVision) planSight = true;
             }
             c.visionAll = reveal && TB.visionRevealsAllQueues;     // opção da sala
