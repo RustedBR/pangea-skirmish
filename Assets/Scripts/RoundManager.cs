@@ -12,7 +12,7 @@ namespace PangeaSkirmish
     /// tudo que termina no mesmo tick resolve junto (movimento, depois ataques).
     /// Unidades ocupadas carregam a fila para o próximo ponto de decisão.
     /// </summary>
-    public class RoundManager : MonoBehaviour
+    public partial class RoundManager : MonoBehaviour
     {
         /// <summary>Atraso para a fera chegar ao destino do Dash, somado ao tempo do avanço (segundos).</summary>
         const float DashArriveDelay = 0.15f;
@@ -2611,238 +2611,245 @@ namespace PangeaSkirmish
 
             // GDD-014: todas as animações do tick tocam JUNTAS; o dano resolve em seguida,
             // em ordem de iniciativa (determinístico), com a reação sim/não de cada alvo.
-            var willHitMap = new Dictionary<Unit, bool>();
-            int animating = 0;
-            float slotStart = Time.time;   // impacto do golpe = attackImpactAt da animação (2026-11-29)
-            var animStart = new Dictionary<Unit, float>();
-            var deferredAnim = new HashSet<Unit>();
+            var slot = new StrikeSlot { Start = Time.time };   // impacto do golpe = attackImpactAt da animação (2026-11-29)
             foreach (var (u, atk, incr, aimed) in sorted)
             {
                 if (u.IsDead) continue;
                 bool willHit = WillAttackHit(u, atk);
-                willHitMap[u] = willHit;
+                slot.WillHit[u] = willHit;
                 if (atk.Mode == AttackMode.Unit && !willHit) continue;
                 // 2026-12-01 (Marcus): quem vai provocar ao atirar só puxa o arco DEPOIS do golpe de oportunidade —
                 // a flecha não sai na tela se a regra atrasar o tiro.
-                if (WillProvokeShot(u)) { deferredAnim.Add(u); continue; }
-                StartAttackAnim(u, atk, incr, () => animating--);
-                animating++;
-                animStart[u] = slotStart;
+                if (WillProvokeShot(u)) { slot.Deferred.Add(u); continue; }
+                StartAttackAnim(u, atk, incr);
+                slot.AnimStart[u] = slot.Start;
             }
             // Reação no começo do golpe (2026-11-29): a animação segue tocando (em câmera lenta durante
             // a escolha) e as reações/dano resolvem já; não espera a animação acabar.
 
-            foreach (var (u, atk, incr, aimed) in sorted)
-            {
-                if (u.IsDead || !willHitMap.TryGetValue(u, out bool willHit)) continue;
-
-                // Ataque a UNIDADE sem alcance: perdido. O PAB do Golpe Poderoso/Mirar volta.
-                if (atk.Mode == AttackMode.Unit && !willHit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
-                {
-                    // Fora de alcance agora: espera o alvo entrar no alcance até o fim do round.
-                    _waitingAttacks.Add((u, atk, incr, aimed));
-                    _hud.LogAction($"<color=#6f6a5e>…</color> {u.unitName}: {atk.TargetUnit.unitName} fora de alcance — o golpe espera até o fim do round", u);
-                    continue;
-                }
-                if (atk.Mode == AttackMode.Unit && !willHit)
-                {
-                    string alvo = atk.TargetUnit != null ? atk.TargetUnit.unitName : "alvo";
-                    AudioManager.I?.PlayAtPoint(AudioManager.I.sfxMiss, u.transform.position);
-                    BattleLabel.CreateMiss(_cam, u.HeadWorld);
-                    _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName}: {alvo} fora de alcance — ataque perdido", u);
-                    // Ataque perdido devolve a Stamina do golpe poderoso / mirar.
-                    if (incr) u.GainStamina(Tuning.Get().staminaPowerStrike);
-                    if (aimed) u.GainStamina(Tuning.Get().staminaAim);
-                    _hud.RefreshUnitInfo();
-                    continue;
-                }
-
-                Unit attackTarget = (atk.Mode == AttackMode.Unit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
-                    ? atk.TargetUnit : null;
-
-                // ── Reações de quem está na forma do golpe (GDD-020 §8) ──
-                u.swingVertical = atk.Vertical;   // a forma sai na orientação planejada (R)
-                var atkEff = atk;
-                _reactionAttacker = u;
-                Vector2Int aimCell;
-                if (atk.Mode == AttackMode.Tile) aimCell = atk.TargetTile;
-                else
-                {
-                    var aimUnit = attackTarget ?? (atk.Mode == AttackMode.Auto ? AttackResolver.FindTargetInRange(u, _units) : null);
-                    aimCell = aimUnit != null ? AttackShape.Center(aimUnit.anchor, aimUnit.stats.Footprint)
-                                              : AttackShape.Center(u.anchor, u.stats.Footprint);
-                }
-                var inShape = AttackResolver.Preview(u, u.anchor, aimCell, atk.Mode == AttackMode.Tile && !atk.Clamped, _units);
-                var shapeCells = AttackResolver.CellsFor(u, aimCell);
-
-                // Tiro à distância perto de um inimigo corpo a corpo provoca o golpe de oportunidade.
-                // 2026-11-30 (Marcus): só ARMA à distância provoca ao atirar; golpe corpo a corpo não (mesmo com alcance longo).
-                // 2026-12-01 (Marcus): se acertar, o tiro NÃO é cancelado — atrasa 1 tick (no fim do round, sai no
-                // começo do próximo). A ação volta à frente da fila com só o último tick faltando.
-                bool rangedShot = !CanCounterWith(u) && inShape.Count > 0;
-                if (rangedShot)
-                {
-                    yield return Provoke(u, "atirou", null);
-                    if (u.IsDead) continue;
-                    if (u.counterInterrupted)
-                    {
-                        u.counterInterrupted = false;
-                        int d = Mathf.Max(1, TickRules.Duration(u, ActionType.Attack, incr));
-                        u.DelayAction(new QueuedAction { Type = ActionType.Attack, Attack = atk, IsBonus = incr, IsAimed = aimed,
-                                                         Duration = d, Elapsed = d - 1, Paid = true }, _globalTick);
-                        u.provokeImmuneTick = _globalTick + 1;
-                        _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou o tiro 1 ação", u);
-                        BattleFeedback.Status(u, "Tiro atrasado", new Color(1f, 0.70f, 0.35f));
-                        continue;
-                    }
-                }
-                if (deferredAnim.Contains(u))
-                {
-                    // O tiro vai sair: agora sim o arco puxa e a flecha voa; o impacto conta a partir daqui.
-                    StartAttackAnim(u, atk, incr, () => animating--);
-                    animating++;
-                    animStart[u] = Time.time;
-                }
-
-                if (incr && willHit) u.bonusDamageThisAttack = true;
-                u.aimBonusThisAttack = aimed;
-                if (incr && willHit)
-                    AudioManager.I?.PlayAtPoint(AudioManager.I.sfxCritical, AttackAimPos(u, atk));
-
-                // Interpor (2026-11-13): qualquer aliado que chegue colado ao atingido com até duas andadas.
-                Unit guardUnit = null, guarded = null;
-                foreach (var (hitU, _, _) in inShape)
-                {
-                    var gs = FindInterceptors(hitU, u);
-                    if (gs.Count == 0) continue;
-                    _interceptedBy = null;
-                    _interceptFor = hitU;
-                    var gl = new List<(Unit, List<ReactionKind>)>();
-                    foreach (var g in gs) gl.Add((g, new List<ReactionKind> { ReactionKind.Intercept }));
-                    yield return AskReaction(gl, u);
-                    var who = _lastReactor;
-                    if (_lastApplied == ReactionKind.Intercept && who != null)
-                    {
-                        AttackResolver.GuardedFrom = hitU.anchor;
-                        yield return MoveToGuard(who, hitU, u);
-                        yield return AfterReaction(who, ReactionKind.Intercept, u, null);
-                    }
-                    if (_interceptedBy != null)
-                    {
-                        guardUnit = _interceptedBy; guarded = hitU; _interceptedBy = null;
-                        _hud.LogAction($"<color=#8f5a0c>🛡</color> {guardUnit.unitName}: interpôs-se por {hitU.unitName}!", guardUnit);
-                        break;
-                    }
-                }
-                // Interpor (2026-11-30): o protegido fica atrás do protetor — não defende nem esquiva.
-                // Esquiva perfeita: sai antes do golpe; Bloquear só aparece para quem continuou dentro da forma.
-                foreach (var (hitU, _, _) in inShape)
-                    if (hitU != guarded && hitU != guardUnit) PerfectPreDodge(hitU, u, shapeCells);
-                yield return PlayDodgesBeforeImpact(shapeCells);
-                foreach (var (hitU, _, _) in inShape)
-                    if (hitU != guarded && !hitU.IsDead && hitU.CanReact() && !EscapedPerfectly(hitU, shapeCells))
-                        yield return React(hitU, DefenseOptions(hitU, u), u, shapeCells);
-                if (guardUnit != null && !guardUnit.IsDead && guardUnit.CanReact())
-                    yield return React(guardUnit, DefenseOptions(guardUnit, u), u, shapeCells);
-
-                // Golpe visível (2026-11-29): a forma acende no chão até o dano sair; o dano espera o
-                // meio da animação, tem um instante de câmera lenta no impacto e uma pausa curta depois.
-                var Tv = Tuning.Get();
-                var swingMarks = ActionFx.HoldMarks(_grid, shapeCells, new Color(0.95f, 0.25f, 0.20f, 0.55f));
-                // Esquiva visível (2026-11-29): quem esquivou pula para fora ANTES do impacto; os sub-tiles do
-                // corpo que saíram da forma piscam azul, os que ficaram são os que o golpe pega.
-                yield return PlayDodgesBeforeImpact(shapeCells);
-                float impactAt = Mathf.Max(0f, Tv.attackAnimDuration * Tv.attackImpactAt);
-                float swingAt = animStart.TryGetValue(u, out var st0) ? st0 : slotStart;
-                while (Time.time - swingAt < impactAt) yield return null;
-                yield return SlowBeat(Tv.attackImpactSlowMo);
-
-                // O golpe fica nos tiles de onde foi mirado: quem esquivou para fora da forma escapa.
-                AttackResolver.AimLock = aimCell;
-                string log = AttackResolver.ResolveAttack(u, atkEff, _units, guardUnit, guarded);
-                AttackResolver.AimLock = null;
-                AttackResolver.GuardedFrom = null;
-                foreach (var o in _units) o.perfectDodged = false;
-                // Interpor no golpe que conecta (2026-12-09, Marcus): o protetor continua entre os dois. O protegido é
-                // empurrado MUITO (3 células) para longe do atacante, e o atacante, se o golpe for corpo a corpo, leva
-                // um pouco (1 célula) para longe do protetor: direções opostas. O empurrão para nas unidades.
-                if (guardUnit != null && guarded != null && !guardUnit.IsDead && !guarded.IsDead && !u.IsDead
-                    && AttackResolver.Last.Hit.Contains(guardUnit))
-                {
-                    SpellResolver.DeferPushes = true;
-                    SpellResolver.PushAway(guarded, u, SpellResolver.PushStrong, guardUnit, _units, _grid, _spellField);
-                    // Recuo do atacante (1 célula) só quando o golpe encosta no protetor (corpo a corpo). Usa o contato real
-                    // com o protetor, não AttackResolver.Last.Ranged (que mede a distância até o alvo mirado, o protegido).
-                    bool contactWithGuard = GridManager.FootprintGap(u.anchor, u.stats.Footprint, guardUnit.anchor, guardUnit.stats.Footprint) <= 1;
-                    if (contactWithGuard) SpellResolver.PushAway(u, guardUnit, SpellResolver.PushWeak, guardUnit, _units, _grid, _spellField);
-                    SpellResolver.DeferPushes = false;
-                    yield return PlayPendingPushes();
-                }
-                // Bloqueio que segurou o golpe inteiro (2026-12-09, Marcus): o atacante é empurrado 3 células pelo
-                // bloqueador e NÃO perde a ação; a fila dele anda 1 ação para frente, como uma reação.
-                var blockedBy = AttackResolver.Last.BlockedBy;
-                if (blockedBy != null && !blockedBy.IsDead && !u.IsDead)
-                {
-                    SpellResolver.DeferPushes = true;
-                    SpellResolver.PushAway(u, blockedBy, SpellResolver.PushStrong, blockedBy, _units, _grid, _spellField);
-                    SpellResolver.DeferPushes = false;
-                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {blockedBy.unitName} segurou o golpe: {u.unitName} é empurrado e a fila anda 1 ação", u);
-                    u.ReactionPushQueue();
-                    yield return PlayPendingPushes();
-                }
-
-                // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
-                // você mira de novo, tile a tile, e o golpe sai com bônus de mira livre e sem errar.
-                // 2026-12-06 (Marcus): o Hit Again só abre depois de todo mundo se mover/desviar.
-                // (só quem errou/esquivou espera; os demais andam no fim do golpe)
-                var missed = AttackResolver.Last.Missed;
-                if (missed != null && missed.Count > 0)
-                {
-                    var escaped = new HashSet<Unit>(missed);
-                    yield return PlayPendingDodges(escaped);
-                    yield return PlayAutoDodges(escaped);
-                }
-                bool emptyMiss = AttackResolver.Last.EmptyMissAim.HasValue;
-                if (((missed != null && missed.Count > 0) || emptyMiss) && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
-                {
-                    var miss = emptyMiss ? u : missed[0];
-                    _hitAgainEmptyAim = emptyMiss ? AttackResolver.Last.EmptyMissAim : null;
-                    if (log != null) { _hud.LogAction(log, u); log = null; }
-                    _reactionAttacker = miss; _hitAgainTarget = emptyMiss ? null : miss;
-                    yield return React(u, new List<ReactionKind> { ReactionKind.HitAgain }, miss);
-                    if (_lastApplied == ReactionKind.HitAgain && !u.IsDead)
-                    {
-                        var hitAim = _hitAgainAim ?? HitAgainFallback();
-                        ActionFx.GroundFlash(_grid, AttackResolver.CellsFor(u, hitAim), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
-                        // 2026-12-04 (Teleguiado): a flecha do re-tiro sai do ponto onde a primeira errou, não do arqueiro.
-                        var teleFrom = u.teleguiadoOrigin;
-                        if (teleFrom.HasValue && u.Model3D != null)
-                        {
-                            float sc = u.Model3D.ProjectileScale;
-                            ActionFx.Projectile("Arrow", _grid.AnchorToWorldCenter(teleFrom.Value, 1) + Vector3.up * 0.5f * sc,
-                                                _grid.AnchorToWorldCenter(hitAim, 1) + Vector3.up * 0.5f * sc, 0.25f, null, 0.15f, sc);
-                        }
-                        log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
-                    }
-                    _hitAgainTarget = null; _hitAgainAim = null; _hitAgainEmptyAim = null;
-                    u.teleguiadoOrigin = null;   // o Teleguiado vale só para o re-tiro deste tiro
-                }
-                if (log != null)
-                {
-                    _hud.LogAction(log, u);
-                    _hud.RefreshUnitInfo();
-                    var Tfx = Tuning.Get();
-                    if (incr && willHit)
-                        _camCtrl?.Shake(Tfx.shakeDurationCrit, Tfx.shakeMagnitudeCrit);
-                    else if (willHit)
-                        _camCtrl?.Shake(Tfx.shakeDurationNormal, Tfx.shakeMagnitudeNormal);
-                }
-                yield return PlayPendingDodges();   // o dano entrou: agora quem esquivou anda
-                if (Tv.attackImpactPause > 0f) yield return new WaitForSecondsRealtime(Tv.attackImpactPause);
-                ActionFx.ClearMarks(swingMarks);
-            }
-            yield return Recover(animStart);
+            // Golpes que não envolvem as mesmas pessoas saem ao mesmo tempo (2026-12-25); os outros esperam, em ordem de iniciativa.
+            yield return RunStrikes(sorted, slot);
+            yield return Recover(slot.AnimStart);
             if (postActionPause > 0f) yield return new WaitForSeconds(postActionPause);
+        }
+
+        /// <summary>O que os golpes de uma mesma ação dividem: quem acerta, quando a animação de cada um começou e quem só puxa o arco depois.</summary>
+        private class StrikeSlot
+        {
+            public readonly Dictionary<Unit, bool> WillHit = new Dictionary<Unit, bool>();
+            public readonly Dictionary<Unit, float> AnimStart = new Dictionary<Unit, float>();
+            public readonly HashSet<Unit> Deferred = new HashSet<Unit>();
+            public float Start;
+        }
+
+        /// <summary>Um golpe inteiro: oportunidade, reações, impacto, empurrões e Hit Again.</summary>
+        private IEnumerator StrikeOne(StrikeSlot slot, Unit u, PlannedAttack atk, bool incr, bool aimed)
+        {
+            if (u.IsDead || !slot.WillHit.TryGetValue(u, out bool willHit)) yield break;
+
+            // Ataque a UNIDADE sem alcance: perdido. O PAB do Golpe Poderoso/Mirar volta.
+            if (atk.Mode == AttackMode.Unit && !willHit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
+            {
+                // Fora de alcance agora: espera o alvo entrar no alcance até o fim do round.
+                _waitingAttacks.Add((u, atk, incr, aimed));
+                _hud.LogAction($"<color=#6f6a5e>…</color> {u.unitName}: {atk.TargetUnit.unitName} fora de alcance — o golpe espera até o fim do round", u);
+                yield break;
+            }
+            if (atk.Mode == AttackMode.Unit && !willHit)
+            {
+                string alvo = atk.TargetUnit != null ? atk.TargetUnit.unitName : "alvo";
+                AudioManager.I?.PlayAtPoint(AudioManager.I.sfxMiss, u.transform.position);
+                BattleLabel.CreateMiss(_cam, u.HeadWorld);
+                _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName}: {alvo} fora de alcance — ataque perdido", u);
+                // Ataque perdido devolve a Stamina do golpe poderoso / mirar.
+                if (incr) u.GainStamina(Tuning.Get().staminaPowerStrike);
+                if (aimed) u.GainStamina(Tuning.Get().staminaAim);
+                _hud.RefreshUnitInfo();
+                yield break;
+            }
+
+            Unit attackTarget = (atk.Mode == AttackMode.Unit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
+                ? atk.TargetUnit : null;
+
+            // ── Reações de quem está na forma do golpe (GDD-020 §8) ──
+            u.swingVertical = atk.Vertical;   // a forma sai na orientação planejada (R)
+            var atkEff = atk;
+            _reactionAttacker = u;
+            Vector2Int aimCell;
+            if (atk.Mode == AttackMode.Tile) aimCell = atk.TargetTile;
+            else
+            {
+                var aimUnit = attackTarget ?? (atk.Mode == AttackMode.Auto ? AttackResolver.FindTargetInRange(u, _units) : null);
+                aimCell = aimUnit != null ? AttackShape.Center(aimUnit.anchor, aimUnit.stats.Footprint)
+                                          : AttackShape.Center(u.anchor, u.stats.Footprint);
+            }
+            var inShape = AttackResolver.Preview(u, u.anchor, aimCell, atk.Mode == AttackMode.Tile && !atk.Clamped, _units);
+            var shapeCells = AttackResolver.CellsFor(u, aimCell);
+
+            // Tiro à distância perto de um inimigo corpo a corpo provoca o golpe de oportunidade.
+            // 2026-11-30 (Marcus): só ARMA à distância provoca ao atirar; golpe corpo a corpo não (mesmo com alcance longo).
+            // 2026-12-01 (Marcus): se acertar, o tiro NÃO é cancelado — atrasa 1 tick (no fim do round, sai no
+            // começo do próximo). A ação volta à frente da fila com só o último tick faltando.
+            bool rangedShot = !CanCounterWith(u) && inShape.Count > 0;
+            if (rangedShot)
+            {
+                yield return Provoke(u, "atirou", null);
+                if (u.IsDead) yield break;
+                if (u.counterInterrupted)
+                {
+                    u.counterInterrupted = false;
+                    int d = Mathf.Max(1, TickRules.Duration(u, ActionType.Attack, incr));
+                    u.DelayAction(new QueuedAction { Type = ActionType.Attack, Attack = atk, IsBonus = incr, IsAimed = aimed,
+                                                     Duration = d, Elapsed = d - 1, Paid = true }, _globalTick);
+                    u.provokeImmuneTick = _globalTick + 1;
+                    _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou o tiro 1 ação", u);
+                    BattleFeedback.Status(u, "Tiro atrasado", new Color(1f, 0.70f, 0.35f));
+                    yield break;
+                }
+            }
+            if (slot.Deferred.Contains(u))
+            {
+                // O tiro vai sair: agora sim o arco puxa e a flecha voa; o impacto conta a partir daqui.
+                StartAttackAnim(u, atk, incr);
+                slot.AnimStart[u] = Time.time;
+            }
+
+            if (incr && willHit) u.bonusDamageThisAttack = true;
+            u.aimBonusThisAttack = aimed;
+            if (incr && willHit)
+                AudioManager.I?.PlayAtPoint(AudioManager.I.sfxCritical, AttackAimPos(u, atk));
+
+            // Interpor (2026-11-13): qualquer aliado que chegue colado ao atingido com até duas andadas.
+            Unit guardUnit = null, guarded = null;
+            foreach (var (hitU, _, _) in inShape)
+            {
+                var gs = FindInterceptors(hitU, u);
+                if (gs.Count == 0) continue;
+                _interceptedBy = null;
+                _interceptFor = hitU;
+                var gl = new List<(Unit, List<ReactionKind>)>();
+                foreach (var g in gs) gl.Add((g, new List<ReactionKind> { ReactionKind.Intercept }));
+                yield return AskReaction(gl, u);
+                var who = _lastReactor;
+                if (_lastApplied == ReactionKind.Intercept && who != null)
+                {
+                    AttackResolver.GuardedFrom = hitU.anchor;
+                    yield return MoveToGuard(who, hitU, u);
+                    yield return AfterReaction(who, ReactionKind.Intercept, u, null);
+                }
+                if (_interceptedBy != null)
+                {
+                    guardUnit = _interceptedBy; guarded = hitU; _interceptedBy = null;
+                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {guardUnit.unitName}: interpôs-se por {hitU.unitName}!", guardUnit);
+                    break;
+                }
+            }
+            // Interpor (2026-11-30): o protegido fica atrás do protetor — não defende nem esquiva.
+            // Esquiva perfeita: sai antes do golpe; Bloquear só aparece para quem continuou dentro da forma.
+            foreach (var (hitU, _, _) in inShape)
+                if (hitU != guarded && hitU != guardUnit) PerfectPreDodge(hitU, u, shapeCells);
+            yield return PlayDodgesBeforeImpact(shapeCells);
+            foreach (var (hitU, _, _) in inShape)
+                if (hitU != guarded && !hitU.IsDead && hitU.CanReact() && !EscapedPerfectly(hitU, shapeCells))
+                    yield return React(hitU, DefenseOptions(hitU, u), u, shapeCells);
+            if (guardUnit != null && !guardUnit.IsDead && guardUnit.CanReact())
+                yield return React(guardUnit, DefenseOptions(guardUnit, u), u, shapeCells);
+
+            // Golpe visível (2026-11-29): a forma acende no chão até o dano sair; o dano espera o
+            // meio da animação, tem um instante de câmera lenta no impacto e uma pausa curta depois.
+            var Tv = Tuning.Get();
+            var swingMarks = ActionFx.HoldMarks(_grid, shapeCells, new Color(0.95f, 0.25f, 0.20f, 0.55f));
+            // Esquiva visível (2026-11-29): quem esquivou pula para fora ANTES do impacto; os sub-tiles do
+            // corpo que saíram da forma piscam azul, os que ficaram são os que o golpe pega.
+            yield return PlayDodgesBeforeImpact(shapeCells);
+            float impactAt = Mathf.Max(0f, Tv.attackAnimDuration * Tv.attackImpactAt);
+            float swingAt = slot.AnimStart.TryGetValue(u, out var st0) ? st0 : slot.Start;
+            while (Time.time - swingAt < impactAt) yield return null;
+            yield return SlowBeat(Tv.attackImpactSlowMo);
+
+            // O golpe fica nos tiles de onde foi mirado: quem esquivou para fora da forma escapa.
+            AttackResolver.AimLock = aimCell;
+            string log = AttackResolver.ResolveAttack(u, atkEff, _units, guardUnit, guarded);
+            AttackResolver.AimLock = null;
+            AttackResolver.GuardedFrom = null;
+            foreach (var o in _units) o.perfectDodged = false;
+            // Interpor no golpe que conecta (2026-12-09, Marcus): o protetor continua entre os dois. O protegido é
+            // empurrado MUITO (3 células) para longe do atacante, e o atacante, se o golpe for corpo a corpo, leva
+            // um pouco (1 célula) para longe do protetor: direções opostas. O empurrão para nas unidades.
+            if (guardUnit != null && guarded != null && !guardUnit.IsDead && !guarded.IsDead && !u.IsDead
+                && AttackResolver.Last.Hit.Contains(guardUnit))
+            {
+                SpellResolver.DeferPushes = true;
+                SpellResolver.PushAway(guarded, u, SpellResolver.PushStrong, guardUnit, _units, _grid, _spellField);
+                // Recuo do atacante (1 célula) só quando o golpe encosta no protetor (corpo a corpo). Usa o contato real
+                // com o protetor, não AttackResolver.Last.Ranged (que mede a distância até o alvo mirado, o protegido).
+                bool contactWithGuard = GridManager.FootprintGap(u.anchor, u.stats.Footprint, guardUnit.anchor, guardUnit.stats.Footprint) <= 1;
+                if (contactWithGuard) SpellResolver.PushAway(u, guardUnit, SpellResolver.PushWeak, guardUnit, _units, _grid, _spellField);
+                SpellResolver.DeferPushes = false;
+                yield return PlayPendingPushes();
+            }
+            // Bloqueio que segurou o golpe inteiro (2026-12-09, Marcus): o atacante é empurrado 3 células pelo
+            // bloqueador e NÃO perde a ação; a fila dele anda 1 ação para frente, como uma reação.
+            var blockedBy = AttackResolver.Last.BlockedBy;
+            if (blockedBy != null && !blockedBy.IsDead && !u.IsDead)
+            {
+                SpellResolver.DeferPushes = true;
+                SpellResolver.PushAway(u, blockedBy, SpellResolver.PushStrong, blockedBy, _units, _grid, _spellField);
+                SpellResolver.DeferPushes = false;
+                _hud.LogAction($"<color=#8f5a0c>🛡</color> {blockedBy.unitName} segurou o golpe: {u.unitName} é empurrado e a fila anda 1 ação", u);
+                u.ReactionPushQueue();
+                yield return PlayPendingPushes();
+            }
+
+            // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
+            // você mira de novo, tile a tile, e o golpe sai com bônus de mira livre e sem errar.
+            // 2026-12-06 (Marcus): o Hit Again só abre depois de todo mundo se mover/desviar.
+            // (só quem errou/esquivou espera; os demais andam no fim do golpe)
+            var missed = AttackResolver.Last.Missed;
+            if (missed != null && missed.Count > 0)
+            {
+                var escaped = new HashSet<Unit>(missed);
+                yield return PlayPendingDodges(escaped);
+                yield return PlayAutoDodges(escaped);
+            }
+            bool emptyMiss = AttackResolver.Last.EmptyMissAim.HasValue;
+            if (((missed != null && missed.Count > 0) || emptyMiss) && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
+            {
+                var miss = emptyMiss ? u : missed[0];
+                _hitAgainEmptyAim = emptyMiss ? AttackResolver.Last.EmptyMissAim : null;
+                if (log != null) { _hud.LogAction(log, u); log = null; }
+                _reactionAttacker = miss; _hitAgainTarget = emptyMiss ? null : miss;
+                yield return React(u, new List<ReactionKind> { ReactionKind.HitAgain }, miss);
+                if (_lastApplied == ReactionKind.HitAgain && !u.IsDead)
+                {
+                    var hitAim = _hitAgainAim ?? HitAgainFallback();
+                    ActionFx.GroundFlash(_grid, AttackResolver.CellsFor(u, hitAim), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
+                    // 2026-12-04 (Teleguiado): a flecha do re-tiro sai do ponto onde a primeira errou, não do arqueiro.
+                    var teleFrom = u.teleguiadoOrigin;
+                    if (teleFrom.HasValue && u.Model3D != null)
+                    {
+                        float sc = u.Model3D.ProjectileScale;
+                        ActionFx.Projectile("Arrow", _grid.AnchorToWorldCenter(teleFrom.Value, 1) + Vector3.up * 0.5f * sc,
+                                            _grid.AnchorToWorldCenter(hitAim, 1) + Vector3.up * 0.5f * sc, 0.25f, null, 0.15f, sc);
+                    }
+                    log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
+                }
+                _hitAgainTarget = null; _hitAgainAim = null; _hitAgainEmptyAim = null;
+                u.teleguiadoOrigin = null;   // o Teleguiado vale só para o re-tiro deste tiro
+            }
+            if (log != null)
+            {
+                _hud.LogAction(log, u);
+                _hud.RefreshUnitInfo();
+                var Tfx = Tuning.Get();
+                if (incr && willHit)
+                    _camCtrl?.Shake(Tfx.shakeDurationCrit, Tfx.shakeMagnitudeCrit);
+                else if (willHit)
+                    _camCtrl?.Shake(Tfx.shakeDurationNormal, Tfx.shakeMagnitudeNormal);
+            }
+            yield return PlayPendingDodges();   // o dano entrou: agora quem esquivou anda
+            if (Tv.attackImpactPause > 0f) yield return new WaitForSecondsRealtime(Tv.attackImpactPause);
+            ActionFx.ClearMarks(swingMarks);
         }
 
         /// <summary>
@@ -2890,11 +2897,11 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Começa a animação do golpe (marca na grade, rótulo e o golpe/flecha).</summary>
-        private void StartAttackAnim(Unit u, PlannedAttack atk, bool incr, System.Action onDone)
+        private void StartAttackAnim(Unit u, PlannedAttack atk, bool incr)
         {
             BattleLabel.CreateAttack(_cam, u.HeadWorld, u.unitName);
             ActionFx.MarkAttack(_grid, u, atk);      // onde na grade o golpe acontece
-            StartCoroutine(RunThen(u.PlayAttackAnim(AttackAimPos(u, atk), incr), onDone));
+            StartCoroutine(u.PlayAttackAnim(AttackAimPos(u, atk), incr));
         }
 
         /// <summary>Este tiro vai provocar golpe de oportunidade? (arma à distância e um inimigo corpo a corpo que alcança)</summary>
@@ -2913,12 +2920,6 @@ namespace PangeaSkirmish
                 return atk.TargetUnit.transform.position;
             var nearest = AttackResolver.FindTargetInRange(u, _units);
             return nearest != null ? nearest.transform.position : u.transform.position;
-        }
-
-        private static IEnumerator RunThen(IEnumerator routine, System.Action onDone)
-        {
-            yield return routine;
-            onDone();
         }
 
         /// <summary>Defesa preferida das feras: AGI ≥ VIT → Esquivar; senão Bloquear.</summary>
@@ -3279,7 +3280,7 @@ namespace PangeaSkirmish
             else _pendingDodges.RemoveAll(d => only.Contains(d.u));
             // 2026-12-07 (Marcus): pequena câmera lenta até a esquiva terminar.
             float prevScale = Time.timeScale;
-            Time.timeScale = Mathf.Min(prevScale, Mathf.Clamp(Tuning.Get().dodgeSlowMo, 0.01f, 1f));
+            if (!_together) Time.timeScale = Mathf.Min(prevScale, Mathf.Clamp(Tuning.Get().dodgeSlowMo, 0.01f, 1f));
             var running = new List<Coroutine>();
             foreach (var (u, from) in list)
                 if (u != null && !u.IsDead) running.Add(u.StartCoroutine(u.AnimateMoveFrom(from, DodgeAnimSpeed)));
@@ -3803,7 +3804,7 @@ namespace PangeaSkirmish
         /// <summary>Pausa curta em câmera lenta (tempo real), para a reação da IA ser vista.</summary>
         private IEnumerator SlowBeat(float seconds)
         {
-            if (seconds <= 0f) yield break;
+            if (seconds <= 0f || _together) yield break;   // vários golpes ao mesmo tempo: a câmera lenta de um atrasaria os outros
             float prev = Time.timeScale;
             Time.timeScale = Mathf.Clamp(Tuning.Get().reactionSlowMo, 0.01f, 1f);
             for (float e = 0f; e < seconds; e += Time.unscaledDeltaTime) yield return null;
