@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace PangeaSkirmish
 {
-    public class AudioManager : MonoBehaviour
+    public partial class AudioManager : MonoBehaviour
     {
         public static AudioManager I { get; private set; }
 
@@ -126,6 +126,7 @@ namespace PangeaSkirmish
         public void PlayMusic(AudioClip clip)
         {
             if (clip == null || _musicSource == null) return;
+            StopBattleMusic();
             _musicSource.volume = GameSettings.MusicGain;
             if (_musicSource.clip == clip && _musicSource.isPlaying) return;
             _musicSource.Stop();
@@ -135,6 +136,7 @@ namespace PangeaSkirmish
 
         public void StopMusic()
         {
+            StopBattleMusic();
             if (_musicSource != null && _musicSource.isPlaying)
             {
                 _musicSource.Stop();

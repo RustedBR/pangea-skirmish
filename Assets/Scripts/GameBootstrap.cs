@@ -26,7 +26,7 @@ namespace PangeaSkirmish
             AudioListener.volume = 0.5f;
 
             if (AudioManager.I == null) new GameObject("AudioManager", typeof(AudioManager));
-            AudioManager.I?.PlayMusic(AudioManager.I.bgmBattle);
+            if (AudioManager.I != null && !AudioManager.I.StartBattleMusic()) AudioManager.I.PlayMusic(AudioManager.I.bgmBattle);
             if (tuning == null) tuning = RuntimeTuning.Active;
             if (tuning == null) tuning = Resources.Load<GameTuning>("GameTuning");
             if (tuning == null) tuning = ScriptableObject.CreateInstance<GameTuning>();
