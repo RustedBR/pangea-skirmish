@@ -27,12 +27,12 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Dano a árvore ou crista de terreno (2026-12-20): vida restante sobre o bloco, ou "Caiu!". Só desenho.</summary>
-        public static void Terrain(Vector3 world, string name, int hpLeft, int hpMax, bool fell, string fellText = "caiu!")
+        public static void Terrain(Vector3 world, string name, int hpLeft, int hpMax, bool fell, string fellText = "caiu!", bool cured = false)
         {
-            Log.Add(fell ? "terrain_fall" : "terrain_hit");
+            Log.Add(fell ? "terrain_fall" : cured ? "terrain_heal" : "terrain_hit");
             if (Cam == null || !Application.isPlaying) return;
             string text = fell ? $"{name} {fellText}" : $"{name} {hpLeft}/{hpMax}";
-            var color = fell ? new Color(1f, 0.72f, 0.35f) : new Color(0.88f, 0.82f, 0.70f);
+            var color = fell ? new Color(1f, 0.72f, 0.35f) : cured ? new Color(0.45f, 1f, 0.50f) : new Color(0.88f, 0.82f, 0.70f);
             BattleLabel.CreatePop(Cam, world, text, color, Dark, new Color32(0x6A, 0x5A, 0x4A, 255), fell ? 0.75f : 0.55f, fell ? 1.3f : 0.9f);
         }
 

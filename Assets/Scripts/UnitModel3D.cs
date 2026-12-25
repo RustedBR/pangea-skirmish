@@ -311,21 +311,11 @@ namespace PangeaSkirmish
             return World3D.Has(pick) ? pick : "Character";
         }
 
-        /// <summary>Variedade de feras: o nome decide (alfa, espreitador); senão o número da fera alterna os três tipos.</summary>
+        /// <summary>Modelo de uma fera.</summary>
         public static string MonsterModelFor(Unit u)
         {
-            string s = ((u.definitionId ?? "") + "|" + (u.unitName ?? "")).ToLowerInvariant();
-            string pick = "Monster";
-            if ((s.Contains("urso") || s.Contains("bear")) && World3D.Has("Urso")) return "Urso";
-            if (s.Contains("alfa") || s.Contains("alpha")) pick = "MonsterAlpha";
-            else if (s.Contains("espreit") || s.Contains("stalker") || s.Contains("lagart")) pick = "MonsterStalker";
-            else
-            {
-                int n = 0;
-                foreach (char c in u.unitName ?? "") if (char.IsDigit(c)) n = n * 10 + (c - '0');
-                if (n > 0) pick = n % 3 == 0 ? "MonsterAlpha" : n % 3 == 2 ? "MonsterStalker" : "Monster";
-            }
-            return World3D.Has(pick) ? pick : "Monster";
+            // 2026-12-24 (Marcus): toda fera é o urso, o único bicho com modelo e animações próprios. O tamanho segue o corpo dela no grid.
+            return World3D.Has("Urso") ? "Urso" : "Monster";
         }
 
         private bool _hasShield, _hasOffWeapon;
@@ -1282,7 +1272,9 @@ namespace PangeaSkirmish
             float idle  = Mathf.Sin(Time.time * 2.2f + transform.GetSiblingIndex() * 0.7f);
 
             // ---------------- timelines das ações (0→1; −1 = parada) ----------------
-            float atkT  = Tick(ref _attackT, dt, _attackDur);
+            // O corpo já saiu andando e o golpe acabou de acertar (2026-12-25): a volta da arma acelera e a caminhada entra logo, sem deslizar.
+            bool walkOff = _attackT >= 0f && speed > 0.2f && _attackT > Mathf.Clamp(Tuning.Get().attackImpactAt, 0.05f, 0.95f) + 0.1f;
+            float atkT  = Tick(ref _attackT, walkOff ? dt * 3f : dt, _attackDur);
             float hitT  = Tick(ref _hitT, dt, UsesOwnClips && _ownHit != null ? _ownHit.length : _beast != null ? 0.4f : 0.28f);
             float blkT  = Tick(ref _blockT, dt, _blockDur);
             float dgT   = Tick(ref _dodgeT, dt, UsesOwnClips && _ownDodge != null ? _ownDodge.length : 0.38f);

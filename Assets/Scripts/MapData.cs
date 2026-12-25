@@ -38,6 +38,10 @@ namespace PangeaSkirmish
         /// <summary>Mapa do gerador (ForestGenerator): semente e coordenada global da célula (0,0), para a expansão continuar.</summary>
         public bool generated;
         public int genSeed, genOriginX, genOriginY;
+        /// <summary>Planta de batalha (BattlePlan) que desenhou o mapa; 0 = floresta antiga, sem planta.</summary>
+        public int genPlan;
+        /// <summary>Por onde cada time entra (coordenada local). Vazio = metade ou quadrante do mapa (SpawnZone).</summary>
+        public List<SpawnArea> spawns = new List<SpawnArea>();
 
         public int Flat(int x, int y) => x * height + y;
         public bool IsRamp(int x, int y) => rampCells != null && Flat(x, y) < rampCells.Length && rampCells[Flat(x, y)];
@@ -68,6 +72,14 @@ namespace PangeaSkirmish
             if (voidCells == null) voidCells = new bool[width * height];
             voidCells[Flat(x, y)] = v;
         }
+    }
+
+    /// <summary>Uma entrada de um time no mapa: retângulo de células onde o corpo inteiro pode nascer.</summary>
+    [Serializable]
+    public class SpawnArea
+    {
+        public int team, x, y, w, h;
+        public RectInt Rect => new RectInt(x, y, w, h);
     }
 
     // Sobrevive ao LoadScene (igual RuntimeTuning). null = batalha padrão.

@@ -26,12 +26,44 @@ namespace PangeaSkirmish
         public float sink = 0f;
         /// <summary>Vida do prop em pontos inteiros (2026-12-20). 0 = indestrutível. Cai com golpe em tile, magia em área e tiro parado.</summary>
         public int hp = 0;
+        /// <summary>Elementos que ferem em triplo e elementos que curam (2026-12-24, Marcus). Fora das duas listas: dano normal.</summary>
+        public SpellElement[] weak = BlockElements.None, heals = BlockElements.None;
+        /// <summary>Madeira: acertada por Fogo e ainda de pé, queima por alguns rounds. Água apaga.</summary>
+        public bool burns;
         /// <summary>Nome no rótulo de dano ("Árvore 35/60") e com artigo, para o log ("derruba a árvore").</summary>
         public string label, theLabel;
         /// <summary>Fim do rótulo e verbo do log quando ele acaba: "caiu!"/"derruba" ou "quebrou!"/"quebra".</summary>
         public string fell = "caiu!", fellVerb = "derruba";
         public string Label => string.IsNullOrEmpty(label) ? id : label;
         public string TheLabel => string.IsNullOrEmpty(theLabel) ? "o " + Label : theLabel;
+    }
+
+    /// <summary>
+    /// Conta de elemento em objeto e crista (2026-12-24, Marcus): fraco = 3× o dano; resistente = o dano vira cura; o resto fere normal.
+    /// Magia de dois elementos: basta um ser fraqueza para ferir em triplo.
+    /// </summary>
+    public static class BlockElements
+    {
+        public static readonly SpellElement[] None = new SpellElement[0];
+        public const int WeakTimes = 3;
+        public const int BurnRounds = 3, BurnDamage = 3;
+
+        /// <summary>Dano com sinal: positivo fere, negativo cura.</summary>
+        public static int Signed(int dmg, SpellElement[] attack, SpellElement[] weak, SpellElement[] heals)
+        {
+            dmg = Mathf.Max(1, dmg);
+            if (Any(attack, weak)) return dmg * WeakTimes;
+            return Any(attack, heals) ? -dmg : dmg;
+        }
+
+        public static bool Has(SpellElement[] list, SpellElement e) => list != null && Array.IndexOf(list, e) >= 0;
+
+        private static bool Any(SpellElement[] a, SpellElement[] b)
+        {
+            if (a == null || b == null) return false;
+            foreach (var e in a) if (Array.IndexOf(b, e) >= 0) return true;
+            return false;
+        }
     }
 
     /// <summary>Um prop posto no mapa: canto do footprint (âncora, igual às unidades) e giro de 90° (0–3).</summary>
@@ -106,22 +138,26 @@ namespace PangeaSkirmish
     {
         private static readonly Dictionary<string, PropDef> _defs = new Dictionary<string, PropDef>();
 
+        private static readonly SpellElement[] Fire = { SpellElement.Fire }, Water = { SpellElement.Water }, Earth = { SpellElement.Earth },
+            FireAir = { SpellElement.Fire, SpellElement.Air }, FireEarth = { SpellElement.Fire, SpellElement.Earth };
+
         static PropCatalog()
         {
             // A laje de musgo da base foi cortada no Blender; o resto das raízes afunda um pouco no chão.
             // Colisão 4×4 = tronco e começo das raízes (2026-12-19, Marcus: "colisão poderia ser um pouco menor");
             // o visual segue do tamanho de antes (6 × 1,35 ≈ 8 células), com as raízes passando da área bloqueada.
-            Add(new PropDef { id = "GiantTree", model = "GiantTree", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 2.0f, sink = 0.025f, hp = 60, label = "Árvore", theLabel = "a árvore" });
+            Add(new PropDef { id = "GiantTree", model = "GiantTree", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 2.0f, sink = 0.025f, hp = 30, weak = Fire, heals = Water, burns = true, label = "Árvore", theLabel = "a árvore" });
 
+            // Vida ÷ 2 (2026-12-25, Marcus: ÷ 4 caía de um golpe) e elementos (2026-12-24): fraqueza = dano triplo, resistência = cura. Arma não tem elemento: sempre fere.
             // 2026-12-24: os outros objetos da arte do Mario. Quem segura o tiro tem pelo menos 2/3 da altura de um personagem;
             // quem deixa o tiro passar não chega à metade.
-            Add(new PropDef { id = "HollowTree", model = "HollowTree", sizeX = 5, sizeY = 5, block = PropBlock.High, fill = 1.9f, sink = 0.006f, hp = 80, label = "Árvore oca", theLabel = "a árvore oca" });
-            Add(new PropDef { id = "FallenLog", model = "FallenLog", sizeX = 8, sizeY = 3, block = PropBlock.High, fill = 1.08f, sink = 0.06f, hp = 40, label = "Tronco", theLabel = "o tronco", fell = "quebrou!", fellVerb = "quebra" });
-            Add(new PropDef { id = "MossBoulder", model = "MossRock", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 1.05f, sink = 0.16f, hp = 60, label = "Pedregulho", theLabel = "o pedregulho", fell = "quebrou!", fellVerb = "quebra" });
-            Add(new PropDef { id = "MossRock", model = "MossRock", sizeX = 3, sizeY = 3, block = PropBlock.High, fill = 1.08f, sink = 0.10f, hp = 45, label = "Rocha", theLabel = "a rocha", fell = "quebrou!", fellVerb = "quebra" });
-            Add(new PropDef { id = "SmallRock", model = "MossRock", sizeX = 2, sizeY = 2, block = PropBlock.Low, fill = 1.1f, sink = 0.30f, hp = 20, label = "Pedra", theLabel = "a pedra", fell = "quebrou!", fellVerb = "quebra" });
-            Add(new PropDef { id = "EdgeRoots", model = "EdgeRoots", sizeX = 7, sizeY = 3, block = PropBlock.Low, fill = 1.1f, sink = 0.14f, hp = 30, label = "Raízes", theLabel = "as raízes", fell = "quebraram!", fellVerb = "quebra" });
-            Add(new PropDef { id = "Stump", model = "Stump", sizeX = 4, sizeY = 4, block = PropBlock.Low, fill = 1.35f, sink = 0.03f, hp = 35, label = "Toco", theLabel = "o toco", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "HollowTree", model = "HollowTree", sizeX = 5, sizeY = 5, block = PropBlock.High, fill = 1.9f, sink = 0.006f, hp = 40, weak = FireAir, heals = Water, burns = true, label = "Árvore oca", theLabel = "a árvore oca" });
+            Add(new PropDef { id = "FallenLog", model = "FallenLog", sizeX = 8, sizeY = 3, block = PropBlock.High, fill = 1.08f, sink = 0.06f, hp = 20, weak = Fire, heals = Water, burns = true, label = "Tronco", theLabel = "o tronco", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "MossBoulder", model = "MossRock", sizeX = 4, sizeY = 4, block = PropBlock.High, fill = 1.05f, sink = 0.16f, hp = 40, weak = Earth, heals = FireAir, label = "Pedregulho", theLabel = "o pedregulho", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "MossRock", model = "MossRock", sizeX = 3, sizeY = 3, block = PropBlock.High, fill = 1.08f, sink = 0.10f, hp = 28, weak = Earth, heals = FireAir, label = "Rocha", theLabel = "a rocha", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "SmallRock", model = "MossRock", sizeX = 2, sizeY = 2, block = PropBlock.Low, fill = 1.1f, sink = 0.30f, hp = 10, weak = Earth, heals = Fire, label = "Pedra", theLabel = "a pedra", fell = "quebrou!", fellVerb = "quebra" });
+            Add(new PropDef { id = "EdgeRoots", model = "EdgeRoots", sizeX = 7, sizeY = 3, block = PropBlock.Low, fill = 1.1f, sink = 0.14f, hp = 16, weak = FireEarth, heals = Water, burns = true, label = "Raízes", theLabel = "as raízes", fell = "quebraram!", fellVerb = "quebra" });
+            Add(new PropDef { id = "Stump", model = "Stump", sizeX = 4, sizeY = 4, block = PropBlock.Low, fill = 1.35f, sink = 0.03f, hp = 18, weak = Fire, heals = Water, burns = true, label = "Toco", theLabel = "o toco", fell = "quebrou!", fellVerb = "quebra" });
             Add(new PropDef { id = "Fern", model = "Fern", sizeX = 2, sizeY = 2, block = PropBlock.None, fill = 1.6f, sink = 0.01f, label = "Samambaia", theLabel = "a samambaia" });
         }
 

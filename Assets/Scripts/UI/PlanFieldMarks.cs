@@ -42,6 +42,7 @@ namespace PangeaSkirmish
         private GridManager _grid;
 
         private bool _hasLine;
+        private readonly List<Vector2Int> _route = new List<Vector2Int>(); private readonly HashSet<int> _stops = new HashSet<int>();
         private Vector2Int _lineFrom, _lineTo, _tagAnchor;
         private bool _hasTag;
         private int _fp = 1;
@@ -89,9 +90,10 @@ namespace PangeaSkirmish
             Hide();
         }
 
-        /// <summary>Linha tracejada de um corpo <paramref name="fp"/> em <paramref name="from"/> até <paramref name="to"/>.</summary>
-        public void ShowLine(Vector2Int from, Vector2Int to, int fp, Color color)
+        /// <summary>Linha tracejada de um corpo <paramref name="fp"/> em <paramref name="from"/> até <paramref name="to"/>, pela <paramref name="route"/> se houver.</summary>
+        public void ShowLine(Vector2Int from, Vector2Int to, int fp, Color color, IReadOnlyList<Vector2Int> route = null)
         {
+            _route.Clear(); if (route != null && route.Count > 1) { _route.Add(from); _route.AddRange(route); }
             _hasLine = true; _lineFrom = from; _lineTo = to; _fp = fp; _lineColor = color;
         }
 
@@ -121,9 +123,9 @@ namespace PangeaSkirmish
             return -1;
         }
 
-        public void SetPath(IReadOnlyList<Vector2Int> anchors, int fp, Color color)
+        public void SetPath(IReadOnlyList<Vector2Int> anchors, int fp, Color color, ICollection<int> stops = null)
         {
-            _path.Clear();
+            _path.Clear(); _stops.Clear(); if (stops != null) _stops.UnionWith(stops);
             if (anchors != null) _path.AddRange(anchors);
             _pathFp = fp;
             _pathColor = color;
@@ -236,9 +238,19 @@ namespace PangeaSkirmish
         private void DrawLine(MeshGenerationContext ctx)
         {
             if (_layer.panel == null || _cam == null || _grid == null) return;
-            for (int i = 1; i < _path.Count; i++) Segment(ctx.painter2D, _path[i - 1], _path[i], _pathFp, _pathColor, true);
-            if (_hasLine) Segment(ctx.painter2D, _lineFrom, _lineTo, _fp, _lineColor, false);
+            for (int i = 1, a = 0; i < _path.Count; i++)
+            {   // casas seguidas na mesma direção viram um traço só; seta só onde o corpo para
+                bool stop = _stops.Count == 0 || _stops.Contains(i);
+                if (!stop && Goes(_path, i)) continue;
+                Segment(ctx.painter2D, _path[a], _path[i], _pathFp, _pathColor, stop); a = i;
+            }
+            if (_hasLine && _route.Count > 1)
+                for (int i = 1, a = 0; i < _route.Count; i++) { if (Goes(_route, i)) continue; Segment(ctx.painter2D, _route[a], _route[i], _fp, _lineColor, false); a = i; }
+            else if (_hasLine) Segment(ctx.painter2D, _lineFrom, _lineTo, _fp, _lineColor, false);
         }
+
+        /// <summary>O passo seguinte segue na mesma direção?</summary>
+        private static bool Goes(List<Vector2Int> p, int i) => i + 1 < p.Count && p[i + 1] - p[i] == p[i] - p[i - 1];
 
         private void Segment(Painter2D painter, Vector2Int from, Vector2Int to, int fp, Color color, bool arrow)
         {

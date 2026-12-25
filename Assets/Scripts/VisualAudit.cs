@@ -36,7 +36,7 @@ namespace PangeaSkirmish
         /// <summary>Uma foto de todas as unidades: onde a regra diz e onde o modelo está.</summary>
         public static void Snapshot(string label, IList<Unit> units, GridManager grid)
         {
-            if (!Enabled || units == null || grid == null) return;
+            if (!Enabled || units == null || grid == null || ArmyScenario.Running) return;   // 50 linhas por ação só pesavam o jogo
             foreach (var u in units)
             {
                 if (u == null) continue;

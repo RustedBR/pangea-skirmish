@@ -40,10 +40,10 @@ public class DestructibleTests
     public void Hit_WoundsTheTree_UntilItFalls()
     {
         var g = TreeGrid();
-        var r = g.Hit(new Vector2Int(11, 11), 25);
-        Assert.IsTrue(r.Hit); Assert.IsFalse(r.Destroyed); Assert.AreEqual(35, r.HpLeft);
+        var r = g.Hit(new Vector2Int(11, 11), 6);
+        Assert.IsTrue(r.Hit); Assert.IsFalse(r.Destroyed); Assert.AreEqual(24, r.HpLeft);
         Assert.IsNotNull(g.PropAt(10, 10), "ferida ainda de pé");
-        r = g.Hit(new Vector2Int(10, 10), 35);
+        r = g.Hit(new Vector2Int(10, 10), 24);
         Assert.IsTrue(r.Destroyed); Assert.AreEqual(0, r.HpLeft);
         Assert.IsNull(g.PropAt(11, 11));
     }
@@ -71,7 +71,7 @@ public class DestructibleTests
     {
         var g = TreeGrid();
         var r = g.Hit(new Vector2Int(10, 10), 0);
-        Assert.AreEqual(59, r.HpLeft, "dano mínimo 1");
+        Assert.AreEqual(29, r.HpLeft, "dano mínimo 1");
         Assert.IsFalse(g.Hit(new Vector2Int(0, 0), 5).Hit, "célula sem prop");
     }
 
@@ -102,10 +102,10 @@ public class DestructibleTests
     public void WoundedTree_KeepsHp_AfterRebuild()
     {
         var g = TreeGrid();
-        g.Hit(new Vector2Int(10, 10), 20);
+        g.Hit(new Vector2Int(10, 10), 5);
         g.RebuildFromMap(g.ExportToMapData());
         var r = g.Hit(new Vector2Int(10, 10), 1);
-        Assert.AreEqual(39, r.HpLeft, "60 − 20 − 1");
+        Assert.AreEqual(24, r.HpLeft, "30 − 5 − 1");
     }
 
     [Test]
@@ -155,11 +155,11 @@ public class DestructibleTests
     {
         var g = RidgeGrid();
         Assert.IsTrue(g.IsDestructible(new Vector2Int(10, 10)));
-        var r = g.Hit(new Vector2Int(10, 10), 15);
-        Assert.IsTrue(r.Hit); Assert.IsFalse(r.Destroyed); Assert.AreEqual(25, r.HpLeft);
+        var r = g.Hit(new Vector2Int(10, 10), 8);
+        Assert.IsTrue(r.Hit); Assert.IsFalse(r.Destroyed); Assert.AreEqual(12, r.HpLeft);
         Assert.AreEqual(13, g.GetHeight(10, 10), "ferido ainda de pé");
-        g.Hit(new Vector2Int(9, 9), 15);
-        r = g.Hit(new Vector2Int(11, 11), 15);
+        g.Hit(new Vector2Int(9, 9), 8);
+        r = g.Hit(new Vector2Int(11, 11), 8);
         Assert.IsTrue(r.Destroyed);
         for (int x = 9; x <= 11; x++) for (int y = 9; y <= 11; y++) Assert.AreEqual(3, g.GetHeight(x, y), $"({x},{y})");
         Assert.AreEqual(13, g.GetHeight(12, 10), "o bloco vizinho continua");
@@ -168,10 +168,10 @@ public class DestructibleTests
     }
 
     [Test]
-    public void RidgeBlock_Fixed40Hp_RegardlessOfCells_AndMinimumOneDamage()
+    public void RidgeBlock_Fixed20Hp_RegardlessOfCells_AndMinimumOneDamage()
     {
         var g = RidgeGrid();
-        Assert.AreEqual(39, g.Hit(new Vector2Int(10, 10), 0).HpLeft);
+        Assert.AreEqual(19, g.Hit(new Vector2Int(10, 10), 0).HpLeft);
     }
 
     [Test]
@@ -245,11 +245,11 @@ public class DestructibleTests
     {
         var g = TreeGrid();
         var cells = new List<Vector2Int> { new Vector2Int(10, 10), new Vector2Int(11, 10), new Vector2Int(10, 11) };
-        var res = g.HitCells(cells, 5);
+        var res = g.HitCells(cells, 2);
         Assert.AreEqual(1, res.Count, "uma árvore, um golpe");
-        Assert.AreEqual(60 - 15, res[0].HpLeft, "5 × 3 células");
-        res = g.HitCells(cells, 7, perBlockFlat: true);
-        Assert.AreEqual(45 - 7, res[0].HpLeft, "valor fixo por bloco");
+        Assert.AreEqual(30 - 6, res[0].HpLeft, "2 × 3 células");
+        res = g.HitCells(cells, 4, perBlockFlat: true);
+        Assert.AreEqual(24 - 4, res[0].HpLeft, "valor fixo por bloco");
     }
 
     [Test]
