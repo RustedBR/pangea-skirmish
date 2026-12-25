@@ -311,21 +311,11 @@ namespace PangeaSkirmish
             return World3D.Has(pick) ? pick : "Character";
         }
 
-        /// <summary>Variedade de feras: o nome decide (alfa, espreitador); senão o número da fera alterna os três tipos.</summary>
+        /// <summary>Modelo de uma fera.</summary>
         public static string MonsterModelFor(Unit u)
         {
-            string s = ((u.definitionId ?? "") + "|" + (u.unitName ?? "")).ToLowerInvariant();
-            string pick = "Monster";
-            if ((s.Contains("urso") || s.Contains("bear")) && World3D.Has("Urso")) return "Urso";
-            if (s.Contains("alfa") || s.Contains("alpha")) pick = "MonsterAlpha";
-            else if (s.Contains("espreit") || s.Contains("stalker") || s.Contains("lagart")) pick = "MonsterStalker";
-            else
-            {
-                int n = 0;
-                foreach (char c in u.unitName ?? "") if (char.IsDigit(c)) n = n * 10 + (c - '0');
-                if (n > 0) pick = n % 3 == 0 ? "MonsterAlpha" : n % 3 == 2 ? "MonsterStalker" : "Monster";
-            }
-            return World3D.Has(pick) ? pick : "Monster";
+            // 2026-12-24 (Marcus): toda fera é o urso, o único bicho com modelo e animações próprios. O tamanho segue o corpo dela no grid.
+            return World3D.Has("Urso") ? "Urso" : "Monster";
         }
 
         private bool _hasShield, _hasOffWeapon;

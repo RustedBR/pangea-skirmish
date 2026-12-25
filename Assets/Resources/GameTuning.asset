@@ -95,7 +95,7 @@ MonoBehaviour:
   reactionSlowMo: 0.15
   dodgeSlowMo: 0.4
   tickDuration: 0.5
-  reactionAiBeat: 3
+  reactionAiBeat: 0.75
   unarmedDamage: 1
   unarmedRange: 0
   baseAttackRange: 1

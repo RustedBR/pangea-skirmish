@@ -174,7 +174,7 @@ namespace PangeaSkirmish
         [Tooltip("Fluxo contínuo: duração fixa de uma ação (s). Animações mais longas seguem tocando na ação seguinte.")]
         public float tickDuration = 0.5f;
         [Tooltip("Reações v2: segundos (tempo real) de câmera lenta antes da reação da IA, para ser vista.")]
-        public float reactionAiBeat = 3.0f;
+        public float reactionAiBeat = 0.75f;
         [Tooltip("Dano de ataque sem arma equipada.")]
         public int unarmedDamage = 1;
         [Tooltip("Alcance (tiles) do ataque sem arma equipada. 0 = só alcança com a base.")]
