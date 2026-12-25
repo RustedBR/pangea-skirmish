@@ -179,3 +179,7 @@ mono_crash.*
 /Assets/Sprites/Downloads.meta
 /Assets/Sprites/_extracted_preview.meta
 /Assets/Resources/Sprites/BDragon1727/UI/Extracted.meta
+
+# Música de batalha: clipes locais (versão do YouTube), nunca em commit. Ver Tools/make_battle_clips.py
+/Assets/Resources/Audio/Local/
+/Assets/Resources/Audio/Local.meta

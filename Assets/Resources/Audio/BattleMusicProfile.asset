@@ -12,22 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 853bf5b9d120bf04b82ef7dd56ae5bfb, type: 3}
   m_Name: BattleMusicProfile
   m_EditorClassIdentifier: PangeaSkirmish::PangeaSkirmish.BattleMusicProfile
-  clip: {fileID: 8300000, guid: bd8457058663b275da4a490dff71f0da, type: 3}
-  intro:
-    start: 149
-    end: 184
-  iniciativa:
-    start: 0
-    end: 12
-  planejamento:
-    start: 93
-    end: 160
-  acoes:
-    start: 23
-    end: 79
-  ataque:
-    start: 80
-    end: 81
+  bpm: 116.4
   crossfadeSeconds: 0.3
+  endFadeSeconds: 2
   stingerVolume: 1
   reactionFilterSeconds: 0.15

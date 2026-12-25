@@ -21,7 +21,6 @@ namespace PangeaSkirmish.EditorTools
             if (AssetDatabase.LoadAssetAtPath<BattleMusicProfile>(Dir + "BattleMusicProfile.asset") == null)
             {
                 var p = ScriptableObject.CreateInstance<BattleMusicProfile>();
-                p.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(Dir + "dobrado220_1942.mp3");
                 AssetDatabase.CreateAsset(p, Dir + "BattleMusicProfile.asset");
             }
             AssetDatabase.SaveAssets();
