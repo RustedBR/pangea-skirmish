@@ -387,7 +387,7 @@ namespace PangeaSkirmish
             bool stopped = aim.footprint == 1 && SpellResolver.StopCell(caster, ps, grid).HasValue && !SpellResolver.Homes(caster, ps);
             feet = s.area > 0 && !stopped ? HitPoint(caster, grid, SpellResolver.AimCenter(caster, ps)) : aim.footprint == 1 ? HitPoint(caster, grid, aim.anchor) : grid.AnchorToWorldCenter(aim.anchor, aim.footprint);
             float own = caster.Model3D != null ? caster.Model3D.ModelScale : 1f; mass = onBody && foe.Model3D != null ? foe.Model3D.ModelScale : own;
-            reach = s.area > 0 ? (stopped ? 0.5f : r + 0.5f) * cell : 0f; grow = DashFx.FireGrow(r, s.BoostLevel(SpellBoost.Power));
+            reach = s.area > 0 ? (stopped ? 0.5f : r + 0.5f) * cell : 0f; grow = DashFx.FireGrow(r, s.BoostLevel(SpellBoost.Power), s.BoostLevel(SpellBoost.Range));
         }
 
         /// <summary>Onde o efeito bate: na parede de terreno é no pé dela, do lado de quem conjura (2026-12-26); o centro da célula fica no topo. Só desenho.</summary>
@@ -402,7 +402,13 @@ namespace PangeaSkirmish
         private static void PlayFire(Unit caster, PlannedSpell ps, GridManager grid, FireKind kind)
         {
             FireSize(caster, ps, grid, out var feet, out float mass, out float reach, out float grow, out bool onBody); var foe = ps.TargetUnit; var model = caster.Model3D;
-            LastFire = model.PlayFire(kind, () => onBody && foe != null ? foe.transform.position : feet, mass, reach, grow); Spawned++; LastModel = kind.ToString();
+            List<(System.Func<Vector3>, float)> folk = null;
+            if (kind == FireKind.Cure)
+            {   // Bálsamo: uma fita dupla para cada aliado que a regra vai curar
+                folk = new List<(System.Func<Vector3>, float)>(); var c = SpellResolver.AimCenter(caster, ps); int r = SpellResolver.AreaRadius(ps.Def);
+                foreach (var u in UnitRegistry.Tracked) if (SpellResolver.Heals(caster, u, c, r)) { var who = u; folk.Add((() => who != null ? who.transform.position : feet, who.Model3D != null ? who.Model3D.ModelScale : mass)); }
+            }
+            LastFire = model.PlayFire(kind, () => onBody && foe != null ? foe.transform.position : feet, mass, reach, grow, kind == FireKind.Jet ? ps.Def.BoostLevel(SpellBoost.Element) : 0, folk); Spawned++; LastModel = kind.ToString();
             if (LastFire == null || !SpellResolver.Homes(caster, ps)) return;
             // Teleguiado: o vento vai junto e, com cobertura no caminho, a magia faz a curva (mesma conta da flecha)
             var up = Vector3.up * 0.45f * mass; Vector3 from = model.SpellWorld, turn = from, via = from; int fp = caster.stats.Footprint;

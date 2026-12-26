@@ -27,6 +27,8 @@ Shader "Pangea/Textured"
         _BurnClock ("Segundos", Float) = 0
         _BurnHeat ("Metal incandescente (Lâmina em brasa)", Range(0,1.5)) = 0
         _BurnHand ("Mão de magma (mundo; w = raio)", Vector) = (0,0,0,0)
+        _WetBody ("Corpo encharcado", Range(0,1)) = 0
+        _WetClock ("Segundos (água)", Float) = 0
     }
     SubShader
     {
@@ -56,6 +58,8 @@ Shader "Pangea/Textured"
                 half  _BurnBody, _BurnArm, _BurnFlash, _BurnHeat;
                 float _BurnClock;
                 float4 _BurnHand;
+                half  _WetBody;
+                float _WetClock;
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
@@ -130,12 +134,24 @@ Shader "Pangea/Textured"
                 return c;
             }
 
+            // Encharcado: a cor escurece e puxa para o azul, com brilho de molhado e fios de água que descem pelo corpo.
+            half3 Wet(half3 c, Varyings i)
+            {
+                half3 n = normalize(i.normalVS); half rim = 1 - saturate(n.z); float side = (i.positionWS.x - i.positionWS.z) * 1.9, y = i.positionWS.y;
+                half3 w = c * half3(0.54, 0.62, 0.74); half patch_ = PgFbm(float2(side * 0.7, y * 0.8 + _WetClock * 0.25));
+                half spec = pow(saturate(dot(n, normalize(half3(-0.42, 0.60, 0.68)))), 22), low = pow(saturate(dot(n, normalize(half3(0.55, 0.10, 0.80)))), 34);
+                float col = floor(side * 3.2); half run = PgNoise(float2(col * 3.7, y * 0.9 + _WetClock * (1.6 + 1.2 * PgHash(float2(col, 3))))), line_ = smoothstep(0.30, 0.05, abs(frac(side * 3.2) - 0.5)) * smoothstep(0.74, 0.90, run) * saturate(n.z * 1.6);
+                w += half3(0.55, 0.80, 1) * (spec * 0.60 + low * 0.16) * smoothstep(0.38, 0.56, patch_ + spec * 0.25) + half3(0.10, 0.34, 0.72) * pow(rim, 3.4) * 0.45 + half3(0.34, 0.64, 0.95) * line_ * 0.13;
+                return lerp(c, w, _WetBody);
+            }
+
             half4 frag(Varyings i) : SV_Target
             {
                 half3 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb * _BaseColor.rgb * _Tint.rgb;
                 c *= i.shade;
                 half3 plain = c;
                 if (_MetalBody + _MetalArm > 0.001) c = Metal(c, i);
+                if (_WetBody > 0.001) c = Wet(c, i);
                 if (_BurnBody + _BurnArm + _BurnHeat > 0.001) c = Burn(c, i);
                 c += PgFireLight(i.positionWS, i.normalWS, plain);
                 return half4(c, 1);

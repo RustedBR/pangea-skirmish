@@ -3,8 +3,8 @@ using UnityEngine;
 
 namespace PangeaSkirmish
 {
-    /// <summary>As cinco magias de fogo.</summary>
-    public enum FireKind { Snap, Burst, Boil, Magma, Lance }
+    /// <summary>As magias com gesto e efeito próprios: cinco de fogo e, desde 2026-12-26, quatro de água (DashFx.WaterSpells.cs).</summary>
+    public enum FireKind { Snap, Burst, Boil, Magma, Lance, Jet, Cure, Mire, Tide }
 
     /// <summary>
     /// Coreografia das magias de fogo (2026-12-26, escolhas do Marcus). Brasa = estalo de dedos: a faísca corre num risco fino e o alvo explode em
@@ -15,9 +15,9 @@ namespace PangeaSkirmish
     public sealed partial class DashFx
     {
         /// <summary>Segundos do gesto até a magia sair do corpo.</summary>
-        public static float FireLaunch(FireKind k) => k == FireKind.Snap ? 0.24f : k == FireKind.Burst ? 0.20f : k == FireKind.Boil ? 0.18f : k == FireKind.Magma ? 0.36f : 0.38f;
+        public static float FireLaunch(FireKind k) => k == FireKind.Snap ? 0.24f : k == FireKind.Burst ? 0.20f : k == FireKind.Boil ? 0.18f : k == FireKind.Magma ? 0.36f : k == FireKind.Lance ? 0.38f : k == FireKind.Jet ? 0.32f : k == FireKind.Cure ? 0.34f : k == FireKind.Mire ? 0.34f : 0.36f;
         /// <summary>Segundos do gesto até o efeito acontecer: é aqui que o jogo aplica o dano ou cria a zona.</summary>
-        public static float FireContact(FireKind k) => k == FireKind.Snap ? 0.45f : k == FireKind.Burst ? 0.64f : k == FireKind.Boil ? 0.78f : k == FireKind.Magma ? 0.66f : 0.47f;
+        public static float FireContact(FireKind k) => k == FireKind.Snap ? 0.45f : k == FireKind.Burst ? 0.64f : k == FireKind.Boil ? 0.78f : k == FireKind.Magma ? 0.66f : k == FireKind.Lance ? 0.47f : k == FireKind.Jet ? 0.42f : k == FireKind.Cure ? 0.92f : k == FireKind.Mire ? 0.64f : 0.62f;
 
         /// <summary>Uma magia acontecendo: relógio próprio, de onde sai e onde cai (lidos a cada quadro).</summary>
         public sealed class Cast
@@ -30,10 +30,13 @@ namespace PangeaSkirmish
             public Transform Head;
             internal FireKind Kind; internal Object Owner; internal System.Func<Vector3> Hand, Feet; internal float Size, Mass, Reach, Grow = 1f, Rate = 1f, T, Next; internal int Step; internal Vector3 From, At, Dir = Vector3.forward, Last;
             internal bool Homing, Bent; internal Vector3 Turn, Via;
+            internal int Extra; internal System.Func<(Vector3, Vector3)> Rod; internal List<(System.Func<Vector3>, float)> Folk;
             internal readonly List<Vector3> Path = new List<Vector3>(); internal float PathAge; internal GameObject Fist; internal float Seed;
             internal void End() { Landed = true; if (Fist != null) Kill(Fist); Fist = null; if (Head != null) Kill(Head.gameObject); Head = null; }
             /// <summary>Ponto do voo em k (0..1): reto, ou a curva do Teleguiado em volta da cobertura.</summary>
             internal Vector3 Way(Vector3 to, float k) => Bent ? ActionFx.HomingPoint(From, Turn, Via, to, Mathf.Clamp01(k)) : Vector3.Lerp(From, to, k);
+            /// <summary>O mesmo, saindo de um ponto que se mexe (o jato acompanha a mão).</summary>
+            internal Vector3 Way0(Vector3 from, Vector3 to, float k) { if (!Bent) return Vector3.Lerp(from, to, k); From = from; return Way(to, k); }
             internal void Lead(Vector3 at) { if (Head == null) return; var d = at - Head.position; Head.position = at; if (d.sqrMagnitude > 1e-6f) Head.rotation = Quaternion.LookRotation(d); }
         }
         private readonly List<Cast> _casts = new List<Cast>();
@@ -43,18 +46,23 @@ namespace PangeaSkirmish
         /// <paramref name="size"/> = altura de quem conjura, <paramref name="mass"/> = altura do alvo; <paramref name="reach"/> = meia largura da área, em
         /// mundo (0 = alvo único); <paramref name="grow"/> = tamanho da magia (1 = sem incremento), que aumenta tudo e deixa o gesto mais pesado.
         /// </summary>
-        public Cast CastFire(FireKind kind, Object owner, System.Func<Vector3> hand, System.Func<Vector3> feet, float size, float mass, float reach, float grow = 1f)
+        public Cast CastFire(FireKind kind, Object owner, System.Func<Vector3> hand, System.Func<Vector3> feet, float size, float mass, float reach, float grow = 1f, int extra = 0, System.Func<(Vector3, Vector3)> rod = null, List<(System.Func<Vector3>, float)> folk = null)
         {
-            var c = new Cast { Kind = kind, Owner = owner, Hand = hand, Feet = feet, Size = size, Mass = mass, Reach = reach, Grow = grow, Rate = FireRate(grow), Seed = Rnd(0f, 9f), At = feet() };
+            var c = new Cast { Extra = extra, Rod = rod, Folk = folk, Kind = kind, Owner = owner, Hand = hand, Feet = feet, Size = size, Mass = mass, Reach = reach, Grow = grow, Rate = FireRate(grow), Seed = Rnd(0f, 9f), At = feet() };
             if (Light) c.T = FireLaunch(kind) - 0.04f;   // batalha dos exércitos: sem preparo
             _casts.Add(c); return c;
         }
         /// <summary>Magia maior, gesto um pouco mais lento e pesado.</summary>
         public static float FireRate(float grow) => 1f / (0.78f + 0.22f * Mathf.Max(1f, grow));
-        /// <summary>Tamanho da magia: cada raio de área e cada nível de Potência aumentam o efeito.</summary>
-        public static float FireGrow(int radius, int power) => 1f + 0.27f * Mathf.Max(0, radius - 1) + 0.16f * power;
+        /// <summary>Tamanho da magia: cada raio de área e cada nível de Potência ou de Alcance aumentam o efeito.</summary>
+        public static float FireGrow(int radius, int power, int range = 0) => 1f + 0.27f * Mathf.Max(0, radius - 1) + 0.16f * power + 0.07f * range;
         /// <summary>Quando a magia chega, e em quanto tempo ela voa: na curva do Teleguiado o voo dura <see cref="ActionFx.CurveSpellSeconds"/>.</summary>
-        private static float FireArrive(FireKind k) => k == FireKind.Snap ? 0.40f : k == FireKind.Burst ? 0.34f : FireContact(k);
+        private static float FireArrive(FireKind k) => k == FireKind.Snap ? 0.40f : k == FireKind.Burst ? 0.34f : k == FireKind.Jet ? 0.34f : FireContact(k);
+
+        /// <summary>Até quando a magia está no ar.</summary>
+        private static float FlightEnd(FireKind k) => k == FireKind.Jet ? FireContact(k) - 0.02f : k == FireKind.Cure ? FireLaunch(k) + 0.20f : k == FireKind.Mire ? 0.60f : k == FireKind.Boil ? FireLaunch(k) + 0.26f : FireArrive(k);
+        /// <summary>Alvo longe: o voo leva mais tempo, para a magia ser vista atravessando o campo (até o dobro). Perto, 1.</summary>
+        private static float Farness(Cast c) { if (Light) return 1f; Vector3 d = c.Feet() - c.Hand(); d.y = 0f; return Mathf.Clamp(Mathf.Pow(d.magnitude / Mathf.Max(0.1f, 2.4f * c.Size), 0.75f), 1f, 2f); }
 
         /// <summary>Teleguiado: a magia leva as fitas de vento e, com <paramref name="bent"/>, contorna a cobertura por turn e via.</summary>
         public void Home(Cast c, bool bent, Vector3 turn, Vector3 via)
@@ -63,7 +71,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Só o efeito final, sem gesto nem voo (o relançamento do Teleguiado).</summary>
-        public void FireImpact(FireKind kind, Vector3 feet, Vector3 dir, float size, float mass, float reach, float grow)
+        public void FireImpact(FireKind kind, Vector3 feet, Vector3 dir, float size, float mass, float reach, float grow, int extra = 0)
         {
             switch (kind)
             {
@@ -71,6 +79,11 @@ namespace PangeaSkirmish
                 case FireKind.Burst: Blast(feet, size, reach); break;
                 case FireKind.Boil: SteamPop(feet + Vector3.up * size * 1.12f, feet, size, reach); break;
                 case FireKind.Magma: Splash(feet, size, reach); break;
+                case FireKind.Jet when extra > 0: Billow(feet, dir, mass * grow, extra); break;
+                case FireKind.Jet: Drench(feet, dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward, mass * grow); break;
+                case FireKind.Mire: Sink(feet, size, reach); break;
+                case FireKind.Tide: Seize(feet, mass); break;
+                case FireKind.Cure: Soothe(feet, mass); break;
                 default: Pierce(feet + Vector3.up * mass * 0.48f, dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward, mass * grow); break;
             }
         }
@@ -84,8 +97,10 @@ namespace PangeaSkirmish
             for (int i = _casts.Count - 1; i >= 0; i--)
             {
                 var c = _casts[i]; if (c.Owner == null) { c.End(); _casts.RemoveAt(i); continue; }   // quem conjurava saiu de cena
-                float go = FireLaunch(c.Kind), arrive = FireArrive(c.Kind); c.T += dt * c.Rate * (c.Bent && c.T >= go && c.T < arrive ? (arrive - go) / ActionFx.CurveSpellSeconds : 1f); if (c.Hold) c.T = Mathf.Min(c.T, arrive - 0.03f);
-                bool on = c.Kind == FireKind.Snap ? StepSnap(c, dt, fwd) : c.Kind == FireKind.Burst ? StepBurst(c, dt, fwd) : c.Kind == FireKind.Boil ? StepBoil(c, dt, fwd) : c.Kind == FireKind.Magma ? StepMagma(c, dt, fwd) : StepLance(c, dt, fwd);
+                float go = FireLaunch(c.Kind), arrive = FireArrive(c.Kind), flown = FlightEnd(c.Kind); bool flying = c.T >= go && c.T < flown;
+                c.T += dt * c.Rate * (!flying ? 1f : c.Bent ? (flown - go) / ActionFx.CurveSpellSeconds : 1f / Farness(c)); if (c.Hold) c.T = Mathf.Min(c.T, arrive - 0.03f);
+                bool on = c.Kind == FireKind.Snap ? StepSnap(c, dt, fwd) : c.Kind == FireKind.Burst ? StepBurst(c, dt, fwd) : c.Kind == FireKind.Boil ? StepBoil(c, dt, fwd) : c.Kind == FireKind.Magma ? StepMagma(c, dt, fwd) : c.Kind == FireKind.Lance ? StepLance(c, dt, fwd)
+                    : c.Kind == FireKind.Jet ? StepJet(c, dt, fwd) : c.Kind == FireKind.Cure ? StepCure(c, dt, fwd) : c.Kind == FireKind.Mire ? StepMire(c, dt, fwd) : StepTide(c, dt, fwd);
                 if (!on) { c.End(); _casts.RemoveAt(i); }
             }
         }
@@ -464,13 +479,13 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Área que fica no chão: a lava do Magma e a nuvem do Vapor. Alimentada a cada quadro por <see cref="FireZone"/>.</summary>
-        private sealed class Zone { public object Key; public Vector3 At, X, Y; public float Half, Size, Age, Fed, Next, Fade = 1f, Seed; public bool Lava, Out, Warm; }
+        private sealed class Zone { public object Key; public Vector3 At, X, Y; public float Half, Size, Age, Fed, Next, Fade = 1f, Seed; public bool Lava, Mud, Out, Warm; public List<(Vector3, float)> Feet; }
         private readonly List<Zone> _zones = new List<Zone>();
 
         /// <param name="x">meia largura da área ao longo das colunas da grade (mundo)</param><param name="y">o mesmo ao longo das linhas</param>
-        public void KeepZone(object key, Vector3 at, Vector3 x, Vector3 y, float size, bool lava)
+        public void KeepZone(object key, Vector3 at, Vector3 x, Vector3 y, float size, bool lava, bool mud = false, List<(Vector3, float)> feet = null)
         {
-            var z = _zones.Find(x => x.Key == key); if (z == null) _zones.Add(z = new Zone { Key = key, Lava = lava, Seed = Rnd(0f, 9f) }); z.At = at; z.X = x; z.Y = y; z.Half = (x.magnitude + y.magnitude) * 0.5f; z.Size = size; z.Fed = 0f; z.Out = false;
+            var z = _zones.Find(x => x.Key == key); if (z == null) _zones.Add(z = new Zone { Key = key, Lava = lava, Seed = Rnd(0f, 9f) }); z.At = at; z.X = x; z.Y = y; z.Half = (x.magnitude + y.magnitude) * 0.5f; z.Size = size; z.Fed = 0f; z.Out = false; z.Mud = mud; z.Feet = feet;
         }
 
         private void StepZones(float dt, Vector3 fwd)
@@ -479,7 +494,13 @@ namespace PangeaSkirmish
             {
                 var z = _zones[i]; z.Age += dt; if ((z.Fed += dt) > 0.12f) z.Out = true; if (z.Out && (z.Fade -= dt / 0.7f) <= 0f) { _zones.RemoveAt(i); continue; }
                 float s = z.Size, H = z.Half;
-                if (z.Lava)
+                if (z.Mud)
+                {   // grossa e escura: abre do centro, gira devagar, solta bolhas e sobe pelas pernas de quem está dentro
+                    float open = 1f - Mathf.Pow(1f - Mathf.Clamp01(z.Age / 0.42f), 3f); Sheet(z.At + Vector3.up * 0.06f, z.X * 1.12f, z.Y * 1.12f, Fk.Mud, z.Seed, z.Out ? 1f - z.Fade : 0f, open, Mathf.Max(1.2f, H / Mathf.Max(0.1f, s) * 5.2f), Mire.Outer, Mire.Core, Mathf.Clamp01(z.Fade * 1.6f));
+                    if (z.Out) continue; if (!Light) for (z.Next -= dt; z.Next <= 0f; z.Next += 0.16f / Mathf.Clamp(H / (s * 0.29f), 0.5f, 4f)) Boil(z.At + (z.X * Rnd(-0.8f, 0.8f) + z.Y * Rnd(-0.8f, 0.8f)) * open, s * Rnd(0.030f, 0.070f));
+                    if (z.Feet != null) foreach (var (f, tall) in z.Feet) Clutch(f, tall, Mathf.Clamp01((z.Age - 0.12f) / 0.5f), z.Seed, fwd);
+                }
+                else if (z.Lava)
                 {   // corre do centro para as bordas; depois esfria devagar, com bolhas
                     float spread = 1f - Mathf.Pow(1f - Mathf.Clamp01(z.Age / 0.34f), 3f), cool = z.Out ? 1f - z.Fade : Mathf.Min(0.30f, z.Age * 0.12f);
                     Sheet(z.At + Vector3.up * 0.06f, z.X * 1.12f, z.Y * 1.12f, Fk.Lava, z.Seed, cool, 1f, Mathf.Max(1.2f, H / Mathf.Max(0.1f, s) * 5.2f), Molten.Outer, Molten.Core, Mathf.Clamp01(z.Fade * 1.6f)); Vector3 up = Vector3.up * s * 0.35f; Glim(z.At + up, H * 1.7f + s * 0.5f, (0.42f + 0.05f * Mathf.Sin(_fireClock * 5f)) * z.Fade, Molten.Outer);

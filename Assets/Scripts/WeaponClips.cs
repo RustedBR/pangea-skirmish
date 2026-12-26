@@ -33,6 +33,7 @@ namespace PangeaSkirmish
         public AnimationClip[] Physical = new AnimationClip[0];
         [Tooltip("Magias de fogo de cada postura: snap_ (Brasa), burst_ (Explosão), boil_ (Vapor), magma_ (Magma) e lance_ (Chama arcana), com os mesmos finais do dash. Em formato compacto, gerado do FBX (menu Pangea/Animações).")]
         public PoseBank Fire;
+        [Tooltip("Gestos das magias de água (2026-12-26).")] public PoseBank Water;
         [Tooltip("Quanto o corpo avança numa volta da andada, em unidades do modelo (casa o pé com o chão).")]
         public float WalkStride = 1f;
         [Tooltip("Quanto o corpo avança numa volta da corrida, em unidades do modelo.")]
@@ -58,9 +59,16 @@ namespace PangeaSkirmish
         private static string Posture(bool shield, bool offWeapon, bool staff, bool greatAxe, bool bow, bool unarmed) =>
             staff ? "_staff" : greatAxe ? "_greataxe" : bow ? "_bow" : unarmed ? "_unarmed" : shield ? "_shield" : offWeapon ? "_dual" : "_sword";
 
-        /// <summary>Gesto de uma magia de fogo (snap, burst, boil, magma ou lance) na postura dada.</summary>
+        /// <summary>Gesto de uma magia com clipe próprio (fogo: snap, burst, boil, magma, lance; água: jet, cure, mire, tide) na postura dada.</summary>
         public PoseBank.Clip GetFire(string gesture, bool shield, bool offWeapon, bool staff, bool greatAxe, bool bow, bool unarmed) =>
-            Fire != null ? Fire.Get(gesture + Posture(shield, offWeapon, staff, greatAxe, bow, unarmed)) : null;
+            Find(gesture + Posture(shield, offWeapon, staff, greatAxe, bow, unarmed), out _);
+
+        /// <summary>Procura um gesto de magia nos arquivos de poses de todos os elementos e diz em qual deles está.</summary>
+        public PoseBank.Clip Find(string clip, out PoseBank bank)
+        {
+            foreach (var b in new[] { Fire, Water }) { var c = b != null ? b.Get(clip) : null; if (c != null) { bank = b; return c; } }
+            bank = null; return null;
+        }
 
         public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false, bool wand = false, bool offWand = false, bool staff = false, bool greatAxe = false, bool bow = false, bool unarmed = false)
         {

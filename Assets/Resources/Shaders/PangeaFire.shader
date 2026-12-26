@@ -1,4 +1,4 @@
-// Efeitos das magias de fogo (2026-12-26): labareda, bola de fogo, fumaça, clarão, círculo mágico, lava, rastro, gota, fuligem,
+// Efeitos das magias de fogo e de água (2026-12-26; a água está em PangeaWater.hlsl): labareda, bola de fogo, fumaça, clarão, círculo mágico, lava, rastro, gota, fuligem,
 // casca da explosão, lança e faísca, todos num sombreador só e numa malha só (DashFx.Fire.cs). O desenho sai de ruído, sem textura.
 // uv0 = (x, y de -1 a 1; tipo; semente)  uv1 = (vida 0..1; segundos; calor; proporção)  uv2 = (cor do miolo; extra). Cor do vértice = borda, já em linear.
 // Mistura pré-multiplicada: alfa 0 = soma luz; alfa 1 = cobre.
@@ -22,6 +22,7 @@ Shader "Pangea/Fire"
             #pragma target 3.0
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "PangeaNoise.hlsl"
+            #include "PangeaWater.hlsl"
 
             struct Attributes { float4 positionOS : POSITION; float4 color : COLOR; float4 uv0 : TEXCOORD0; float4 uv1 : TEXCOORD1; float4 uv2 : TEXCOORD2; };
             struct Varyings { float4 positionCS : SV_POSITION; float4 color : COLOR; float4 uv0 : TEXCOORD0; float4 uv1 : TEXCOORD1; float4 uv2 : TEXCOORD2; };
@@ -63,7 +64,7 @@ Shader "Pangea/Fire"
             {
                 float r = length(p); float2 q = p * 1.35 + seed * 13.7; q.y -= t * 0.35;
                 float n = PgFbm(q), m = PgFbm(q * 2.1 + 7.7);
-                float v = 1 - r - (n - 0.28) * 0.62 - smoothstep(0.30, 1, k) * (0.05 + 0.80 * m);
+                float v = 1 - r - (n - 0.28) * 0.62 - smoothstep(0.30, 1, k) * (0.05 + 0.80 * m); v = min(v, (1 - r) * 2.5);      // nunca encosta na beirada do quadro
                 half lit = saturate(0.52 + 0.55 * p.y - 0.25 * p.x + (m - 0.5) * 0.55);
                 half3 col = lerp(o, c, smoothstep(0.32, 0.62, lit)); col = lerp(col, o * 0.80, 1 - smoothstep(0.08, 0.28, lit));
                 return Over(col, smoothstep(0, 0.26, v) * a);
@@ -170,6 +171,13 @@ Shader "Pangea/Fire"
                 if (kind == 8) return Scorch(p, seed, k, t, heat, o, c, a);
                 if (kind == 9) return Shell(p, seed, k, t, o, c, a);
                 if (kind == 10) return Spear(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 12) return PwStream(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 13) return PwSplash(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 14) return PwPool(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 15) return PwMud(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 16) return PwBubble(p, seed, k, t, o, c, a);
+                if (kind == 17) return PwWhip(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 18) return PwCross(p, k, o, c, a);
                 float v = 1 - length(p); half3 hot = lerp(c, half3(1, 1, 1), 0.6 * heat); half4 s = Over(lerp(o, hot, smoothstep(0.18, 0.62, v)), Cut(v) * a); return s;      // faísca
             }
             ENDHLSL

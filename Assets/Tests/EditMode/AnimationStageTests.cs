@@ -27,7 +27,7 @@ public class AnimationStageTests
             {
                 var c = AnimationStage.Clips.First(x => x.id == clip);
                 bool shield = hands.Length > 2 && hands[2] == "WoodenShield"; object own = bear ? beast.Get(c.beast)
-                    : new[] { "snap", "burst", "boil", "magma", "lance" }.Contains(c.human) ? set.GetFire(c.human, shield, hands[2] != "" && !shield, hands[1].EndsWith("Staff"), hands[1] == "IronAxe", hands[1].EndsWith("Bow"), hands[1] == "" && hands[2] == "")
+                    : new[] { "snap", "burst", "boil", "magma", "lance", "jet", "cure", "mire", "tide" }.Contains(c.human) ? set.GetFire(c.human, shield, hands[2] != "" && !shield, hands[1].EndsWith("Staff"), hands[1] == "IronAxe", hands[1].EndsWith("Bow"), hands[1] == "" && hands[2] == "")
                     : set.Get(c.human, hands[2] == "WoodenShield", hands[2] != "" && hands[2] != "WoodenShield", hands[1] == "Hatchet", false, hands[1] == "Scepter" || hands[1] == "ApprenticeWand", false, hands[1].EndsWith("Staff"), hands[1] == "IronAxe", hands[1].EndsWith("Bow"), hands[1] == "" && hands[2] == "");
                 Assert.IsNotNull(own, $"{label}: {name}");
             }

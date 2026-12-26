@@ -518,7 +518,7 @@ namespace PangeaSkirmish
                     int healed = 0;
                     foreach (var u in all)
                     {
-                        if (u.IsDead || u.IsHostileTo(caster) || !InArea(u, center, radius)) continue;
+                        if (!Heals(caster, u, center, radius)) continue;
                         int before = u.currentHP;
                         u.currentHP = Mathf.Min(u.stats.MaxHP, u.currentHP + amount);
                         u.burningTicks = 0; u.soakedRounds = 0;
@@ -1040,6 +1040,9 @@ namespace PangeaSkirmish
             cells.AddRange(GridManager.FootprintCellsOf(a, fp));
             return cells;
         }
+
+        /// <summary>A cura alcança esta unidade? A regra e o desenho (as fitas do Bálsamo) usam a mesma conta.</summary>
+        public static bool Heals(Unit caster, Unit u, Vector2Int center, int radius) => u != null && !u.IsDead && !u.IsHostileTo(caster) && InArea(u, center, radius);
 
         private static bool InArea(Unit u, Vector2Int center, int r) =>
             GridManager.FootprintGap(u.anchor, u.stats.Footprint, center, 1) <= r;

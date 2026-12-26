@@ -9,15 +9,16 @@ namespace PangeaSkirmish
     /// </summary>
     public partial class UnitModel3D
     {
-        private static readonly string[] FireClips = { "snap", "burst", "boil", "magma", "lance" };
+        private static readonly string[] FireClips = { "snap", "burst", "boil", "magma", "lance", "jet", "cure", "mire", "tide" };
         private FireKind _fireKind; private float _fireT = -1f, _fireW, _fireBeat, _fireRate = 1f; private PoseBank.Clip _fireClip; private string _fireBeast;
         private float _burn, _burnFlash, _arm, _blade; private int _burnHp; private bool _burnOn; private Transform[] _burnBones; private Transform _burnModel;
 
         /// <summary>Que magia de fogo é esta (pela combinação de elementos), se for uma.</summary>
         public static bool TryFire(SpellDef s, out FireKind kind)
         {
-            kind = FireKind.Snap; if (s == null || s.IsPhysical || s.PrimaryElement != SpellElement.Fire) return false;
+            kind = FireKind.Snap; if (s == null || s.IsPhysical || (s.PrimaryElement != SpellElement.Fire && s.PrimaryElement != SpellElement.Water)) return false;
             var with = s.IsPair ? s.elements[1] : SpellElement.None;
+            if (s.PrimaryElement == SpellElement.Water) { kind = with == SpellElement.Earth ? FireKind.Cure : with == SpellElement.Air ? FireKind.Mire : with == SpellElement.Magic ? FireKind.Tide : FireKind.Jet; return true; }
             kind = with == SpellElement.Air ? FireKind.Burst : with == SpellElement.Water ? FireKind.Boil : with == SpellElement.Earth ? FireKind.Magma : with == SpellElement.Magic ? FireKind.Lance : FireKind.Snap; return true;
         }
 
@@ -25,14 +26,14 @@ namespace PangeaSkirmish
         /// Toca o gesto e a magia juntos. <paramref name="feet"/> = chão no ponto do alvo (lido a cada quadro), <paramref name="reach"/> = meia largura
         /// da área em mundo (0 = alvo único), <paramref name="mass"/> = altura do alvo, <paramref name="grow"/> = tamanho da magia. Sem clipe próprio, o corpo solta a magia como antes e os efeitos saem igual.
         /// </summary>
-        public DashFx.Cast PlayFire(FireKind kind, System.Func<Vector3> feet, float mass, float reach, float grow = 1f)
+        public DashFx.Cast PlayFire(FireKind kind, System.Func<Vector3> feet, float mass, float reach, float grow = 1f, int extra = 0, List<(System.Func<Vector3>, float)> folk = null)
         {
             if (_deathT >= 0f) return null;
             _attackT = _hitT = _blockT = _dodgeT = _releaseT = _flexT = _pushT = _victoryT = _prepT = -1f;
             _fireKind = kind; _fireT = 0f; _fireRate = DashFx.FireRate(grow); _fireBeat = DashFx.FireContact(kind) + 0.12f; string name = FireClips[(int)kind];
             _fireBeast = _beast != null && _beast.Length(name) > 0f ? name : null; _fireClip = _beast == null && UsesOwnClips ? _own.GetFire(name, _hasShield, _hasOffWeapon, TwoHandStaff, TwoHandAxe, Style == AttackStyle.Shoot, Unarmed) : null;
-            if (_fireClip == null && _fireBeast == null) { _releaseT = 0f; _castColor = DashFx.Flames.Outer; }
-            float size = _scale > 0f ? _scale : 1f; return Application.isPlaying || DashFxInEditor ? DashFx.Runner.CastFire(kind, this, () => FireHand(kind), feet, size, mass > 0f ? mass : size, reach, grow) : null;
+            if (_fireClip == null && _fireBeast == null) { _releaseT = 0f; _castColor = kind <= FireKind.Lance ? DashFx.Flames.Outer : kind == FireKind.Tide ? DashFx.Mana.Outer : kind == FireKind.Mire ? DashFx.Mire.Outer : DashFx.Sea.Outer; }
+            float size = _scale > 0f ? _scale : 1f; return Application.isPlaying || DashFxInEditor ? DashFx.Runner.CastFire(kind, this, () => FireHand(kind), feet, size, mass > 0f ? mass : size, reach, grow, extra, () => WaterRod(kind), folk) : null;
         }
         /// <summary>Há um gesto de magia de fogo tocando? (testes)</summary>
         public bool CastingFire => _fireT >= 0f;
@@ -42,6 +43,7 @@ namespace PangeaSkirmish
         /// <summary>De onde a magia sai: a mão livre, a ponta da arma ou, com o arco, a mão da flecha e depois o arco.</summary>
         private Vector3 FireHand(FireKind k)
         {
+            if (k > FireKind.Lance) return WaterHand(k);
             if (_beast != null) return k == FireKind.Snap || k == FireKind.Magma ? HandPoint(true) : MuzzleWorld;   // o urso risca e soca com a pata, o resto sai da boca
             bool bow = Style == AttackStyle.Shoot, free = _weaponT != null && !_hasShield && !_hasOffWeapon && !TwoHandStaff && !TwoHandAxe && !bow;
             if (bow) return (k == FireKind.Boil && _fireT > 0.3f) || k == FireKind.Lance ? HandPoint(false) + _root.forward * 0.12f * _scale : Finger(true);

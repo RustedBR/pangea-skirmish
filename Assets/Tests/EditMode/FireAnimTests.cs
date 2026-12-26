@@ -42,15 +42,15 @@ public class FireAnimTests
         var bear = Resources.Load<GameObject>("Models/Base/Urso").GetComponentInChildren<MonsterClips>(); foreach (var g in Gestures) Assert.IsNotNull(bear.Get(g), "urso sem " + g);
     }
 
-    /// <summary>O arquivo compacto bate com o FBX, também entre um quadro e outro. Se falhar: menu Pangea/Animações/Empacotar as magias de fogo.</summary>
+    /// <summary>O arquivo compacto bate com o FBX, também entre um quadro e outro. Se falhar: menu Pangea/Animações/Empacotar as magias.</summary>
     [Test]
-    public void PackedPoses_MatchTheOriginalClips([ValueSource(nameof(Bodies))] string body)
+    public void PackedPoses_MatchTheOriginalClips([ValueSource(nameof(Bodies))] string body, [Values("Fogo", "Agua")] string element)
     {
         string name = body.Replace("Fbx", ""); var go = Object.Instantiate(Resources.Load<GameObject>("Models/Base/" + body));
         try
         {
-            var bank = go.GetComponentInChildren<WeaponClips>().Fire; var root = go.GetComponentInChildren<Animator>().transform; var bones = bank.Bind(root); CollectionAssert.DoesNotContain(bones, null);
-            var clips = AssetDatabase.LoadAllAssetsAtPath($"Assets/Art/Characters/{name}/{name}_Fogo.fbx").OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")).ToArray(); Assert.AreEqual(35, clips.Length); Assert.AreEqual(35, bank.Clips.Length);
+            var set = go.GetComponentInChildren<WeaponClips>(); var bank = element == "Fogo" ? set.Fire : set.Water; int many = element == "Fogo" ? 35 : 28; var root = go.GetComponentInChildren<Animator>().transform; var bones = bank.Bind(root); CollectionAssert.DoesNotContain(bones, null);
+            var clips = AssetDatabase.LoadAllAssetsAtPath($"Assets/Art/Characters/{name}/{name}_{element}.fbx").OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")).ToArray(); Assert.AreEqual(many, clips.Length); Assert.AreEqual(many, bank.Clips.Length);
             var at = new Vector3[bones.Length]; var rot = new Quaternion[bones.Length]; float far = 0f, turn = 0f, height = go.GetComponentsInChildren<Renderer>().Max(r => r.bounds.max.y); string worst = "", spun = "";
             foreach (var c in clips)
             {
@@ -73,7 +73,7 @@ public class FireAnimTests
     [TestCase("Ember", FireKind.Snap)] [TestCase("Explosion", FireKind.Burst)] [TestCase("Steam", FireKind.Boil)] [TestCase("Magma", FireKind.Magma)] [TestCase("ArcaneFlame", FireKind.Lance)]
     public void EachFireSpell_HasItsOwnKind(string id, FireKind kind) { Assert.IsTrue(UnitModel3D.TryFire(SpellCatalog.Get(id), out var k)); Assert.AreEqual(kind, k); }
 
-    [TestCase("Fury")] [TestCase("Leap")] [TestCase("WaterJet")] [TestCase("Gust")] [TestCase("ArcaneSight")]
+    [TestCase("Fury")] [TestCase("Leap")] [TestCase("StoneShard")] [TestCase("Gust")] [TestCase("ArcaneSight")]
     public void OtherSpells_AreNotFire(string id) => Assert.IsFalse(UnitModel3D.TryFire(SpellCatalog.Get(id), out _));
 
     [TestCase("IronSword", "WoodenShield", "shield")] [TestCase("IronSword", "", "sword")] [TestCase("IronSword", "IronSword", "dual")] [TestCase("WoodenStaff", "", "staff")]
@@ -88,7 +88,7 @@ public class FireAnimTests
     public void EveryFire_LandsOnTime_AndLeavesNothingBehind([Values] FireKind kind, [Values("GuerreiroFbx", "ArqueiraFbx", "Urso")] string body, [Values(false, true)] bool light)
     {
         var m = Model(body, body == "ArqueiraFbx" ? "LongBow" : "IronAxe"); UnitModel3D.DashFxInEditor = true; DashFx.Light = light; Run(m, 0.1f);
-        var c = m.PlayFire(kind, () => _u.transform.position + Vector3.right * 9f, m.ModelScale, kind == FireKind.Snap || kind == FireKind.Lance ? 0f : 1.7f); float t = 0f; while (!c.Landed && t < 2f) { Run(m, 0.02f); t += 0.02f; }
+        var c = m.PlayFire(kind, () => _u.transform.position + Vector3.right * 2.2f * m.ModelScale, m.ModelScale, kind == FireKind.Snap || kind == FireKind.Lance ? 0f : 1.7f); float t = 0f; while (!c.Landed && t < 2f) { Run(m, 0.02f); t += 0.02f; }
         if (!light) Assert.AreEqual(DashFx.FireContact(kind), t, 0.05f, "o dano cai no instante do estouro"); else Assert.Less(t, 0.70f);
         Assert.Greater(DashFx.Runner.FireBits, light ? 0 : 20); Run(m, 5f); Assert.IsFalse(m.CastingFire); Assert.AreEqual(0, DashFx.Runner.Alive); Assert.AreEqual(1, DashFx.Runner.transform.childCount, "só a malha do fogo");
     }
