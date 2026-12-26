@@ -109,6 +109,29 @@ som("sfx_leap", [junta((0, grava("impact_soft_heavy_002", -3, -7, corta=.2)), (0
 som("sfx_step", [grava(f"footstep_{i}", -1, 0, corta=.22) for i in range(5)], -26)
 som("sfx_step_grass", [grava(f"footstep_grass_00{i}", -1, 0, corta=.30, some=.12) for i in range(5)], -26)
 
+# ---- magias de fogo (2026-12-26): Brasa, Explosão, Vapor, Magma e Chama arcana, um som por momento
+R = np.random.default_rng(21)
+def sobe(d,f0,f1,db=0.,cai=2.):      # tom que sobe: a panela apitando, a succao
+    t=np.arange(int(d*SR))/SR;f=f0*(f1/f0)**(t/d);x=np.sin(2*np.pi*np.cumsum(f)/SR)+.4*np.sin(4*np.pi*np.cumsum(f)/SR);x*=np.clip(t/(d*.6),0,1)**cai;x[-300:]*=np.linspace(1,0,300);return x/np.abs(x).max()*10**(db/20)
+def curto(*a,cauda=0.,d=1.62):      # o teste pede menos de 1,7 s
+    x=junta(*a,cauda=cauda)[:int(d*SR)];n=int(.45*SR);x[-n:]*=np.linspace(1,0,n)**1.3;return x
+def ao_contrario(x):return x[::-1].copy()
+som("sfx_snap",[junta((0,grava("impact_wood_light_002",9,0,900,corta=.07,some=.03)),(0,grava("impact_generic_light_001",10,-4,1500,corta=.06,some=.03)),(.004,estalos(.22,26,-6,2500,12000,cai=2.2)),(.01,vento(.24,.05,1800,5200,2600,-12,2.)),cauda=.15) for i in range(2)],-18)
+som("sfx_ignite",[junta((0,grave(.55,160,34,0,3.5)),(0,vento(1.15,.09,160,1900+200*i,170,0,.8,1.1,1.8)),(0,grava(f"impact_soft_heavy_00{i}",-6,-4,corta=.3,some=.15)),(.02,estalos(1.1,120,-7,700,8000,cai=1.0)),(0,trovao(.7)*.5),cauda=.2) for i in range(2)],-14)
+som("sfx_burst_throw",[junta((0,vento(.36,.07,500,3000,900,0,1.4,1.1)),(0,grave(.18,190,70,-8)),(.01,estalos(.25,18,-14)))],-19)
+som("sfx_implode",[junta((0,ao_contrario(vento(.27,.03,300,3400,260,0,1.1,1.,2.))),(0,sobe(.26,140,620,-9,1.6)),(.02,ao_contrario(estalos(.24,40,-12,1500,9000))))],-17,.25)
+som("sfx_blast",[curto((0,grave(1.3,190,26,2,3.2)),(0,trovao(1.4)),(0,grava("impact_mining_000",-9,-2,corta=.8,some=.4)),(0,grava("impact_plate_heavy_001",-9,-5,corta=.5,some=.3)),(.0,vento(1.4,.06,140,2200,110,-1,.8,.9,2.2)),(.03,estalos(1.2,140,-8,600,9000)),(.16,grave(.8,70,28,-4,3.)),cauda=.35) for i in range(2)],-12)
+som("sfx_drop",[junta((0,agua(.42,.08,0,22,(400,2600))),(.0,vento(.34,.12,500,1700,600,-10,1.6)))],-20)
+som("sfx_fire_thread",[junta((0,vento(.34,.06,700,4200,1200,0,1.8,1.)),(0,estalos(.32,34,-9,1200,9000)),(0,grave(.12,240,100,-9)))],-18)
+som("sfx_boil",[junta((0,sobe(.20,700,2900,-5,.9)),(0,agua(.24,.12,-3,40,(600,3400))),(0,vento(.22,.19,1500,6500,5000,-3,1.8,1.4)))],-18,.18)
+som("sfx_steam",[curto((0,grave(.40,150,42,-3)),(0,vento(1.5,.05,2600,6200,2400,0,.7,.7,1.6)),(0,vento(1.1,.08,500,1500,300,-6,.9)),(0,grava("impact_glass_light_002",-6,-13)),(.02,agua(.7,.06,-9,24)),cauda=.2) for i in range(2)],-16)
+som("sfx_magma_arm",[junta((0,vento(.34,.28,120,700,500,0,.8,1.4)),(0,ao_contrario(estalos(.34,46,-7,500,6000))),(.0,grave(.34,48,64,-4,.6)),(.06,grava("impact_mining_002",-10,-9,None,2500,corta=.25,some=.1)))],-19)
+som("sfx_magma_throw",[junta((0,grave(.35,170,42,0)),(0,vento(.55,.10,170,1200,200,0,.8,1.1)),(0,grava("impact_punch_heavy_002",-6,-3,corta=.3,some=.12)),(.02,estalos(.45,40,-9,600,6000)))],-16)
+som("sfx_magma_hit",[junta((0,grave(.75,120,28,1)),(0,grava("impact_mining_003",-8,0,corta=.8,some=.3)),(0,grava("impact_soft_heavy_003",-9,-2)),(.03,agua(.9,.10,-6,30,(120,520))),(.02,vento(1.1,.10,140,900,130,-3,.8,1.,1.8)),(.05,estalos(1.0,70,-10,500,5000)),cauda=.25) for i in range(2)],-14)
+som("sfx_circle",[junta((0,sino(.75,(392,587,880,1174,1760),-3,3.2,.5)*curva(.75,.14,.8,1.6)),(0,vento(.5,.24,900,3600,1500,-12,2.4)),(0,ao_contrario(sino(.30,(1568,2349),-14,4.))))],-20)
+som("sfx_lance",[junta((0,vento(.42,.05,900,6200,1500,0,1.5,.9)),(0,sino(.50,(740,1108,1661,2217),-7,7.,.3)),(0,grave(.22,210,60,-4)))],-16)
+som("sfx_pierce",[junta((0,grava("impact_glass_heavy_002",-2,-3)),(0,grave(.45,170,40,0)),(0,grava("impact_punch_heavy_003",-3,-3,corta=.3,some=.12)),(.01,sino(.8,(523,831,1245,1865),-6,4.5,.4)),(.02,vento(.7,.06,300,2600,300,-6,1.,1.)),cauda=.25) for i in range(2)],-15)
+
 os.makedirs(OUT, exist_ok=True)
 import pyloudnorm
 with open(os.path.join(OUT, "marcos.txt"), "w") as m:

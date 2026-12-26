@@ -20,6 +20,13 @@ Shader "Pangea/Textured"
         _MetalFront ("Frente (mundo; w = raio)", Vector) = (0,0,0,1000)
         _HandA ("Mão direita (mundo; w = raio)", Vector) = (0,0,0,0)
         _HandB ("Mão esquerda (mundo; w = raio)", Vector) = (0,0,0,0)
+        // Fogo no corpo (2026-12-26): Queimando (borda em brasa) e o braço que vira magma. 0 = desligado.
+        _BurnBody ("Brasa no corpo", Range(0,1)) = 0
+        _BurnArm ("Magma no braço", Range(0,1)) = 0
+        _BurnFlash ("Clarão do dano", Range(0,1)) = 0
+        _BurnClock ("Segundos", Float) = 0
+        _BurnHeat ("Metal incandescente (Lâmina em brasa)", Range(0,1.5)) = 0
+        _BurnHand ("Mão de magma (mundo; w = raio)", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -34,6 +41,7 @@ Shader "Pangea/Textured"
             #pragma vertex vert
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "PangeaNoise.hlsl"
 
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
             CBUFFER_START(UnityPerMaterial)
@@ -45,10 +53,13 @@ Shader "Pangea/Textured"
                 float _MetalPhase;
                 half4 _MetalColor, _MetalRim;
                 float4 _MetalFront, _HandA, _HandB;
+                half  _BurnBody, _BurnArm, _BurnFlash, _BurnHeat;
+                float _BurnClock;
+                float4 _BurnHand;
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
-            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; half shade : TEXCOORD1; float3 positionWS : TEXCOORD2; half3 normalVS : TEXCOORD3; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; half shade : TEXCOORD1; float3 positionWS : TEXCOORD2; half3 normalVS : TEXCOORD3; half3 normalWS : TEXCOORD4; };
 
             Varyings vert(Attributes v)
             {
@@ -62,6 +73,7 @@ Shader "Pangea/Textured"
                 o.shade = lerp(1.0, lit, _Shade);
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
                 o.normalVS = mul((float3x3)UNITY_MATRIX_V, n);
+                o.normalWS = n;
                 return o;
             }
 
@@ -92,11 +104,40 @@ Shader "Pangea/Textured"
                 return c + lerp(_MetalRim.rgb, half3(1, 1, 1), 0.35) * edge * saturate(amount * 1.6) * 0.9;
             }
 
+            // Brasa: a borda acende e tremula; no braço de magma a pele vira pedra rachada com lava por dentro. O ruído anda com o corpo (uv).
+            half3 Burn(half3 c, Varyings i)
+            {
+                half3 o = half3(1, 0.13, 0.008), h = half3(1, 0.66, 0.14); half3 n = normalize(i.normalVS); half rim = 1 - saturate(n.z);
+                half flick = 0.62 + 0.55 * PgNoise(i.positionWS.xy * 1.6 + float2(i.positionWS.z, -_BurnClock * 3.4));
+                float crack = PgFbm(i.uv * 21 + 3.1); crack = 1 - abs(crack * 2 - 1);
+                half vein = smoothstep(0.86, 0.97, crack) * (0.55 + 0.45 * sin(_BurnClock * 5 + i.uv.x * 40)), hot = _BurnBody * (1 + 1.6 * _BurnFlash);
+                c = lerp(c, c * half3(0.62, 0.50, 0.46), _BurnBody * 0.55);
+                c += lerp(o, h, saturate(pow(rim, 5) + 0.5 * _BurnFlash)) * pow(rim, 2.2) * flick * hot * 1.05 + o * vein * hot * 0.55;
+                c = lerp(c, lerp(o, h, 0.35 + 0.65 * rim), _BurnFlash * _BurnBody * 0.42);
+                if (_BurnHeat > 0.001)
+                {   // metal em brasa: laranja no miolo, amarelo e branco nas beiradas, com ondas de calor correndo pela lâmina
+                    half wave = PgNoise(i.positionWS.xy * 2.3 + float2(0, -_BurnClock * 4.5)), lum = dot(c, half3(0.3, 0.59, 0.11)); half t = saturate(0.30 + 0.55 * rim + 0.75 * lum + 0.45 * (wave - 0.45)) * min(_BurnHeat, 1) + 0.35 * max(_BurnHeat - 1, 0) * 2;
+                    half3 hot = lerp(half3(0.55, 0.03, 0.002), o, smoothstep(0.10, 0.36, t)); hot = lerp(hot, h, smoothstep(0.42, 0.66, t)); hot = lerp(hot, half3(1, 0.94, 0.74), smoothstep(0.74, 0.95, t)); c = lerp(c, hot, saturate(_BurnHeat * 1.15));
+                }
+                half near = saturate((_BurnHand.w - distance(i.positionWS, _BurnHand.xyz)) / max(0.30 * _BurnHand.w, 0.001)) * _BurnArm;
+                if (near > 0.001)
+                {
+                    float2 u = i.uv * 20, wob = float2(PgFbm(u), PgFbm(u + 7)) - 0.5, cell = PgCells(u * 0.9 + wob * 1.5, _BurnClock * 0.9), e = PgCells(u * 2.4 + wob, _BurnClock * 1.4); float g = PgFbm(u * 1.6 - _BurnClock * 0.8);
+                    float T = max(1.05 * (1 - smoothstep(0.02, 0.10 + 0.24 * g, cell.y)), 0.50 * (1 - smoothstep(0.02, 0.10, e.y))) + 0.45 * near * smoothstep(0.50, 0.78, g);
+                    half3 m = lerp(half3(0.055, 0.020, 0.016) * (0.3 + 1.7 * i.shade * i.shade), o * 0.30, smoothstep(0.08, 0.26, T)); m = lerp(m, o, smoothstep(0.34, 0.50, T)); m = lerp(m, h, smoothstep(0.72, 0.86, T)); m = lerp(m, half3(1, 0.88, 0.50), smoothstep(1.02, 1.14, T));
+                    m += lerp(o, h, 0.3) * pow(rim, 2.4) * 0.8; c = lerp(c, m, smoothstep(0, 0.35, near)); c += lerp(o, h, 0.4) * saturate(1 - abs(near - 0.16) / 0.16) * step(near, 0.99) * 0.6;
+                }
+                return c;
+            }
+
             half4 frag(Varyings i) : SV_Target
             {
                 half3 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb * _BaseColor.rgb * _Tint.rgb;
                 c *= i.shade;
+                half3 plain = c;
                 if (_MetalBody + _MetalArm > 0.001) c = Metal(c, i);
+                if (_BurnBody + _BurnArm + _BurnHeat > 0.001) c = Burn(c, i);
+                c += PgFireLight(i.positionWS, i.normalWS, plain);
                 return half4(c, 1);
             }
             ENDHLSL

@@ -501,7 +501,7 @@ namespace PangeaSkirmish
         /// <summary>Quanto esperar antes de o corpo sumir (ele encolhe ao sumir): com morte própria, até a queda acabar.</summary>
         public float FallSeconds => UsesOwnClips && _ownDeath != null ? Mathf.Max(0.75f, _ownDeath.length) : 0.75f;
 
-        public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _prepT = -1f; _deathClock = 0f; _victoryT = -1f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = _dashT = _pushT = -1f; } }
+        public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _prepT = _fireT = -1f; _deathClock = 0f; _victoryT = -1f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = _dashT = _pushT = -1f; } }
 
         /// <summary>Solta a magia: braços para a frente. A cor é a do elemento.</summary>
         public void PlayCastRelease(Color elementColor) { if (_deathT < 0f) { _releaseT = 0f; _castColor = elementColor; } }
@@ -524,7 +524,7 @@ namespace PangeaSkirmish
             _dashEnd = end; _dashMoves = (end - transform.position).sqrMagnitude > 0.01f; _dashLeaving = false;
             _dashT = 0f; _dashWind = Mathf.Max(0.01f, wind); _dashFly = Mathf.Max(0f, fly); _dashHit = hit; _dashGhosts = 0; _dashStep = 0;
             _dashDir = dir.sqrMagnitude > 1e-6f ? dir.normalized : _root != null ? _root.forward : Vector3.forward;
-            _attackT = _hitT = _blockT = _dodgeT = _releaseT = _flexT = _prepT = _pushT = _victoryT = -1f; _castBlend = 0f;
+            _attackT = _hitT = _blockT = _dodgeT = _releaseT = _flexT = _prepT = _fireT = _pushT = _victoryT = -1f; _castBlend = 0f;
         }
         /// <summary>Este corpo tem a animação nova do dash com o que está nas mãos?</summary>
         public bool HasDash => _beast != null ? _beast.Length("dash") > 0f : UsesOwnClips && _ownDash != null;
@@ -1002,7 +1002,7 @@ namespace PangeaSkirmish
             bool held = own && _nockBone != null && !flying && !dying && _bow.Holds(_nockBone.position);
             if (held) _bow.Pull(_nockBone.position); else _bow.Release();
             if (_arrowSeen == null) return;
-            bool arrow = held || dying || (own && clipT >= _own.BowGrab) || (_prepW > 0f && _prepClip != null);   // nas magias físicas ela fica na mão
+            bool arrow = held || dying || (own && clipT >= _own.BowGrab) || (_prepW > 0f && _prepClip != null) || (_fireW > 0f && _fireClip != null && !(_fireKind == FireKind.Boil && _fireT > 0.50f));   // nas magias ela fica na mão (no Vapor, é ela que leva o fogo)
             foreach (var r in _arrowSeen) if (r != null) r.enabled = arrow;
         }
 
@@ -1085,6 +1085,7 @@ namespace PangeaSkirmish
             if (_victoryT >= 0f) { float len = b.Length("roar"); b.Layer("roar", _victoryT, Env(_victoryT / len, 0.08f, 0.12f)); }
             if (flexT >= 0f) b.Layer("roar", flexT * b.Length("roar"), Env(flexT, 0.1f, 0.15f));
             if (_prepW > 0f && _prepBeast != null) b.Layer(_prepBeast, _prepT, _prepW);   // magia física: o gesto próprio
+            if (_fireW > 0f && _fireBeast != null) b.Layer(_fireBeast, _fireT, _fireW);   // magia de fogo
             // Soltar a magia: as patas batem no chão no instante em que o efeito sai.
             if (relT >= 0f) b.Layer("smash", Seg(set.StrikeTime - 0.05f, b.Length("smash"), relT), Env(relT, 0.05f, 0.25f));
             if (leapT >= 0f) b.Layer("dash", leapT * b.Length("dash"), Env(leapT, 0.05f, 0.15f));
@@ -1186,6 +1187,7 @@ namespace PangeaSkirmish
                     c.Layer("victory_celebration", 0.3f + Mathf.Min(_victoryT, 3.4f), Mathf.Clamp01(_victoryT / 0.2f), true);
                 if (flexT >= 0f) c.Layer("victory_celebration", Seg(0.4f, 1.3f, flexT), Env(flexT), true);
                 if (_prepW > 0f && _prepClip != null) { if (own) c.LayerOwn(_prepClip, _prepT, _prepW, false); else _prepT = -1f; }   // magia física: o gesto próprio
+                if (_fireW > 0f && _fireClip != null) { if (own) { c.LayerOwn(_own.Fire, _fireClip, _fireT, _fireW); staffBusy = Mathf.Max(staffBusy, _fireW); } else _fireT = -1f; }   // magia de fogo
                 if (relT >= 0f)
                 {
                     if (own && _ownRelease != null) c.LayerOwn(_ownRelease, relT * _ownRelease.length, Env(relT, 0.03f, 0.12f), false);
@@ -1392,7 +1394,7 @@ namespace PangeaSkirmish
             float flexT = Tick(ref _flexT, dt, _beast != null ? 1.4f : 0.55f);
             if (_deathT >= 0f) _deathT = Mathf.Min(1f, _deathT + dt / (_beast != null ? 1.6f : UsesOwnClips && _ownDeath != null ? _ownDeath.length * 1.3f : 0.55f));   // a alma sai em 0,6 disto: quando o corpo chega ao chão
             // A magia seguinte já está na frente da fila durante o Dash: a pose de conjurar só entra depois da chegada.
-            _prepW = PrepPose(dt);
+            _prepW = PrepPose(dt); _fireW = FirePose(dt);
             bool channel = IsChanneling && _deathT < 0f && (_dashT < 0f || _dashT > _dashWind + _dashFly + (_dashHit ? 0.35f : 0.1f));
             _castBlend = Mathf.MoveTowards(_castBlend, channel ? 1f : 0f, dt * 5f);
             UpdateCastOrb(channel);
@@ -1562,6 +1564,7 @@ namespace PangeaSkirmish
             }
             DashEffects();
             PrepEffects(dt);
+            FireEffects(dt);
         }
         private float _prepW;
 

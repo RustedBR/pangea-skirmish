@@ -16,7 +16,7 @@ namespace PangeaSkirmish
         /// 7 = escudos, Esquiva perfeita, Visão arcana e Encharcado duram rounds, não ações;
         /// 8 = a IA confere o Dash na hora de usar e contorna quem parou no caminho dela; magia depois de uma que falhou por falta de recurso paga o custo.
         /// </summary>
-        public const int Version = 8;   // 8: Dash da IA conferido na hora (2026-12-25)
+        public const int Version = 9;   // 9: magias miram e ferem objetos (2026-12-26); 8: Dash da IA conferido na hora
 
         /// <summary>Chave pública do lobby com a versão do host.</summary>
         public const string LobbyKey = "proto";

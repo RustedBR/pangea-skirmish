@@ -1008,6 +1008,7 @@ namespace PangeaSkirmish
                     var castFromCell = su.anchor;
                     Debug.Log($"[Magia] {su.unitName} resolve {sp.SpellId} em ({sp.TargetTile.x},{sp.TargetTile.y}) alvo={(sp.TargetUnit != null ? sp.TargetUnit.unitName : "—")} de ({su.anchor.x},{su.anchor.y})");
                     // O visual nunca pode impedir a regra de resolver: se falhar, registra e segue.
+                    DashFx.Light = _units.Count > 16;
                     try { ActionFx.MarkSpell(_grid, su, sp); ActionFx.PlaySpell(su, sp, _grid); }
                     catch (System.Exception ex) { Debug.LogError($"[Magia] falha no VISUAL de {sp.SpellId}: {ex}"); }
                     if (ActionFx.CurvingSpell != null) yield return WatchHomingSpell(su, sp.TargetUnit);
@@ -1017,12 +1018,15 @@ namespace PangeaSkirmish
                     {
                         spellCells = SpellResolver.PreviewCells(su, sp);   // mesmo centro da resolução
                     }
+                    if (ActionFx.LastFire != null) ActionFx.LastFire.Hold = true;   // quem pode esquivar decide antes de o fogo chegar
                     foreach (var tgt in SpellResolver.DamageTargets(su, sp, _units))
                         if (tgt.CanReact(ReactionKind.Dodge))
                         {
                             _reactionAttacker = su;
                             yield return React(tgt, new List<ReactionKind> { ReactionKind.Dodge }, su, spellCells);
                         }
+                    var fire = ActionFx.LastFire; Coroutine fireSlow = null; if (fire != null) fire.Hold = false;
+                    if (fire != null && !DashFx.Light) yield return WaitFire(su, sp, fire);   // o dano cai quando o fogo chega
                     List<string> spellLines;
                     SpellResolver.DeferPushes = true;   // os empurrões desta magia são animados abaixo
                     try { spellLines = SpellResolver.Resolve(su, sp, _units, _grid, _spellField); }
@@ -1033,6 +1037,11 @@ namespace PangeaSkirmish
                     }
                     foreach (var line in spellLines)
                         _hud.LogAction(line, su);
+                    if (fire != null && UnitModel3D.TryFire(sp.Def, out var fireKind))
+                    {
+                        yield return FireHit(fireKind, DashFx.FireGrow(SpellResolver.AreaRadius(sp.Def), sp.Def.BoostLevel(SpellBoost.Power)));
+                        if (fireKind == FireKind.Burst && !DashFx.Light) fireSlow = StartCoroutine(SlowTail(TackleSlowSeconds, TackleSlowScale));   // a mesma câmera lenta da trombada
+                    }
                     bool prepared = sp.Def != null && su.Model3D != null && !su.IsDead && UnitModel3D.TryPrep(sp.Def.effect, out _);
                     if (prepared) yield return PlayPrepBeat(su, sp.Def.effect);
                     yield return PlayPendingDodges();   // o dano da magia entrou: agora quem esquivou anda
@@ -1058,6 +1067,11 @@ namespace PangeaSkirmish
                                 // Mira com a forma da magia (2026-12-04): a área que ela vai cobrir, não só uma célula.
                                 ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air), 0.8f, 0.6f);
                                 yield return FlyBack(su, "SpellOrb", spOrigin, spAim, ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air));
+                                if (UnitModel3D.TryFire(ps2.Def, out var fk2) && su.Model3D != null)
+                                {
+                                    ActionFx.FireSize(su, ps2, _grid, out var ft, out float fm, out float fr, out float fg, out _);
+                                    DashFx.Runner.FireImpact(fk2, ft, ft - su.transform.position, su.Model3D.ModelScale, fm, fr, fg);
+                                }
                                 List<string> relaunch;
                                 SpellResolver.NoDodge = true;
                                 try { relaunch = SpellResolver.Resolve(su, ps2, _units, _grid, _spellField); }
@@ -1079,7 +1093,9 @@ namespace PangeaSkirmish
                     foreach (var line in SpellResolver.TakePendingImpact()) _hud.LogAction(line, su);
                     SpellResolver.DeferPushes = false;
                     if (SpellResolver.PendingPushes.Count > 0) yield return PlayPendingPushes();   // empurrões de magias (o Dash já animou o seu)
-                    if (!prepared || DashFx.Light) anySpellFx = true;   // o gesto da magia física já deu o tempo dela
+                    if (fireSlow != null) yield return fireSlow;   // o tempo volta ao normal antes da próxima ação
+                    if (fire != null && !DashFx.Light) yield return new WaitForSeconds(FireBeat);
+                    if ((!prepared && fire == null) || DashFx.Light) anySpellFx = true;   // o gesto da magia física já deu o tempo dela
                 }
                 CombatTimeline.EndGroup("magia");
                 if (anySpellFx)
@@ -2203,6 +2219,31 @@ namespace PangeaSkirmish
                 yield return HitStop(0.05f);
             }
             yield return new WaitForSeconds(UnitModel3D.PrepBeat(kind) - at);
+        }
+
+        /// <summary>Quanto a batalha espera depois de uma magia de fogo acertar, para o estouro ser lido.</summary>
+        private const float FireBeat = 0.18f;
+
+        /// <summary>Espera a magia de fogo chegar (o gesto já está tocando). No Teleguiado com cobertura, a câmera vai com ela.</summary>
+        private IEnumerator WaitFire(Unit su, PlannedSpell sp, DashFx.Cast fire)
+        {
+            float limit = Time.time + 2.5f; UnitModel3D.TryFire(sp.Def, out var kind);
+            if (fire.Head != null && !_together)
+            {
+                float go = Time.time + DashFx.FireLaunch(kind); while (Time.time < go && !fire.Landed) yield return null;
+                if (ShotLine.Blocked(_grid, su.anchor, su.stats.Footprint, sp.TargetUnit.anchor, sp.TargetUnit.stats.Footprint).HasValue && ActionFx.FollowFire()) yield return WatchHomingSpell(su, sp.TargetUnit);
+            }
+            while (!fire.Landed && Time.time < limit) yield return null;
+        }
+
+        /// <summary>O peso do fogo: tremor, abertura da câmera e a pausa curtinha, maiores com o tamanho da magia. O Vapor só dá um toque.</summary>
+        private IEnumerator FireHit(FireKind kind, float grow)
+        {
+            float power = kind == FireKind.Burst ? 0.55f : kind == FireKind.Magma ? 0.38f : kind == FireKind.Boil ? 0.12f : 0.30f;
+            if (DashFx.Light) { if (kind == FireKind.Burst || kind == FireKind.Magma) _camCtrl?.Shake(0.22f, 0.12f); yield break; }
+            _camCtrl?.Shake(Mathf.Min(0.60f, 0.30f + 0.12f * grow), power * grow);
+            if (kind == FireKind.Burst || kind == FireKind.Snap) _camCtrl?.Kick((kind == FireKind.Burst ? 0.10f : 0.05f) * grow, 0.45f);
+            if (kind != FireKind.Boil) yield return HitStop(0.06f);
         }
 
         /// <summary>Câmera lenta da trombada (2026-12-26, Marcus: "Sim, mais longa"): segundos de relógio real e velocidade no começo.</summary>

@@ -30,6 +30,16 @@ namespace PangeaSkirmish
         public bool Cured, Burning; public int Healed; public string Name; public BlockId Id; public Vector2Int Pos;
     }
 
+    /// <summary>O que uma magia faria num bloco (prévia da mira, 2026-12-26): a mesma conta de <see cref="GridManager.Hit"/>, sem ferir.</summary>
+    public struct BlockGuess
+    {
+        public string Label, TheLabel, FellVerb; public int Hp, Max;
+        /// <summary>Positivo tira vida; negativo cura.</summary>
+        public int Damage;
+        public bool Burns;
+        public bool Falls => Damage >= Hp;
+    }
+
     /// <summary>
     /// Vida dos blocos destrutíveis. Estado ÚNICO: <c>_hp</c>, esparso (só feridos e mortos; 0 = destruído; ausente = intacto, vindo da
     /// semente). Por instância de grid (nunca estático como a Muralha). A regra só roda dentro dos resolvers, em ordem fixa e com inteiros.
@@ -236,6 +246,34 @@ namespace PangeaSkirmish
             {
                 var r = Hit(first[id], perBlockFlat ? perCell : perCell * count[id], elements);
                 if (r.Hit) res.Add(r);
+            }
+            return res;
+        }
+
+        /// <summary>Todas as células do bloco, em ordem x, y.</summary>
+        public List<Vector2Int> BlockCells(BlockId id)
+        {
+            if (id.Kind == BlockKind.Ridge) return RidgeBlockCells(id);
+            var l = new List<Vector2Int>(); var p = PropById(id); if (p == null) return l;
+            var s = p.Size;
+            for (int dx = 0; dx < s.x; dx++) for (int dy = 0; dy < s.y; dy++) l.Add(new Vector2Int(p.x + dx, p.y + dy));
+            return l;
+        }
+
+        /// <summary>Quanto <paramref name="dmg"/> por bloco faria nos blocos destas células, em ordem de BlockId. Não muda nada: só a mira usa.</summary>
+        public List<BlockGuess> GuessHits(ICollection<Vector2Int> cells, int dmg, SpellElement[] elements)
+        {
+            var at = new Dictionary<BlockId, Vector2Int>(); var res = new List<BlockGuess>();
+            foreach (var c in cells) if (TryBlockAt(c, out var id) && !at.ContainsKey(id)) at[id] = c;
+            var ids = new List<BlockId>(at.Keys); ids.Sort();
+            foreach (var id in ids)
+            {
+                if (!BlockInfo(at[id], out string the, out int hp, out int max)) continue;
+                var d = id.Kind == BlockKind.Prop ? PropCatalog.Get(PropById(id).id) : null;
+                var g = new BlockGuess { Label = d != null ? d.Label : "Crista", TheLabel = the, FellVerb = d != null ? d.fellVerb : "derruba", Hp = hp, Max = max };
+                g.Damage = d != null ? BlockElements.Signed(dmg, elements, d.weak, d.heals) : BlockElements.Signed(dmg, elements, RidgeWeak, RidgeHeals);
+                g.Burns = d != null && d.burns && !g.Falls && BlockElements.Has(elements, SpellElement.Fire);
+                res.Add(g);
             }
             return res;
         }

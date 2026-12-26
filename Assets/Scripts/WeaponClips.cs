@@ -31,6 +31,8 @@ namespace PangeaSkirmish
         public AnimationClip[] Dash = new AnimationClip[0];
         [Tooltip("Magias físicas de cada postura: fury_ (Fúria), stone_ (Pele de pedra e Escudo mágico), flow_ (Esquiva perfeita) e aim_ (Teleguiado), com os mesmos finais do dash.")]
         public AnimationClip[] Physical = new AnimationClip[0];
+        [Tooltip("Magias de fogo de cada postura: snap_ (Brasa), burst_ (Explosão), boil_ (Vapor), magma_ (Magma) e lance_ (Chama arcana), com os mesmos finais do dash. Em formato compacto, gerado do FBX (menu Pangea/Animações).")]
+        public PoseBank Fire;
         [Tooltip("Quanto o corpo avança numa volta da andada, em unidades do modelo (casa o pé com o chão).")]
         public float WalkStride = 1f;
         [Tooltip("Quanto o corpo avança numa volta da corrida, em unidades do modelo.")]
@@ -52,12 +54,20 @@ namespace PangeaSkirmish
         [Tooltip("Giro do escudo em volta do antebraço, em graus, com estes clipes: o antebraço de um corpo feito em T fica torcido em relação à pose de descanso do jogo (Mago: 53).")]
         public float ShieldTurn = 0f;
 
+        /// <summary>Final do nome do clipe conforme o que está nas mãos.</summary>
+        private static string Posture(bool shield, bool offWeapon, bool staff, bool greatAxe, bool bow, bool unarmed) =>
+            staff ? "_staff" : greatAxe ? "_greataxe" : bow ? "_bow" : unarmed ? "_unarmed" : shield ? "_shield" : offWeapon ? "_dual" : "_sword";
+
+        /// <summary>Gesto de uma magia de fogo (snap, burst, boil, magma ou lance) na postura dada.</summary>
+        public PoseBank.Clip GetFire(string gesture, bool shield, bool offWeapon, bool staff, bool greatAxe, bool bow, bool unarmed) =>
+            Fire != null ? Fire.Get(gesture + Posture(shield, offWeapon, staff, greatAxe, bow, unarmed)) : null;
+
         public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false, bool wand = false, bool offWand = false, bool staff = false, bool greatAxe = false, bool bow = false, bool unarmed = false)
         {
             bool magic = clip == "fury" || clip == "stone" || clip == "flow" || clip == "aim";
             if (magic || clip == "dash" || clip == "tackle")
             {   // um gesto só para todas as armas: muda o que as mãos fazem (2026-12-25)
-                string pose = clip + (staff ? "_staff" : greatAxe ? "_greataxe" : bow ? "_bow" : unarmed ? "_unarmed" : shield ? "_shield" : offWeapon ? "_dual" : "_sword");
+                string pose = clip + Posture(shield, offWeapon, staff, greatAxe, bow, unarmed);
                 foreach (var c in magic ? Physical : Dash) if (c != null && c.name == pose) return c;
                 return null;
             }

@@ -161,7 +161,7 @@ namespace PangeaSkirmish
                 case PrepKind.Fury:
                     if (_attackT < 0f) break;
                     AudioManager.I?.PlayNamed("sfx_fury", null, 0.55f);
-                    fx.HakiHit(_attackTarget + Vector3.up * size * 0.45f, size);
+                    fx.HakiHit(_attackTarget + Vector3.up * size * 0.45f, size); if (_blade > 0.3f) fx.BladeHit(_attackTarget + Vector3.up * size * 0.45f, size);
                     break;
                 case PrepKind.Stone: case PrepKind.Magic:
                     // Zerou com rounds sobrando = quebrou; zerou porque o tempo acabou = só apaga.

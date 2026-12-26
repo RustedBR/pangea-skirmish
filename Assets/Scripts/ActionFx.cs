@@ -331,7 +331,8 @@ namespace PangeaSkirmish
             else if (s.area <= 0)
             {
                 var aim = SpellResolver.VisualAim(caster, ps);
-                cells.AddRange(FootprintCells(aim.anchor, aim.footprint));
+                if (SpellResolver.ObjectAim(caster, ps, out _, out var held) && !held.HasValue) cells.AddRange(SpellResolver.PreviewCells(caster, ps));
+                else cells.AddRange(FootprintCells(aim.anchor, aim.footprint));
             }
             else cells.AddRange(SpellResolver.PreviewCells(caster, ps));
             // 2,4 s para magias (pedido 2026-11-13).
@@ -375,13 +376,51 @@ namespace PangeaSkirmish
         public static Transform CurvingSpell { get; private set; }
         public const float CurveSpellSeconds = 0.30f;
 
+        /// <summary>A magia de fogo que está saindo agora; a batalha espera ela chegar para aplicar o dano.</summary>
+        public static DashFx.Cast LastFire { get; private set; }
+
+        /// <summary>Medidas de uma magia de fogo no mundo: onde cai, altura do alvo, meia largura da área e tamanho (área e Potência).</summary>
+        public static void FireSize(Unit caster, PlannedSpell ps, GridManager grid, out Vector3 feet, out float mass, out float reach, out float grow, out bool onBody)
+        {
+            var s = ps.Def; var aim = SpellResolver.VisualAim(caster, ps); var foe = ps.TargetUnit; onBody = s.area <= 0 && foe != null && !foe.IsDead && aim.anchor == foe.anchor && aim.footprint == foe.stats.Footprint;
+            float cell = Vector3.Distance(grid.AnchorToWorldCenter(Vector2Int.zero, 1), grid.AnchorToWorldCenter(Vector2Int.right, 1)); int r = SpellResolver.AreaRadius(s);
+            bool stopped = aim.footprint == 1 && SpellResolver.StopCell(caster, ps, grid).HasValue && !SpellResolver.Homes(caster, ps);
+            feet = s.area > 0 && !stopped ? HitPoint(caster, grid, SpellResolver.AimCenter(caster, ps)) : aim.footprint == 1 ? HitPoint(caster, grid, aim.anchor) : grid.AnchorToWorldCenter(aim.anchor, aim.footprint);
+            float own = caster.Model3D != null ? caster.Model3D.ModelScale : 1f; mass = onBody && foe.Model3D != null ? foe.Model3D.ModelScale : own;
+            reach = s.area > 0 ? (stopped ? 0.5f : r + 0.5f) * cell : 0f; grow = DashFx.FireGrow(r, s.BoostLevel(SpellBoost.Power));
+        }
+
+        /// <summary>Onde o efeito bate: na parede de terreno é no pé dela, do lado de quem conjura (2026-12-26); o centro da célula fica no topo. Só desenho.</summary>
+        private static Vector3 HitPoint(Unit caster, GridManager grid, Vector2Int cell)
+        {
+            var at = grid.AnchorToWorldCenter(cell, 1); var from = AttackShape.Center(caster.anchor, caster.stats.Footprint); int own = grid.GetHeight(from.x, from.y);
+            if (!grid.IsRidgeCell(cell.x, cell.y) || grid.GetHeight(cell.x, cell.y) < own + ShotLine.WallShotRise) return at;
+            var front = from; foreach (var c in SpellField.LineCells(from, cell, includeEnds: false)) if (!grid.IsRidgeCell(c.x, c.y)) front = c;
+            var foot = grid.AnchorToWorldCenter(front, 1); at.y = foot.y; return Vector3.Lerp(foot, at, 0.35f);
+        }
+
+        private static void PlayFire(Unit caster, PlannedSpell ps, GridManager grid, FireKind kind)
+        {
+            FireSize(caster, ps, grid, out var feet, out float mass, out float reach, out float grow, out bool onBody); var foe = ps.TargetUnit; var model = caster.Model3D;
+            LastFire = model.PlayFire(kind, () => onBody && foe != null ? foe.transform.position : feet, mass, reach, grow); Spawned++; LastModel = kind.ToString();
+            if (LastFire == null || !SpellResolver.Homes(caster, ps)) return;
+            // Teleguiado: o vento vai junto e, com cobertura no caminho, a magia faz a curva (mesma conta da flecha)
+            var up = Vector3.up * 0.45f * mass; Vector3 from = model.SpellWorld, turn = from, via = from; int fp = caster.stats.Footprint;
+            bool bent = !ArmyScenario.Running && ShotLine.Blocked(grid, caster.anchor, fp, foe.anchor, foe.stats.Footprint) is Vector2Int wall && Bend(grid, from, grid.AnchorToWorldCenter(wall, 1) + up, feet + up, wall, out turn, out via);
+            DashFx.Runner.Home(LastFire, bent, turn, via);
+        }
+        private static bool Bend(GridManager grid, Vector3 from, Vector3 wrong, Vector3 to, Vector2Int wall, out Vector3 turn, out Vector3 via) { (turn, via) = RoundManager.HomingWay(grid, from, wrong, to, wall); return true; }
+
+        /// <summary>A curva começou: a câmera pode seguir a magia.</summary>
+        public static bool FollowFire() { if (LastFire == null || LastFire.Landed || LastFire.Head == null) return false; CurvingSpell = LastFire.Head; return true; }
+
         public static void PlaySpell(Unit caster, PlannedSpell ps, GridManager grid)
         {
-            CurvingSpell = null;
+            CurvingSpell = null; LastFire = null;
             var s = ps.Def;
             if (s == null || caster == null || !Application.isPlaying) return;
             var model = caster.Model3D;
-            if (!(model != null && ((s.effect == SpellEffect.Leap && model.HasDash) || UnitModel3D.TryPrep(s.effect, out _)))) AudioManager.I?.PlayNamed(SfxFor(s));   // o dash novo toca o seu no arranque e no contato
+            if (!(model != null && ((s.effect == SpellEffect.Leap && model.HasDash) || UnitModel3D.TryPrep(s.effect, out _) || UnitModel3D.TryFire(s, out _)))) AudioManager.I?.PlayNamed(SfxFor(s));   // o dash novo toca o seu no arranque e no contato
             Color col = ElementInfo.Color(s.PrimaryElement);
             float sc = model != null ? model.ModelScale : 1f;
             Vector3 muzzle = model != null ? model.SpellWorld : caster.transform.position + Vector3.up * 0.6f;
@@ -396,6 +435,7 @@ namespace PangeaSkirmish
                 return;
             }
 
+            if (model != null && grid != null && UnitModel3D.TryFire(s, out var fire)) { PlayFire(caster, ps, grid, fire); return; }
             if (model != null) model.PlayCastRelease(col);
             if (s.range < 0 || grid == null)        // sem alvo (Visão arcana): pulso no conjurador
             {
@@ -406,7 +446,7 @@ namespace PangeaSkirmish
             int fp = caster.stats.Footprint;
             // Alvo travado: o projétil segue a unidade enquanto ela está ao alcance; fora dele, cai onde a regra diz.
             var aim = s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport ? SpellResolver.VisualAim(caster, ps) : (ps.TargetTile, fp);
-            Vector3 target = grid.AnchorToWorldCenter(aim.Item1, aim.Item2);
+            Vector3 target = aim.Item2 == 1 ? HitPoint(caster, grid, aim.Item1) : grid.AnchorToWorldCenter(aim.Item1, aim.Item2);
             string proj = ModelFor(s.PrimaryElement);
             string second = s.IsPair ? ModelFor(s.elements[1]) : null;
             Color? tint = proj == "SpellOrb" ? col : (Color?)null;

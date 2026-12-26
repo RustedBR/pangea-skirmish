@@ -134,13 +134,27 @@ namespace PangeaSkirmish
             Mix(c, loop ? Mathf.Repeat(time, c.length) : Mathf.Clamp(time, 0f, c.length), weight, false, true);
         }
 
+        /// <summary>O mesmo, com um gesto do formato compacto (<see cref="PoseBank"/>).</summary>
+        public void LayerOwn(PoseBank bank, PoseBank.Clip c, float time, float weight)
+        {
+            if (bank == null || c == null || weight <= 0.001f) return;
+            if (_bank != bank) { _bank = bank; _bankBones = bank.Bind(_animT); }
+            bank.Sample(c, Mathf.Clamp(time, 0f, c.length), _bankBones); Blend(weight, false, true);
+        }
+        private PoseBank _bank; private Transform[] _bankBones;
+
         private void Mix(AnimationClip c, float time, float weight, bool upperOnly, bool own)
         {
             Vector3 pos = _animT.localPosition;
             Quaternion rot = _animT.localRotation;
             c.SampleAnimation(_anim.gameObject, time);
             _animT.localPosition = pos; _animT.localRotation = rot;   // o clipe não desloca o corpo inteiro
+            Blend(weight, upperOnly, own);
+        }
 
+        /// <summary>Lê a pose que está nos ossos agora e mistura no quadro.</summary>
+        private void Blend(float weight, bool upperOnly, bool own)
+        {
             for (int i = 0; i < _bones.Length; i++) _tmp[i] = _bones[i].localRotation;
             _hipsTmp = _animT.InverseTransformPoint(_hips.position);
             if (!own) { _hipsTmp.x = _hipsRest.x; _hipsTmp.z = _hipsRest.z; }

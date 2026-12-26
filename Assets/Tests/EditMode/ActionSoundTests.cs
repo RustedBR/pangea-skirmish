@@ -12,6 +12,8 @@ public class ActionSoundTests
         ("sfx_dash", 1), ("sfx_tackle", 1), ("sfx_death", 2), ("sfx_fury", 1), ("sfx_stone", 1), ("sfx_shield_magic", 1), ("sfx_guard", 3), ("sfx_shatter", 1), ("sfx_flow", 1), ("sfx_flow_push", 1),
         ("sfx_aim", 1), ("sfx_spell_fire", 2), ("sfx_spell_water", 2), ("sfx_spell_earth", 2), ("sfx_spell_air", 2), ("sfx_spell_magic", 2), ("sfx_wall", 1), ("sfx_heal", 1), ("sfx_burn", 1),
         ("sfx_cast_start", 1), ("sfx_interrupt", 1), ("sfx_leap", 1), ("sfx_step", 5), ("sfx_step_grass", 5),
+        ("sfx_snap", 2), ("sfx_ignite", 2), ("sfx_burst_throw", 1), ("sfx_implode", 1), ("sfx_blast", 2), ("sfx_drop", 1), ("sfx_fire_thread", 1), ("sfx_boil", 1), ("sfx_steam", 2),
+        ("sfx_magma_arm", 1), ("sfx_magma_throw", 1), ("sfx_magma_hit", 2), ("sfx_circle", 1), ("sfx_lance", 1), ("sfx_pierce", 2),
     };
 
     [Test]

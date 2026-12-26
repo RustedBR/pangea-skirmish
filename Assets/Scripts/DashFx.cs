@@ -18,7 +18,7 @@ namespace PangeaSkirmish
         /// <summary>Quantos vultos já foram deixados (testes).</summary>
         public static int Ghosts { get; private set; }
         /// <summary>Efeitos ainda na tela (testes).</summary>
-        public int Alive => _puffs.Count + _lines.Count + _trails.Count + _ghosts.Count + SpellCount;
+        public int Alive => _puffs.Count + _lines.Count + _trails.Count + _ghosts.Count + SpellCount + FireCount;
 
         private static DashFx _runner;
         public static DashFx Runner
@@ -202,6 +202,7 @@ namespace PangeaSkirmish
             Quaternion look = cam != null ? cam.transform.rotation : World3D.CamRotation;
             Vector3 right = _right = look * Vector3.right, up = _up = look * Vector3.up, fwd = look * Vector3.forward;
             if (cam != null) _eye = cam.transform.position;
+            StepFire(dt, fwd);
             if (_puffs.Count + _lines.Count + _trails.Count + SpellCount == 0) { if (_v.Count > 0) { _v.Clear(); _mesh.Clear(); } return; }
             _v.Clear(); _c.Clear(); _t.Clear();
             for (int i = _trails.Count - 1; i >= 0; i--)
@@ -330,7 +331,7 @@ namespace PangeaSkirmish
         private void OnDestroy()
         {
             foreach (var g in _ghosts) Drop(g);
-            _ghosts.Clear(); Kill(_mesh); Kill(_material);
+            _ghosts.Clear(); Kill(_mesh); Kill(_material); DropFire();
             if (_runner == this) _runner = null;
         }
     }

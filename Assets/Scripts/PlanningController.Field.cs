@@ -92,7 +92,8 @@ namespace PangeaSkirmish
                     var fill = ElementInfo.Color(s.Spell.PrimaryElement);
                     var edge = fill;
                     fill.a = 0.35f; edge.a = 0.9f;
-                    _overlay.AddCells(OverlayLayer.Plan, s.Cells.FindAll(c => _grid.IsAnchorInBounds(c, 1)), fill, edge);
+                    if (s.Warn) { fill = T.planShapeWarnColor; fill.a *= 0.75f; edge = T.planWarnColor; }   // âmbar tracejado, como o golpe com aviso
+                    _overlay.AddCells(OverlayLayer.Plan, s.Cells.FindAll(c => IsAimableCell(c)), fill, edge, s.Warn);
                 }
             }
 
@@ -206,7 +207,7 @@ namespace PangeaSkirmish
         private void ClearProjection()
         {
             ClearPlanDrawing();
-            ClearCursorShape();
+            ClearPreview();
         }
     }
 }
