@@ -10,7 +10,7 @@ namespace PangeaSkirmish
     /// </summary>
     public sealed partial class DashFx
     {
-        private enum Fk { Flame, Ball, Smoke, Glow, Circle, Lava, Ribbon, Drop, Scorch, Shell, Spear, Spark }
+        private enum Fk { Flame, Ball, Smoke, Glow, Circle, Lava, Ribbon, Drop, Scorch, Shell, Spear, Spark, Stream, Splash, Pool, Mud, Bubble, Whip, Cross }
         /// <summary>Do fundo para a frente: chão, fumaça, bolas de fogo, labaredas, luz e faíscas.</summary>
         private enum Fl { Floor, Back, Mid, Front, Light }
 
@@ -35,7 +35,7 @@ namespace PangeaSkirmish
         private float _fireClock; private bool _fireShown;
 
         private int BitCount { get { int n = 0; foreach (var l in _bits) n += l.Count; return n; } }
-        private int FireCount => BitCount + _casts.Count + _embers.Count + _zones.Count + _blades.Count;
+        private int FireCount => BitCount + _casts.Count + _embers.Count + _zones.Count + _blades.Count + _damps.Count;
         /// <summary>Peças de fogo na tela agora (testes).</summary>
         public int FireBits => BitCount;
 
@@ -119,14 +119,14 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Fita de fogo por uma lista de pontos (0 = cauda, último = ponta), virada para a câmera.</summary>
-        private void Streamer(List<Vector3> pts, float width, float k, float heat, float asp, Tone tone, float alpha, float seed, Vector3 fwd, float near = 0.4f, float tail = 0.25f)
+        private void Streamer(List<Vector3> pts, float width, float k, float heat, float asp, Tone tone, float alpha, float seed, Vector3 fwd, float near = 0.4f, float tail = 0.25f, Fk kind = Fk.Ribbon, bool flat = false)
         {
             int m = pts.Count; if (m < 2) return; int n = _fv.Count; var c = L(tone.Outer, alpha); var core = L4(tone.Core, 0f); var u = new Vector4(k, _fireClock + seed, heat, asp); Vector3 side = _up;
             for (int i = 0; i < m; i++)
             {
-                Vector3 d = pts[Mathf.Min(m - 1, i + 1)] - pts[Mathf.Max(0, i - 1)]; var s = Vector3.Cross(d, fwd); if (s.sqrMagnitude > 1e-10f) side = s.normalized; float x = i / (float)(m - 1), w = width * Mathf.Lerp(tail, 1f, x);
+                Vector3 d = pts[Mathf.Min(m - 1, i + 1)] - pts[Mathf.Max(0, i - 1)]; var s = Vector3.Cross(d, flat ? Vector3.down : fwd); if (s.sqrMagnitude > 1e-10f) side = s.normalized; float x = i / (float)(m - 1), w = width * Mathf.Lerp(tail, 1f, x);
                 _fv.Add(pts[i] - side * w - fwd * near); _fv.Add(pts[i] + side * w - fwd * near);
-                for (int j = 0; j < 2; j++) { _fc.Add(c); _f0.Add(new Vector4(x * 2f - 1f, j == 0 ? -1f : 1f, (int)Fk.Ribbon, seed)); _f1.Add(u); _f2.Add(core); }
+                for (int j = 0; j < 2; j++) { _fc.Add(c); _f0.Add(new Vector4(x * 2f - 1f, j == 0 ? -1f : 1f, (int)kind, seed)); _f1.Add(u); _f2.Add(core); }
                 if (i > 0) { int a = n + i * 2; _ft.Add(a - 2); _ft.Add(a - 1); _ft.Add(a + 1); _ft.Add(a - 2); _ft.Add(a + 1); _ft.Add(a); }
             }
         }
@@ -157,7 +157,7 @@ namespace PangeaSkirmish
             if (!any) { if (_fireShown) { _fireShown = false; _fireMesh.Clear(); StepLamp(dt); } return; }
             BuildFire(); _fireShown = true; _fireClock += dt; _fv.Clear(); _fc.Clear(); _f0.Clear(); _f1.Clear(); _f2.Clear(); _ft.Clear();
             StepZones(dt, fwd);                     // a poça fica embaixo de tudo
-            StepEmbers(dt); StepBlades(dt, fwd);
+            StepDamps(dt, fwd); StepEmbers(dt); StepBlades(dt, fwd);
             for (int l = 0; l < _bits.Length; l++)
             {
                 var list = _bits[l];

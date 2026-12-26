@@ -132,6 +132,26 @@ som("sfx_circle",[junta((0,sino(.75,(392,587,880,1174,1760),-3,3.2,.5)*curva(.75
 som("sfx_lance",[junta((0,vento(.42,.05,900,6200,1500,0,1.5,.9)),(0,sino(.50,(740,1108,1661,2217),-7,7.,.3)),(0,grave(.22,210,60,-4)))],-16)
 som("sfx_pierce",[junta((0,grava("impact_glass_heavy_002",-2,-3)),(0,grave(.45,170,40,0)),(0,grava("impact_punch_heavy_003",-3,-3,corta=.3,some=.12)),(.01,sino(.8,(523,831,1245,1865),-6,4.5,.4)),(.02,vento(.7,.06,300,2600,300,-6,1.,1.)),cauda=.25) for i in range(2)],-15)
 
+# ---- magias de água (2026-12-26): Jato d'água, Onda, Bálsamo, Lama e Maré mental
+R=np.random.default_rng(33)
+def molha(i,d=.9,forte=0.):      # agua batendo e caindo: chiado curto e grave + pingos
+    return [(0,grave(.30,150+10*i,44,-2+forte)),(0,vento(.34,.012,900,5200,700,0+forte,1.0,1.4)),(.015,vento(d,.05,1500+200*i,3200,900,-7+forte,.8,1.2,2.2)),(.03,agua(d,.05,-4,44,(260,2400))),(0,grava(f"impact_soft_heavy_00{i}",-3,-6,corta=.3,some=.15))]
+som("sfx_water_coil",[junta((0,vento(.32,.24,500,2600,1900,-3,1.6,1.2)),(0,agua(.32,.22,-1,34,(500,3000))),(.02,sobe(.28,180,520,-14,1.4)))],-20)
+som("sfx_jet",[curto((0,vento(.62,.02,1100,6800,2600,0,1.3,.7,1.2)),(0,vento(.60,.03,260,900,340,-5,1.,.9)),(0,grave(.22,230,70,-5)),(.02,agua(.5,.06,-8,40,(700,3600))),d=.75)],-17)
+som("sfx_splash",[curto(*molha(i),d=1.1) for i in range(1,3)],-16)
+som("sfx_water_gather",[junta((0,sobe(.26,90,260,-4,1.2)),(0,agua(.26,.18,0,40,(180,1300))),(0,ao_contrario(vento(.26,.04,400,1800,300,-6,1.1))))],-18,.12)
+som("sfx_water_burst",[curto(*molha(i,1.4,1.5),(0,grave(.9,130,30,1,2.6)),(.02,vento(1.3,.05,300,2400,240,-3,.8,1.,1.8)),d=1.5) for i in range(1,3)],-15)
+som("sfx_balm_gather",[junta((0,agua(.34,.24,-3,26,(700,2800))),(0,sino(.34,(784,1175),-9,3.)*curva(.34,.22,.8,1.2)),(0,vento(.34,.26,1200,3200,2400,-12,2.0)))],-21)
+som("sfx_balm_flow",[curto((0,vento(.62,.20,700,2600,900,-5,1.4,1.1)),(0,agua(.62,.24,-3,46,(600,2600))),(.05,sino(.55,(587,880,1174),-12,2.4)*curva(.55,.2,.8,1.4)),d=.8)],-20)
+som("sfx_balm",[curto((0,sino(1.3,(784,1175,1568,2349),0,2.6,.45)),(.07,sino(1.1,(988,1480,1976),-5,2.8,.4)),(.02,agua(.8,.06,-9,26,(900,3400))),(0,vento(.9,.10,1800,5200,2400,-15,1.2)),d=1.5)],-19,.2)
+som("sfx_mud_gather",[junta((0,agua(.32,.24,0,24,(110,520))),(0,vento(.32,.24,140,520,380,-5,.9,1.2)))],-20)
+som("sfx_mud_slam",[curto((0,grave(.55,120,34,1,3.)),(0,grava("impact_soft_heavy_002",-5,0,corta=.4,some=.2)),(0,grava("impact_mining_001",-10,-9,None,1800,corta=.25,some=.1)),(.02,agua(.45,.05,-3,26,(110,700))),(.01,vento(.4,.02,300,1400,200,-6,.8,1.4)),d=.8)],-16)
+som("sfx_mud",[curto((0,grave(.8,92,28,-1,2.4)),(0,agua(1.2,.12,0,38+4*i,(80,460))),(.02,vento(.9,.08,160,900,120,-5,.7,1.1,2.)),(.10,agua(.9,.2,-5,16,(60,240))),d=1.4) for i in range(2)],-17)
+som("sfx_tide_gather",[junta((0,ao_contrario(sino(.34,(330,494,740,988),-3,4.))),(0,vento(.34,.27,400,1900,1400,-8,1.6,1.2)))],-20)
+som("sfx_tide",[curto((0,vento(.70,.18,260,2100,400,0,.9,1.1,1.4)),(0,agua(.6,.2,-6,40,(300,1700))),(0,sino(.65,(247,370,554,740),-8,2.6,.5)*curva(.65,.18,.8,1.4)),(0,grave(.35,120,50,-6)),d=.85)],-17)
+som("sfx_tide_grab",[curto((0,sino(1.0,(311,466,622,932,1244),-2,3.6,.5)),(0,grave(.40,180,46,-1)),(0,grava("impact_glass_heavy_002",-8,-9,corta=.4,some=.2)),(.04,vento(.6,.3,1400,3600,2200,-12,2.2)),d=1.1)],-17)
+som("sfx_mana_in",[curto((0,sino(.9,(622,932,1244,1865),-2,3.4,.4)),(0,ao_contrario(vento(.22,.03,900,3600,700,-8,1.4))),(.0,sobe(.20,420,1240,-12,1.)),d=1.0)],-20,.15)
+
 os.makedirs(OUT, exist_ok=True)
 import pyloudnorm
 with open(os.path.join(OUT, "marcos.txt"), "w") as m:

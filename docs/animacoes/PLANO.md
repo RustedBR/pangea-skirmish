@@ -213,3 +213,21 @@ Pedido do Marcus: "deveria ser possível tentar quebrar objetos com magias". Ant
 - **Mira:** o objeto inteiro vale se a face está ao alcance, e a beirada dele também (raízes e copa passam do tronco). A etiqueta diz a vida e quanto tira: "Queima a árvore (30/30): tira 18 e deixa em chamas".
 - **Rede:** a regra mudou, então `NetProtocol.Version` foi para 9.
 - **IA:** ainda não mira objetos de propósito.
+
+## 16. Magias de água (2026-12-26, piloto aprovado)
+
+Terceiro elemento na qualidade do dash. Quatro gestos, sete posturas, cinco corpos (28 por corpo) e o urso, no mesmo sistema das magias de fogo.
+
+| Magia | Mistura | O que acontece | Sai em | Acerta em | Clipe |
+|---|---|---|---|---|---|
+| Jato d'água | Água | a água gira na mão ou na arma, aperta e sai num jato fino que estoura no alvo | 0,32 s | 0,42 s | `jet_` |
+| Jato com Onda | incremento | a água se junta no peito do alvo e estoura, jogando ele para trás | 0,32 s | 0,66 s | `jet_` |
+| Bálsamo | Água + Terra | fitas de água clara envolvem cada aliado que a regra cura e somem no corpo; cruzes e gotas de luz sobem | 0,34 s | 0,92 s | `cure_` |
+| Lama | Água + Ar | batida no chão, a umidade corre até a área e o chão amolece; fica no campo e sobe pelas pernas | 0,34 s | 0,64 s | `mire_` |
+| Maré mental | Água + Magia | onda na cor de Mana e chicotes que agarram; a Mana volta para quem conjurou | 0,36 s | 0,62 s | `tide_` |
+
+- **Estilo:** água desenhada, em faixas de azul com espuma branca. A Maré mental usa a cor de Mana do Escudo mágico, a pedido do Marcus.
+- **Tamanho:** cresce com Área, Potência e, desde agora, Alcance (`DashFx.FireGrow`, também no fogo). Alvo longe: o voo leva até o dobro do tempo (`Farness`), para a magia ser vista atravessando o campo; até 2,4 corpos de distância nada muda.
+- **Lama no campo:** `FireZone` desenha lava, fumaça e lama pelo tempo exato da zona.
+- **Encharcado:** pele molhada (`_WetBody`), pingos, pocinha nos pés, respingo no passo e fitas de água nas pernas. Água ou Bálsamo em quem está queimando soltam vapor.
+- **Arquivos:** `DashFx.WaterSpells.cs`, `UnitModel3D.Water.cs`, `PangeaWater.hlsl` (dentro do `PangeaFire.shader`); gestos em `MagoBlender/scripts/agua.py` e `UrsoBlender/scripts/clips.py`; poses em `<Corpo>_Agua.asset` (`WeaponClips.Water`), pelo menu Pangea/Animações/Empacotar as magias.

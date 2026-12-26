@@ -1002,7 +1002,7 @@ namespace PangeaSkirmish
             bool held = own && _nockBone != null && !flying && !dying && _bow.Holds(_nockBone.position);
             if (held) _bow.Pull(_nockBone.position); else _bow.Release();
             if (_arrowSeen == null) return;
-            bool arrow = held || dying || (own && clipT >= _own.BowGrab) || (_prepW > 0f && _prepClip != null) || (_fireW > 0f && _fireClip != null && !(_fireKind == FireKind.Boil && _fireT > 0.50f));   // nas magias ela fica na mão (no Vapor, é ela que leva o fogo)
+            bool arrow = held || dying || (own && clipT >= _own.BowGrab) || (_prepW > 0f && _prepClip != null) || (_fireW > 0f && _fireClip != null && _fireKind <= FireKind.Jet && !(_fireKind == FireKind.Boil && _fireT > 0.50f));   // nas magias ela fica na mão (no Vapor, é ela que leva o fogo)
             foreach (var r in _arrowSeen) if (r != null) r.enabled = arrow;
         }
 
@@ -1187,7 +1187,7 @@ namespace PangeaSkirmish
                     c.Layer("victory_celebration", 0.3f + Mathf.Min(_victoryT, 3.4f), Mathf.Clamp01(_victoryT / 0.2f), true);
                 if (flexT >= 0f) c.Layer("victory_celebration", Seg(0.4f, 1.3f, flexT), Env(flexT), true);
                 if (_prepW > 0f && _prepClip != null) { if (own) c.LayerOwn(_prepClip, _prepT, _prepW, false); else _prepT = -1f; }   // magia física: o gesto próprio
-                if (_fireW > 0f && _fireClip != null) { if (own) { c.LayerOwn(_own.Fire, _fireClip, _fireT, _fireW); staffBusy = Mathf.Max(staffBusy, _fireW); } else _fireT = -1f; }   // magia de fogo
+                if (_fireW > 0f && _fireClip != null) { if (own && _own.Find(_fireClip.name, out var bank) != null) { c.LayerOwn(bank, _fireClip, _fireT, _fireW); staffBusy = Mathf.Max(staffBusy, _fireW); } else _fireT = -1f; }   // magia de fogo
                 if (relT >= 0f)
                 {
                     if (own && _ownRelease != null) c.LayerOwn(_ownRelease, relT * _ownRelease.length, Env(relT, 0.03f, 0.12f), false);
@@ -1564,7 +1564,7 @@ namespace PangeaSkirmish
             }
             DashEffects();
             PrepEffects(dt);
-            FireEffects(dt);
+            FireEffects(dt); WaterEffects(dt);
         }
         private float _prepW;
 

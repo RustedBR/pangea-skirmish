@@ -9,24 +9,30 @@ namespace PangeaSkirmish.EditorTools
     public static class PoseBankPacker
     {
         public static readonly string[] Bodies = { "Aventureiro", "Mago", "Guerreiro", "Tanque", "Arqueira" };
-        public static string Source(string body) => $"Assets/Art/Characters/{body}/{body}_Fogo.fbx";
-        public static string Target(string body) => $"Assets/Art/Characters/{body}/{body}_Fogo.asset";
-        public static AnimationClip[] ClipsOf(string body) => AssetDatabase.LoadAllAssetsAtPath(Source(body)).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")).OrderBy(c => c.name, System.StringComparer.Ordinal).ToArray();
+        /// <summary>Um arquivo por elemento: o nome no FBX e o campo em <see cref="WeaponClips"/>.</summary>
+        public static readonly string[] Elements = { "Fogo", "Agua" };
+        public static PoseBank BankOf(WeaponClips c, string element) => element == "Fogo" ? c.Fire : c.Water;
+        private static void SetBank(WeaponClips c, string element, PoseBank b) { if (element == "Fogo") c.Fire = b; else c.Water = b; }
+        public static string Source(string body, string element = "Fogo") => $"Assets/Art/Characters/{body}/{body}_{element}.fbx";
+        public static string Target(string body, string element = "Fogo") => $"Assets/Art/Characters/{body}/{body}_{element}.asset";
+        public static AnimationClip[] ClipsOf(string body, string element = "Fogo") => AssetDatabase.LoadAllAssetsAtPath(Source(body, element)).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")).OrderBy(c => c.name, System.StringComparer.Ordinal).ToArray();
 
-        [MenuItem("Pangea/Animações/Empacotar as magias de fogo")]
+        [MenuItem("Pangea/Animações/Empacotar as magias")]
         public static void PackAll()
         {
+            foreach (var element in Elements)
             foreach (var body in Bodies)
             {
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(Source(body, element)) == null) continue;
                 // As poses são tiradas numa cópia solta: amostrar no próprio prefab gravaria a última pose como descanso do corpo.
                 string prefab = $"Assets/Resources/Models/Base/{body}Fbx.prefab"; var actor = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(prefab));
                 try
                 {
-                    var bank = AssetDatabase.LoadAssetAtPath<PoseBank>(Target(body)); if (bank == null) { bank = ScriptableObject.CreateInstance<PoseBank>(); AssetDatabase.CreateAsset(bank, Target(body)); }
-                    Pack(bank, actor.GetComponentInChildren<Animator>().transform, ClipsOf(body)); EditorUtility.SetDirty(bank);
-                    long bytes = bank.Clips.Sum(c => c.turns.Length * 2L + c.places.Length * 12L); Debug.Log($"[Poses] {body}: {bank.Clips.Length} clipes, {bank.Bones.Length} ossos, {bytes / 1024} KB");
-                    if (AssetDatabase.LoadAssetAtPath<GameObject>(prefab).GetComponentInChildren<WeaponClips>().Fire == bank) continue;
-                    var root = PrefabUtility.LoadPrefabContents(prefab); root.GetComponentInChildren<WeaponClips>().Fire = bank; PrefabUtility.SaveAsPrefabAsset(root, prefab); PrefabUtility.UnloadPrefabContents(root);
+                    var bank = AssetDatabase.LoadAssetAtPath<PoseBank>(Target(body, element)); if (bank == null) { bank = ScriptableObject.CreateInstance<PoseBank>(); AssetDatabase.CreateAsset(bank, Target(body, element)); }
+                    Pack(bank, actor.GetComponentInChildren<Animator>().transform, ClipsOf(body, element)); EditorUtility.SetDirty(bank);
+                    long bytes = bank.Clips.Sum(c => c.turns.Length * 2L + c.places.Length * 12L); Debug.Log($"[Poses] {body} {element}: {bank.Clips.Length} clipes, {bank.Bones.Length} ossos, {bytes / 1024} KB");
+                    if (BankOf(AssetDatabase.LoadAssetAtPath<GameObject>(prefab).GetComponentInChildren<WeaponClips>(), element) == bank) continue;
+                    var root = PrefabUtility.LoadPrefabContents(prefab); SetBank(root.GetComponentInChildren<WeaponClips>(), element, bank); PrefabUtility.SaveAsPrefabAsset(root, prefab); PrefabUtility.UnloadPrefabContents(root);
                 }
                 finally { Object.DestroyImmediate(actor); }
             }

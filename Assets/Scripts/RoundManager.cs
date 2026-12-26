@@ -1039,7 +1039,8 @@ namespace PangeaSkirmish
                         _hud.LogAction(line, su);
                     if (fire != null && UnitModel3D.TryFire(sp.Def, out var fireKind))
                     {
-                        yield return FireHit(fireKind, DashFx.FireGrow(SpellResolver.AreaRadius(sp.Def), sp.Def.BoostLevel(SpellBoost.Power)));
+                        yield return FireHit(fireKind, DashFx.FireGrow(SpellResolver.AreaRadius(sp.Def), sp.Def.BoostLevel(SpellBoost.Power), sp.Def.BoostLevel(SpellBoost.Range)), fireKind == FireKind.Jet && sp.Def.BoostLevel(SpellBoost.Element) > 0);
+                        if (fireKind == FireKind.Tide && !DashFx.Light) yield return new WaitForSeconds(TideHome);   // a Mana ainda está voltando para quem conjurou
                         if (fireKind == FireKind.Burst && !DashFx.Light) fireSlow = StartCoroutine(SlowTail(TackleSlowSeconds, TackleSlowScale));   // a mesma câmera lenta da trombada
                     }
                     bool prepared = sp.Def != null && su.Model3D != null && !su.IsDead && UnitModel3D.TryPrep(sp.Def.effect, out _);
@@ -1070,7 +1071,7 @@ namespace PangeaSkirmish
                                 if (UnitModel3D.TryFire(ps2.Def, out var fk2) && su.Model3D != null)
                                 {
                                     ActionFx.FireSize(su, ps2, _grid, out var ft, out float fm, out float fr, out float fg, out _);
-                                    DashFx.Runner.FireImpact(fk2, ft, ft - su.transform.position, su.Model3D.ModelScale, fm, fr, fg);
+                                    DashFx.Runner.FireImpact(fk2, ft, ft - su.transform.position, su.Model3D.ModelScale, fm, fr, fg, fk2 == FireKind.Jet ? ps2.Def.BoostLevel(SpellBoost.Element) : 0);
                                 }
                                 List<string> relaunch;
                                 SpellResolver.NoDodge = true;
@@ -2223,6 +2224,8 @@ namespace PangeaSkirmish
 
         /// <summary>Quanto a batalha espera depois de uma magia de fogo acertar, para o estouro ser lido.</summary>
         private const float FireBeat = 0.18f;
+        /// <summary>Maré mental: do agarrão até a Mana chegar na mão de quem conjurou.</summary>
+        private const float TideHome = 0.45f;
 
         /// <summary>Espera a magia de fogo chegar (o gesto já está tocando). No Teleguiado com cobertura, a câmera vai com ela.</summary>
         private IEnumerator WaitFire(Unit su, PlannedSpell sp, DashFx.Cast fire)
@@ -2237,12 +2240,13 @@ namespace PangeaSkirmish
         }
 
         /// <summary>O peso do fogo: tremor, abertura da câmera e a pausa curtinha, maiores com o tamanho da magia. O Vapor só dá um toque.</summary>
-        private IEnumerator FireHit(FireKind kind, float grow)
+        private IEnumerator FireHit(FireKind kind, float grow, bool surge = false)
         {
-            float power = kind == FireKind.Burst ? 0.55f : kind == FireKind.Magma ? 0.38f : kind == FireKind.Boil ? 0.12f : 0.30f;
+            float power = kind == FireKind.Burst ? 0.55f : kind == FireKind.Magma ? 0.38f : kind == FireKind.Boil ? 0.12f : kind == FireKind.Jet ? (surge ? 0.42f : 0.24f) : kind == FireKind.Mire ? 0.24f : kind == FireKind.Tide ? 0.16f : 0.30f;
+            if (kind == FireKind.Cure) yield break;   // cura não tem peso: só luz e som
             if (DashFx.Light) { if (kind == FireKind.Burst || kind == FireKind.Magma) _camCtrl?.Shake(0.22f, 0.12f); yield break; }
             _camCtrl?.Shake(Mathf.Min(0.60f, 0.30f + 0.12f * grow), power * grow);
-            if (kind == FireKind.Burst || kind == FireKind.Snap) _camCtrl?.Kick((kind == FireKind.Burst ? 0.10f : 0.05f) * grow, 0.45f);
+            if (kind == FireKind.Burst || kind == FireKind.Snap || surge) _camCtrl?.Kick((kind == FireKind.Burst ? 0.10f : surge ? 0.07f : 0.05f) * grow, 0.45f);
             if (kind != FireKind.Boil) yield return HitStop(0.06f);
         }
 
