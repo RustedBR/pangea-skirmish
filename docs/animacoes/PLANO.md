@@ -203,3 +203,13 @@ Segundo elemento na qualidade do dash. Cinco gestos, sete posturas, cinco corpos
 
 Pedido do Marcus: "o planejamento das magias também tem que seguir o padrão da ação de ataque e movimento". `PlanningController.Spell.cs` desenha a área de alcance com contorno na cor do elemento, a pegada de cada alvo, a linha até o ponto, as células de verdade e a etiqueta com quem ela pega. Âmbar tracejado = sai, mas com aviso (fora do alcance, no vazio, parede no caminho, lava que pega alguém do time). A conta é `PlanSimulator.SpellAim`, a mesma dos passos na fila, que agora também avisam. Shift enche a fila, como em Atacar. A Muralha usa o mesmo desenho.
 
+## 15. Magias em objetos (2026-12-26)
+
+Pedido do Marcus: "deveria ser possível tentar quebrar objetos com magias". Antes a mira só aceitava lugar onde um corpo cabe, e a magia de alvo único saía "sem alvo".
+
+- **Quais ferem:** as de dano, empurrão e corte de passo (Brasa, Jato d'água, Lasca de pedra, Rajada, Explosão, Chama arcana) e o Magma, uma vez, ao cair. Vapor, Lama e Tempestade de areia podem cobrir um objeto, sem ferir. Bálsamo e Maré mental não miram objetos.
+- **Dano:** o de sempre, 1 + INT por objeto, uma vez por magia. O elemento fraco triplica, o resistente cura, e fogo em madeira deixa em chamas (`BlockElements`).
+- **Onde bate:** na face do objeto virada para quem conjura (`ShotLine.BlockedToObject`). Árvore, parede ou outra crista no caminho segura a magia e apanha no lugar. Prévia, regra e desenho usam a mesma conta (`SpellResolver.ObjectAim`).
+- **Mira:** o objeto inteiro vale se a face está ao alcance, e a beirada dele também (raízes e copa passam do tronco). A etiqueta diz a vida e quanto tira: "Queima a árvore (30/30): tira 18 e deixa em chamas".
+- **Rede:** a regra mudou, então `NetProtocol.Version` foi para 9.
+- **IA:** ainda não mira objetos de propósito.

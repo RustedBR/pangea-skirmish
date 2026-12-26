@@ -112,11 +112,23 @@ namespace PangeaSkirmish
         {
             int fp = me.stats.Footprint; bool on = locked >= 0 && locked < bodies.Count; var target = on ? bodies[locked].Anchor : tile; int size = on ? bodies[locked].Size : 1;
             var center = on ? AttackShape.Center(target, size) : tile + new Vector2Int(fp / 2, fp / 2);
+            if (!on && me.Grid != null && SpellResolver.CanAimObject(s) && me.Grid.TryBlockAt(center, out var block))
+            {   // mirada num objeto: bate na face dele virada para cá, como SpellResolver.ObjectAim
+                var stop = ShotLine.BlockedToObject(me.Grid, from, fp, center, out var face);
+                var o = PlanPreview.Spell(s, from, fp, SpellResolver.Reach(me, s), face - new Vector2Int(fp / 2, fp / 2), -1, bodies, myIndex, stop.HasValue);
+                if (s.area <= 0) { o.Cells = me.Grid.BlockCells(block); o.Hits.Clear(); }
+                return WithBlocks(s, me, o);
+            }
             int reach = SpellResolver.Reach(me, s) + (s.range > 0 && me.Grid != null ? HighGround.Steps(me.Grid, from, fp, center) : 0);
             bool homes = curve && on && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);   // SpellResolver.Homes
             bool held = !homes && locked != myIndex && me.Grid != null && ShotLine.Blocked(me.Grid, from, fp, target, size).HasValue;
-            return PlanPreview.Spell(s, from, fp, reach, tile, on ? locked : -1, bodies, myIndex, held);
+            var p = PlanPreview.Spell(s, from, fp, reach, tile, on ? locked : -1, bodies, myIndex, held);
+            return s.area > 0 ? WithBlocks(s, me, p) : p;
         }
+
+        /// <summary>Os objetos dentro das células da magia, com o dano que a resolução vai dar.</summary>
+        private static SpellPreview WithBlocks(SpellDef s, Unit me, SpellPreview p) =>
+            me.Grid == null || !SpellResolver.HurtsObjects(s) ? p : PlanPreview.WithBlocks(s, p, me.Grid.GuessHits(p.Cells, SpellResolver.ObjectDamage(me), s.elements));
 
         private static void Strike(ref PlanStep step, Unit me, List<Unit> units, List<PlanBody> bodies, int myIndex,
                                    PlannedAttack atk)

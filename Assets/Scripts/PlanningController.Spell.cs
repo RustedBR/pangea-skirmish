@@ -19,12 +19,20 @@ namespace PangeaSkirmish
             fill = c; fill.a = 0.16f; edge = Color.Lerp(c, Color.white, 0.45f); edge.a = 1f;
         }
 
-        /// <summary>Área de alcance (os pontos que a magia pode mirar) e a pegada de cada alvo.</summary>
+        /// <summary>Células de árvore, rocha e crista que a magia armada alcança.</summary>
+        private readonly HashSet<Vector2Int> _spellObjects = new HashSet<Vector2Int>();
+
+        /// <summary>Área de alcance (os pontos que a magia pode mirar, objetos inclusive) e a pegada de cada alvo.</summary>
         private void ShowSpellZone(SpellDef s, Vector2Int from, int fp)
         {
             _grid.ClearHighlight(); SpellColors(s, out var fill, out var edge);
             var cells = new HashSet<Vector2Int>(); var half = s.effect == SpellEffect.Barrier ? Vector2Int.zero : new Vector2Int(fp / 2, fp / 2);
             foreach (var a in _attackable) { var c = a + half; if (_grid.IsAnchorInBounds(c, 1)) cells.Add(c); }
+            foreach (var o in _spellObjects)   // o objeto e a beirada dele, onde um corpo não cabe: ali a mira vai para ele (SpellObjectAt)
+            {
+                cells.Add(o); int r = fp / 2;
+                for (int dx = -r; dx <= r; dx++) for (int dy = -r; dy <= r; dy++) { var c = o + new Vector2Int(dx, dy); if (_grid.IsAnchorInBounds(c, 1) && !GridManager.FootprintsOverlap(from, fp, c, 1)) cells.Add(c); }
+            }
             _overlay.SetRegion(OverlayLayer.Zone, cells, fill, edge);
             _overlay.Clear(OverlayLayer.Targets); if (s.effect == SpellEffect.Barrier) return;
             var T = Tuning.Get(); bool heals = s.effect == SpellEffect.Heal; var inside = edge; inside.a = 0.40f;
@@ -56,7 +64,9 @@ namespace PangeaSkirmish
             var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
             var over = SpellTarget(s); if (over != null && over.IsDead) over = null;
             HoverTarget(over != null && over != _controlled && over.IsHostileTo(_controlled) ? over : null);
+            var spot = over == null ? AimCell() : null;
             var tile = over != null ? over.anchor : AimAnchor();
+            if (spot.HasValue && SpellObjectAt(spot.Value, tile, fp) is Vector2Int obj) { AimSpellAtObject(s, obj, from, fp); return; }
             if (!tile.HasValue) { ShowSpellIdle(s); return; }
             if (over == null && !_attackable.Contains(tile.Value))
             {   // fora da área: mesma recusa do golpe
@@ -80,13 +90,57 @@ namespace PangeaSkirmish
             if (!p.Good) _hud.ShowPlanNote($"Posto na fila, mas atenção: {char.ToLowerInvariant(p.Label[0])}{p.Label.Substring(1)}.");
         }
 
+        /// <summary>
+        /// O objeto sob o cursor. As raízes e a copa desenham além das células do tronco: na beirada, onde a magia não teria chão para mirar
+        /// (nenhum corpo cabe), vale a célula de objeto mais perto, a até meio corpo. Com chão livre embaixo, o cursor é do chão.
+        /// </summary>
+        private Vector2Int? SpellObjectAt(Vector2Int spot, Vector2Int? ground, int fp)
+        {
+            if (_grid.IsCellDrawn(spot) && _grid.IsBlockedCell(spot)) return spot;
+            if (ground.HasValue && _attackable.Contains(ground.Value)) return null;
+            Vector2Int? best = null; int near = int.MaxValue;
+            foreach (var o in _spellObjects)
+            {
+                var d = o - spot; if (Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y)) > fp / 2) continue;
+                int n = (d.x * d.x + d.y * d.y) * 10000 + o.x * 100 + o.y; if (n < near) { near = n; best = o; }
+            }
+            return best;
+        }
+
+        /// <summary>Cursor num objeto (2026-12-26): a magia bate nele, na face virada para cá. Sem corpo por baixo, não trava em ninguém.</summary>
+        private void AimSpellAtObject(SpellDef s, Vector2Int cell, Vector2Int from, int fp)
+        {
+            string why = !_grid.TryBlockAt(cell, out _) ? "Esse obstáculo não cai" : !SpellResolver.CanAimObject(s) ? $"{s.displayName} não mira objetos" : null;
+            if (why != null)
+            {
+                ClearPreview(); AddPreviewFoot(cell, 1, Tuning.Get().planInvalidColor, 0.5f); Marks?.ShowTag(cell, 1, why, PlanFieldMarks.TagKind.Bad);
+                if (AimClicked) _hud.ShowPlanNote($"{why}. Esc cancela.");
+                return;
+            }
+            if (!_spellObjects.Contains(cell))
+            {
+                ShowOutOfSpellReach(cell, 1);
+                if (AimClicked) _hud.ShowPlanNote($"{s.displayName}: fora do alcance ({SpellResolver.Reach(_controlled, s)} células a partir de onde você vai estar). Esc cancela.");
+                return;
+            }
+            var tile = cell - new Vector2Int(fp / 2, fp / 2);   // SpellResolver.AimCenter soma meio corpo
+            var p = PlanSimulator.SpellAim(s, _controlled, from, tile, -1, PlanPreview.Bodies(_allUnits, _controlled, out int me), me, false);
+            DrawSpellShape(s, p, from, fp);
+            if (!AimClicked) return;
+            AppendSpell(s, null, tile);
+            var keys = Keyboard.current;
+            if (keys != null && keys.shiftKey.isPressed) while (_controlled.CanFitSpell(s, out _)) AppendSpell(s, null, tile);
+            _pendingSpell = null; SetMode(PlanMode.Idle);
+            if (!p.Good) _hud.ShowPlanNote($"Posto na fila, mas atenção: {char.ToLowerInvariant(p.Label[0])}{p.Label.Substring(1)}.");
+        }
+
         /// <summary>As células que a magia pega (cor do elemento; âmbar com aviso), a linha até lá e a etiqueta.</summary>
         private void DrawSpellShape(SpellDef s, SpellPreview p, Vector2Int from, int fp)
         {
             var T = Tuning.Get(); SpellColors(s, out var fill, out var edge); fill.a = 0.50f;
             if (!p.Good) { fill = T.planShapeWarnColor; edge = T.planWarnColor; }
             Vector2Int min = p.Aim, max = p.Aim; var cells = new List<Vector2Int>();
-            foreach (var c in p.Cells) { if (!_grid.IsAnchorInBounds(c, 1)) continue; cells.Add(c); min = Vector2Int.Min(min, c); max = Vector2Int.Max(max, c); }
+            foreach (var c in p.Cells) { if (!IsAimableCell(c)) continue; cells.Add(c); min = Vector2Int.Min(min, c); max = Vector2Int.Max(max, c); }
             _overlay.Clear(OverlayLayer.Preview); _overlay.AddCells(OverlayLayer.Preview, cells, fill, edge, !p.Good);
             if (Marks == null) return;
             Marks.ShowLine(from, p.Aim - new Vector2Int(fp / 2, fp / 2), fp, edge);
@@ -97,7 +151,7 @@ namespace PangeaSkirmish
         /// <summary>Ponto fora da área: célula vermelha e o porquê.</summary>
         private void ShowOutOfSpellReach(Vector2Int? cell, int size)
         {
-            ClearPreview(); if (!cell.HasValue || !_grid.IsAnchorInBounds(cell.Value, 1)) return;
+            ClearPreview(); if (!cell.HasValue || !IsAimableCell(cell.Value)) return;
             int fp = _controlled.stats.Footprint, reach = SpellResolver.Reach(_controlled, _pendingSpell);
             AddPreviewFoot(cell.Value, size, Tuning.Get().planInvalidColor, 0.5f);
             Marks?.ShowTag(cell.Value, size, $"Fora do alcance da magia ({GridManager.FootprintGap(_controlled.plannedAnchor, fp, cell.Value, size)} de {reach})", PlanFieldMarks.TagKind.Bad);

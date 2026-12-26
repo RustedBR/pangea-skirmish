@@ -130,6 +130,27 @@ namespace PangeaSkirmish
             return Blocked((x, y) => grid.GetHeight(x, y) >= top || grid.BlocksShot(new Vector2Int(x, y)), fromAnchor, fromFp, toAnchor, toFp);
         }
 
+        /// <summary>
+        /// Mira num objeto (2026-12-26, Marcus: "deveria ser possível tentar quebrar objetos com magias"). Devolve o que segura a magia antes
+        /// dele (parede, tronco ou outra crista; null = chega) e, em <paramref name="face"/>, a célula do objeto por onde ela entra: a
+        /// primeira na reta de quem conjura. O próprio objeto mirado nunca é "parede no caminho".
+        /// </summary>
+        public static Vector2Int? BlockedToObject(GridManager grid, Vector2Int fromAnchor, int fromFp, Vector2Int cell, out Vector2Int face)
+        {
+            face = cell;
+            if (grid == null || !grid.TryBlockAt(cell, out var id)) return null;
+            var a = AttackShape.Center(fromAnchor, fromFp);
+            int own = grid.GetHeight(a.x, a.y) + WallShotRise, top = Mathf.Max(own, grid.GetHeight(cell.x, cell.y) + WallShotRise);
+            foreach (var c in SpellField.LineCells(a, cell, includeEnds: false))
+            {
+                if (Inside(c, fromAnchor, fromFp)) continue;
+                if (grid.TryBlockAt(c, out var other) && other.Equals(id)) { face = c; return null; }
+                int h = grid.GetHeight(c.x, c.y);
+                if (h >= top || grid.BlocksShot(c) || (grid.IsRidgeCell(c.x, c.y) && h >= own)) return c;
+            }
+            return null;
+        }
+
         private static bool Inside(Vector2Int c, Vector2Int a, int fp) => c.x >= a.x && c.y >= a.y && c.x < a.x + fp && c.y < a.y + fp;
     }
 

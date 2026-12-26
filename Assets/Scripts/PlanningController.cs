@@ -1226,6 +1226,17 @@ namespace PangeaSkirmish
                 int bonus = s.range > 0 ? HighGround.Steps(_grid, from, fp, AttackShape.Center(a, fp)) : 0;
                 if (GridManager.FootprintGap(from, fp, a, fp) <= reach + bonus) _attackable.Add(a);
             }
+            // Objetos que a magia alcança (2026-12-26): aqui a mira é a célula do objeto, não um corpo que caiba no lugar. Ela bate na face de cá:
+            // com uma célula ao alcance, vale o objeto inteiro.
+            _spellObjects.Clear();
+            if (SpellResolver.CanAimObject(s))
+                for (int x = from.x - budget; x < from.x + fp + budget; x++)
+                for (int y = from.y - budget; y < from.y + fp + budget; y++)
+                {
+                    var c = new Vector2Int(x, y);
+                    if (_spellObjects.Contains(c) || !_grid.IsCellDrawn(c) || !_grid.TryBlockAt(c, out var block) || GridManager.FootprintGap(from, fp, c, 1) > reach + HighGround.Steps(_grid, from, fp, c)) continue;
+                    _spellObjects.UnionWith(_grid.BlockCells(block));
+                }
             // Deslocamento (Dash, Passo do vento): área como a de Andar, em roxo. As outras magias, destaque por célula.
             if (MovesCaster(s))
             {

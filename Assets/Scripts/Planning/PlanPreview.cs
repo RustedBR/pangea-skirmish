@@ -82,6 +82,7 @@ namespace PangeaSkirmish
         public List<BodyHit> Hits;    // quem ela atinge (inimigos; na cura, o seu time)
         public List<BodyHit> Harmed;  // gente do seu time que a zona também fere
         public bool Held;             // parede ou tronco no caminho segura a magia
+        public List<BlockGuess> Blocks; // árvores, rochas e cristas que ela fere (ou cura)
         public string Label;
         /// <summary>Sem aviso: cor do elemento; senão âmbar.</summary>
         public bool Good;
@@ -446,6 +447,38 @@ namespace PangeaSkirmish
             p.Good = !held && p.Harmed.Count == 0 && (p.Hits.Count > 0 || IsZone(s.effect)) && (p.GapShort == 0 || p.Hits.Count > 0);
             p.Label = SpellLabel(s, p);
             return p;
+        }
+
+        /// <summary>Junta à prévia os objetos que a magia pega. Só objeto na mira também vale: a magia não sai "no vazio" se fere algum.</summary>
+        public static SpellPreview WithBlocks(SpellDef s, SpellPreview p, List<BlockGuess> blocks)
+        {
+            p.Blocks = blocks; if (blocks == null || blocks.Count == 0 || p.Held) return p;
+            bool alone = p.Hits.Count == 0 && p.Harmed.Count == 0 && p.GapShort == 0 && !IsZone(s.effect);
+            if (!alone) { p.Label += " · " + BlocksShort(blocks); return p; }
+            p.Good = blocks.Exists(b => b.Damage > 0); p.Label = BlocksAlone(blocks); return p;
+        }
+
+        /// <summary>"Árvore: tira 18 e Crista (2): tira 9": os iguais entram uma vez, com a conta.</summary>
+        private static string BlocksShort(List<BlockGuess> blocks)
+        {
+            var keys = new List<(string name, string what)>(); var many = new List<int>();
+            foreach (var b in blocks)
+            {
+                var k = (b.Label, b.Damage < 0 ? "não fere" : b.Falls ? "cai" : $"tira {b.Damage}"); int i = keys.IndexOf(k);
+                if (i < 0) { keys.Add(k); many.Add(1); } else many[i]++;
+            }
+            var parts = new List<string>(); for (int i = 0; i < keys.Count; i++) parts.Add($"{keys[i].name}{(many[i] > 1 ? $" ({many[i]})" : "")}: {keys[i].what}");
+            return JoinE(parts);
+        }
+
+        private static string BlocksAlone(List<BlockGuess> blocks)
+        {
+            var b = blocks[0]; string life = $"{b.TheLabel} ({b.Hp}/{b.Max})";
+            if (blocks.TrueForAll(o => o.Damage < 0))
+            { var names = new List<string>(); foreach (var o in blocks) if (!names.Contains(o.TheLabel)) names.Add(o.TheLabel); return $"Não fere {JoinE(names)}: esse elemento fortalece"; }
+            if (blocks.Count > 1) return BlocksShort(blocks);
+            if (b.Falls) return $"{char.ToUpperInvariant(b.FellVerb[0])}{b.FellVerb.Substring(1)} {life}";
+            return b.Burns ? $"Queima {life}: tira {b.Damage} e deixa em chamas" : $"Racha {life}: tira {b.Damage}";
         }
 
         private static bool IsZone(SpellEffect fx) => fx == SpellEffect.ZoneLava || fx == SpellEffect.ZoneMud || fx == SpellEffect.ZoneSteam || fx == SpellEffect.ZoneSandstorm;

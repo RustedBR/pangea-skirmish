@@ -391,14 +391,11 @@ namespace PangeaSkirmish
             // Teleguiado (2026-12-26, Marcus: "deveria funcionar com magias ranged também"): contorna, como a flecha. Antes esta parada vinha primeiro.
             if (s.range > 0 && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Leap && ps.TargetUnit != caster && !Homes(caster, ps) && !NoDodge)
             {
-                bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
-                var aimA = onUnit ? ps.TargetUnit.anchor : ps.TargetTile;
-                int aimFp = onUnit ? ps.TargetUnit.stats.Footprint : 1;
-                if (ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, aimA, aimFp) is Vector2Int stopCell)
+                if (StopCell(caster, ps, grid) is Vector2Int stopCell)
                 {
                     BattleFeedback.Status(caster, "Sem linha de visão", new Color(0.75f, 0.70f, 0.62f));
                     log.Add($"{head}: <color=#6f6a5e>a parede no caminho segurou a magia</color>");
-                    if (grid != null && s.effect == SpellEffect.Damage) { var hr = grid.Hit(stopCell, 1 + Mathf.RoundToInt(caster.stats.INT), s.elements); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
+                    if (grid != null && HurtsObjects(s)) { var hr = grid.Hit(stopCell, ObjectDamage(caster), s.elements); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
                     return log;
                 }
             }
@@ -443,11 +440,13 @@ namespace PangeaSkirmish
             }
 
             // ---------------- Elemental ----------------
+            // Mirada num objeto: guarda o ponto agora, porque ele pode cair no meio desta conta.
+            bool onObject = ObjectAim(caster, ps, out var objectFace, out _);
             // Rastro de fogo (incremento da Explosão, 2026-12-01): lava no centro por 1 round.
             if (s.id == "Explosion" && s.BoostLevel(SpellBoost.Element) > 0 && field != null)
             {
                 var z = new SpellZone { Kind = SpellEffect.ZoneLava, TicksLeft = Mathf.Max(1, Tuning.Get().ticksPerRound), TickDamage = 1, Caster = caster, Name = "Rastro de fogo" };
-                z.Cells.Add(ps.TargetTile);
+                z.Cells.Add(onObject ? objectFace : ps.TargetTile);
                 field.Add(z, grid);
                 log.Add($"{head}: deixa um rastro de fogo");
             }
@@ -472,12 +471,12 @@ namespace PangeaSkirmish
                 for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++) areaCells.Add(center + new Vector2Int(dx, dy));
                 DamageWallsInCells(field, areaCells, amount, caster, log);
             }
-            // Magia de dano em área racha árvore e crista de terreno dentro da área: 1 + INT por bloco, uma vez por magia.
-            if (s.effect == SpellEffect.Damage && s.area > 0 && caster.Grid != null)
+            // Magia de dano em área racha árvore e crista de terreno dentro da área: 1 + INT por bloco, uma vez por magia. A lava também, ao cair (2026-12-26).
+            if (HurtsObjects(s) && s.area > 0 && caster.Grid != null)
             {
                 var ac = new HashSet<Vector2Int>();
                 for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++) ac.Add(center + new Vector2Int(dx, dy));
-                foreach (var r in caster.Grid.HitCells(ac, 1 + Mathf.RoundToInt(caster.stats.INT), perBlockFlat: true, elements: s.elements)) log.Add(GridManager.Describe(r, caster.unitName));
+                foreach (var r in caster.Grid.HitCells(ac, ObjectDamage(caster), perBlockFlat: true, elements: s.elements)) log.Add(GridManager.Describe(r, caster.unitName));
             }
 
             switch (s.effect)
@@ -586,7 +585,14 @@ namespace PangeaSkirmish
             }
 
             // ---------------- Elemental com alvo: Damage / CancelMove / Push / DrainMana ----------------
-            var targets = HostileTargets(caster, ps, all);
+            if (onObject && s.area <= 0)
+            {   // alvo único num objeto: só ele apanha, uma vez. Não é erro: o Teleguiado fica guardado, como no golpe.
+                var or = caster.Grid.Hit(objectFace, ObjectDamage(caster), s.elements);
+                if (or.Hit) log.Add(GridManager.Describe(or, caster.unitName));
+                return log;
+            }
+            var targets = HostileTargets(caster, ps, all, center);
+            if (targets.Count == 0 && onObject) return log;   // a área já feriu o objeto
             if (targets.Count == 0)
             {
                 // 2026-12-01 (log do feedback #71): "sem alvo" não dizia por quê. Mirar longe vale (a magia sai no ponto
@@ -942,6 +948,41 @@ namespace PangeaSkirmish
                    && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
         }
 
+        // ---------------- Magia em objeto (2026-12-26, Marcus: "deveria ser possível tentar quebrar objetos com magias") ----------------
+
+        /// <summary>Esta magia fere árvore, rocha e crista? As de dano, empurrão e corte de passo, e a lava ao cair.</summary>
+        public static bool HurtsObjects(SpellDef s) => s != null && !s.IsPhysical &&
+            (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove || s.effect == SpellEffect.ZoneLava);
+
+        /// <summary>Dá para mirar num objeto? As que ferem e as zonas (fumaça, lama e areia cobrem o lugar, sem ferir).</summary>
+        public static bool CanAimObject(SpellDef s) => s != null && s.range > 0 &&
+            (HurtsObjects(s) || (!s.IsPhysical && (s.effect == SpellEffect.ZoneSteam || s.effect == SpellEffect.ZoneMud || s.effect == SpellEffect.ZoneSandstorm)));
+
+        /// <summary>Dano de uma magia num objeto, uma vez por magia; o elemento triplica ou cura (<see cref="BlockElements"/>).</summary>
+        public static int ObjectDamage(Unit caster) => 1 + Mathf.RoundToInt(caster.stats.INT);
+
+        /// <summary>
+        /// A magia está mirada num objeto que ainda está de pé? <paramref name="face"/> = onde ela bate nele, vista de onde o conjurador está;
+        /// <paramref name="held"/> = o que a segura antes. O re-lançamento do Teleguiado mira gente e chão, nunca objeto.
+        /// </summary>
+        public static bool ObjectAim(Unit caster, PlannedSpell ps, out Vector2Int face, out Vector2Int? held)
+        {
+            face = default; held = null;
+            if (caster == null || caster.Grid == null || ps.TargetUnit != null || NoDodge || caster.teleguiadoOrigin.HasValue || !CanAimObject(ps.Def)) return false;
+            int fp = caster.stats.Footprint; var cell = ps.TargetTile + new Vector2Int(fp / 2, fp / 2);
+            if (!caster.Grid.TryBlockAt(cell, out _)) return false;
+            held = ShotLine.BlockedToObject(caster.Grid, caster.anchor, fp, cell, out face);
+            return true;
+        }
+
+        /// <summary>Célula que segura a magia no caminho, ou null se ela chega. Regra e desenho usam esta.</summary>
+        public static Vector2Int? StopCell(Unit caster, PlannedSpell ps, GridManager grid)
+        {
+            if (ObjectAim(caster, ps, out _, out var held)) return held;
+            bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
+            return ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, onUnit ? ps.TargetUnit.anchor : ps.TargetTile, onUnit ? ps.TargetUnit.stats.Footprint : 1);
+        }
+
         /// <summary>
         /// Onde DESENHAR a magia na hora em que ela sai (projétil, chão e câmera), igual à regra (2026-12-22): segue o
         /// alvo travado só ao alcance; se ele fugiu, é o ponto mais perto que a magia alcança. Antes o projétil voava
@@ -953,8 +994,8 @@ namespace PangeaSkirmish
             var d = ps.Def;
             if (caster != null && caster.Grid != null && d != null && d.range > 0 && d.effect != SpellEffect.Teleport && d.effect != SpellEffect.Leap && ps.TargetUnit != caster && !Homes(caster, ps))
             {
-                bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
-                if (ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, onUnit ? ps.TargetUnit.anchor : ps.TargetTile, onUnit ? ps.TargetUnit.stats.Footprint : 1) is Vector2Int stop) return (stop, 1);
+                if (StopCell(caster, ps, caster.Grid) is Vector2Int stop) return (stop, 1);
+                if (ObjectAim(caster, ps, out var face, out _)) return (face, 1);
             }
             if (ps.TargetUnit != null && !ps.TargetUnit.IsDead)
                 return ps.TargetUnit == caster || LockedInReach(caster, ps)
@@ -970,6 +1011,7 @@ namespace PangeaSkirmish
                 var c = AttackShape.Center(targetAnchor ?? ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint);
                 return targetAnchor.HasValue ? c : ClampToReach(caster, ps.Def, c);
             }
+            if (ObjectAim(caster, ps, out var face, out _)) return face;   // bate na face do objeto virada para quem conjura
             int fp = caster != null ? caster.stats.Footprint : AttributeStats.DefaultFootprint;
             return ps.TargetTile + new Vector2Int(fp / 2, fp / 2);
         }
@@ -991,6 +1033,7 @@ namespace PangeaSkirmish
                 for (int dx = -r; dx <= r; dx++) for (int dy = -r; dy <= r; dy++) cells.Add(new Vector2Int(c.x + dx, c.y + dy));
                 return cells;
             }
+            if (ObjectAim(caster, ps, out var hit, out _) && caster.Grid.TryBlockAt(hit, out var block)) return caster.Grid.BlockCells(block);   // o objeto inteiro
             Vector2Int a; int fp;
             if (ps.TargetUnit != null && !ps.TargetUnit.IsDead) { a = targetAnchor ?? ps.TargetUnit.anchor; fp = ps.TargetUnit.stats.Footprint; }
             else { a = ps.TargetTile; fp = caster != null ? caster.stats.Footprint : AttributeStats.DefaultFootprint; }
@@ -1113,13 +1156,14 @@ namespace PangeaSkirmish
             return list;
         }
 
-        private static List<Unit> HostileTargets(Unit caster, PlannedSpell ps, List<Unit> all)
+        private static List<Unit> HostileTargets(Unit caster, PlannedSpell ps, List<Unit> all, Vector2Int? at = null)
         {
             var targets = new List<Unit>();
             var s = ps.Def;
             if (s == null) return targets;
             int fp = caster.stats.Footprint;
-            var center = AimCenter(caster, ps);
+            if (s.area <= 0 && ObjectAim(caster, ps, out _, out _)) return targets;   // só o objeto apanha
+            var center = at ?? AimCenter(caster, ps);
             if (s.area > 0)
             {
                 int radius = AreaRadius(s);

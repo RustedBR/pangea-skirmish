@@ -331,7 +331,8 @@ namespace PangeaSkirmish
             else if (s.area <= 0)
             {
                 var aim = SpellResolver.VisualAim(caster, ps);
-                cells.AddRange(FootprintCells(aim.anchor, aim.footprint));
+                if (SpellResolver.ObjectAim(caster, ps, out _, out var held) && !held.HasValue) cells.AddRange(SpellResolver.PreviewCells(caster, ps));
+                else cells.AddRange(FootprintCells(aim.anchor, aim.footprint));
             }
             else cells.AddRange(SpellResolver.PreviewCells(caster, ps));
             // 2,4 s para magias (pedido 2026-11-13).
@@ -383,10 +384,19 @@ namespace PangeaSkirmish
         {
             var s = ps.Def; var aim = SpellResolver.VisualAim(caster, ps); var foe = ps.TargetUnit; onBody = s.area <= 0 && foe != null && !foe.IsDead && aim.anchor == foe.anchor && aim.footprint == foe.stats.Footprint;
             float cell = Vector3.Distance(grid.AnchorToWorldCenter(Vector2Int.zero, 1), grid.AnchorToWorldCenter(Vector2Int.right, 1)); int r = SpellResolver.AreaRadius(s);
-            bool stopped = aim.footprint == 1 && ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, foe != null && !foe.IsDead ? foe.anchor : ps.TargetTile, foe != null && !foe.IsDead ? foe.stats.Footprint : 1).HasValue && !SpellResolver.Homes(caster, ps);
-            feet = s.area > 0 && !stopped ? grid.AnchorToWorldCenter(SpellResolver.AimCenter(caster, ps), 1) : grid.AnchorToWorldCenter(aim.anchor, aim.footprint);
+            bool stopped = aim.footprint == 1 && SpellResolver.StopCell(caster, ps, grid).HasValue && !SpellResolver.Homes(caster, ps);
+            feet = s.area > 0 && !stopped ? HitPoint(caster, grid, SpellResolver.AimCenter(caster, ps)) : aim.footprint == 1 ? HitPoint(caster, grid, aim.anchor) : grid.AnchorToWorldCenter(aim.anchor, aim.footprint);
             float own = caster.Model3D != null ? caster.Model3D.ModelScale : 1f; mass = onBody && foe.Model3D != null ? foe.Model3D.ModelScale : own;
             reach = s.area > 0 ? (stopped ? 0.5f : r + 0.5f) * cell : 0f; grow = DashFx.FireGrow(r, s.BoostLevel(SpellBoost.Power));
+        }
+
+        /// <summary>Onde o efeito bate: na parede de terreno é no pé dela, do lado de quem conjura (2026-12-26); o centro da célula fica no topo. Só desenho.</summary>
+        private static Vector3 HitPoint(Unit caster, GridManager grid, Vector2Int cell)
+        {
+            var at = grid.AnchorToWorldCenter(cell, 1); var from = AttackShape.Center(caster.anchor, caster.stats.Footprint); int own = grid.GetHeight(from.x, from.y);
+            if (!grid.IsRidgeCell(cell.x, cell.y) || grid.GetHeight(cell.x, cell.y) < own + ShotLine.WallShotRise) return at;
+            var front = from; foreach (var c in SpellField.LineCells(from, cell, includeEnds: false)) if (!grid.IsRidgeCell(c.x, c.y)) front = c;
+            var foot = grid.AnchorToWorldCenter(front, 1); at.y = foot.y; return Vector3.Lerp(foot, at, 0.35f);
         }
 
         private static void PlayFire(Unit caster, PlannedSpell ps, GridManager grid, FireKind kind)
@@ -436,7 +446,7 @@ namespace PangeaSkirmish
             int fp = caster.stats.Footprint;
             // Alvo travado: o projétil segue a unidade enquanto ela está ao alcance; fora dele, cai onde a regra diz.
             var aim = s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport ? SpellResolver.VisualAim(caster, ps) : (ps.TargetTile, fp);
-            Vector3 target = grid.AnchorToWorldCenter(aim.Item1, aim.Item2);
+            Vector3 target = aim.Item2 == 1 ? HitPoint(caster, grid, aim.Item1) : grid.AnchorToWorldCenter(aim.Item1, aim.Item2);
             string proj = ModelFor(s.PrimaryElement);
             string second = s.IsPair ? ModelFor(s.elements[1]) : null;
             Color? tint = proj == "SpellOrb" ? col : (Color?)null;
