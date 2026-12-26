@@ -12,8 +12,21 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 853bf5b9d120bf04b82ef7dd56ae5bfb, type: 3}
   m_Name: BattleMusicProfile
   m_EditorClassIdentifier: PangeaSkirmish::PangeaSkirmish.BattleMusicProfile
-  bpm: 116.4
-  crossfadeSeconds: 0.3
+  introSeconds: 13.7
+  planejamento:
+    fundo: 1.25
+    sopros: 0.42
+    percussao: 0.14
+    seconds: 3.1
+  iniciativa:
+    fundo: 1.25
+    sopros: 0.7
+    percussao: 0.85
+    seconds: 1
+  acoes:
+    fundo: 1
+    sopros: 1
+    percussao: 1
+    seconds: 0.5
   endFadeSeconds: 2
-  stingerVolume: 1
   reactionFilterSeconds: 0.15

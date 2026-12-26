@@ -52,7 +52,7 @@ namespace PangeaSkirmish.Tests
         public void BassLayerNeverLeavesDuringBattle()
         {
             _m.Set(MusicState.Intro, 0); _m.Set(MusicState.Planejamento, 0); _m.Set(MusicState.Iniciativa, 20); _m.Set(MusicState.Acoes, 22); _m.Set(MusicState.Planejamento, 30);
-            for (double t = 30; t < 60; t += 0.25) Assert.AreEqual(1f, _m.Level(0, t), 0.001f);
+            for (double t = 30; t < 60; t += 0.25) Assert.GreaterOrEqual(_m.Level(0, t), 0.999f);
         }
 
         [Test]

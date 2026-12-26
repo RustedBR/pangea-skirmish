@@ -9,7 +9,7 @@ namespace PangeaSkirmish
     [System.Serializable]
     public struct MusicMix
     {
-        [Range(0f, 1f)] public float fundo, sopros, percussao;
+        [Range(0f, 1.5f)] public float fundo, sopros, percussao;   // passa de 1: a música toca a no máximo 35%, há folga
         [Range(0f, 6f)] public float seconds;
 
         public MusicMix(float fundo, float sopros, float percussao, float seconds)
@@ -28,8 +28,9 @@ namespace PangeaSkirmish
     {
         [Tooltip("No começo da batalha a banda toca inteira por este tempo antes de baixar para o planejamento.")]
         [Range(0f, 30f)] public float introSeconds = 13.7f;
-        public MusicMix planejamento = new MusicMix(1f, 0.16f, 0.05f, 3.1f);
-        public MusicMix iniciativa = new MusicMix(1f, 0.55f, 0.75f, 1.0f);
+        // 2026-12-26, Marcus: "no planejamento fica muito baixa". Estava 5 dB abaixo das ações; agora 2, e a diferença fica mais na banda que no volume.
+        public MusicMix planejamento = new MusicMix(1.25f, 0.42f, 0.14f, 3.1f);
+        public MusicMix iniciativa = new MusicMix(1.25f, 0.70f, 0.85f, 1.0f);
         public MusicMix acoes = new MusicMix(1f, 1f, 1f, 0.5f);
         [Range(0f, 5f)] public float endFadeSeconds = 2f;
         [Range(0f, 1f)] public float reactionFilterSeconds = 0.15f;
