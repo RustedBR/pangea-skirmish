@@ -435,7 +435,8 @@ namespace PangeaSkirmish
             }
             else curve = false;
             // Prop alto (tronco gigante, rocha) no caminho segura o tiro inteiro (2026-12-19, Marcus: cobertura "só bloqueia").
-            if (!curve && Last.Ranged && ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint,
+            // O re-tiro do Teleguiado volta do ponto do erro: a cobertura entre os dois não conta (2026-12-26).
+            if (!curve && !teleRetry && Last.Ranged && ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint,
                                                           lineTarget.anchor, lineTarget.stats.Footprint) is Vector2Int stopCell)
             {
                 BattleFeedback.Absorbed(lineTarget, "a árvore segurou o tiro");
@@ -444,7 +445,7 @@ namespace PangeaSkirmish
                 if (hr.Hit) extra = " — " + GridManager.Describe(hr, attacker.unitName);
                 return $"<color=#6f6a5e>x</color> {attacker.unitName}: o tiro parou no tronco no caminho de {lineTarget.unitName}{extra}";
             }
-            if (!curve && field != null && GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint) > 1)
+            if (!curve && !teleRetry && field != null && GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint) > 1)
             {
                 var wall = field.BarrierOnLine(attacker.anchor, lineTarget.anchor);
                 if (wall != null)

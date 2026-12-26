@@ -122,6 +122,15 @@ public class WalkRouteTests
         me.curveReady = false; me.anchor = new Vector2Int(8, 30); foe.anchor = new Vector2Int(26, 30); Assert.IsFalse(AttackResolver.ShotStop(me, atk, _units).stop.HasValue, "toco é baixo: o tiro passa por cima");
         me.anchor = new Vector2Int(8, 18); foe.anchor = new Vector2Int(26, 18);
         var ps = new PlannedSpell { SpellId = "Ember", TargetUnit = foe, TargetTile = foe.anchor }; Assert.AreEqual((stop.Value, 1), SpellResolver.VisualAim(me, ps), "a magia também para no tronco");
+        // Teleguiado vale também para magia à distância (2026-12-26): contorna a árvore, acerta e gasta a carga.
+        me.stats.INT = 30; life = foe.currentHP; string held = string.Join(" ", SpellResolver.Resolve(me, ps, _units, _grid, null)); Assert.AreEqual(life, foe.currentHP, held);
+        me.curveReady = true; Assert.IsTrue(SpellResolver.Homes(me, ps)); Assert.AreEqual((foe.anchor, 4), SpellResolver.VisualAim(me, ps), "teleguiada: o desenho vai até o alvo");
+        string hit = string.Join(" ", SpellResolver.Resolve(me, ps, _units, _grid, null)); Assert.Less(foe.currentHP, life, hit); Assert.IsFalse(me.curveReady, "gastou o Teleguiado");
+        // O re-lançamento e o re-tiro voltam do ponto do erro: a árvore entre os dois não segura.
+        var again = ps; again.TargetUnit = null; again.TargetTile = foe.anchor; foe.currentHP = life = 900; SpellResolver.NoDodge = true;
+        try { hit = string.Join(" ", SpellResolver.Resolve(me, again, _units, _grid, null)); } finally { SpellResolver.NoDodge = false; }
+        Assert.Less(foe.currentHP, life, hit); life = foe.currentHP; me.stats.DEX = 30; me.teleguiadoOrigin = foe.anchor;
+        log = AttackResolver.ResolveHitAgain(me, foe.anchor + new Vector2Int(1, 1), _units); Assert.Less(foe.currentHP, life, log);
     }
 
     [Test]

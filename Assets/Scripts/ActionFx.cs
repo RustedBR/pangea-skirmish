@@ -59,16 +59,17 @@ namespace PangeaSkirmish
         /// Lança um modelo de <paramref name="from"/> a <paramref name="to"/> em <paramref name="duration"/> s,
         /// com arco opcional; some ao chegar. <paramref name="tint"/> pinta o material "element".
         /// </summary>
-        public static void Projectile(string model, Vector3 from, Vector3 to, float duration, Color? tint,
+        public static Transform Projectile(string model, Vector3 from, Vector3 to, float duration, Color? tint,
                                       float arc = 0f, float scale = 1f, System.Action onArrive = null)
         {
-            if (!Application.isPlaying || !World3D.Has(model)) { onArrive?.Invoke(); return; }
+            if (!Application.isPlaying || !World3D.Has(model)) { onArrive?.Invoke(); return null; }
             var go = World3D.Spawn(model, Runner.transform);
-            if (go == null) { onArrive?.Invoke(); return; }
+            if (go == null) { onArrive?.Invoke(); return null; }
             Spawned++; LastModel = model;
             if (tint.HasValue) Tint(go.transform, tint.Value);
             VisualAudit.FxStart(model, go.transform, from, to, Mathf.Max(0.03f, duration));
             Runner.StartCoroutine(Runner.Fly(go, model, from, to, Mathf.Max(0.03f, duration), arc, scale, onArrive));
+            return go.transform;
         }
 
         /// <summary>
@@ -76,14 +77,15 @@ namespace PangeaSkirmish
         /// <paramref name="via"/> e chega em <paramref name="to"/> (lido a cada quadro: segue quem ainda anda). Deixa um rastro de luz.
         /// Devolve quem voa, para a câmera seguir.
         /// </summary>
-        public static Transform Homing(string model, Vector3 from, Vector3 wrong, Vector3 via, System.Func<Vector3> to, float duration, Color glow, float scale)
+        public static Transform Homing(string model, Vector3 from, Vector3 wrong, Vector3 via, System.Func<Vector3> to, float duration, Color glow, float scale, Color? tint = null, System.Action<Vector3> onArrive = null)
         {
             if (!Application.isPlaying || !World3D.Has(model)) return null;
             var go = World3D.Spawn(model, Runner.transform);
             if (go == null) return null;
             Spawned++; LastModel = model;
+            if (tint.HasValue) Tint(go.transform, tint.Value);
             go.transform.position = from;
-            Runner.StartCoroutine(Runner.FlyHoming(go, from, wrong, via, to, Mathf.Max(0.05f, duration), glow, scale));
+            Runner.StartCoroutine(Runner.FlyHoming(go, from, wrong, via, to, Mathf.Max(0.05f, duration), glow, scale, onArrive));
             return go.transform;
         }
 
@@ -99,7 +101,7 @@ namespace PangeaSkirmish
         private static Vector3 Spline(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t) =>
             0.5f * (2f * p1 + (p2 - p0) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * (t * t) + (3f * p1 - p0 - 3f * p2 + p3) * (t * t * t));
 
-        private IEnumerator FlyHoming(GameObject go, Vector3 from, Vector3 wrong, Vector3 via, System.Func<Vector3> to, float dur, Color glow, float scale)
+        private IEnumerator FlyHoming(GameObject go, Vector3 from, Vector3 wrong, Vector3 via, System.Func<Vector3> to, float dur, Color glow, float scale, System.Action<Vector3> onArrive)
         {
             var t = go.transform; t.localScale = Vector3.one * scale;
             var prev = from; float puff = 0f;
@@ -112,7 +114,7 @@ namespace PangeaSkirmish
                 if (puff >= dur * 0.04f) { puff = 0f; Burst("SpellOrb", p, dur * 0.35f, glow, scale * 0.35f, 0f); }
                 yield return null;
             }
-            Burst("SpellOrb", to(), 0.25f, glow, scale * 1.4f, 0f);
+            if (onArrive != null) onArrive(to()); else Burst("SpellOrb", to(), 0.25f, glow, scale * 1.4f, 0f);
             Destroy(go);
         }
 
@@ -369,18 +371,25 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>A magia teleguiada que está fazendo a curva agora (a câmera a segue), e quanto falta para ela chegar.</summary>
+        public static Transform CurvingSpell { get; private set; }
+        public const float CurveSpellSeconds = 0.30f;
+
         public static void PlaySpell(Unit caster, PlannedSpell ps, GridManager grid)
         {
+            CurvingSpell = null;
             var s = ps.Def;
             if (s == null || caster == null || !Application.isPlaying) return;
-            AudioManager.I?.PlayNamed(SfxFor(s));
             var model = caster.Model3D;
+            if (!(model != null && ((s.effect == SpellEffect.Leap && model.HasDash) || UnitModel3D.TryPrep(s.effect, out _)))) AudioManager.I?.PlayNamed(SfxFor(s));   // o dash novo toca o seu no arranque e no contato
             Color col = ElementInfo.Color(s.PrimaryElement);
             float sc = model != null ? model.ModelScale : 1f;
             Vector3 muzzle = model != null ? model.SpellWorld : caster.transform.position + Vector3.up * 0.6f;
 
             if (s.IsPhysical)
             {
+                // Preparos (2026-12-26): gesto e efeito próprios, com o som na hora do estouro ou da batida.
+                if (model != null && UnitModel3D.TryPrep(s.effect, out var prep)) { model.PlayPrep(prep); return; }
                 if (s.effect != SpellEffect.Leap && model != null) model.PlayFlex();
                 if (s.effect != SpellEffect.Leap)
                     Burst("SpellOrb", caster.transform.position + Vector3.up * 0.5f * sc, 0.45f, col, sc * 1.6f, 0.5f * sc);
@@ -424,11 +433,22 @@ namespace PangeaSkirmish
 
             // Dano / empurrão / cancelar / drenar: projétil reto e impacto. Par mostra o segundo elemento no impacto.
             float area = 1f + s.area * 0.9f;
-            Projectile(proj, muzzle, target + Vector3.up * 0.45f * sc, 0.20f, tint, 0.05f, sc * (s.area > 0 ? 1.3f : 1f), () =>
+            void Impact(Vector3 at)
             {
-                Burst(proj, target + Vector3.up * 0.2f * sc, 0.45f, tint, sc * 1.8f * area, 0.3f * sc);
-                if (second != null) Burst(second, target + Vector3.up * 0.3f * sc, 0.55f, second == "SpellOrb" ? col : (Color?)null, sc * 1.4f * area, 0.5f * sc);
-            });
+                Burst(proj, at + Vector3.up * 0.2f * sc, 0.45f, tint, sc * 1.8f * area, 0.3f * sc);
+                if (second != null) Burst(second, at + Vector3.up * 0.3f * sc, 0.55f, second == "SpellOrb" ? col : (Color?)null, sc * 1.4f * area, 0.5f * sc);
+            }
+            bool homing = SpellResolver.Homes(caster, ps);
+            if (homing && !ArmyScenario.Running && ShotLine.Blocked(grid, caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint) is Vector2Int wall)
+            {   // Teleguiado com cobertura no caminho: a magia ia bater nela, faz a curva e chega no alvo, como a flecha
+                var up = Vector3.up * 0.45f * sc; var (turn, via) = RoundManager.HomingWay(grid, muzzle, grid.AnchorToWorldCenter(wall, 1) + up, target + up, wall); var foe = ps.TargetUnit;
+                bool follows = SpellResolver.LockedInReach(caster, ps);   // alvo que já saiu do alcance: a magia cai onde a regra diz, não no corpo dele
+                CurvingSpell = Homing(proj, muzzle, turn, via, () => (follows && foe != null ? foe.transform.position : target) + up, CurveSpellSeconds, tint ?? col, sc, tint, at => Impact(at - up));
+                DashFx.Runner.Escort(CurvingSpell, sc, 0.70f);
+                return;
+            }
+            var flying = Projectile(proj, muzzle, target + Vector3.up * 0.45f * sc, 0.20f, tint, 0.05f, sc * (s.area > 0 ? 1.3f : 1f), () => Impact(target));
+            if (homing) DashFx.Runner.Escort(flying, sc, 0.70f);   // o vento do Teleguiado vai junto
         }
     }
 }

@@ -32,6 +32,7 @@ namespace PangeaSkirmish
                 {
                     var (turn, via) = HomingWay(_grid, from, wrong, target.transform.position + up, stop);
                     _homingArrow = ActionFx.Homing("Arrow", from, turn, via, () => (target != null ? target.transform.position : wrong) + up, seconds, ElementInfo.Color(SpellElement.Air), sc);
+                    DashFx.Runner.Escort(_homingArrow, sc, 0.95f);
                 };
             }
             BattleLabel.CreateAttack(_cam, u.HeadWorld, u.unitName);
@@ -77,6 +78,19 @@ namespace PangeaSkirmish
             if (!slow) yield break;
             Time.timeScale = prev;
             _homingArrow = null;
+            yield return ActionCam(u, target, true, wait: false);
+        }
+
+        /// <summary>Magia teleguiada contornando a cobertura: câmera e câmera lenta com ela até a chegada, quando o dano entra.</summary>
+        private IEnumerator WatchHomingSpell(Unit u, Unit target)
+        {
+            var spell = ActionFx.CurvingSpell; if (spell == null) yield break;
+            BattleFeedback.Status(u, "Teleguiado!", ElementInfo.Color(SpellElement.Air));
+            float prev = Time.timeScale, end = Time.time + ActionFx.CurveSpellSeconds;
+            if (!_together) { ZoomOn(spell); Time.timeScale = SlowFor(ActionFx.CurveSpellSeconds, prev); }
+            while (Time.time < end) yield return null;
+            if (_together) yield break;
+            Time.timeScale = prev;
             yield return ActionCam(u, target, true, wait: false);
         }
 

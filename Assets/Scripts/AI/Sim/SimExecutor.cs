@@ -7,6 +7,7 @@
 // Valor esperado: o golpe sai por SimRules.ExpectHit; ramos binários (acertou → atrasa, gastou a carga, bloqueou tudo)
 // são decididos em P ≥ 50% e o risco fica no resultado. Determinístico, sem RNG e sem alocação no laço quente.
 
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PangeaSkirmish
@@ -33,7 +34,7 @@ namespace PangeaSkirmish
         private bool[] _escaped = new bool[8];
         private int[] _order = new int[8];
         private Vector2Int[] _wFrom = new Vector2Int[8]; private bool[] _wStop = new bool[8]; private Vector2Int[][] _wRoute = new Vector2Int[8][], _wAround = new Vector2Int[8][];
-        private int _missed0; private bool _anyHit, _emptyMiss; private int _missedN; private Vector2Int _emptyMissAim;
+        private int _missed0; private bool _anyHit, _emptyMiss, _curvedShot, _teleRetry; private int _missedN; private Vector2Int _emptyMissAim;
         private int _blockedBy = -1;      // AttackResolver.Last.BlockedBy: quem segurou o golpe inteiro (-1 = ninguém)
         private bool[] _hitT = new bool[8];  // AttackResolver.Last.Hit: quem levou dano no último Strike
         private bool _vertical;           // swingVertical do ataque em resolução
@@ -258,13 +259,18 @@ namespace PangeaSkirmish
             for (int i = 0; i < n; i++)
             {
                 var u = S.Units[i];
-                if (u.IsDead || u.QCount == 0 || !Active(u)) continue;
-                ref var q = ref u.Q[0];
-                if (q.Type != ActionType.Spell || q.Elapsed > 0 || q.Paid) continue;
-                var d = q.Def;
-                if (d != null && (u.Mana < d.ManaPart || u.Sta < d.StaminaPart)) { u.QRemoveAt(0); continue; }
-                if (d != null) { u.Mana -= d.ManaPart; u.Sta -= d.StaminaPart; }
-                q.Paid = true;
+                if (u.IsDead || !Active(u)) continue;
+                while (u.QCount > 0)
+                {
+                    ref var q = ref u.Q[0];
+                    if (q.Type != ActionType.Spell || q.Elapsed > 0 || q.Paid) break;
+                    var d = q.Def;
+                    if (d != null && d.effect == SpellEffect.Leap && u.Info.IsBeast && !CheckAiDash(i)) continue;
+                    if (d != null && (u.Mana < d.ManaPart || u.Sta < d.StaminaPart)) { u.QRemoveAt(0); continue; }
+                    if (d != null) { u.Mana -= d.ManaPart; u.Sta -= d.StaminaPart; }
+                    q.Paid = true;
+                    break;
+                }
             }
             // 2) Conjurar (não física) no alcance de inimigo provoca (RoundManager.cs:722); acerto atrasa 1 tick.
             for (int i = 0; i < n; i++)
@@ -373,6 +379,59 @@ namespace PangeaSkirmish
             S.TickInRound++;
             return true;
         }
+
+        // ---------------------------------------------------------------- Dash conferido na hora (AiDash, a mesma conta do jogo)
+        private readonly List<(Vector2Int at, int fp)> _dashFoes = new List<(Vector2Int, int)>();
+        private readonly List<int> _dashFoeIdx = new List<int>();
+        private int _dashSelf; private System.Func<int, bool> _dashFoeBody, _dashCovered; private System.Func<Vector2Int, int, int> _dashFar;
+
+        /// <summary>RoundManager.CheckAiDash / AiDash.Apply. false = o Dash saiu da frente da fila.</summary>
+        private bool CheckAiDash(int i)
+        {
+            var u = S.Units[i]; var c = C; _dashSelf = i;
+            if (_dashFoeBody == null)
+            {
+                _dashFoeBody = b => Sh.Hostile(b, _dashSelf);
+                _dashCovered = k => { var me = S.Units[_dashSelf]; return Sh.Terrain.ShotBlocked(me.Anchor, me.Fp, _dashFoes[k].at, _dashFoes[k].fp); };
+                _dashFar = (a, k) => Sh.Terrain.GoalDist(a, _dashFoes[k].at, _dashFoes[k].fp, S.Units[_dashSelf].Fp);
+            }
+            _dashFoes.Clear(); _dashFoeIdx.Clear();
+            for (int e = 0; e < S.Count; e++)
+                if (e != i && !S.Units[e].IsDead && Sh.Hostile(e, i)) { _dashFoes.Add((S.Units[e].Anchor, S.Units[e].Fp)); _dashFoeIdx.Add(e); }
+            ref var q = ref u.Q[0];
+            var p0 = u.Info.P[0]; int step = Mathf.Max(1, u.MoveStep(S.Field));
+            var ask = new AiDash.Ask
+            {
+                From = u.Anchor, Aim = q.TargetTile, Fp = u.Fp, Reach = SimRules.SpellReach(c, u, S.Field, q.Def), Range = u.AttackRange(c), Step = step,
+                Frail = AiDash.Frail(u.Info.AiRole, p0.INT, p0.STR), Low = u.Hp < u.S.MaxHp * c.RetreatHpPct,
+                Impact = q.Def.BoostLevel(SpellBoost.Impact) > 0, Strikes = AiDash.StrikeFits(u.Info.AttackTicks, q.Duration, StrikeLater(u), S.Segment - u.OwnTicks),
+            };
+            var use = AiDash.Decide(ask, _dash.Set(S, i, true), _dashFoes, _dashFoeBody, _dashCovered, _dashFar, out var aim, out int foe);
+            switch (use)
+            {
+                case DashUse.Keep: return true;
+                case DashUse.Aim: q.TargetTile = aim; q.TargetIdx = -1; return true;
+                case DashUse.Strike:
+                {
+                    int e = _dashFoeIdx[foe]; bool longer = u.Info.AttackTicks > q.Duration;
+                    u.Q[0] = new SimQueueItem { Type = ActionType.Attack, Mode = AttackMode.Unit, TargetIdx = e, TargetTile = S.Units[e].Anchor, Duration = u.Info.AttackTicks, PlanIndex = q.PlanIndex };
+                    if (longer) u.QCount = AiDash.KeepInRound(u.QCount, S.Segment - u.OwnTicks, k => Mathf.Max(0, u.Q[k].Duration - u.Q[k].Elapsed));
+                    return false;
+                }
+                case DashUse.Walk:
+                {
+                    var T = Sh.Terrain; int fp = u.Fp;
+                    var way = WalkRoute.Closest(u.Anchor, _dashFoes[foe].at, u.Anchor, step, step, a => T.InBounds(a, fp) && !S.Field.BarrierOverlaps(a, fp),
+                                                a => { for (int o = 0; o < S.Count; o++) if (o != i && !S.Units[o].IsDead && SimRules.Overlap(S.Units[o].Anchor, S.Units[o].Fp, a, fp)) return false; return true; }, T.CanStep, a => _dashFar(a, foe));
+                    if (way == null) { u.QRemoveAt(0); return false; }
+                    u.Q[0] = new SimQueueItem { Type = ActionType.Move, Dest = way[way.Count - 1], Duration = Mathf.Max(1, c.TicksMove), TargetIdx = -1, PlanIndex = q.PlanIndex };
+                    return false;
+                }
+                default: u.QRemoveAt(0); return false;
+            }
+        }
+
+        private static bool StrikeLater(SimUnit u) { for (int k = 1; k < u.QCount; k++) if (u.Q[k].Type == ActionType.Attack) return true; return false; }
 
         private bool AllDone()
         {
@@ -629,7 +688,8 @@ namespace PangeaSkirmish
             if (!offhand) System.Array.Clear(_hitT, 0, _hitT.Length);
             var au = S.Units[a];
             var c = C;
-            bool curve = !opportunity && au.CurveReady;
+            bool curve = !opportunity && !_teleRetry && au.CurveReady;
+            if (!offhand) _curvedShot = curve;
             if (curve && primary >= 0 && !S.Units[primary].IsDead && !S.Units[primary].PerfectDodged) aim = SimRules.Center(S.Units[primary].Anchor, S.Units[primary].Fp);
             var table = offhand ? au.Info.OffShape : au.Info.Shape;
             if (table == null) return;
@@ -696,8 +756,8 @@ namespace PangeaSkirmish
             else if (curve && freeAim) { au.SpendCurve(); curve = false; }
             else curve = false;
             int scale = 1000;   // ‰ de o golpe sair (Tempestade de areia: 50%)
-            if (!curve && ranged && Sh.Terrain.ShotBlocked(au.Anchor, au.Fp, lu.Anchor, lu.Fp)) return;   // prop alto segura o tiro
-            if (!curve && ranged)
+            if (!curve && !_teleRetry && ranged && Sh.Terrain.ShotBlocked(au.Anchor, au.Fp, lu.Anchor, lu.Fp)) return;   // prop alto segura o tiro
+            if (!curve && !_teleRetry && ranged)
             {
                 int wall = S.Field.BarrierOnLine(au.Anchor, lu.Anchor);
                 if (wall >= 0) { S.Field.DamageWall(wall, Mathf.RoundToInt(curve0.PerTile(_tiles[lineT]) * _tiles[lineT])); return; }
@@ -862,7 +922,7 @@ namespace PangeaSkirmish
                 bool anyMain = _anyHit || _missedN > 0 || _emptyMiss, emptyMiss = _emptyMiss;
                 // AttackResolver.Last é o golpe principal: quem segurou tudo (BlockedBy) é só o da mão principal (a 2ª arma não o troca).
                 int blockedBy = _blockedBy;
-                int missedN = _missedN, missed0 = _missed0; var emptyAim = _emptyMissAim;
+                int missedN = _missedN, missed0 = _missed0; bool curvedShot = _curvedShot; var emptyAim = _emptyMissAim;
                 if (u.Info.Offhand != null && !u.IsDead && anyMain && (_anyHit || _missedN > 0)
                     && SimRules.Gap(u.Anchor, u.Fp, aim, 1) <= u.Info.OffReach)
                 {
@@ -896,7 +956,9 @@ namespace PangeaSkirmish
                     if (SimRules.Gap(u.Anchor, u.Fp, hitAim, 1) <= u.RangeTo(c, Sh.Terrain, hitAim))
                     {
                         ResetDefense();
+                        _teleRetry = curvedShot;   // volta do ponto do erro, como no jogo
                         Strike(a, hitAim, true, -1, 1f, -1, -1, default, true, false, false, false, false);
+                        _teleRetry = false;
                     }
                 }
                 FlushAutoDodges(false);
@@ -1108,7 +1170,7 @@ namespace PangeaSkirmish
         {
             var u = S.Units[m]; int fp = u.Fp;
             var route = Sh.Terrain.Route(from, to, fp, Mathf.Max(1, u.MoveStep(S.Field)), S.Field);
-            if (route == null || route.Length == 0) return from;
+            if (route == null || route.Length == 0) return Closer(m, from, to, from, idx, dest, k);
             var best = from;
             for (int i = 0; i < route.Length; i++)
             {
@@ -1123,7 +1185,19 @@ namespace PangeaSkirmish
                 var around = ReachSearch.Path(from, to, a => T.InBounds(a, fp) && !(wall && S.Field.BarrierOverlaps(a, fp)) && Fits(m, fp, a, from, idx, dest, k), T.CanStep, WalkRoute.Limit(Mathf.Max(1, u.MoveStep(S.Field)), fp));
                 if (around != null && around.Count > 0) { _wAround[k] = around.ToArray(); return to; }
             }
-            return best;
+            return best != to ? Closer(m, from, to, best, idx, dest, k) : best;
+        }
+
+        /// <summary>RoundManager.LimitOverlap, caso da IA: a casa livre de onde falta menos até o destino, no lugar de encostar e parar (WalkRoute.Closest).</summary>
+        private Vector2Int Closer(int m, Vector2Int from, Vector2Int to, Vector2Int than, int[] idx, Vector2Int[] dest, int k)
+        {
+            var u = S.Units[m]; int fp = u.Fp, step = Mathf.Max(1, u.MoveStep(S.Field)); var T = Sh.Terrain;
+            if (!u.Info.IsBeast || T.Flat || from == to) return than;
+            bool wall = S.Field.BarrierHash() != 0UL;
+            var way = WalkRoute.Closest(from, to, than, step, WalkRoute.Limit(step, fp), a => T.InBounds(a, fp) && !(wall && S.Field.BarrierOverlaps(a, fp)), a => Fits(m, fp, a, from, idx, dest, k), T.CanStep);
+            if (way == null) return than;
+            _wAround[k] = way.ToArray();
+            return way[way.Count - 1];
         }
 
         private bool Fits(int m, int wfp, Vector2Int at, Vector2Int prev, int[] idx, Vector2Int[] dest, int k)

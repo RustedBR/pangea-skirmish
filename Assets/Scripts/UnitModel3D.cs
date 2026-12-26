@@ -11,7 +11,7 @@ namespace PangeaSkirmish
     /// tint (seleção, mira, dano), fade de morte — e anima por código: caminhada quando a
     /// unidade se desloca e golpe quando a Unit toca a animação de ataque.
     /// </summary>
-    public class UnitModel3D : MonoBehaviour
+    public partial class UnitModel3D : MonoBehaviour
     {
         private const float CharacterHeight = 0.93f;   // altura do modelo em unidades do OBJ
         private const float TurnSpeed = 720f;          // graus/s
@@ -60,7 +60,8 @@ namespace PangeaSkirmish
             {
                 if (_unit == null || _unit.IsDead || _unit.queue.Count == 0) return false;
                 var q = _unit.queue[0];
-                if (q.Type != ActionType.Spell) return false;
+                // Só depois de paga: no Dash seguido de magia ela já está na frente da fila, mas ainda não começou (o orbe nascia, sumia e nascia de novo).
+                if (q.Type != ActionType.Spell || !(q.Paid || q.Elapsed > 0)) return false;
                 var d = q.Spell.Def;
                 return d != null && !d.IsPhysical;
             }
@@ -98,7 +99,7 @@ namespace PangeaSkirmish
         {
             if (_monster || _root == null) return;
             Destroy(_root.gameObject);
-            _root = null; _hasShield = _hasOffWeapon = _offIsAxe = _offIsWand = false; _offWeaponT = null; _bow = null; _arrowT = null; _arrowSeen = null;
+            _root = null; _hasShield = _hasOffWeapon = _offIsAxe = _offIsWand = false; _offWeaponT = null; _bow = null; _arrowT = null; _arrowSeen = null; _offhandT = null; _weaponSpan = null; _metalOn = false;
             Build(_builtTeamColor, _builtSpriteHeight, weapon);
             EquipOffhand(offhandId);
         }
@@ -321,7 +322,7 @@ namespace PangeaSkirmish
         }
 
         private bool _hasShield, _hasOffWeapon;
-        private Transform _offWeaponT;
+        private Transform _offWeaponT, _offhandT;   // segunda arma; escudo
         private bool _offIsAxe, _offIsWand;
 
         /// <summary>Mão esquerda (GDD-021): escudo ou arma de 1 mão aparecem no modelo; armaduras não.</summary>
@@ -361,6 +362,7 @@ namespace PangeaSkirmish
             _hasShield = true;
             var go = World3D.Spawn("Shield", _armL);
             if (go == null) return;
+            _offhandT = go.transform;
             go.transform.localPosition = new Vector3(-0.07f, -0.22f, 0.05f);
             go.transform.localRotation = Quaternion.Euler(0f, -70f, 0f);
             go.transform.localScale = Vector3.one * 0.85f;
@@ -449,7 +451,7 @@ namespace PangeaSkirmish
         /// </summary>
         private void SetWeapon(Transform weapon, AttackStyle style)
         {
-            _weaponT = weapon; Style = style;
+            _weaponT = weapon; Style = style; _weaponSpan = null;
             _weaponRest = (style == AttackStyle.Slash || style == AttackStyle.Chop) ? Quaternion.Euler(18f, 0f, 0f) : Quaternion.identity;
             weapon.localRotation = _weaponRest;
             PickOwnClips();   // os golpes dependem da arma da direita
@@ -499,7 +501,7 @@ namespace PangeaSkirmish
         /// <summary>Quanto esperar antes de o corpo sumir (ele encolhe ao sumir): com morte própria, até a queda acabar.</summary>
         public float FallSeconds => UsesOwnClips && _ownDeath != null ? Mathf.Max(0.75f, _ownDeath.length) : 0.75f;
 
-        public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _deathClock = 0f; _victoryT = -1f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = _dashT = _pushT = -1f; } }
+        public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _prepT = -1f; _deathClock = 0f; _victoryT = -1f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = _dashT = _pushT = -1f; } }
 
         /// <summary>Solta a magia: braços para a frente. A cor é a do elemento.</summary>
         public void PlayCastRelease(Color elementColor) { if (_deathT < 0f) { _releaseT = 0f; _castColor = elementColor; } }
@@ -507,8 +509,87 @@ namespace PangeaSkirmish
         /// <summary>Magia Física (Fúria, Pele de pedra, Olho certeiro): o corpo se retesa.</summary>
         public void PlayFlex() { if (_deathT < 0f) _flexT = 0f; }
 
-        /// <summary>Dash: a unidade já anda pelo chão; a fera galopa e fecha com o bote. Só nos corpos com clipe próprio.</summary>
-        public void PlayDash(float duration) { if (_beast != null && _deathT < 0f) { _dashT = 0f; _dashDur = Mathf.Max(0.2f, duration); } }
+        /// <summary>
+        /// Dash "passo relâmpago" (2026-12-25): <paramref name="wind"/> s de preparo no lugar, <paramref name="fly"/> s de voo (quem chama
+        /// move a unidade) e a freada ou, com <paramref name="hit"/>, a trombada de ombro. O corpo aponta para <paramref name="dir"/> (mundo).
+        /// <paramref name="end"/>: onde ele para (mundo). Sem clipe próprio, o corpo só corre, como antes.
+        /// </summary>
+        public void PlayDash(Vector3 dir, float wind, float fly, bool hit, Vector3 end)
+        {
+            dir.y = 0f;
+            if (_deathT >= 0f || !HasDash) return;
+            // Dois dashes seguidos: o novo entra por cima da pose em que o antigo estava, sem pulo.
+            _dashOldTime = -1f;
+            if (_dashT >= 0f) { _dashOldTackle = DashClipAt(_dashT, _dashWind, _dashFly, _dashHit, out _dashOldTime); }
+            _dashEnd = end; _dashMoves = (end - transform.position).sqrMagnitude > 0.01f; _dashLeaving = false;
+            _dashT = 0f; _dashWind = Mathf.Max(0.01f, wind); _dashFly = Mathf.Max(0f, fly); _dashHit = hit; _dashGhosts = 0; _dashStep = 0;
+            _dashDir = dir.sqrMagnitude > 1e-6f ? dir.normalized : _root != null ? _root.forward : Vector3.forward;
+            _attackT = _hitT = _blockT = _dodgeT = _releaseT = _flexT = _prepT = _pushT = _victoryT = -1f; _castBlend = 0f;
+        }
+        /// <summary>Este corpo tem a animação nova do dash com o que está nas mãos?</summary>
+        public bool HasDash => _beast != null ? _beast.Length("dash") > 0f : UsesOwnClips && _ownDash != null;
+
+        /// <summary>Marcos do clipe do dash, em segundos: dispara, chega à pose de voo, pode segurar até aqui, pé no chão.</summary>
+        public const float DashLaunch = 0.20f, DashFlyFrom = 0.34f, DashFlyTo = 0.44f, DashBrake = 0.48f;
+
+        /// <summary>Em que segundo do clipe o dash está em <paramref name="t"/>. Devolve true quando já é a trombada (outro clipe, do zero).</summary>
+        public static bool DashClipAt(float t, float wind, float fly, bool hit, out float at)
+        {
+            if (t < wind) { at = DashLaunch * t / wind; return false; }
+            float f = t - wind;
+            if (f < fly)
+            {   // chega logo à pose de voo e segura; os últimos instantes já buscam o chão (na trombada, não: bate voando)
+                float rise = Mathf.Min(0.10f, fly * 0.4f), fall = hit ? 0f : Mathf.Min(0.06f, fly * 0.25f);
+                at = f < rise ? Mathf.Lerp(DashLaunch, DashFlyFrom, f / rise)
+                   : f < fly - fall ? Mathf.Lerp(DashFlyFrom, DashFlyTo, (f - rise) / Mathf.Max(0.001f, fly - fall - rise))
+                   : Mathf.Lerp(DashFlyTo, DashBrake, (f - fly + fall) / Mathf.Max(0.001f, fall));
+                return false;
+            }
+            at = f - fly + (hit ? 0f : DashBrake);
+            return hit;
+        }
+
+        /// <summary>Anda o relógio do dash; devolve o clipe, o instante e o peso (0 = nenhum).</summary>
+        private (bool tackle, float time, float weight) DashPose(float dt, float dashLen, float tackleLen)
+        {
+            if (_dashT < 0f) return default;
+            // Já saiu para a ação seguinte: a volta à guarda acelera, para não deslizar.
+            _dashLeaving = _dashT > _dashWind + _dashFly + 0.1f && (_moveSpeed > 0.2f || _attackT >= 0f);
+            _dashT += _dashLeaving ? dt * 3f : dt;
+            bool tackle = DashClipAt(_dashT, _dashWind, _dashFly, _dashHit, out float at);
+            if (tackle && tackleLen <= 0f) { tackle = false; at += DashBrake; }
+            float len = tackle ? tackleLen : dashLen;
+            if (at >= len) { _dashT = -1f; return default; }
+            return (tackle, at, Mathf.Clamp01(Mathf.Min(_dashT / 0.05f, (len - at) / 0.12f)));
+        }
+
+        /// <summary>Efeitos do dash nos momentos certos; roda depois da pose, para o vulto copiar o corpo deste quadro.</summary>
+        private void DashEffects()
+        {
+            if (_dashT < 0f || _dashT < _dashWind || !(Application.isPlaying || DashFxInEditor)) return;
+            var fx = DashFx.Runner; float size = _scale > 0f ? _scale : 1f, f = _dashT - _dashWind;
+            if (_dashStep == 0)
+            {
+                _dashStep = 1;
+                if (_dashMoves) { fx.Launch(transform, _dashDir, size, _dashFly); AudioManager.I?.PlayNamed("sfx_dash"); }
+            }
+            if (_dashStep == 1)
+            {
+                if (_dashMoves)
+                {   // vultos: um na saída e os outros espalhados pelo voo
+                    fx.Follow(transform, _dashDir, size);
+                    int want = 1 + Mathf.FloorToInt(Mathf.Min(f / _dashFly * 5f, 3f));   // 0, 20, 40 e 60% do voo: o último não fica por cima do corpo parado
+                    if (_dashGhosts < want && _dashGhosts < 4) { _dashGhosts++; fx.LeaveGhost(_root, 0.50f + 0.06f * _dashGhosts, 0.34f + 0.05f * _dashGhosts); }
+                }
+                if (f >= _dashFly)
+                {
+                    _dashStep = 2; if (_dashHit) AudioManager.I?.PlayNamed("sfx_tackle");
+                    fx.Land(transform, _dashEnd, _dashDir, size, _unit.stats.Footprint * 0.5f * Mathf.Sqrt(2f), _dashHit);
+                }
+            }
+        }
+        /// <summary>Testes e vídeo fora do Play.</summary>
+        public static bool DashFxInEditor;
 
         /// <summary>Sendo empurrado: a fera derrapa enquanto o corpo desliza e se recompõe quando para.</summary>
         public void SetPushed(bool on)
@@ -551,6 +632,9 @@ namespace PangeaSkirmish
                 return hand != null ? hand.position + _root.forward * 0.08f * _scale : MuzzleWorld;
             }
         }
+
+        /// <summary>Em que fração do golpe a corda solta e a flecha sai.</summary>
+        public float ShotAt => UsesOwnClips && Style == AttackStyle.Shoot ? Mathf.Clamp(Tuning.Get().attackImpactAt, 0.05f, 0.95f) * _own.BowRelease / _own.StrikeTime : 0.55f;
 
         /// <summary>Escala do modelo em mundo (para dimensionar efeitos).</summary>
         public float ModelScale => _scale;
@@ -833,7 +917,7 @@ namespace PangeaSkirmish
 
         // ---------------- animações próprias por arma (WeaponClips, 2026-12-22) ----------------
         private WeaponClips _own;
-        private AnimationClip _ownIdle, _ownWalk, _ownSlash, _ownRun, _ownBlock, _ownHit, _ownDodge, _ownCounter, _ownDeath, _ownCast, _ownRelease, _ownPower, _ownIntercept, _ownSqueeze, _ownPushed;   // de _ownRun em diante podem faltar: a biblioteca cobre
+        private AnimationClip _ownIdle, _ownWalk, _ownSlash, _ownRun, _ownBlock, _ownHit, _ownDodge, _ownCounter, _ownDeath, _ownCast, _ownRelease, _ownPower, _ownIntercept, _ownSqueeze, _ownPushed, _ownDash, _ownTackle;   // de _ownRun em diante podem faltar: a biblioteca cobre
         private float _ownWalkClock;
         private bool _ownWalking, _attackCounter;
         // Do osso da pegada (eixos do Blender: X = fio, Z = lâmina) para a convenção das armas (Y = lâmina).
@@ -852,15 +936,18 @@ namespace PangeaSkirmish
         private bool TwoHandAxe => Style == AttackStyle.Chop && Equipment.IsTwoHanded(_mainWeaponId);
         private bool _ownReady;
 
+        private AnimationClip OwnClip(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe, OneHandWand, _offIsWand, TwoHandStaff, TwoHandAxe, Style == AttackStyle.Shoot, Unarmed) : null;
+
         /// <summary>Escolhe o conjunto de clipes pela mão esquerda (e os golpes pelos machados); sem parado, andar e golpe, vale a biblioteca.</summary>
         private void PickOwnClips()
         {
-            AnimationClip Own(string n) => _own != null ? _own.Get(n, _hasShield, _hasOffWeapon, OneHandAxe, _offIsAxe, OneHandWand, _offIsWand, TwoHandStaff, TwoHandAxe, Style == AttackStyle.Shoot, Unarmed) : null;
+            AnimationClip Own(string n) => OwnClip(n);
             _ownIdle = Own("idle"); _ownWalk = Own("walk"); _ownSlash = Own("slash");
             _ownRun = Own("run"); _ownBlock = Own("block"); _ownHit = Own("hit");
             _ownDodge = Own("dodge"); _ownCounter = Own("counter"); _ownDeath = Own("death");
             _ownCast = Own("cast"); _ownRelease = Own("release"); _ownPower = Own("power"); _ownIntercept = Own("intercept");
             _ownSqueeze = Own("squeeze"); _ownPushed = Own("pushed");
+            _ownDash = Own("dash"); _ownTackle = Own("tackle");
             _ownReady = _ownIdle != null && _ownWalk != null && _ownSlash != null;
         }
 
@@ -915,7 +1002,7 @@ namespace PangeaSkirmish
             bool held = own && _nockBone != null && !flying && !dying && _bow.Holds(_nockBone.position);
             if (held) _bow.Pull(_nockBone.position); else _bow.Release();
             if (_arrowSeen == null) return;
-            bool arrow = held || dying || (own && clipT >= _own.BowGrab);
+            bool arrow = held || dying || (own && clipT >= _own.BowGrab) || (_prepW > 0f && _prepClip != null);   // nas magias físicas ela fica na mão
             foreach (var r in _arrowSeen) if (r != null) r.enabled = arrow;
         }
 
@@ -943,7 +1030,13 @@ namespace PangeaSkirmish
         // ---------------- fera com clipes próprios (urso, 2026-12-22) ----------------
         private string _beastAttack = "slash";
         private bool _intercepting, _pushed;
-        private float _dashT = -1f, _dashDur = 0.5f, _pushT = -1f, _squeezeClock;
+        private float _dashT = -1f, _dashWind, _dashFly, _dashStretch, _pushT = -1f, _squeezeClock;
+        private Vector3 _dashDir;
+        private Vector3 _dashEnd;
+        private bool _dashHit, _dashMoves, _dashLeaving, _dashOldTackle;
+        private float _dashOldTime = -1f;
+        private const float DashSwap = 0.06f;   // troca de um dash para o outro
+        private int _dashStep, _dashGhosts;
 
         /// <summary>Segundos de clipe por segundo de jogo para a pata acompanhar o chão, com teto (senão fica frenético).</summary>
         private float GaitRate(string clip, float stride, float min, float max) =>
@@ -962,7 +1055,7 @@ namespace PangeaSkirmish
                 _squeezeClock += dt * GaitRate("squeeze", set.SqueezeStride, 0.3f, 1.5f);
             }
             else if (_gaitMoving) { _gaitMoving = false; _runGait = false; }
-            float dashK = Tick(ref _dashT, dt, _dashDur);
+            var dash = DashPose(dt, b.Length("dash"), b.Length("tackle"));
             if (_pushT >= 0f)
             {   // derrapa: segura o meio do clipe enquanto ainda desliza
                 _pushT += dt;
@@ -985,17 +1078,15 @@ namespace PangeaSkirmish
             b.Layer("walk", _walkClock, walk, true);
             b.Layer("run", _runClock, walk * _runBlend, true);
             b.Layer("squeeze", _squeezeClock, _squeezeK, true);
+            // Antes de conjurar, rugir e soltar: a ação seguinte cobre a volta do dash, não o contrário.
+            if (_dashOldTime >= 0f && _dashT >= 0f && _dashT < DashSwap) b.Layer(_dashOldTackle ? "tackle" : "dash", _dashOldTime, 1f);
+            if (dash.weight > 0f) b.Layer(dash.tackle ? "tackle" : "dash", dash.time, dash.weight);
             b.Layer("cast", _idleClock, _castBlend, true);
             if (_victoryT >= 0f) { float len = b.Length("roar"); b.Layer("roar", _victoryT, Env(_victoryT / len, 0.08f, 0.12f)); }
             if (flexT >= 0f) b.Layer("roar", flexT * b.Length("roar"), Env(flexT, 0.1f, 0.15f));
+            if (_prepW > 0f && _prepBeast != null) b.Layer(_prepBeast, _prepT, _prepW);   // magia física: o gesto próprio
             // Soltar a magia: as patas batem no chão no instante em que o efeito sai.
             if (relT >= 0f) b.Layer("smash", Seg(set.StrikeTime - 0.05f, b.Length("smash"), relT), Env(relT, 0.05f, 0.25f));
-            if (dashK >= 0f)
-            {   // longe: galopa e só o final é o bote; perto: o bote inteiro
-                float leap = b.Length("dash"), left = (1f - dashK) * _dashDur;
-                if (left > leap) b.Layer("run", _runClock, Mathf.Clamp01(dashK * _dashDur / 0.08f), true);
-                else b.Layer("dash", (1f - left / Mathf.Min(leap, _dashDur)) * leap, 1f);
-            }
             if (leapT >= 0f) b.Layer("dash", leapT * b.Length("dash"), Env(leapT, 0.05f, 0.15f));
             if (_pushT >= 0f) b.Layer("pushed", _pushT, Mathf.Clamp01(Mathf.Min(_pushT / 0.06f, (b.Length("pushed") - _pushT) / 0.12f)));
             if (atkT >= 0f)
@@ -1052,7 +1143,9 @@ namespace PangeaSkirmish
                     float run = _ownRun != null ? _runBlend : 0f;
                     if (!_ownWalking) { _ownWalking = true; _ownWalkClock = _own.WalkStart; if (_runGait && _ownRun != null) run = _runBlend = 1f; }
                     float stride = Mathf.Lerp(_own.WalkStride, _own.RunStride, run);
+                    int foot = Mathf.FloorToInt(_ownWalkClock * 2f);
                     _ownWalkClock += _moveSpeed * dt / Mathf.Max(0.01f, stride * c.WorldScale);
+                    if (Mathf.FloorToInt(_ownWalkClock * 2f) != foot && !DashFx.Light) AudioManager.I?.PlayNamed("sfx_step_grass", null, run > 0.5f ? 0.9f : 0.6f);   // um passo a cada meia volta
                     if (run < 0.999f) c.LayerOwn(w, _ownWalkClock * w.length, _walkBlend, true);
                     if (run > 0.001f) c.LayerOwn(_ownRun, _ownWalkClock * _ownRun.length, _walkBlend * run, true);
                 }
@@ -1075,6 +1168,14 @@ namespace PangeaSkirmish
             }
             else
             {
+                // Antes de conjurar, retesar e soltar: a ação seguinte cobre a volta do dash, não o contrário.
+                if (own && _ownDash != null)
+                {
+                    var dash = DashPose(dt, _ownDash.length, _ownTackle != null ? _ownTackle.length : 0f);
+                    if (_dashOldTime >= 0f && _dashT >= 0f && _dashT < DashSwap) c.LayerOwn(_dashOldTackle && _ownTackle != null ? _ownTackle : _ownDash, _dashOldTime, 1f, false);
+                    if (dash.weight > 0f) c.LayerOwn(dash.tackle ? _ownTackle : _ownDash, dash.time, dash.weight, false);
+                }
+                else _dashT = -1f;   // trocou de arma no meio
                 if (_castBlend > 0.001f)
                 {
                     if (own && _ownCast != null) c.LayerOwn(_ownCast, _idleClock, _castBlend, true);
@@ -1084,6 +1185,7 @@ namespace PangeaSkirmish
                 if (_victoryT >= 0f)
                     c.Layer("victory_celebration", 0.3f + Mathf.Min(_victoryT, 3.4f), Mathf.Clamp01(_victoryT / 0.2f), true);
                 if (flexT >= 0f) c.Layer("victory_celebration", Seg(0.4f, 1.3f, flexT), Env(flexT), true);
+                if (_prepW > 0f && _prepClip != null) { if (own) c.LayerOwn(_prepClip, _prepT, _prepW, false); else _prepT = -1f; }   // magia física: o gesto próprio
                 if (relT >= 0f)
                 {
                     if (own && _ownRelease != null) c.LayerOwn(_ownRelease, relT * _ownRelease.length, Env(relT, 0.03f, 0.12f), false);
@@ -1228,10 +1330,12 @@ namespace PangeaSkirmish
         public bool Squeezed;
         private float _squeezeK;
 
-        private void LateUpdate()
+        private void LateUpdate() => Step(Time.deltaTime);
+
+        /// <summary>Um quadro do corpo. Separado do relógio da Unity para testes e para gravar vídeo fora do Play.</summary>
+        public void Step(float dt)
         {
             if (_root == null || _unit == null) return;
-            float dt = Time.deltaTime;
             _squeezeK = Mathf.MoveTowards(_squeezeK, Squeezed ? 1f : 0f, dt * 5f);
             int sqFp = Mathf.Max(2, _unit.stats.Footprint);
             float sqW = Mathf.Lerp(1f, (sqFp - 1f) / sqFp, _squeezeK);   // 4×4 vira 3×3 de largura
@@ -1257,11 +1361,14 @@ namespace PangeaSkirmish
             }
 
             // Direção: o pai gira com a câmera (BillboardFace), então fixa o yaw em mundo.
-            _yaw = Mathf.MoveTowardsAngle(_yaw, _targetYaw, TurnSpeed * dt);
+            // No dash o corpo aponta para onde vai de verdade (a guarda só conhece as quatro diagonais).
+            bool dashing = _dashT >= 0f && (_dashT < _dashWind + _dashFly || (_dashHit && !_dashLeaving));   // já saiu para a ação seguinte: olha para ela
+            _yaw = Mathf.MoveTowardsAngle(_yaw, dashing ? Mathf.Atan2(_dashDir.x, _dashDir.z) * Mathf.Rad2Deg : _targetYaw, TurnSpeed * (dashing ? 1.5f : 1f) * dt);
+            _dashStretch = Mathf.MoveTowards(_dashStretch, _dashT >= _dashWind && _dashT < _dashWind + _dashFly ? 1f : 0f, dt * 12f);
             _root.rotation = Quaternion.Euler(0f, _yaw + (_beast != null || (UsesOwnClips && _ownSqueeze != null) ? 0f : 90f * _squeezeK), 0f);   // espremendo: de lado, ombro para a frente (o quadrúpede passa de frente; o clipe próprio já vira o corpo)
             _root.position = transform.position;
             float baseScale = _scale * Mathf.Lerp(0.2f, 1f, alpha);
-            _root.localScale = new Vector3(baseScale * sqW, baseScale, baseScale * sqW);   // encolhe na largura, sem esticar
+            _root.localScale = new Vector3(baseScale * sqW * (1f - 0.05f * _dashStretch), baseScale * (1f - 0.05f * _dashStretch), baseScale * sqW * (1f + 0.16f * _dashStretch));   // encolhe na largura, sem esticar; no voo do dash estica para a frente
 
             // Caminhada: liga quando a unidade se desloca no chão.
             Vector3 d = transform.position - _lastPos;
@@ -1284,7 +1391,9 @@ namespace PangeaSkirmish
             float leapT = Tick(ref _leapT, dt, _leapDur);
             float flexT = Tick(ref _flexT, dt, _beast != null ? 1.4f : 0.55f);
             if (_deathT >= 0f) _deathT = Mathf.Min(1f, _deathT + dt / (_beast != null ? 1.6f : UsesOwnClips && _ownDeath != null ? _ownDeath.length * 1.3f : 0.55f));   // a alma sai em 0,6 disto: quando o corpo chega ao chão
-            bool channel = IsChanneling && _deathT < 0f;
+            // A magia seguinte já está na frente da fila durante o Dash: a pose de conjurar só entra depois da chegada.
+            _prepW = PrepPose(dt);
+            bool channel = IsChanneling && _deathT < 0f && (_dashT < 0f || _dashT > _dashWind + _dashFly + (_dashHit ? 0.35f : 0.1f));
             _castBlend = Mathf.MoveTowards(_castBlend, channel ? 1f : 0f, dt * 5f);
             UpdateCastOrb(channel);
 
@@ -1298,14 +1407,18 @@ namespace PangeaSkirmish
                 // Com clipe próprio ela sai um pouco antes e chega no instante em que o jogo aplica o dano.
                 bool ownShot = UsesOwnClips && Style == AttackStyle.Shoot;
                 float hitAt = Mathf.Clamp(Tuning.Get().attackImpactAt, 0.05f, 0.95f);
-                float shotAt = ownShot ? hitAt * _own.BowRelease / _own.StrikeTime : 0.55f;
+                float shotAt = ShotAt;
                 if (Style == AttackStyle.Shoot && !_shotFired && atkT >= shotAt)
                 {
                     _shotFired = true;
                     var fly = ShotOverride; ShotOverride = null;
                     if (fly != null) fly(ownShot && _arrowT != null ? _arrowT.position : MuzzleWorld, ownShot ? Mathf.Max(0.05f, (hitAt - atkT) * _attackDur) : 0.16f);
-                    else ActionFx.Projectile("Arrow", ownShot && _arrowT != null ? _arrowT.position : MuzzleWorld, _attackTarget + Vector3.up * 0.5f * _scale,
+                    else
+                    {
+                        var arrow = ActionFx.Projectile("Arrow", ownShot && _arrowT != null ? _arrowT.position : MuzzleWorld, _attackTarget + Vector3.up * 0.5f * _scale,
                                         ownShot ? Mathf.Max(0.05f, (hitAt - atkT) * _attackDur) : 0.16f, null, ownShot ? 0.05f : 0.15f, _scale);
+                        if (_unit.curveReady) DashFx.Runner.Escort(arrow, _scale, 0.95f);   // Teleguiado sem nada no caminho: o vento vai com a flecha
+                    }
                 }
             }
             float pw = _attackPower ? 1.35f : 1f;
@@ -1447,7 +1560,10 @@ namespace PangeaSkirmish
                 _soulReleased = true;
                 ActionFx.SoulDescent(HeadWorld3D, _scale);
             }
+            DashEffects();
+            PrepEffects(dt);
         }
+        private float _prepW;
 
         /// <summary>Orbe do elemento crescendo acima da mão/arma enquanto a magia é conjurada.</summary>
         private void UpdateCastOrb(bool channel)

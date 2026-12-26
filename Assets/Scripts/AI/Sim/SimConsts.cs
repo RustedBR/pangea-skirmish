@@ -25,6 +25,8 @@ namespace PangeaSkirmish
         public int MaxStepClimb;
         public float OneHandDamageMult, OffhandDamageMult;
         public int BaseAttackRange;
+        /// <summary>HP (em %) abaixo do qual a fera recua: um Dash que afasta é fuga (AiDash).</summary>
+        public int RetreatHpPct;
         public int ReactionStaminaReserve;
         /// <summary>Tuning de origem (só para quem precisa de algo raro; NUNCA no laço quente).</summary>
         public GameTuning Source;
@@ -35,7 +37,7 @@ namespace PangeaSkirmish
             var F = AttributeStats.Formulas ?? new StatFormulas();
             return new SimConsts
             {
-                Source = t,
+                Source = t, RetreatHpPct = t.aiRetreatHpPct,
                 TicksPerRound = Mathf.Max(1, t.ticksPerRound), MaxQueueTicks = t.maxQueueTicks,
                 TicksMove = t.ticksMove, TicksUnarmed = t.ticksUnarmed, TicksPowerStrikeExtra = t.ticksPowerStrikeExtra,
                 TicksConcentrate = t.ticksConcentrate, TicksWait = t.ticksWait, DexPointsPerTick = Mathf.Max(1, t.dexPointsPerTick),

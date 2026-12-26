@@ -21,7 +21,7 @@ namespace PangeaSkirmish
         private static readonly List<(Vector2Int[] at, int fp)> _taken = new List<(Vector2Int[], int)>();
 
         /// <summary>Terreno com cache, refeito quando algo cai ou o mapa cresce.</summary>
-        private static SimTerrain TerrainOf(GridManager grid)
+        internal static SimTerrain TerrainOf(GridManager grid)
         {
             if (_terrain == null || _grid != grid || _version != grid.TerrainVersion || _w != grid.width || _h != grid.height)
             {

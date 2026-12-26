@@ -8,7 +8,7 @@ namespace PangeaSkirmish
     /// </summary>
     public class MonsterClips : MonoBehaviour
     {
-        [Tooltip("Clipes da fera, achados pelo nome: idle, walk, run, slash, bite, smash, counter, hit, block, intercept, dodge, dash, pushed, squeeze, cast, roar, death.")]
+        [Tooltip("Clipes da fera, achados pelo nome: idle, walk, run, slash, bite, smash, counter, hit, block, intercept, dodge, dash, pushed, squeeze, cast, roar, death; e as magias físicas fury, stone, flow e aim.")]
         public AnimationClip[] Clips = new AnimationClip[0];
         [Tooltip("Ajuste de tamanho em relação às feras antigas.")]
         public float ScaleMul = 1f;

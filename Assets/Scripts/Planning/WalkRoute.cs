@@ -144,6 +144,70 @@ namespace PangeaSkirmish
             return null;
         }
 
+        /// <summary>
+        /// Andada da IA que não consegue chegar (2026-12-25): o caminho livre até a casa em que FALTA MENOS até <paramref name="goal"/>, medido pelo
+        /// terreno e sem os corpos, que saem do lugar. Antes a fera ia de encontro à aliada parada no caminho, encostava e gastava o resto do round
+        /// golpeando de longe. A casa tem de ser melhor que <paramref name="than"/> (onde ela pararia encostando). Empate: menos passos, depois x e y.
+        /// <paramref name="step"/>: alcance da andada; <paramref name="wide"/>: passos de verdade, contornando (<see cref="Limit"/>).
+        /// <paramref name="stands"/>: o corpo cabe ali (terreno, Muralha); <paramref name="free"/>: ninguém no lugar.
+        /// <paramref name="missing"/>: quanto falta de uma casa, se quem chama já sabe (campo pronto até um inimigo); sem ele, conta até goal.
+        /// null = nenhuma casa melhor. Jogo e simulador da IA usam esta mesma conta: só inteiros e ordem fixa.
+        /// </summary>
+        public static List<Vector2Int> Closest(Vector2Int from, Vector2Int goal, Vector2Int than, int step, int wide,
+                                               Func<Vector2Int, bool> stands, Func<Vector2Int, bool> free, Func<Vector2Int, Vector2Int, bool> canStep,
+                                               Func<Vector2Int, int> missing = null)
+        {
+            wide = Mathf.Max(step, wide);
+            int half = missing != null ? wide : Mathf.Max(wide, ReachSearch.Chebyshev(from, goal)) + wide, side = half * 2 + 1, n = side * side;
+            var queue = new int[n]; var left = missing != null ? null : new int[n]; var fits = new sbyte[n];
+            int At(Vector2Int c) => (c.x - from.x + half) * side + (c.y - from.y + half);
+            Vector2Int Cell(int k) => new Vector2Int(k / side + from.x - half, k % side + from.y - half);
+            bool Stands(Vector2Int c, int k) { if (fits[k] == 0) fits[k] = stands(c) ? (sbyte)1 : (sbyte)-1; return fits[k] > 0; }
+            // Passos a partir de um ponto. back: quem anda vem de lá para cá.
+            void Flood(int[] d, Vector2Int start, int max, bool back, bool bodies, int[] parent)
+            {
+                for (int i = 0; i < n; i++) d[i] = -1;
+                int head = 0, tail = 0; d[At(start)] = 0; queue[tail++] = At(start);
+                while (head < tail)
+                {
+                    int ck = queue[head++]; if (d[ck] >= max) continue;
+                    var c = Cell(ck);
+                    for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        var a = new Vector2Int(c.x + dx, c.y + dy);
+                        if (Mathf.Abs(a.x - from.x) > half || Mathf.Abs(a.y - from.y) > half) continue;
+                        int k = At(a);
+                        if (d[k] >= 0 || !Stands(a, k) || (bodies && !free(a)) || !(back ? canStep(a, c) : canStep(c, a))) continue;
+                        d[k] = d[ck] + 1; if (parent != null) parent[k] = ck;
+                        queue[tail++] = k;
+                    }
+                }
+            }
+            if (left != null) Flood(left, goal, int.MaxValue, true, false, null);
+            int Left(Vector2Int c)
+            {
+                int l = missing != null ? missing(c) : left[At(c)];
+                return l >= 0 && l < SimTerrain.Unreachable ? l : 100000 + ReachSearch.Chebyshev(c, goal);   // sem caminho por terra firme: a reta
+            }
+            var plain = new int[n]; Flood(plain, from, step, false, false, null);      // o alcance da andada, como na prévia
+            var steps = new int[n]; var par = new int[n]; Flood(steps, from, wide, false, true, par);
+            int best = -1, bestLeft = Left(than), bestSteps = 0;
+            for (int k = 0; k < n; k++)   // k cresce com x e depois y: o desempate já sai na ordem certa
+            {
+                if (steps[k] <= 0 || plain[k] < 0) continue;
+                int l = Left(Cell(k));
+                if (l > bestLeft || (l == bestLeft && (best < 0 || steps[k] >= bestSteps))) continue;
+                best = k; bestLeft = l; bestSteps = steps[k];
+            }
+            if (best < 0) return null;
+            var path = new List<Vector2Int>();
+            for (int k = best, s = bestSteps; s > 0; s--) { path.Add(Cell(k)); k = par[k]; }
+            path.Reverse();
+            return path;
+        }
+
         /// <summary>A rota que a unidade vai fazer se o campo ficar como está (prévia do planejamento). Se espreme só quando não há outro jeito.</summary>
         public static List<Vector2Int> Preview(Unit u, Vector2Int from, Vector2Int to, List<Unit> units, GridManager grid)
         {

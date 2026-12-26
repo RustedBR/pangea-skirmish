@@ -3,13 +3,13 @@ using NUnit.Framework;
 using PangeaSkirmish;
 using UnityEngine;
 
-/// <summary>Urso quadrúpede (2026-12-22): prefab com as 17 animações, na frente certa, e a mistura de clipes.</summary>
+/// <summary>Urso quadrúpede (2026-12-22): prefab com as 22 animações, na frente certa, e a mistura de clipes.</summary>
 public class BeastClipsTests
 {
     private static readonly string[] Names =
     {
         "idle", "walk", "run", "slash", "bite", "smash", "counter", "hit", "block", "intercept",
-        "dodge", "dash", "pushed", "squeeze", "cast", "roar", "death",
+        "dodge", "dash", "tackle", "pushed", "squeeze", "cast", "roar", "death", "fury", "stone", "flow", "aim",
     };
     private GameObject _go;
     private MonsterClips _set;

@@ -19,6 +19,7 @@ namespace PangeaSkirmish
         public System.Func<float, Vector3> Bump;
         public bool ChainedIn;           // já vinha andando no tick anterior: não acelera do zero
         public bool ChainedOut;          // anda de novo no tick seguinte: não freia até parar
+        public bool HardStop;            // dash que bate em alguém: chega em velocidade cheia e para seco no contato
         internal bool HoldPose;          // terminou sem frear (o relógio decidiu): segura a pose da caminhada
         internal int Token;
         internal Vector3 Lead;           // quanto o corpo já estava adiantado ao ligar com a andada anterior
@@ -299,6 +300,6 @@ namespace PangeaSkirmish
         private static float TimeAt(Walker w, float t) => Mathf.Clamp01((t + w.Credit) / (w.Ms / 1000f));
 
         /// <summary>Fração do CAMINHO deste andarilho no instante <paramref name="t"/>: acelera e freia por conta própria; ponta ligada segue em velocidade cheia.</summary>
-        private static float PathAt(Walker w, float t) => Warp(w, Ease(TimeAt(w, t), !w.ChainedIn, !w.HoldPose, w.Cells.Count));
+        private static float PathAt(Walker w, float t) => Warp(w, Ease(TimeAt(w, t), !w.ChainedIn, !w.HoldPose && !w.HardStop, w.Cells.Count));
     }
 }

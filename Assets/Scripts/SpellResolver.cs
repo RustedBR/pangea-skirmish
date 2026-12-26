@@ -387,7 +387,8 @@ namespace PangeaSkirmish
             }
             // Linha de visão (2026-12-19, Marcus): magia mirada à distância não passa por parede de terreno, mesa nem
             // tronco no caminho. O teleporte atravessa; o Dash já para no degrau.
-            if (s.range > 0 && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Leap && ps.TargetUnit != caster)
+            // Teleguiado (2026-12-26, Marcus: "deveria funcionar com magias ranged também"): contorna, como a flecha. Antes esta parada vinha primeiro.
+            if (s.range > 0 && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Leap && ps.TargetUnit != caster && !Homes(caster, ps) && !NoDodge)
             {
                 bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
                 var aimA = onUnit ? ps.TargetUnit.anchor : ps.TargetTile;
@@ -408,6 +409,7 @@ namespace PangeaSkirmish
                     // 8 direções), até o alcance. Para antes de obstáculo.
                     // Se um inimigo bloquear, para na célula antes dele e o empurra 2 células (médio) na mesma direção (sem dano).
                     // A âncora só muda ao fim do trajeto (DashTo, sem teleporte): o corpo anda junto com a animação.
+                    DashHit = null;
                     var from = caster.anchor;
                     var dir = DashPushDir(from, ps.TargetTile);   // para onde o bloqueador é empurrado
                     if (dir == Vector2Int.zero) { log.Add($"{head}: <color=#6f6a5e>sem direção</color>"); return log; }
@@ -431,6 +433,7 @@ namespace PangeaSkirmish
                     }
                     if (blocker != null && !blocker.IsSameSide(caster))
                     {
+                        DashHit = blocker;
                         int pushedDash = Shove(blocker, dir, PushMedium, caster, all, grid, field);
                         log.Add(pushedDash > 0 ? $"  ↳ {blocker.unitName} empurrado {pushedDash} célula(s)" : $"  ↳ {blocker.unitName} não cabe atrás e fica no lugar");
                     }
@@ -448,8 +451,7 @@ namespace PangeaSkirmish
                 log.Add($"{head}: deixa um rastro de fogo");
             }
             // Curva (magia física preparada): a magia segue a unidade mirada e contorna obstáculos.
-            bool curved = caster.curveReady && s.range > 0 && ps.TargetUnit != null && !ps.TargetUnit.IsDead
-                          && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
+            bool curved = Homes(caster, ps);
             if (curved)
             {
                 ps.TargetTile = ps.TargetUnit.anchor;
@@ -606,7 +608,7 @@ namespace PangeaSkirmish
             }
 
             // Projétil: prop alto no caminho segura (2026-12-19); Muralha absorve; Tempestade de areia faz errar.
-            if (!curved && s.area == 0 && targets.Count == 1 && targets[0] != caster
+            if (!curved && !NoDodge && s.area == 0 && targets.Count == 1 && targets[0] != caster
                 && ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, targets[0].anchor, targets[0].stats.Footprint) is Vector2Int stopAt)
             {
                 BattleFeedback.Absorbed(targets[0], "a árvore segurou a magia");
@@ -614,7 +616,7 @@ namespace PangeaSkirmish
                 if (s.effect == SpellEffect.Damage && caster.Grid != null) { var hr = caster.Grid.Hit(stopAt, amount, s.elements); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
                 return log;
             }
-            if (!curved && s.area == 0 && field != null && targets.Count == 1)
+            if (!curved && !NoDodge && s.area == 0 && field != null && targets.Count == 1)
             {
                 var t = targets[0];
                 var b = field.BarrierOnLine(caster.anchor, t.anchor);
@@ -926,6 +928,14 @@ namespace PangeaSkirmish
             GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
                 <= Reach(caster, ps.Def) + HighGround.Steps(caster, ps.TargetUnit);
 
+        /// <summary>Esta magia sai teleguiada? (Teleguiado pronto e projétil mirado numa unidade: segue o alvo e contorna obstáculos)</summary>
+        public static bool Homes(Unit caster, PlannedSpell ps)
+        {
+            var s = ps.Def;
+            return caster != null && s != null && caster.curveReady && s.range > 0 && ps.TargetUnit != null && !ps.TargetUnit.IsDead
+                   && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
+        }
+
         /// <summary>
         /// Onde DESENHAR a magia na hora em que ela sai (projétil, chão e câmera), igual à regra (2026-12-22): segue o
         /// alvo travado só ao alcance; se ele fugiu, é o ponto mais perto que a magia alcança. Antes o projétil voava
@@ -935,7 +945,7 @@ namespace PangeaSkirmish
         {
             // Parede, tronco ou rocha no caminho (mesma conta de Resolve): o desenho para ali (2026-12-25).
             var d = ps.Def;
-            if (caster != null && caster.Grid != null && d != null && d.range > 0 && d.effect != SpellEffect.Teleport && d.effect != SpellEffect.Leap && ps.TargetUnit != caster)
+            if (caster != null && caster.Grid != null && d != null && d.range > 0 && d.effect != SpellEffect.Teleport && d.effect != SpellEffect.Leap && ps.TargetUnit != caster && !Homes(caster, ps))
             {
                 bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
                 if (ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, onUnit ? ps.TargetUnit.anchor : ps.TargetTile, onUnit ? ps.TargetUnit.stats.Footprint : 1) is Vector2Int stop) return (stop, 1);
@@ -995,7 +1005,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Inimigos que a magia de alvo/área vai atingir (sem efeitos). Mesma regra do Resolve.</summary>
-        /// <summary>Re-lançamento do Teleguiado: o ponto escolhido não é esquivado (2026-12-07).</summary>
+        /// <summary>Re-lançamento do Teleguiado: o ponto escolhido não é esquivado (2026-12-07) e, como a magia volta do ponto do erro, a cobertura entre o conjurador e a mira não conta (2026-12-26).</summary>
         public static bool NoDodge;
 
         /// <summary>Empurrão fraco / médio / forte, em células. O Dash usa o médio.</summary>
@@ -1054,6 +1064,9 @@ namespace PangeaSkirmish
             var dir = new Vector2Int(System.Math.Sign(victim.anchor.x - from.anchor.x), System.Math.Sign(victim.anchor.y - from.anchor.y));
             return Shove(victim, dir, cells, pusher, all, grid, field);
         }
+
+        /// <summary>Inimigo em que o último Dash bateu (empurrado ou não). Só para a animação da trombada; null = passou livre.</summary>
+        public static Unit DashHit;
 
         /// <summary>Dano do Impacto do Dash, guardado até o contato. Null = nada pendente.</summary>
         public static System.Func<List<string>> PendingImpact;

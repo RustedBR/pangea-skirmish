@@ -40,7 +40,7 @@ Cópias para subir no Tripo: `~/Downloads/pangea-modelos-tripo/`
 | `walk` (até 5 casas) | clipe | 0,2 s por casa | Passo firme, atento | Bamboleio pesado, ombros rolando |
 | `run` (6+ casas) | clipe | 0,12 s por casa | Corrida inclinada para a frente | Galope ou investida curvada |
 | `squeeze` (vão estreito) | de lado, por código | 1 tick ou mais | De lado, costas na parede, passo arrastado | Encolhe os ombros e se arrasta empurrando |
-| `dash` | clipe de pulo | 0,45 s | Arranque baixo, ombro à frente | Bote com as duas patas |
+| `dash` (feito em 2026-12-25) | passo relâmpago próprio | 0,2 s de preparo + 0,14 a 0,55 s de voo | Afunda, dispara com o ombro à frente, freia em guarda; `tackle` = trombada de ombro no contato | Agacha, salta esticado e bate com o ombro |
 | `windstep` (teleporte) | nada próprio | curto | Gira e some, reaparece agachado | Vira um vulto, reaparece rosnando |
 
 ### 3.2 Ataque (1,3 s; impacto aos 0,6 s)
@@ -141,3 +141,40 @@ O urso já está na Unity com 17 ações, animado no Blender por script. O Marcu
 - **7 tipos de arma:** desarmado, espada, machado de 1 mão, varinha/cetro, machado de 2 mãos, cajado, arco.
 - **Como:** Blender por script (sem créditos do Tripo); pernas reaproveitadas entre posturas; clipes Humanoid servem aos 5 personagens.
 - **Piloto sugerido (a confirmar):** Aventureiro com espada e escudo: parado, andar, ataque, defesa, Interpor. Aprovado o estilo, o resto em lotes por postura.
+
+## 9. Dash: o padrão para as magias (2026-12-25)
+
+O Marcus aprovou o dash e pediu esta qualidade em todas as magias. O que ele tem:
+
+- **Três tempos no corpo:** preparo no lugar, pose forte segurada no auge, volta à guarda. Um gesto só, adaptado ao que está em cada mão, nos cinco corpos e no urso.
+- **Efeitos juntos** (`DashFx.cs`): vultos do corpo (`PangeaAfterimage.shader`), linhas de vento, poeira na saída e na freada, risco no chão e estrela na pancada. Na batalha dos exércitos ficam só a poeira e as linhas da pancada.
+- **Peso:** a câmera abre um pouco no arranque (`CameraController.Kick`), treme no contato e o jogo quase para por 0,07 s. Som no arranque e na pancada.
+- **Marcos do clipe, iguais em todos:** dispara em 0,20 s, voo segurado de 0,34 a 0,44 s, pé no chão em 0,48 s (`UnitModel3D.DashLaunch`, `DashFlyFrom`, `DashFlyTo`, `DashBrake`).
+
+## 10. Magias físicas (2026-12-26, piloto aprovado)
+
+Primeiro elemento na qualidade do dash. Quatro gestos, sete posturas, cinco corpos e o urso; o desenho percebe sozinho quando o bônus entra, é usado, quebra ou acaba (`UnitModel3D.Prep.cs`), e nada disso é lido pela regra.
+
+| Magia | Gesto (clipe) | Acontece em | À espera | No uso |
+|---|---|---|---|---|
+| Fúria | encolhe e estoura (`fury_`) | 0,27 s; a arma escurece em 0,58 s | arma negra com raios pequenos | estrela e raios no ponto do golpe |
+| Pele de pedra | bate a arma no escudo, na palma, no chão ou no peito (`stone_`) | 0,26 s | aço leve no corpo, forte na arma | acende e solta faíscas; ao quebrar, lascas |
+| Escudo mágico | o mesmo gesto (`stone_`) | 0,26 s | igual, em índigo | igual |
+| Esquiva perfeita | desliza de lado a lado (`flow_`) | 0,12 s | onda baixa no chão | a onda se levanta e empurra o corpo |
+| Teleguiado | sopra ao longo da flecha ou da arma (`aim_`) | 0,30 s | fitas de vento fracas | o vento voa com a flecha ou a magia |
+
+- **Efeitos:** `DashFx.Spells.cs`, na mesma malha do dash. **Metal:** parâmetros `_Metal*` do `PangeaTextured.shader`.
+- **Ritmo:** a batalha espera até 0,66 s (`UnitModel3D.PrepBeat`) e a ação seguinte cobre o resto do gesto. Na batalha dos exércitos não espera nem desenha raios, fitas e vultos.
+- **Clipes:** `<Corpo>_Fisico.fbx`, feitos em `animar.py` (`furia`, `couraca`, `onda`, `sopro` e os prefixos de cada arma); acertos por corpo em `ajustes_fisico.json`.
+- **Teleguiado em magias:** magia à distância mirada numa unidade contorna a cobertura, como a flecha (`SpellResolver.Homes`).
+
+## 11. Música da batalha em camadas (2026-12-26)
+
+Uma música só, em três arquivos do mesmo tamanho que tocam juntos e nunca param (`camada_fundo`, `camada_sopros`, `camada_percussao`, em `Resources/Audio/Local`, fora do git). Cada momento da batalha muda só os volumes (`BattleMusicMix`, ajustes em `BattleMusicProfile`). Golpes não têm música. As camadas saem de `Tools/make_battle_layers.py`.
+
+## 12. Sons das ações (2026-12-26)
+
+`Tools/make_action_sfx.py` monta os sons com gravações livres da Kenney (CC0: Impact Sounds e RPG Audio) e com vento, água, fogo e graves sintetizados. Cada som tem de 1 a 5 tomadas (`sfx_slash`, `sfx_slash_2`...), sorteadas por `AudioManager.PlayNamed` com o tom levemente diferente.
+
+- **No instante certo:** o som da arma começa antes, para o ponto forte dele cair no acerto (`Unit.AttackSoundAt`); o arco toca quando a corda solta. Golpe poderoso toca no acerto, não na preparação.
+- **Muita gente junta:** o mesmo som toca no máximo 3 vezes em 0,05 s; passos só com até 16 unidades.

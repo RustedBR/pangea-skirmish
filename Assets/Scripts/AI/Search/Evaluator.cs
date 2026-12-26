@@ -262,12 +262,11 @@ namespace PangeaSkirmish
                         var d = a.Def;
                         if (d == null) break;
                         mana -= d.ManaPart;
-                        // Dash/Passo do vento: o corpo fica onde PARA (a.Dest: DashRule), não onde mirou. Dash que não sai do lugar
-                        // (parede na cara) não ganha o bônus de magia física: o texto do plano não paga por ação que não acontece.
+                        // Dash/Passo do vento: o corpo fica onde PARA (a.Dest: DashRule), não onde mirou. Não ganham o bônus de magia física
+                        // (2026-12-25): eram 120 pontos por qualquer Dash, até o que só colava em quem já estava no alcance. O valor deles é chegar.
                         bool relocates = d.effect == SpellEffect.Leap || d.effect == SpellEffect.Teleport;
-                        bool stays = relocates && a.Dest == at;
                         if (relocates) at = a.Dest;
-                        if (d.IsPhysical && !stays && (!SpellResolver.IsPrep(d.effect) || d.BoostLevel(SpellBoost.Share) > 0)) v += wPhys;   // preparo só em si não ganha pontos por conjurar
+                        if (d.IsPhysical && !relocates && (!SpellResolver.IsPrep(d.effect) || d.BoostLevel(SpellBoost.Share) > 0)) v += wPhys;   // preparo só em si não ganha pontos por conjurar
                         if (CandidateGen.IgnoresDefense(d)) v += wIgnore;
                         if (CandidateGen.IsIntScalingDamage(d)) v -= pIntScaling;
                         int share = d.BoostLevel(SpellBoost.Share);

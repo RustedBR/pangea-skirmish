@@ -26,7 +26,9 @@ namespace PangeaSkirmish
             ("dodge", "Esquivar", 0.9f, "dodge", "dodge"), ("hit", "Levar dano", 0.7f, "hit", "hit"),
             ("pushed", "Empurrado", 1.2f, "pushed", "pushed"), ("squeeze", "Espremer", 2.4f, "squeeze", "squeeze"),
             ("cast", "Conjurar", 1.2f, "cast", "cast"), ("release", "Soltar magia", 0.9f, "release", "smash"),
-            ("flex", "Rugir", 1.5f, "", "roar"), ("dash", "Bote", 0.7f, "", "dash"), ("leap", "Salto", 0.6f, "", "dash"),
+            ("flex", "Rugir", 1.5f, "", "roar"), ("dash", "Dash", 1.5f, "dash", "dash"), ("tackle", "Dash com trombada", 1.5f, "tackle", "tackle"), ("leap", "Salto", 0.6f, "", "dash"),
+            ("fury", "Fúria", 2.2f, "fury", "fury"), ("stone", "Pele de pedra", 2.2f, "stone", "stone"), ("magic", "Escudo mágico", 2.2f, "stone", "stone"),
+            ("flow", "Esquiva perfeita", 2.2f, "flow", "flow"), ("aim", "Teleguiado", 2.2f, "aim", "aim"),
             ("death", "Morrer", 2.2f, "death", "death"),
         };
 
@@ -183,7 +185,7 @@ namespace PangeaSkirmish
             u.Init(_grid, new Vector2Int(3, 3), tint, "Sprites/TinyTactics/Warrior");
             u.currentHP = u.stats.MaxHP;
             Actor = u;
-            _walkLeft = 0f;
+            _walkLeft = 0f; _dashClock = -1f; _dashLook = null;
             // Placa de nome/vida fora do palco: cobre a arma erguida e não é animação.
             foreach (var t in u.GetComponentsInChildren<Transform>(true))
                 if (t.name == "WorldBars") t.gameObject.SetActive(false);
@@ -220,9 +222,9 @@ namespace PangeaSkirmish
                 case View.Free:  rot = Quaternion.Euler(Mathf.Clamp(Pitch, -80f, 85f), Yaw, 0f); break;
                 default:         rot = World3D.CamRotation; break;
             }
-            Vector3 look = Actor.transform.position + _center;
+            Vector3 look = (_dashLook ?? Actor.transform.position) + _center;
             _cam.transform.SetPositionAndRotation(look - rot * Vector3.forward * 60f, rot);
-            _cam.orthographicSize = _height * 1.05f / Mathf.Max(0.1f, Zoom);     // folga para arma erguida, investida e salto
+            _cam.orthographicSize = _height * (_dashLook.HasValue ? 1.35f : 1.05f) / Mathf.Max(0.1f, Zoom);     // folga para arma erguida, investida e salto
         }
 
         /// <summary>Recria o ator parado. Espere alguns quadros antes de Play: ao nascer, o modelo ainda
@@ -252,14 +254,22 @@ namespace PangeaSkirmish
                 case "dodge": m.PlayDodge(); break;
                 case "cast":
                     Actor.queue.Clear();
-                    Actor.queue.Add(new QueuedAction { Type = ActionType.Spell, Spell = new PlannedSpell { SpellId = "Ember", TargetTile = Actor.anchor }, Duration = 99 });
+                    Actor.queue.Add(new QueuedAction { Type = ActionType.Spell, Spell = new PlannedSpell { SpellId = "Ember", TargetTile = Actor.anchor }, Duration = 99, Paid = true });
                     break;
                 case "release": m.PlayCastRelease(new Color(1f, 0.45f, 0.1f)); break;
                 case "flex": m.PlayFlex(); break;
                 case "leap": m.PlayLeap(pos - Forward * 3f, 0.45f); break;
                 case "counter": m.PlayAttack(StrikeDur, target, false, true); break;
                 case "intercept": m.PlayBlock(0.7f, true); break;
-                case "dash": m.PlayDash(0.5f); break;
+                case "dash": case "tackle":
+                    _dashLook = pos; _dashFrom = pos - Forward * Mathf.Sqrt(2f) * DashCells * 0.5f; Actor.transform.position = _dashFrom;   // atravessa o palco: metade antes e metade depois do meio
+                    m.PlayDash(Forward, RoundManager.DashWind, RoundManager.DashFly(DashCells), clip == "tackle", _dashFrom + Forward * Mathf.Sqrt(2f) * DashCells);
+                    _dashClock = 0f; DashFx.View = _cam; DashFx.Light = false; break;
+                case "fury": m.PlayPrep(PrepKind.Fury); Actor.furyReady = 1f; DashFx.View = _cam; DashFx.Light = false; break;
+                case "stone": m.PlayPrep(PrepKind.Stone); Actor.stoneSkinRounds = 2; Actor.physBarrier = 10; DashFx.View = _cam; DashFx.Light = false; break;
+                case "magic": m.PlayPrep(PrepKind.Magic); Actor.magicShieldRounds = 2; Actor.magicBarrier = 10; DashFx.View = _cam; DashFx.Light = false; break;
+                case "flow": m.PlayPrep(PrepKind.Flow); Actor.perfectDodges = 2; Actor.perfectRounds = 2; DashFx.View = _cam; DashFx.Light = false; break;
+                case "aim": m.PlayPrep(PrepKind.Aim); Actor.curveReady = true; DashFx.View = _cam; DashFx.Light = false; break;
                 case "pushed": m.SetPushed(true); _pushLeft = 0.3f; break;
                 case "squeeze": m.Squeezed = true; _walkLeft = ClipSeconds(clip); break;
                 case "run": m.SetRunGait(true); _walkLeft = ClipSeconds(clip); break;
@@ -271,6 +281,9 @@ namespace PangeaSkirmish
         /// <summary>O golpe toca na duração do jogo.</summary>
         private float StrikeDur => Tuning.Get().attackAnimDuration;
         private float _pushLeft;
+        /// <summary>Quantas casas o dash atravessa no palco.</summary>
+        private const int DashCells = 6;
+        private float _dashClock = -1f; private Vector3 _dashFrom; private Vector3? _dashLook;   // no dash a câmera fica parada no meio do palco
         /// <summary>Velocidade no palco: a do jogo, senão a corrida aparece em câmera lenta.</summary>
         private float GaitSpeed
         {
@@ -285,6 +298,13 @@ namespace PangeaSkirmish
         {
             if (Actor == null) return;
             if (_pushLeft > 0f && (_pushLeft -= Time.deltaTime) <= 0f && Actor.Model3D != null) Actor.Model3D.SetPushed(false);
+            if (_dashClock >= 0f)
+            {   // a unidade atravessa as casas depois do preparo, como na batalha
+                _dashClock += Time.deltaTime;
+                float k = Mathf.Clamp01((_dashClock - RoundManager.DashWind) / RoundManager.DashFly(DashCells));
+                Actor.transform.position = _dashFrom + Forward * Mathf.Sqrt(2f) * DashCells * WalkClock.Ease(k, true, ClipId != "tackle", DashCells);
+                if (k >= 1f) _dashClock = -1f;
+            }
             if (_walkLeft > 0f)
             {
                 _walkLeft -= Time.deltaTime;

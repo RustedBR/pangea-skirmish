@@ -426,12 +426,19 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>Entre pousos que valem o mesmo, o trajeto mais curto (2026-12-25). Antes ganhava o menor x: quem vinha da direita passava do alvo.</summary>
+        private static long Shorter(int value, int dx, int dy)
+        {
+            int ax = Mathf.Abs(dx), ay = Mathf.Abs(dy);
+            return value * 65536L - Mathf.Max(ax, ay) * 256L - (ax + ay);
+        }
+
         /// <summary>Melhor pouso do Salto colado em <paramref name="goal"/> com o alcance <paramref name="reach"/> (ou o mais perto dele).</summary>
         private bool BestLeapLanding(SimPlan p, int self, int goal, int reach, int startT, out Vector2Int best, out int gapAfter, out int adjEnemies)
         {
             var s = _s; var u = s.Units[self];
             best = p.ProjAnchor; gapAfter = int.MaxValue; adjEnemies = 0;
-            int bestV = int.MinValue;
+            long bestV = long.MinValue;
             var g = s.Units[goal];
             for (int dx = -reach; dx <= reach; dx++)
             for (int dy = -reach; dy <= reach; dy++)
@@ -444,8 +451,7 @@ namespace PangeaSkirmish
                 int adj = 0;
                 for (int i = 0; i < s.Count; i++)
                     if (!s.Units[i].IsDead && s.Shared.Hostile(self, i) && SimRules.Gap(a, u.Fp, s.Units[i].Anchor, s.Units[i].Fp) <= 1) adj++;
-                int v = -gap * 1000 + adj * 200 - _opp.Threat(self, a, u.Fp) * 5;
-                v = v * 64 - (dx + reach) * 8 - (dy + reach);
+                long v = Shorter(-gap * 1000 + adj * 200 - _opp.Threat(self, a, u.Fp) * 5, dx, dy);
                 if (v <= bestV) continue;
                 // Só pousa onde a reta chega (2026-12-20): parede, penhasco, árvore ou Muralha no caminho param o corpo antes
                 // (DashRule). Conferido só para quem ganharia, que é barato: o trajeto que falha para cedo.
@@ -598,7 +604,7 @@ namespace PangeaSkirmish
                                 int packed = rg > 0 ? SpellBoosts.WithLevel(0, SpellBoost.Range, rg) : 0;
                                 var bd = Def(d.id, packed);
                                 int reach = d.effect == SpellEffect.Leap ? Mathf.Max(1, Mathf.RoundToInt(p.ProjMoveStep() * bd.multiplier)) : p.ReachAtEnd(bd);
-                                Vector2Int bestA = p.ProjAnchor; int bestV = int.MinValue;
+                                Vector2Int bestA = p.ProjAnchor; long bestV = long.MinValue;
                                 for (int dx = -reach; dx <= reach; dx++)
                                 for (int dy = -reach; dy <= reach; dy++)
                                 {
@@ -607,8 +613,7 @@ namespace PangeaSkirmish
                                     if (!CellAllowed(self, a, u.Fp, startT)) continue;
                                     if (BodyOverlapsAnyone(self, a, u.Fp)) continue;
                                     NearestHostile(self, a, u.Fp, out int ng);
-                                    int v = Mathf.Min(ng, 30) * 100 - _opp.Threat(self, a, u.Fp) * 20;
-                                    v = v * 64 - (dx + reach) * 8 - (dy + reach);
+                                    long v = Shorter(Mathf.Min(ng, 30) * 100 - _opp.Threat(self, a, u.Fp) * 20, dx, dy);
                                     if (v <= bestV) continue;
                                     // Dash só foge por onde a reta chega (DashRule); o Passo do vento atravessa.
                                     if (d.effect == SpellEffect.Leap && p.LeapLandingBodies(p.ProjAnchor, a, reach) != a) continue;
@@ -620,10 +625,11 @@ namespace PangeaSkirmish
                             break;
                         }
                         // 2026-12-06 (Marcus): Salto OFENSIVO com incrementos — o Alcance que falta para pousar colado no
-                        // alvo e o Impacto (dano de pouso STR+AGI + trava o passo). Vale também perto, se o pouso bate.
+                        // alvo e o Impacto (dano de pouso STR+AGI + trava o passo).
                         if (d.effect != SpellEffect.Leap || goal < 0 || role == BeastRole.Caster || role == BeastRole.Support) break;
                         int gNow = SimRules.Gap(p.ProjAnchor, u.Fp, s.Units[goal].Anchor, s.Units[goal].Fp);
-                        if (gNow <= 1) break;   // já colado: andar/golpear basta
+                        // Já alcança com a arma (2026-12-25; antes só parava colado): golpear basta, o Dash gastaria Mana para nada.
+                        if (gNow <= Mathf.Max(1, u.RangeFrom(c, s.Shared.Terrain, p.ProjAnchor, SimRules.Center(s.Units[goal].Anchor, s.Units[goal].Fp)))) break;
                         int maxR = MaxLv(d, SpellBoost.Range, role), maxI = MaxLv(d, SpellBoost.Impact, role);
                         bool landed = false;
                         for (int rg = 0; rg <= maxR && !landed; rg++)

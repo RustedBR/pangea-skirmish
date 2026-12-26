@@ -1708,6 +1708,9 @@ namespace PangeaSkirmish
             RefreshFacing();
         }
 
+        /// <summary>Vira a unidade para a direção <paramref name="delta"/> (mundo) sem andar.</summary>
+        public void FaceToward(Vector3 delta) { if (delta.sqrMagnitude > 0.0001f) SetDirectionFromDelta(delta); }
+
         /// <summary>
         /// A vista girou (degrees = 0/90/180/270). Só atualiza o quadrante de vista —
         /// a direção lógica da unidade é preservada, então uma volta completa devolve
@@ -1816,7 +1819,7 @@ namespace PangeaSkirmish
                     else if (!IsDead) BattleFeedback.KeptConcentration(this, queue[0].DamageTaken, limit);   // ensina a regra (GDD-019 §9.3)
                 }
             }
-            AudioManager.I?.Play(AudioManager.I.sfxHit);
+            AudioManager.I?.PlayNamed(isCritical ? "sfx_critical" : "sfx_hit", AudioManager.I.sfxHit);
             OnDamageTaken?.Invoke(this, amount, isCritical);
             if (_model != null && !IsDead && _model.IsDodging)
             {
@@ -1896,7 +1899,7 @@ namespace PangeaSkirmish
 
         private IEnumerator FadeOut()
         {
-            AudioManager.I?.Play(AudioManager.I.sfxDeath);
+            AudioManager.I?.PlayNamed("sfx_death", AudioManager.I.sfxDeath);
             if (_sr == null) yield break;
             // Com corpo 3D: primeiro ele tomba e a alma sai (UnitModel3D.PlayDeath); só depois some.
             if (_model != null) yield return new WaitForSeconds(_model.FallSeconds);
@@ -1968,7 +1971,7 @@ namespace PangeaSkirmish
             float segDuration = StepDuration();
             foreach (var waypoint in plannedPath)
             {
-                AudioManager.I?.Play(AudioManager.I.sfxStepGrass);
+                AudioManager.I?.PlayNamed("sfx_step_grass", AudioManager.I.sfxStepGrass);
                 var route = _grid != null ? _grid.GetMoveRoute(anchor, waypoint, stats.Footprint) : null;
                 yield return MoveSegment(waypoint, segDuration, null, route);
             }
@@ -2223,9 +2226,26 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>
+        /// Em que segundo do golpe o som da arma começa, para o ponto forte dele cair no acerto (os marcos de Tools/make_action_sfx.py).
+        /// O arco toca quando a corda solta.
+        /// </summary>
+        public float AttackSoundAt(float dur)
+        {
+            float impact = dur * Mathf.Clamp(Tuning.Get().attackImpactAt, 0.05f, 0.95f);
+            if (_model == null) return 0f;
+            switch (_model.Style)
+            {
+                case UnitModel3D.AttackStyle.Shoot:  return dur * _model.ShotAt;
+                case UnitModel3D.AttackStyle.Chop:   return Mathf.Max(0f, impact - 0.23f);
+                case UnitModel3D.AttackStyle.Thrust: return Mathf.Max(0f, impact - 0.02f);
+                case UnitModel3D.AttackStyle.Bite:   return Mathf.Max(0f, impact - 0.15f);
+                default:                             return Mathf.Max(0f, impact - 0.16f);
+            }
+        }
+
         public IEnumerator PlayAttackAnim(Vector3 targetPos, bool power = false, bool counter = false)
         {
-            if (AudioManager.I != null) AudioManager.I.PlayNamed(AttackSfxName(), AudioManager.I.sfxAttack);
             StopIdleAnim();
             SetDirectionFromDelta(targetPos - transform.position);
 
@@ -2241,9 +2261,12 @@ namespace PangeaSkirmish
             if (_weapon != null) _weapon.PlayAttack(_baseDir, _flip, dur);
             if (_model != null) _model.PlayAttack(dur, targetPos, power || furyReady > 0f, counter);
 
+            // O som da arma acompanha o golpe (2026-12-26): antes tocava no começo da animação, mais de meio segundo antes do acerto.
+            float soundAt = AttackSoundAt(dur); bool sounded = false;
             float t = 0f;
             while (t < dur)
             {
+                if (!sounded && t >= soundAt) { sounded = true; if (AudioManager.I != null) AudioManager.I.PlayNamed(AttackSfxName(), AudioManager.I.sfxAttack); }
                 float p = Mathf.Clamp01(t / dur);
                 var (st, fr) = seq[Mathf.Min(seq.Count - 1, Mathf.FloorToInt(p * seq.Count))];
                 ShowFrame(st, fr);

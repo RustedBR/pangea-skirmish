@@ -427,6 +427,11 @@ namespace PangeaSkirmish
             _shakeTimer = 0f;
         }
 
+        private float _kick, _kickT, _kickDur;
+        /// <summary>Abre (ou fecha, se negativo) o zoom por um instante e volta: arranque do dash (2026-12-25).</summary>
+        public void Kick(float amount, float seconds) { _kick = amount; _kickT = 0f; _kickDur = Mathf.Max(0.01f, seconds); }
+        private float KickNow => _kickT < _kickDur ? _kick * Mathf.Sin(Mathf.PI * Mathf.Sqrt(_kickT / _kickDur)) : 0f;
+
         // ── Câmera de ação (2026-12-19, Marcus): segue quem age, com aceleração e freio, um leve giro e sem trancos ──
         private bool _actionCam;
         private float _yawDeg, _yawTarget, _velSize, _velYaw;
@@ -636,11 +641,13 @@ namespace PangeaSkirmish
                 }
             }
 
+            if (_kickT < _kickDur) _kickT += Time.unscaledDeltaTime;
+
             // Screen shake
             _shakeOffset = Vector2.zero;
             if (_shakeTimer < _shakeDuration)
             {
-                _shakeTimer += Time.deltaTime;
+                _shakeTimer += Time.unscaledDeltaTime;   // em tempo real: na câmera lenta do golpe o tremor não se arrasta
                 float damp = 1f - (_shakeTimer / _shakeDuration);
                 _shakeOffset = new Vector2(
                     UnityEngine.Random.Range(-1f, 1f) * _shakeMagnitude * damp,
@@ -756,7 +763,7 @@ namespace PangeaSkirmish
         private void ApplyToCamera()
         {
             // _curXY = (X mundo, Z mundo). Câmera reto de cima, altura fixa.
-            _cam.orthographicSize = _curSize * (1f + _zoomPunch);
+            _cam.orthographicSize = _curSize * (1f + _zoomPunch + KickNow);
             // _curXY é o ponto do CHÃO no centro da tela; a câmera recua ao longo da visão.
             // Giro leve da câmera de ação (yaw): mesmo ângulo com o chão, só olha um pouco de lado.
             var baseRot = Mathf.Abs(_yawDeg) < 0.01f ? World3D.CamRotation : Quaternion.Euler(World3D.CamPitch, _yawDeg, 0f);
@@ -769,6 +776,8 @@ namespace PangeaSkirmish
             _cam.transform.rotation = Mathf.Abs(_rollDeg) < 0.01f
                 ? baseRot
                 : Quaternion.AngleAxis(_rollDeg, baseRot * Vector3.forward) * baseRot;
+            // Tremor (2026-12-26): desde a migração para XZ o valor era calculado e ninguém o usava.
+            _cam.transform.position += _cam.transform.right * _shakeOffset.x + _cam.transform.up * _shakeOffset.y;
         }
     }
 }

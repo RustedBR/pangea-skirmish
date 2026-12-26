@@ -344,7 +344,7 @@ namespace PangeaSkirmish
             dst.UnitId = UnitId; dst.Posture = Posture; dst.DefaultReaction = DefaultReaction; dst.ReactionMode = ReactionMode;
             System.Array.Copy(Actions, dst.Actions, Count);
             dst.Count = Count; dst.TicksUsed = TicksUsed; dst.ManaCost = ManaCost; dst.StaCost = StaCost; dst.Score = Score;
-            dst.StableHash = StableHash; dst.Note = Note; dst.UnitIdx = UnitIdx; dst.StartTicks = StartTicks; dst.ProjAnchor = ProjAnchor;
+            dst.StableHash = StableHash; dst.Note = Note; dst.UnitIdx = UnitIdx; dst.StartTicks = StartTicks; dst.StartAnchor = StartAnchor; dst.ProjAnchor = ProjAnchor;
             dst.ProjMana = ProjMana; dst.ProjSta = ProjSta; dst.ProjManaLow = ProjManaLow; dst.ProjStaLow = ProjStaLow; dst.ProjOk = ProjOk;
             dst.UpfrontSta = UpfrontSta; dst._startSta = _startSta;
             dst._p = _p; dst._s = _s;

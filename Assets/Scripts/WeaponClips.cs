@@ -27,6 +27,10 @@ namespace PangeaSkirmish
         public AnimationClip[] Bow = new AnimationClip[0];
         [Tooltip("Desarmado, sem nada nas duas mãos: os mesmos nomes do conjunto da espada, completos; soco, chute e gancho.")]
         public AnimationClip[] Unarmed = new AnimationClip[0];
+        [Tooltip("Dash de cada postura: dash_ (preparo, voo e freada) e tackle_ (trombada de ombro), com shield, sword, dual, staff, greataxe, bow ou unarmed no fim do nome.")]
+        public AnimationClip[] Dash = new AnimationClip[0];
+        [Tooltip("Magias físicas de cada postura: fury_ (Fúria), stone_ (Pele de pedra e Escudo mágico), flow_ (Esquiva perfeita) e aim_ (Teleguiado), com os mesmos finais do dash.")]
+        public AnimationClip[] Physical = new AnimationClip[0];
         [Tooltip("Quanto o corpo avança numa volta da andada, em unidades do modelo (casa o pé com o chão).")]
         public float WalkStride = 1f;
         [Tooltip("Quanto o corpo avança numa volta da corrida, em unidades do modelo.")]
@@ -50,6 +54,13 @@ namespace PangeaSkirmish
 
         public AnimationClip Get(string clip, bool shield = true, bool offWeapon = false, bool axe = false, bool offAxe = false, bool wand = false, bool offWand = false, bool staff = false, bool greatAxe = false, bool bow = false, bool unarmed = false)
         {
+            bool magic = clip == "fury" || clip == "stone" || clip == "flow" || clip == "aim";
+            if (magic || clip == "dash" || clip == "tackle")
+            {   // um gesto só para todas as armas: muda o que as mãos fazem (2026-12-25)
+                string pose = clip + (staff ? "_staff" : greatAxe ? "_greataxe" : bow ? "_bow" : unarmed ? "_unarmed" : shield ? "_shield" : offWeapon ? "_dual" : "_sword");
+                foreach (var c in magic ? Physical : Dash) if (c != null && c.name == pose) return c;
+                return null;
+            }
             if (staff || greatAxe || bow || unarmed)
             {   // ocupa as duas mãos (ou nenhuma): não mistura com nenhum outro conjunto
                 foreach (var c in staff ? Staff : greatAxe ? GreatAxe : bow ? Bow : Unarmed) if (c != null && c.name == clip) return c;
