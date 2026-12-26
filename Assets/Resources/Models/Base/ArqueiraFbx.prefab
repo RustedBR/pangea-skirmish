@@ -302,6 +302,7 @@ MonoBehaviour:
   - {fileID: 374435311902620519, guid: 1f24292bf9de48ac9994b364fe47e70e, type: 3}
   - {fileID: -4738794921958690978, guid: 1f24292bf9de48ac9994b364fe47e70e, type: 3}
   - {fileID: -639763051492618329, guid: 1f24292bf9de48ac9994b364fe47e70e, type: 3}
+  Fire: {fileID: 11400000, guid: bdc239abf41cc608f98c1c9da5850137, type: 2}
   WalkStride: 1
   RunStride: 1.6
   SqueezeStride: 0.333

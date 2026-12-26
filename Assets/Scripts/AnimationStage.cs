@@ -29,6 +29,8 @@ namespace PangeaSkirmish
             ("flex", "Rugir", 1.5f, "", "roar"), ("dash", "Dash", 1.5f, "dash", "dash"), ("tackle", "Dash com trombada", 1.5f, "tackle", "tackle"), ("leap", "Salto", 0.6f, "", "dash"),
             ("fury", "Fúria", 2.2f, "fury", "fury"), ("stone", "Pele de pedra", 2.2f, "stone", "stone"), ("magic", "Escudo mágico", 2.2f, "stone", "stone"),
             ("flow", "Esquiva perfeita", 2.2f, "flow", "flow"), ("aim", "Teleguiado", 2.2f, "aim", "aim"),
+            ("snap", "Brasa", 2.6f, "snap", "snap"), ("burst", "Explosão", 2.6f, "burst", "burst"), ("boil", "Vapor", 3.0f, "boil", "boil"), ("magma", "Magma", 3.0f, "magma", "magma"), ("lance", "Chama arcana", 2.0f, "lance", "lance"),
+            ("blade", "Fúria: lâmina em brasa", 2.6f, "fury", "fury"), ("burn", "Queimando", 2.6f, "idle", "idle"),
             ("death", "Morrer", 2.2f, "death", "death"),
         };
 
@@ -185,7 +187,7 @@ namespace PangeaSkirmish
             u.Init(_grid, new Vector2Int(3, 3), tint, "Sprites/TinyTactics/Warrior");
             u.currentHP = u.stats.MaxHP;
             Actor = u;
-            _walkLeft = 0f; _dashClock = -1f; _dashLook = null;
+            _walkLeft = 0f; _dashClock = -1f; _dashLook = null; _zoneLeft = 0f; _zoneWait = -1f;
             // Placa de nome/vida fora do palco: cobre a arma erguida e não é animação.
             foreach (var t in u.GetComponentsInChildren<Transform>(true))
                 if (t.name == "WorldBars") t.gameObject.SetActive(false);
@@ -224,7 +226,7 @@ namespace PangeaSkirmish
             }
             Vector3 look = (_dashLook ?? Actor.transform.position) + _center;
             _cam.transform.SetPositionAndRotation(look - rot * Vector3.forward * 60f, rot);
-            _cam.orthographicSize = _height * (_dashLook.HasValue ? 1.35f : 1.05f) / Mathf.Max(0.1f, Zoom);     // folga para arma erguida, investida e salto
+            _cam.orthographicSize = _height * (_dashLook.HasValue ? _wide : 1.05f) / Mathf.Max(0.1f, Zoom);     // folga para arma erguida, investida e salto
         }
 
         /// <summary>Recria o ator parado. Espere alguns quadros antes de Play: ao nascer, o modelo ainda
@@ -262,7 +264,7 @@ namespace PangeaSkirmish
                 case "counter": m.PlayAttack(StrikeDur, target, false, true); break;
                 case "intercept": m.PlayBlock(0.7f, true); break;
                 case "dash": case "tackle":
-                    _dashLook = pos; _dashFrom = pos - Forward * Mathf.Sqrt(2f) * DashCells * 0.5f; Actor.transform.position = _dashFrom;   // atravessa o palco: metade antes e metade depois do meio
+                    _wide = 1.35f; _dashLook = pos; _dashFrom = pos - Forward * Mathf.Sqrt(2f) * DashCells * 0.5f; Actor.transform.position = _dashFrom;   // atravessa o palco: metade antes e metade depois do meio
                     m.PlayDash(Forward, RoundManager.DashWind, RoundManager.DashFly(DashCells), clip == "tackle", _dashFrom + Forward * Mathf.Sqrt(2f) * DashCells);
                     _dashClock = 0f; DashFx.View = _cam; DashFx.Light = false; break;
                 case "fury": m.PlayPrep(PrepKind.Fury); Actor.furyReady = 1f; DashFx.View = _cam; DashFx.Light = false; break;
@@ -270,6 +272,14 @@ namespace PangeaSkirmish
                 case "magic": m.PlayPrep(PrepKind.Magic); Actor.magicShieldRounds = 2; Actor.magicBarrier = 10; DashFx.View = _cam; DashFx.Light = false; break;
                 case "flow": m.PlayPrep(PrepKind.Flow); Actor.perfectDodges = 2; Actor.perfectRounds = 2; DashFx.View = _cam; DashFx.Light = false; break;
                 case "aim": m.PlayPrep(PrepKind.Aim); Actor.curveReady = true; DashFx.View = _cam; DashFx.Light = false; break;
+                case "snap": case "burst": case "boil": case "magma": case "lance":
+                {   // o alvo é um ponto do palco à frente; a câmera enquadra os dois
+                    var kind = clip == "snap" ? FireKind.Snap : clip == "burst" ? FireKind.Burst : clip == "boil" ? FireKind.Boil : clip == "magma" ? FireKind.Magma : FireKind.Lance;
+                    Vector3 spot = pos + Forward * _height * 1.7f; float half = clip == "snap" || clip == "lance" ? 0f : 1.5f * Mathf.Sqrt(2f); _wide = 1.75f; _dashLook = Vector3.Lerp(pos, spot, 0.5f); DashFx.View = _cam; DashFx.Light = false;
+                    m.PlayFire(kind, () => spot, _height, half); _zoneAt = spot; _zoneLava = clip == "magma"; _zoneWait = clip == "boil" || clip == "magma" ? DashFx.FireContact(kind) : -1f; _zoneLeft = _zoneWait > 0f ? 1.4f : 0f; break;
+                }
+                case "blade": m.PlayPrep(PrepKind.Fury); Actor.furyReady = 1f; Actor.furyBurn = true; DashFx.View = _cam; DashFx.Light = false; break;
+                case "burn": Actor.burningTicks = 9; Actor.burningDamage = 1; DashFx.View = _cam; DashFx.Light = false; break;
                 case "pushed": m.SetPushed(true); _pushLeft = 0.3f; break;
                 case "squeeze": m.Squeezed = true; _walkLeft = ClipSeconds(clip); break;
                 case "run": m.SetRunGait(true); _walkLeft = ClipSeconds(clip); break;
@@ -283,6 +293,7 @@ namespace PangeaSkirmish
         private float _pushLeft;
         /// <summary>Quantas casas o dash atravessa no palco.</summary>
         private const int DashCells = 6;
+        private float _wide = 1.35f, _zoneWait = -1f, _zoneLeft; private Vector3 _zoneAt; private bool _zoneLava;   // enquadramento largo e a poça ou nuvem que fica no palco
         private float _dashClock = -1f; private Vector3 _dashFrom; private Vector3? _dashLook;   // no dash a câmera fica parada no meio do palco
         /// <summary>Velocidade no palco: a do jogo, senão a corrida aparece em câmera lenta.</summary>
         private float GaitSpeed
@@ -297,6 +308,8 @@ namespace PangeaSkirmish
         private void Update()
         {
             if (Actor == null) return;
+            if (_zoneWait > 0f) _zoneWait -= Time.deltaTime;
+            else if (_zoneLeft > 0f) { _zoneLeft -= Time.deltaTime; float h = 1.5f; DashFx.Runner.KeepZone(this, _zoneAt, new Vector3(h, 0f, h), new Vector3(h, 0f, -h), _height, _zoneLava); }
             if (_pushLeft > 0f && (_pushLeft -= Time.deltaTime) <= 0f && Actor.Model3D != null) Actor.Model3D.SetPushed(false);
             if (_dashClock >= 0f)
             {   // a unidade atravessa as casas depois do preparo, como na batalha

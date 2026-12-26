@@ -31,6 +31,7 @@ Shader "Pangea/TerrainChunk"
             #pragma vertex vert
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "PangeaNoise.hlsl"
 
             TEXTURE2D(_HighlightTex);
             SAMPLER(sampler_point_clamp);
@@ -63,6 +64,8 @@ Shader "Pangea/TerrainChunk"
                 float2 cell       : TEXCOORD0;
                 float  isTop      : TEXCOORD1;
                 float  slot       : TEXCOORD2;
+                float3 positionWS : TEXCOORD3;
+                half3  normalWS   : TEXCOORD4;
             };
 
             Varyings vert(Attributes v)
@@ -76,6 +79,8 @@ Shader "Pangea/TerrainChunk"
                 o.cell = v.uv0;
                 o.isTop = v.uv1.x;
                 o.slot = v.uv1.y;
+                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.normalWS = n;
                 return o;
             }
 
@@ -127,7 +132,7 @@ Shader "Pangea/TerrainChunk"
                     float gridLine = 1 - smoothstep(_LineWidth, _LineWidth + aa, edge);
                     col = lerp(col, _LineColor.rgb, gridLine * _LineColor.a);
                 }
-                return half4(col, 1);
+                return half4(col + PgFireLight(i.positionWS, i.normalWS, col), 1);
             }
             ENDHLSL
         }

@@ -9,7 +9,7 @@ public class BeastClipsTests
     private static readonly string[] Names =
     {
         "idle", "walk", "run", "slash", "bite", "smash", "counter", "hit", "block", "intercept",
-        "dodge", "dash", "tackle", "pushed", "squeeze", "cast", "roar", "death", "fury", "stone", "flow", "aim",
+        "dodge", "dash", "tackle", "pushed", "squeeze", "cast", "roar", "death", "fury", "stone", "flow", "aim", "snap", "burst", "boil", "magma", "lance",
     };
     private GameObject _go;
     private MonsterClips _set;

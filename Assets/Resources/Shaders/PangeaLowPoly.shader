@@ -22,6 +22,7 @@ Shader "Pangea/LowPoly"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "PangeaNoise.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
@@ -38,6 +39,8 @@ Shader "Pangea/LowPoly"
             {
                 float4 positionCS : SV_POSITION;
                 half   shade      : TEXCOORD0;
+                float3 positionWS : TEXCOORD1;
+                half3  normalWS   : TEXCOORD2;
             };
 
             Varyings vert(Attributes v)
@@ -49,12 +52,15 @@ Shader "Pangea/LowPoly"
                 // Luz fixa: de cima, vindo da frente-esquerda (a câmera olha para +Z).
                 float3 l = normalize(float3(-0.45, 1.0, -0.55));
                 o.shade = 0.50 + 0.50 * saturate(dot(n, l));
+                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.normalWS = n;
                 return o;
             }
 
             half4 frag(Varyings i) : SV_Target
             {
-                return half4(_BaseColor.rgb * _Tint.rgb * i.shade, 1);
+                half3 c = _BaseColor.rgb * _Tint.rgb * i.shade;
+                return half4(c + PgFireLight(i.positionWS, i.normalWS, c), 1);
             }
             ENDHLSL
         }

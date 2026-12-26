@@ -90,6 +90,7 @@ namespace PangeaSkirmish
                 foreach (var c in z.Cells)
                     grid.Collision.Occupy(c, 1, z);
             var col = ZoneColor(z.Kind);
+            if (Application.isPlaying && FireZone.Attach(z, grid)) col.a *= 0.30f;   // lava e vapor têm desenho próprio: o losango só marca as células
             foreach (var c in z.Cells)
             {
                 if (!grid.IsAnchorInBounds(c, 1)) continue;
@@ -909,15 +910,20 @@ namespace PangeaSkirmish
         public static Vector2Int ClampToReach(Unit caster, SpellDef s, Vector2Int c)
         {
             if (caster == null || s == null || s.range <= 0) return c;
-            int fp = caster.stats.Footprint, reach = Reach(caster, s) + HighGround.Steps(caster, c);   // + terreno alto
-            if (GridManager.FootprintGap(caster.anchor, fp, c, 1) <= reach) return c;
-            var cc = AttackShape.Center(caster.anchor, fp);
+            return ClampAim(caster.anchor, caster.stats.Footprint, Reach(caster, s) + HighGround.Steps(caster, c), c);   // + terreno alto
+        }
+
+        /// <summary>O ponto mais perto de <paramref name="c"/> que um corpo em <paramref name="from"/> alcança (a regra e a prévia do planejamento usam a mesma conta).</summary>
+        public static Vector2Int ClampAim(Vector2Int from, int fp, int reach, Vector2Int c)
+        {
+            if (GridManager.FootprintGap(from, fp, c, 1) <= reach) return c;
+            var cc = AttackShape.Center(from, fp);
             var d = c - cc;
             int steps = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
             for (int i = steps; i >= 0; i--)
             {
                 var p = new Vector2Int(cc.x + d.x * i / steps, cc.y + d.y * i / steps);
-                if (GridManager.FootprintGap(caster.anchor, fp, p, 1) <= reach) return p;
+                if (GridManager.FootprintGap(from, fp, p, 1) <= reach) return p;
             }
             return cc;
         }

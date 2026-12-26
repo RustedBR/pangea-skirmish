@@ -178,3 +178,28 @@ Uma música só, em três arquivos do mesmo tamanho que tocam juntos e nunca par
 
 - **No instante certo:** o som da arma começa antes, para o ponto forte dele cair no acerto (`Unit.AttackSoundAt`); o arco toca quando a corda solta. Golpe poderoso toca no acerto, não na preparação.
 - **Muita gente junta:** o mesmo som toca no máximo 3 vezes em 0,05 s; passos só com até 16 unidades.
+
+## 13. Magias de fogo (2026-12-26, piloto aprovado)
+
+Segundo elemento na qualidade do dash. Cinco gestos, sete posturas, cinco corpos e o urso. O gesto usa o que está na mão; a magia e o clipe têm os mesmos marcos em todas as armas (`DashFx.FireLaunch`, `DashFx.FireContact`).
+
+| Magia | Mistura | O que acontece | Sai em | Acerta em | Clipe |
+|---|---|---|---|---|---|
+| Brasa | Fogo | estalo de dedos (ou risca a arma): a faísca corre num risco e o alvo explode em chamas | 0,24 s | 0,45 s | `snap_` |
+| Explosão | Fogo + Ar | a esfera chega, puxa o ar, um instante quieto, cúpula de fogo e onda de choque | 0,20 s | 0,64 s | `burst_` |
+| Vapor | Fogo + Água | a gota vai ao alto, um fio de fogo a esquenta, ela vira fumaça que desce e fica na área enquanto a zona durar | 0,18 s | 0,78 s | `boil_` |
+| Magma | Fogo + Terra | o braço vira lava e solta um punho em arco, que espirra e se espalha | 0,36 s | 0,66 s | `magma_` |
+| Chama arcana | Fogo + Magia | círculo mágico, o fogo violeta estica numa lança e atravessa o alvo | 0,38 s | 0,47 s | `lance_` |
+
+- **O dano cai quando o fogo chega:** a batalha espera `DashFx.Cast.Landed` (`RoundManager.WaitFire`). Enquanto alguém escolhe se esquiva, a magia espera um passo antes (`Hold`).
+- **Tamanho:** tudo cresce com o raio da área e a Potência (`DashFx.FireGrow`, `BlastRadius`); magia maior tem gesto um pouco mais lento e câmera mais forte. As misturas são maiores que as células da regra, menos a poça e a nuvem, que cobrem exatamente as células (`FireZone`).
+- **Queimando:** borda do corpo em brasa, chaminhas, fumacinha e faíscas; acende quando o fogo tira vida. **Lâmina em brasa** (Fúria): arma incandescente, chamas e arco de fogo no golpe. `UnitModel3D.Fire.cs`.
+- **Efeitos:** `DashFx.Fire.cs` (peças) e `DashFx.FireSpells.cs` (as magias), numa segunda malha com o sombreador `PangeaFire`; o punho usa `PangeaMagma`. `PangeaNoise.hlsl` tem o ruído e a luz do fogo que pinta o chão e os corpos (`_PangeaFirePos`).
+- **Clipes:** `<Corpo>_Fogo.fbx`, feitos em `MagoBlender/scripts/fogo.py` (`estalo`, `implosao`, `fervura`, `punho`, `lanca` e os prefixos de cada arma). Urso em `clips.py`.
+- **Formato compacto:** os 35 gestos de cada corpo não entram no jogo como clipes da Unity (somavam 27 MB e a versão web passava de 100 MB). `PoseBank` guarda as poses em `<Corpo>_Fogo.asset` (uns 0,45 MB por corpo). Mudou o FBX: menu Pangea/Animações/Empacotar as magias de fogo; `FireAnimTests.PackedPoses_MatchTheOriginalClips` falha se o arquivo ficar velho. Os próximos elementos devem usar o mesmo formato.
+- **Batalha dos exércitos:** sem gesto, sem espera e com poucas peças (`DashFx.Light`).
+
+## 14. Mira das magias (2026-12-26)
+
+Pedido do Marcus: "o planejamento das magias também tem que seguir o padrão da ação de ataque e movimento". `PlanningController.Spell.cs` desenha a área de alcance com contorno na cor do elemento, a pegada de cada alvo, a linha até o ponto, as células de verdade e a etiqueta com quem ela pega. Âmbar tracejado = sai, mas com aviso (fora do alcance, no vazio, parede no caminho, lava que pega alguém do time). A conta é `PlanSimulator.SpellAim`, a mesma dos passos na fila, que agora também avisam. Shift enche a fila, como em Atacar. A Muralha usa o mesmo desenho.
+
