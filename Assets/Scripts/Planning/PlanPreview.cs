@@ -73,6 +73,20 @@ namespace PangeaSkirmish
         public bool Good => EnemyTiles > 0 && AllyTiles == 0;
     }
 
+    /// <summary>Prévia de uma magia mirada (2026-12-26): as células de verdade, quem ela pega e a etiqueta, como no golpe.</summary>
+    public struct SpellPreview
+    {
+        public Vector2Int Aim;        // centro (já no alcance)
+        public int GapShort;          // alvo travado fora do alcance: quantas células faltam
+        public List<Vector2Int> Cells;
+        public List<BodyHit> Hits;    // quem ela atinge (inimigos; na cura, o seu time)
+        public List<BodyHit> Harmed;  // gente do seu time que a zona também fere
+        public bool Held;             // parede ou tronco no caminho segura a magia
+        public string Label;
+        /// <summary>Sem aviso: cor do elemento; senão âmbar.</summary>
+        public bool Good;
+    }
+
     /// <summary>
     /// Contas das prévias do planejamento (redesenho 2026-12-13, spec §2): estados e etiquetas de Andar e de
     /// Atacar. Só lógica, sem cena; reaproveita as contas do jogo (OverlapResolver, AttackShape, ClampAim).
@@ -396,6 +410,69 @@ namespace PangeaSkirmish
             return p.Clamped ? "Fora do alcance: o golpe sai no máximo e não pega ninguém"
                              : "Golpe no vazio: não pega ninguém";
         }
+
+        // ------------------------------------------------------------------ MAGIA
+
+        /// <summary>
+        /// Prévia de uma magia de alvo ou de área conjurada de <paramref name="from"/> (onde você estará no passo). Com
+        /// <paramref name="locked"/> &gt;= 0 ela segue essa unidade; senão mira o corpo em <paramref name="tile"/>, como SpellResolver.AimCenter.
+        /// <paramref name="reach"/> já inclui o terreno alto; <paramref name="held"/> = uma parede no caminho segura a magia.
+        /// </summary>
+        public static SpellPreview Spell(SpellDef s, Vector2Int from, int fp, int reach, Vector2Int tile, int locked,
+                                         IReadOnlyList<PlanBody> bodies, int selfIndex, bool held = false)
+        {
+            var p = new SpellPreview { Cells = new List<Vector2Int>(), Hits = new List<BodyHit>(), Harmed = new List<BodyHit>(), Held = held };
+            if (s == null) { p.Label = ""; return p; }
+            bool onUnit = locked >= 0 && bodies != null && locked < bodies.Count;
+            var center = onUnit ? AttackShape.Center(bodies[locked].Anchor, bodies[locked].Size) : tile + new Vector2Int(fp / 2, fp / 2);
+            if (onUnit && locked != selfIndex) p.GapShort = OutOfRangeBy(GridManager.FootprintGap(from, fp, bodies[locked].Anchor, bodies[locked].Size), reach);
+            p.Aim = p.GapShort > 0 || (onUnit && s.area > 0) ? SpellResolver.ClampAim(from, fp, reach, center) : center;
+            Vector2Int at; int size;
+            if (s.area > 0) { int r = SpellResolver.AreaRadius(s); at = p.Aim - new Vector2Int(r, r); size = 2 * r + 1; }
+            else if (p.GapShort > 0) { at = p.Aim; size = 1; }
+            else if (onUnit) { at = bodies[locked].Anchor; size = bodies[locked].Size; }
+            else { at = tile; size = fp; }
+            foreach (var c in GridManager.FootprintCellsOf(at, size)) p.Cells.Add(c);
+
+            bool heals = s.effect == SpellEffect.Heal, lava = s.effect == SpellEffect.ZoneLava;
+            for (int i = 0; bodies != null && i < bodies.Count; i++)
+            {
+                if (!GridManager.FootprintsOverlap(at, size, bodies[i].Anchor, bodies[i].Size)) continue;
+                int t = 0; foreach (var c in p.Cells) if (GridManager.FootprintsOverlap(c, 1, bodies[i].Anchor, bodies[i].Size)) t++;
+                var hit = new BodyHit(i, bodies[i].Name, t);
+                if (heals ? !bodies[i].Hostile : bodies[i].Hostile) p.Hits.Add(hit); else if (lava && i != selfIndex) p.Harmed.Add(hit);
+            }
+            if (s.area <= 0 && p.Hits.Count > 1) p.Hits.RemoveRange(1, p.Hits.Count - 1);   // alvo único: só o primeiro, como UnitAt
+            p.Good = !held && p.Harmed.Count == 0 && (p.Hits.Count > 0 || IsZone(s.effect)) && (p.GapShort == 0 || p.Hits.Count > 0);
+            p.Label = SpellLabel(s, p);
+            return p;
+        }
+
+        private static bool IsZone(SpellEffect fx) => fx == SpellEffect.ZoneLava || fx == SpellEffect.ZoneMud || fx == SpellEffect.ZoneSteam || fx == SpellEffect.ZoneSandstorm;
+
+        /// <summary>A frase da magia mirada, no mesmo jeito das do golpe.</summary>
+        public static string SpellLabel(SpellDef s, SpellPreview p)
+        {
+            if (p.Held) return "Parede no caminho: a magia para ali";
+            string Names(List<BodyHit> l, bool tiles) { var parts = new List<string>(); foreach (var h in l) parts.Add(tiles ? $"{h.Name} ({h.Tiles})" : h.Name); return JoinE(parts); }
+            string far = p.GapShort > 0 ? $"Fora do alcance (faltam {p.GapShort})" : null;
+            if (IsZone(s.effect))
+            {
+                int side = 2 * SpellResolver.AreaRadius(s) + 1; string zone = $"{s.displayName} em {side}×{side} por {SpellResolver.DurationText(s)}";
+                if (p.Harmed.Count > 0) return $"{zone}: cuidado, também fere {Names(p.Harmed, false)}, do seu time";
+                if (far != null) return p.Hits.Count > 0 ? $"{far}: {zone}, pega só a ponta de {Names(p.Hits, false)}" : $"{far}: sai no ponto mais perto e não pega ninguém";
+                return p.Hits.Count > 0 ? $"{zone}: pega {Names(p.Hits, false)}" : zone;
+            }
+            if (p.Hits.Count == 0)
+                return far != null ? $"{far}: a magia sai no ponto mais perto e não pega ninguém" : s.effect == SpellEffect.Heal ? "Não cura ninguém: só o seu time na área" : "Magia no vazio: não pega ninguém";
+            string verb = s.effect == SpellEffect.Heal ? "Cura" : s.effect == SpellEffect.DrainMana ? "Drena a Mana de" : "Pega";
+            string who = s.area > 0 && s.effect != SpellEffect.Heal ? p.Hits.Count == 1 ? $"{p.Hits[0].Name}: {Tiles(p.Hits[0].Tiles)} da área" : Names(p.Hits, true) : Names(p.Hits, false);
+            string extra = s.effect == SpellEffect.CancelMove ? " e corta o passo" : s.pushTiles > 0 ? " e empurra" : s.appliesStatus == "Burning" ? " e deixa queimando" : s.appliesStatus == "Soaked" ? " e encharca" : "";
+            return (far != null ? $"{far}, mas ainda pega " : verb + " ") + who + extra;
+        }
+
+        /// <summary>Etiqueta do alvo mais perto com uma magia armada.</summary>
+        public static string SpellRangeLabel(int gap, int reach) => gap <= reach ? "No alcance" : $"Fora do alcance: a magia sai no ponto mais perto (faltam {OutOfRangeBy(gap, reach)})";
 
         /// <summary>Quantas células faltam para o alvo entrar no alcance (0 = já está).</summary>
         public static int OutOfRangeBy(int gap, int reach) => Mathf.Max(0, gap - reach);

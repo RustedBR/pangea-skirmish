@@ -430,7 +430,6 @@ namespace PangeaSkirmish
         private void ToggleSwing()
         {
             _controlled.swingVertical = !_controlled.swingVertical;
-            _cursorShapeKey = null;
             BattleFeedback.Status(_controlled, _controlled.swingVertical ? "Golpe vertical" : "Golpe horizontal", new Color(1f, 0.86f, 0.40f));
         }
 
@@ -720,23 +719,6 @@ namespace PangeaSkirmish
             return set;
         }
 
-        private GameObject CreateCellGhost(Vector2Int cell, Color color)
-        {
-            var g = new GameObject("RangeGhost");
-            var sr = g.AddComponent<SpriteRenderer>();
-            sr.sprite = GhostSprite();
-            sr.color = color;
-            sr.sortingOrder = 4000; // acima dos tiles, abaixo dos ghosts de waypoint (5000)
-            g.transform.localScale = new Vector3(1f, World3D.GroundStretch, 1f); // 1 tile, deitado
-            // Fix (2026-07-20): marcador de chão, deitado no XZ como os tiles
-            // (câmera reto de cima) — sem isso ficava de canto/invisível.
-            g.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            // Fix (2026-07-29): preso à célula LÓGICA — Attach já posiciona. Sem
-            // isso o anel de alcance ficava desenhado no slot da orientação antiga
-            // ao girar a vista com Q/E durante o planejamento.
-            GridAnchored.Attach(g, cell, 1);
-            return g;
-        }
 
         /// <summary>Em Idle, hover em inimigo mostra o range DELE em vermelho.</summary>
         private void UpdateEnemyRangeHover()
@@ -1119,7 +1101,7 @@ namespace PangeaSkirmish
             if (_mode == PlanMode.SpellTilePicking)
             {
                 if (_wallPieces.Count > 0) { FinishWall(); return; }   // Muralha: Esc fecha com os blocos já escolhidos
-                _pendingSpell = null; ClearCursorShape();
+                _pendingSpell = null; ClearPreview();
             }
             else { _quickStepActionIndex = -1; _hud.HidePrompt(); }
             SetMode(PlanMode.Idle);
@@ -1270,17 +1252,12 @@ namespace PangeaSkirmish
                 _overlay.SetRegion(OverlayLayer.Zone, PlanGeometry.FootprintUnion(_attackable, fp),
                                    Tuning.Get().planDashFillColor, Tuning.Get().planDashEdgeColor);
             }
-            else
-            {
-                _overlay.Clear(OverlayLayer.Zone);
-                _grid.HighlightAnchors(_attackable, ElementInfo.Color(s.PrimaryElement), true, (fp - 1) / 2);
-            }
+            else ShowSpellZone(s, from, fp);
         }
 
         // Muralha (2026-12-05): parede em LINHA de blocos 3×3. 1º clique = começo, 2º clique = fim (a linha segue o eixo mais
         // longo, no máximo WallPieces blocos); com o mouse parado no fim a prévia mostra a parede. Esc com só o começo = 1 bloco.
         private readonly List<Vector2Int> _wallPieces = new List<Vector2Int>();
-        private readonly List<GameObject> _wallMarks = new List<GameObject>();
         private Vector2Int? _wallStart, _wallHoverEnd;
 
         /// <summary>Blocos da linha de <paramref name="a"/> até <paramref name="b"/>, só os ao alcance e dentro do mapa.</summary>
@@ -1305,9 +1282,11 @@ namespace PangeaSkirmish
 
         private void ShowWallMarks(List<Vector2Int> pieces)
         {
-            ActionFx.ClearMarks(_wallMarks);
+            _overlay.Clear(OverlayLayer.Preview);
             if (pieces.Count == 0) return;
-            _wallMarks.AddRange(ActionFx.HoldMarks(_grid, SpellResolver.CellsOfPieces(pieces), new Color(0.72f, 0.58f, 0.36f, 0.75f)));
+            SpellColors(_pendingSpell, out _, out var edge); var fill = edge; fill.a = 0.45f;
+            _overlay.AddCells(OverlayLayer.Preview, SpellResolver.CellsOfPieces(pieces), fill, edge);
+            Marks?.ShowTag(pieces[pieces.Count - 1], SpellResolver.WallSize, $"{_pendingSpell.displayName}: {pieces.Count} de {SpellResolver.WallPieces(_controlled, SpellResolver.WallPower(_pendingSpell))} blocos", PlanFieldMarks.TagKind.Ok);
         }
 
         private void AddWallPiece(Vector2Int cell)
@@ -1348,14 +1327,13 @@ namespace PangeaSkirmish
         private void FinishWallCore()
         {
             var s = _pendingSpell;
-            ActionFx.ClearMarks(_wallMarks);
+            ClearPreview();
             if (s != null && _wallPieces.Count > 0)
             {
                 AppendSpell(s, null, _wallPieces[0], new List<Vector2Int>(_wallPieces));   // Pieces antes do RedrawPlan
             }
             _wallPieces.Clear(); _wallStart = null; _wallHoverEnd = null;
             _pendingSpell = null;
-            ClearCursorShape();
             SetMode(PlanMode.Idle);
         }
 
@@ -1374,7 +1352,6 @@ namespace PangeaSkirmish
             // Dash e Passo do vento têm o próprio caminho (CommitMoveSpell), com a prévia.
             AppendSpell(s, target, anchor);
             _pendingSpell = null;
-            ClearCursorShape();
             SetMode(PlanMode.Idle);
             // 2026-12-01 (log do feedback #71): mirar numa unidade fora do alcance vale, mas a magia só acerta quem
             // estiver no ponto mais perto dela na hora de sair. Avisa em vez de deixar a Mana ir sem o jogador saber.
@@ -1494,7 +1471,6 @@ namespace PangeaSkirmish
                 _lastTargetedUnit.SetTargeted(false);
                 _lastTargetedUnit = null;
             }
-            if (mode != PlanMode.AttackUnitPicking) ClearCursorShape();
             _mode = mode;
             if (mode != PlanMode.Idle && _hud != null) _hud.CloseSpellDrawer();   // armar outra ação fecha a gaveta
             if (mode != PlanMode.MovePicking) _retargetIdx = -1;
@@ -1586,12 +1562,12 @@ namespace PangeaSkirmish
                         // Prévia da parede até o cursor (refeita só quando a célula muda).
                         if (_wallHoverEnd != cell.Value) { _wallHoverEnd = cell.Value; ShowWallMarks(WallLine(_wallStart.Value, cell.Value)); }
                     }
-                    else ShowSpellCursorCells(cell.Value, null);
+                    else ShowWallMarks(new List<Vector2Int> { cell.Value });
                     if (AimClicked) { AddWallPiece(cell.Value); CancelPending(); }
                 }
                 else
                 {
-                    ClearCursorShape();
+                    if (!_wallStart.HasValue) ShowOutOfSpellReach(cell, SpellResolver.WallSize);
                     if (AimClicked)
                         _hud.ShowPlanNote($"{_pendingSpell.displayName}: fora de alcance ({SpellResolver.Reach(_controlled, _pendingSpell)} células a partir de onde você vai estar). Esc termina.");
                 }
@@ -1602,27 +1578,7 @@ namespace PangeaSkirmish
             }
             else if (_mode == PlanMode.SpellTilePicking)
             {
-                // Mira tolerante: apontar para QUALQUER parte de uma unidade mira a unidade (antes só valia o tile
-                // exato; clicar no corpo de um inimigo podia não fazer nada).
-                // 2026-11-29: unidade fora do alcance também vale como alvo; a magia sai no ponto ao alcance
-                // mais próximo dela (SpellResolver.AimCenter).
-                var hovered = AimAnchor();
-                var overUnit = AimUnit();
-                if (overUnit != null && (overUnit.IsDead || overUnit == _controlled)) overUnit = null;
-                if (overUnit != null) hovered = overUnit.anchor;
-                bool valid = hovered.HasValue && (_attackable.Contains(hovered.Value) || overUnit != null);
-                if (valid)
-                {
-                    ShowSpellCursorCells(hovered.Value, overUnit);
-                    if (AimClicked) CommitSpellTile(hovered.Value, overUnit);
-                }
-                else
-                {
-                    ClearCursorShape();
-                    // Clique fora do alcance não é silencioso: diz o porquê e mantém a mira aberta.
-                    if (AimClicked && _pendingSpell != null)
-                        _hud.ShowPlanNote($"{_pendingSpell.displayName}: fora de alcance ({SpellResolver.Reach(_controlled, _pendingSpell)} células a partir de onde você vai estar). Esc cancela.");
-                }
+                UpdateSpellPreview();
             }
             else if (_mode == PlanMode.QuickStepPicking)
             {
@@ -1772,7 +1728,6 @@ namespace PangeaSkirmish
             Debug.Log($"[Plano] {s.id}: de {_controlled.plannedAnchor} mira {p.Aim}, para em {p.End} ({p.State})");
             AppendSpell(s, null, p.Aim, null, p.End == p.Aim ? (Vector2Int?)null : p.End);
             _pendingSpell = null;
-            ClearCursorShape();
             SetMode(PlanMode.Idle);
         }
 
@@ -1880,31 +1835,6 @@ namespace PangeaSkirmish
             tex.Apply();
             _ghostSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 32);
             return _ghostSprite;
-        }
-
-        private readonly List<GameObject> _cursorShapeGhosts = new List<GameObject>();
-        private string _cursorShapeKey;
-
-        /// <summary>Mira de magia: pinta as células que ela vai pegar (alvo travado = o corpo do alvo; área = o quadrado).</summary>
-        private void ShowSpellCursorCells(Vector2Int tile, Unit locked)
-        {
-            if (_pendingSpell == null) return;
-            var sp = new PlannedSpell { SpellId = _pendingSpell.id, Boosts = _pendingSpell.boosts, TargetTile = tile, TargetUnit = locked };
-            string key = $"spell:{_pendingSpell.id}:{_pendingSpell.boosts}:{tile.x},{tile.y}:{(locked != null ? locked.unitName : "")}";
-            if (key == _cursorShapeKey) return;
-            ClearCursorShape();
-            _cursorShapeKey = key;
-            var col = ElementInfo.Color(_pendingSpell.PrimaryElement); col.a = 0.75f;
-            // Muralha: a prévia é o bloco 2×2 que vai subir, no mesmo lugar do clique (antes usava o corpo do conjurador).
-            foreach (var c in SpellResolver.PreviewCells(_controlled, sp))
-                if (_grid.IsAnchorInBounds(c, 1)) _cursorShapeGhosts.Add(CreateCellGhost(c, col));
-        }
-
-        private void ClearCursorShape()
-        {
-            _cursorShapeKey = null;
-            foreach (var g in _cursorShapeGhosts) if (g != null) Destroy(g);
-            _cursorShapeGhosts.Clear();
         }
 
         // ------------------------------------------------------------------ HELPERS

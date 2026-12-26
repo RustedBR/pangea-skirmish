@@ -37,7 +37,7 @@ namespace PangeaSkirmish
             if (all != null) units.AddRange(all);
             var bodies = PlanPreview.Bodies(units, me, out int myIndex);
             var pos = me.PlanStartAnchor;
-            int fp = me.stats.Footprint, lastMove = -1;
+            int fp = me.stats.Footprint, lastMove = -1; bool curve = me.curveReady;
 
             for (int i = 0; i < me.actionSequence.Count; i++)
             {
@@ -65,9 +65,10 @@ namespace PangeaSkirmish
                     step.Spell = sp.Def;
                     var dst = Unit.SpellMoveDest(sp);
                     if (dst.HasValue) { step.Moves = true; step.Pos = dst.Value; }
-                    else if (step.Spell != null && step.Spell.range >= 0
-                             && (sp.TargetUnit != null || step.Spell.area > 0 || step.Spell.effect == SpellEffect.Barrier))
-                        step.Cells = SpellResolver.PreviewCells(me, sp);
+                    else if (step.Spell != null && step.Spell.effect == SpellEffect.Barrier) step.Cells = SpellResolver.PreviewCells(me, sp);
+                    else if (step.Spell != null && step.Spell.range > 0) Cast(ref step, me, units, bodies, myIndex, sp, curve);
+                    if (step.Spell != null && step.Spell.effect == SpellEffect.PrepCurve) curve = true;
+                    else if (step.Spell != null && step.Spell.range > 0 && sp.TargetUnit != null) curve = false;   // o Teleguiado vale para uma
                 }
                 else if (a.Type == ActionType.Attack && a.Index < me.plannedAttacks.Count)
                     Strike(ref step, me, units, bodies, myIndex, me.plannedAttacks[a.Index]);
@@ -90,6 +91,31 @@ namespace PangeaSkirmish
                 }
             }
             return steps;
+        }
+
+        /// <summary>Magia de alvo ou área vista de onde você vai estar: as células, quem ela pega e o aviso (2026-12-26, no padrão do golpe).</summary>
+        private static void Cast(ref PlanStep step, Unit me, List<Unit> units, List<PlanBody> bodies, int myIndex, PlannedSpell sp, bool curve)
+        {
+            var s = step.Spell; int fp = me.stats.Footprint, locked = -1;
+            if (sp.TargetUnit != null)
+            {
+                if (sp.TargetUnit.IsDead) { step.Warning = $"{sp.TargetUnit.unitName} caiu: a magia sai no vazio"; }
+                else { int idx = 0; foreach (var u in units) { if (u == null || u.IsDead) continue; if (u == sp.TargetUnit) { locked = idx; break; } idx++; } }
+            }
+            var p = SpellAim(s, me, step.At, sp.TargetTile, locked, bodies, myIndex, curve);
+            step.HasAim = true; step.Aim = p.Aim; step.Cells = p.Cells;
+            if (step.Warning == null && !p.Good) { step.Warning = p.Label; step.Blocked = p.Held; }
+        }
+
+        /// <summary>A prévia de uma magia com o terreno de verdade: terreno alto e parede no caminho. Mira (hover) e fila usam esta.</summary>
+        public static SpellPreview SpellAim(SpellDef s, Unit me, Vector2Int from, Vector2Int tile, int locked, List<PlanBody> bodies, int myIndex, bool curve)
+        {
+            int fp = me.stats.Footprint; bool on = locked >= 0 && locked < bodies.Count; var target = on ? bodies[locked].Anchor : tile; int size = on ? bodies[locked].Size : 1;
+            var center = on ? AttackShape.Center(target, size) : tile + new Vector2Int(fp / 2, fp / 2);
+            int reach = SpellResolver.Reach(me, s) + (s.range > 0 && me.Grid != null ? HighGround.Steps(me.Grid, from, fp, center) : 0);
+            bool homes = curve && on && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);   // SpellResolver.Homes
+            bool held = !homes && locked != myIndex && me.Grid != null && ShotLine.Blocked(me.Grid, from, fp, target, size).HasValue;
+            return PlanPreview.Spell(s, from, fp, reach, tile, on ? locked : -1, bodies, myIndex, held);
         }
 
         private static void Strike(ref PlanStep step, Unit me, List<Unit> units, List<PlanBody> bodies, int myIndex,

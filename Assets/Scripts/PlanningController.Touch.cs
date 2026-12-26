@@ -25,7 +25,7 @@ namespace PangeaSkirmish
         public void CancelPending()
         {
             _hasPending = false; _placeRequested = false; _pendingUnit = null;
-            if (_wallStart == null) ClearCursorShape();
+            if (_wallStart == null) ClearPreview();
         }
 
         private void UpdateTouchAim()

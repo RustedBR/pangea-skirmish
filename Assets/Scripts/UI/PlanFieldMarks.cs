@@ -45,7 +45,7 @@ namespace PangeaSkirmish
         private readonly List<Vector2Int> _route = new List<Vector2Int>(); private readonly HashSet<int> _stops = new HashSet<int>();
         private Vector2Int _lineFrom, _lineTo, _tagAnchor;
         private bool _hasTag;
-        private int _fp = 1;
+        private int _fp = 1, _tagFp = 1;   // a linha mede o corpo de quem age; a etiqueta, a forma que ela descreve (na magia são diferentes)
         private Color _lineColor;
 
         /// <summary>Texto da etiqueta na tela agora (null sem etiqueta) — verificação.</summary>
@@ -102,7 +102,7 @@ namespace PangeaSkirmish
         /// <summary>Etiqueta na frente da pegada N×N que está em <paramref name="anchor"/>.</summary>
         public void ShowTag(Vector2Int anchor, int fp, string text, TagKind kind)
         {
-            _hasTag = true; _tagAnchor = anchor; _fp = fp;
+            _hasTag = true; _tagAnchor = anchor; _tagFp = fp;
             _tag.text = text;
             _tag.EnableInClassList("pf-tag--ok", kind == TagKind.Ok);
             _tag.EnableInClassList("pf-tag--bad", kind == TagKind.Bad);
@@ -179,7 +179,7 @@ namespace PangeaSkirmish
 
             if (!_hasTag) { _tag.style.display = DisplayStyle.None; return; }
 
-            var at = FrontPoint(_tagAnchor, _fp);
+            var at = FrontPoint(_tagAnchor, _tagFp);
             _tag.style.display = DisplayStyle.Flex;
             UI.HudScale.Shrink(_tag, 50, 0);   // cresce para baixo a partir do centro: a conta abaixo continua valendo
             float w = _tag.resolvedStyle.width, h = _tag.resolvedStyle.height;
