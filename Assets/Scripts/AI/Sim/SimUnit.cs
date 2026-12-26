@@ -19,10 +19,12 @@ namespace PangeaSkirmish
         public int PhysDef, MagDef;
         public float PhysReduction;
         public int AttackRange;          // stats.AttackRange (sem embotamento)
+        public int WeaponReach;          // stats.WeaponReach (golpe de oportunidade)
         public float HitChance, Crit, DodgeChance;
         public int MoveStep;
         public float DamagePerTile;      // mão principal
         public float OffDamagePerTile;   // 2ª arma (0 = sem)
+        public StrikeCurve Curve, OffCurve;   // curva de dano da mão principal e da 2ª arma
         public int IniMod;               // round(AGI·iniPerAGI) + round(DEX·iniPerDEX) (RoundManager.RollInitiative:2201)
         public int InterruptThreshold;   // SpellResolver.InterruptThreshold (SpellResolver.cs:347)
         public int BlockAmount;          // RoundManager.BlockAmount (RoundManager.cs:3185)
@@ -163,14 +165,29 @@ namespace PangeaSkirmish
         // Estados de magia (Unit.cs:549-596)
         public int FuryPotency, FuryCharges; public bool FuryBurn;   // furyReady (Unit.cs:549) é sempre inteiro 1..3
         public bool CurveReady; public int CurveCharges; public bool CurveRicochet;
-        public int StoneSkinTicks, PhysBarrier, Thorns;
-        public int MagicShieldTicks, MagicBarrier; public bool ShieldAbsorb;
-        public int PerfectDodges, PerfectTicks, FlowDodgeBonus, FlowTicks;
-        public int BurnTicks, BurnDmg, SoakTicks;
-        public int ForesightTicks, ForesightPlans;
+        public int StoneSkinRounds, PhysBarrier, Thorns;
+        public int MagicShieldRounds, MagicBarrier; public bool ShieldAbsorb;
+        public int PerfectDodges, PerfectRounds, FlowDodgeBonus, FlowRounds;
+        public int BurnTicks, BurnDmg, SoakRounds;
+        public int ForesightRounds, ForesightPlans;
+        public Unit.RoundBuff FreshBuffs;   // entraram neste round: o fim dele não os gasta
+
+        /// <summary>Espelho de Unit.EndRoundBuffs.</summary>
+        public void EndRoundBuffs()
+        {
+            bool stone = StoneSkinRounds > 0, magic = MagicShieldRounds > 0, dodge = PerfectRounds > 0; var f = FreshBuffs;
+            StoneSkinRounds = Unit.RoundsLeft(StoneSkinRounds, f, Unit.RoundBuff.Stone); MagicShieldRounds = Unit.RoundsLeft(MagicShieldRounds, f, Unit.RoundBuff.Magic); PerfectRounds = Unit.RoundsLeft(PerfectRounds, f, Unit.RoundBuff.Dodge);
+            ForesightRounds = Unit.RoundsLeft(ForesightRounds, f, Unit.RoundBuff.Sight); SoakRounds = Unit.RoundsLeft(SoakRounds, f, Unit.RoundBuff.Soaked); FlowRounds = Unit.RoundsLeft(FlowRounds, f, Unit.RoundBuff.Flow);
+            FreshBuffs = Unit.RoundBuff.None;
+            if (stone && StoneSkinRounds == 0) { Thorns = 0; PhysBarrier = 0; }
+            if (magic && MagicShieldRounds == 0) { ShieldAbsorb = false; MagicBarrier = 0; }
+            if (dodge && PerfectRounds == 0) { PerfectDodges = 0; FlowDodgeBonus = 0; }
+        }
         // Reações/tick (RoundManager)
         public int DodgeReactTiles, BlockFlat;
         public bool CounterInterrupted, PendingMove, MoveCancelled;
+        /// <summary>Destino da andada que a unidade faz neste tick (Unit.pendingMoveDest): o empurrão o desloca.</summary>
+        public Vector2Int PendingMoveDest;
         public int ProvokeImmuneTick;
         public int AutoDodgeExtra;
         public bool PerfectDodged;       // Unit.perfectDodged
@@ -200,13 +217,13 @@ namespace PangeaSkirmish
             ReactionsLeft = o.ReactionsLeft; CarriedTicks = o.CarriedTicks; DefaultReaction = o.DefaultReaction; ReactionMode = o.ReactionMode;
             FuryPotency = o.FuryPotency; FuryCharges = o.FuryCharges; FuryBurn = o.FuryBurn;
             CurveReady = o.CurveReady; CurveCharges = o.CurveCharges; CurveRicochet = o.CurveRicochet;
-            StoneSkinTicks = o.StoneSkinTicks; PhysBarrier = o.PhysBarrier; Thorns = o.Thorns;
-            MagicShieldTicks = o.MagicShieldTicks; MagicBarrier = o.MagicBarrier; ShieldAbsorb = o.ShieldAbsorb;
-            PerfectDodges = o.PerfectDodges; PerfectTicks = o.PerfectTicks; FlowDodgeBonus = o.FlowDodgeBonus; FlowTicks = o.FlowTicks;
-            BurnTicks = o.BurnTicks; BurnDmg = o.BurnDmg; SoakTicks = o.SoakTicks;
-            ForesightTicks = o.ForesightTicks; ForesightPlans = o.ForesightPlans;
+            StoneSkinRounds = o.StoneSkinRounds; PhysBarrier = o.PhysBarrier; Thorns = o.Thorns;
+            MagicShieldRounds = o.MagicShieldRounds; MagicBarrier = o.MagicBarrier; ShieldAbsorb = o.ShieldAbsorb;
+            PerfectDodges = o.PerfectDodges; PerfectRounds = o.PerfectRounds; FlowDodgeBonus = o.FlowDodgeBonus; FlowRounds = o.FlowRounds;
+            BurnTicks = o.BurnTicks; BurnDmg = o.BurnDmg; SoakRounds = o.SoakRounds;
+            ForesightRounds = o.ForesightRounds; ForesightPlans = o.ForesightPlans; FreshBuffs = o.FreshBuffs;
             DodgeReactTiles = o.DodgeReactTiles; BlockFlat = o.BlockFlat;
-            CounterInterrupted = o.CounterInterrupted; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled;
+            CounterInterrupted = o.CounterInterrupted; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled; PendingMoveDest = o.PendingMoveDest;
             ProvokeImmuneTick = o.ProvokeImmuneTick; AutoDodgeExtra = o.AutoDodgeExtra; PerfectDodged = o.PerfectDodged; PendingAutoDodgeFrom = o.PendingAutoDodgeFrom;
             OwnTicks = o.OwnTicks; Released = o.Released; InitRank = o.InitRank; ProvokedTick = o.ProvokedTick;
             HpStart = o.HpStart; AccTaken = o.AccTaken; AccDealt = o.AccDealt; AccHeal = o.AccHeal; AccAooTaken = o.AccAooTaken;
@@ -230,6 +247,27 @@ namespace PangeaSkirmish
         /// <summary>Unit.EffectiveAttackRange (Unit.cs:646).</summary>
         public int AttackRange(SimConsts c) => IsDulled(c) ? Mathf.Max(1, S.AttackRange - c.DullRangePenalty) : S.AttackRange;
 
+        /// <summary>Unit.OpportunityRange: só o alcance da arma (golpe de oportunidade).</summary>
+        public int OppRange(SimConsts c)
+        {
+            int r = S.WeaponReach > 0 ? S.WeaponReach : S.AttackRange;
+            return IsDulled(c) ? Mathf.Max(1, r - c.DullRangePenalty) : r;
+        }
+
+        /// <summary>Unit.RangeTo: arma à distância (&gt; 1) ganha +1 por patamar acima da célula alvo (HighGround).</summary>
+        public int RangeTo(SimConsts c, SimTerrain t, Vector2Int target)
+        {
+            int r = AttackRange(c);
+            return r > 1 && t != null ? r + t.HighSteps(Anchor, Fp, target) : r;
+        }
+
+        /// <summary>Unit.RangeTo, de uma posição projetada (busca da IA).</summary>
+        public int RangeFrom(SimConsts c, SimTerrain t, Vector2Int from, Vector2Int target)
+        {
+            int r = AttackRange(c);
+            return r > 1 && t != null ? r + t.HighSteps(from, Fp, target) : r;
+        }
+
         /// <summary>Unit.EffectiveHitChance (Unit.cs:650): embotado −dullHitPenalty; no Vapor −10%.</summary>
         public float HitChance(SimConsts c, SimField f) =>
             Mathf.Clamp01(S.HitChance - (IsDulled(c) ? c.DullHitPenalty : 0f) - (f != null && f.InZone(Anchor, Fp, SpellEffect.ZoneSteam) ? 0.10f : 0f));
@@ -238,11 +276,11 @@ namespace PangeaSkirmish
         public int MoveStep(SimField f)
         {
             if (f != null && f.InZone(Anchor, Fp, SpellEffect.ZoneMud)) return 1;
-            return Mathf.Max(1, S.MoveStep - (SoakTicks > 0 ? 1 : 0) + (FlowTicks > 0 ? 1 : 0));
+            return Mathf.Max(1, S.MoveStep - (SoakRounds > 0 ? 1 : 0) + (FlowRounds > 0 ? 1 : 0));
         }
 
         /// <summary>RoundManager.DodgeMoveTiles (RoundManager.cs:2764): (1 + AGI/x − peso + LightFeet + Correnteza) × 3.</summary>
-        public int DodgeMoveTiles() => Mathf.Max(1, S.DodgeMoveBase + (PerfectTicks > 0 ? FlowDodgeBonus : 0)) * 3;
+        public int DodgeMoveTiles() => Mathf.Max(1, S.DodgeMoveBase + (PerfectRounds > 0 ? FlowDodgeBonus : 0)) * 3;
 
         /// <summary>Unit.CanReact(k) (Unit.cs:485), com o custo da SimConsts. Esquiva perfeita tira o Esquivar.</summary>
         public bool CanReact(SimConsts c, ReactionKind k) =>

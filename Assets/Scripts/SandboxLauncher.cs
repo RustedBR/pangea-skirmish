@@ -29,7 +29,7 @@ namespace PangeaSkirmish
             SceneManager.LoadScene("Battle", LoadSceneMode.Single);
         }
 
-        public static void Deactivate() { Active = false; BattleScenario.Stop(); }
+        public static void Deactivate() { Active = false; BattleScenario.Stop(); ArmyScenario.Stop(); }
 
         /// <summary>O tutorial rápido terminou: a sala atual passa a ser o Sandbox (round de 30 s, sem derrota).</summary>
         public static void BeginFromQuickTutorial() { Active = true; }
@@ -57,6 +57,10 @@ namespace PangeaSkirmish
             var tuning = Tuning.Get();
             UnitRegistry.Clear();
             BattleScenario.Stop();
+            ArmyScenario.Stop();
+#if UNITY_EDITOR
+            if (ArmyScenario.Pending) { ArmyScenario.Attach(grid, planner, round, hud); gb.gameObject.AddComponent<SandboxController>().Init(planner); return; }
+#endif
 
             var preset = PlayerProfile.Selected ?? new CharacterPreset { presetName = "Herói" };
 #if UNITY_EDITOR
@@ -87,6 +91,17 @@ namespace PangeaSkirmish
 #if UNITY_EDITOR
             if (battle) heroAt = BattleScenario.HeroStart(grid);
 #endif
+            // Floresta gerada: nasce no meio da clareira (o canto fixo pode cair em árvore ou penhasco).
+            if (grid.Generated)
+            {
+                int fpH = u.stats.Footprint;
+                var c = grid.Spawns.Count > 0 ? Vector2Int.FloorToInt(grid.Spawns[0].Rect.center) : new Vector2Int(grid.width / 2, grid.height / 2);   // planta: pela entrada do time
+                heroAt = grid.NearestFreeAnchor(new Vector2Int(c.x - fpH / 2, c.y - fpH / 2), fpH);
+            }
+#if UNITY_EDITOR
+            bool walls = WallScenario.Pending;
+            if (walls) heroAt = WallScenario.HeroStart(grid);
+#endif
             u.Init(grid, heroAt, tuning.playerTeamColor,
                 !string.IsNullOrEmpty(preset.spritePath) ? preset.spritePath : CharacterSpriteCatalog.Default);
             UnitRegistry.Register(1, u);
@@ -102,13 +117,17 @@ namespace PangeaSkirmish
             if (DefenseScenario.Pending) DefenseScenario.Setup(grid, tuning, units, u);
             if (leap || defense) LeapScenario.GrantArcaneSight(units);   // cenários de depuração: todo mundo com Visão arcana
             if (battle) BattleScenario.Setup(grid, tuning, units);
+            if (walls) WallScenario.Setup(grid, tuning, units, u);
 #endif
             round.Begin();
             Debug.Log("[Sandbox] sala sandbox iniciada.");
         }
     }
 
-    /// <summary>Esc abre/fecha o menu da sala Sandbox (Continuar / Sair da sala).</summary>
+    /// <summary>
+    /// Menu do jogo (Esc), em qualquer partida desde 2026-12-24. No Sandbox: trocar mapa e personagem, sair da sala. Em rede: continuar ou
+    /// sair da partida — ela não para enquanto o menu está aberto.
+    /// </summary>
     public class SandboxController : MonoBehaviour
     {
         public static SandboxController Instance { get; private set; }
@@ -175,13 +194,48 @@ namespace PangeaSkirmish
         /// <summary>Página principal do menu do Esc.</summary>
         private void ShowMain()
         {
+            if (RuntimeMultiplayerSession.IsMultiplayer)
+            {
+                Header("MENU", "A partida continua enquanto este menu está aberto.\nF1, F2 e F3 mudam o que aparece na tela.");
+                Btn("Continuar", Toggle);
+                Btn("Sair da partida", () => { SetOpen(false); Object.FindAnyObjectByType<BattleHUD>()?.AskLeave(); }, "pg-button--danger");
+                return;
+            }
             var c = PlayerProfile.Selected;
             Header("SANDBOX", $"Sem inimigos e sem limite de rounds. O round passa a cada {SandboxLauncher.RoundSeconds:0} s." +
-                              (c != null ? $"\nPersonagem: {c.presetName}" : ""));
+                              (c != null ? $"\nPersonagem: {c.presetName}" : "") + $"\nMapa: {BattlePlan.Name(CurrentPlan)}\nF1, F2 e F3 mudam o que aparece na tela.");
             Btn("Continuar", Toggle);
+            Btn("Trocar mapa", ShowMaps);
             Btn("Trocar personagem", ShowCharacters);
             Btn("Criar personagem", OpenEditor);
             Btn("Sair da sala", SandboxLauncher.ReturnToMenu, "pg-button--danger");
+        }
+
+        /// <summary>A planta do mapa em jogo.</summary>
+        private static PlanKind CurrentPlan
+        {
+            get { var g = Object.FindAnyObjectByType<GridManager>(); return g != null ? (PlanKind)g.GenPlan : PlanKind.None; }
+        }
+
+        /// <summary>
+        /// Lista as plantas de batalha (2026-12-24, Marcus); escolher uma reabre a sala nela, com outro sorteio de objetos. A escolha vale para
+        /// as próximas aberturas do Sandbox, até "Sortear".
+        /// </summary>
+        private void ShowMaps()
+        {
+            Header("TROCAR MAPA", "A sala recomeça no mapa escolhido. Escolher o mesmo mapa sorteia os objetos de novo.");
+            var scroll = new ScrollView(); scroll.style.maxHeight = Length.Percent(60); scroll.style.marginBottom = 8;
+            _panel.Add(scroll);
+            var now = CurrentPlan;
+            foreach (PlanKind kind in System.Enum.GetValues(typeof(PlanKind)))
+            {
+                var k = kind; bool any = k == PlanKind.None, cur = !any && k == now;
+                var b = new Button(() => { MapPlanChoice.Forced = k; SandboxLauncher.Start(); }) { text = any ? "Sortear" : (cur ? "✔ " : "") + BattlePlan.Name(k) };
+                b.AddToClassList("pg-button"); if (cur) b.AddToClassList("pg-button--primary");
+                b.style.height = 40; b.style.marginBottom = 6;
+                scroll.Add(b);
+            }
+            Btn("Voltar", ShowMain);
         }
 
         /// <summary>Lista os personagens do perfil; escolher um reabre a sala com ele.</summary>

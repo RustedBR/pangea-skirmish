@@ -36,19 +36,31 @@ namespace PangeaSkirmish
             return s;
         }
 
+        private const int PlanTrigger = 3;
+
+        /// <summary>O personagem ainda está numa das entradas do mapa?</summary>
+        public static bool AtEntry(GridManager grid, Vector2Int anchor)
+        {
+            foreach (var z in grid.Spawns) if (z.Rect.Contains(anchor)) return true;
+            return false;
+        }
+
         /// <summary>Expande o grid se alguma unidade viva está perto da borda. True se expandiu.</summary>
         public static bool ExpandIfNeeded(GridManager grid, IList<Unit> units, TileEffectManager tileFx)
         {
-            if (grid == null || units == null) return false;
+            if (grid == null || units == null || ArmyScenario.Running) return false;   // exércitos já nascem na borda de um mapa grande
             var t = Tuning.Get();
             int trigger = t != null ? t.mapExpandTrigger : 9;
             int strip = t != null ? t.mapExpandWidth : 9;
+            // Mapa com planta (2026-12-24): os times nascem na borda. Quem ainda está na entrada não faz o mapa crescer, e fora dela só
+            // cresce para quem chega mesmo ao limite — antes todo mapa já ganhava uma faixa no primeiro round.
+            if (grid.GenPlan != 0) trigger = Mathf.Min(trigger, PlanTrigger);
 
             // Jogadores primeiro (depois feras); dentro de cada grupo, a ordem da lista (igual em todo cliente).
             var bodies = new List<(Vector2Int, int)>();
             foreach (var pass in new[] { false, true })
                 foreach (var u in units)
-                    if (u != null && !u.IsDead && (u.Grid == null || u.Grid == grid) && BeastAI.Controls(u) == pass)
+                    if (u != null && !u.IsDead && (u.Grid == null || u.Grid == grid) && BeastAI.Controls(u) == pass && !AtEntry(grid, u.anchor))
                         bodies.Add((u.anchor, u.stats.Footprint));
             var s = Plan(grid.width, grid.height, bodies, trigger, strip);
             if (!s.Any) return false;
@@ -77,6 +89,34 @@ namespace PangeaSkirmish
                 map.objectNames[f] = "";
             }
 
+            map.props = grid.ExportProps(s.Left, s.Down);   // props do mapa antigo vão junto com o deslocamento
+            if (grid.Generated)
+            {
+                // Floresta gerada (2026-12-19): a faixa nova sai do gerador pela coordenada global — relevo, rampas,
+                // chão e árvores continuam o mapa em vez de copiar a borda. Igual em todos os clientes (mesma semente).
+                map.generated = true; map.genSeed = grid.GenSeed; map.genPlan = grid.GenPlan;
+                foreach (var z in grid.Spawns) map.spawns.Add(new SpawnArea { team = z.team, x = z.x + s.Left, y = z.y + s.Down, w = z.w, h = z.h });
+                var origin = grid.GenOrigin - new Vector2Int(s.Left, s.Down);
+                map.genOriginX = origin.x; map.genOriginY = origin.y;
+                map.rampCells = new bool[nw * nh];
+                map.wallCells = new bool[nw * nh];
+                for (int ox = 0; ox < ow; ox++)
+                    for (int oy = 0; oy < oh; oy++)
+                    {
+                        map.rampCells[map.Flat(ox + s.Left, oy + s.Down)] = grid.IsRamp(ox, oy);
+                        map.wallCells[map.Flat(ox + s.Left, oy + s.Down)] = grid.IsRidgeCell(ox, oy);   // identidade da crista segue o mapa velho
+                    }
+                var strips = new List<RectInt>();
+                if (s.Left > 0)  strips.Add(new RectInt(0, 0, s.Left, nh));
+                if (s.Right > 0) strips.Add(new RectInt(s.Left + ow, 0, s.Right, nh));
+                if (s.Down > 0)  strips.Add(new RectInt(s.Left, 0, ow, s.Down));
+                if (s.Up > 0)    strips.Add(new RectInt(s.Left, s.Down + oh, ow, s.Up));
+                if (grid.GenPlan != 0) foreach (var r in strips) BattlePlan.FillStrip(map, (PlanKind)grid.GenPlan, grid.GenSeed, origin, r);
+                else foreach (var r in strips) ForestGenerator.FillRect(map, grid.GenSeed, origin, r.xMin, r.yMin, r.xMax, r.yMax);
+                grid.LowerDeadRidgesInto(map, origin, new RectInt(s.Left, s.Down, ow, oh));   // bloco caído que cruza a costura continua caído
+                if (grid.GenPlan != 0) foreach (var r in strips) BattlePlan.PlantStrip(map, grid.GenSeed, origin, r);
+                else foreach (var r in strips) ForestGenerator.PlaceProps(map, grid.GenSeed, origin, r.xMin, r.yMin, r.xMax, r.yMax);
+            }
             var off = new Vector2Int(s.Left, s.Down);
             if (off != Vector2Int.zero)
             {

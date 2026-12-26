@@ -26,7 +26,7 @@ namespace PangeaSkirmish
             AudioListener.volume = 0.5f;
 
             if (AudioManager.I == null) new GameObject("AudioManager", typeof(AudioManager));
-            AudioManager.I?.PlayMusic(AudioManager.I.bgmBattle);
+            if (AudioManager.I != null && !AudioManager.I.StartBattleMusic()) AudioManager.I.PlayMusic(AudioManager.I.bgmBattle);
             if (tuning == null) tuning = RuntimeTuning.Active;
             if (tuning == null) tuning = Resources.Load<GameTuning>("GameTuning");
             if (tuning == null) tuning = ScriptableObject.CreateInstance<GameTuning>();
@@ -41,6 +41,16 @@ namespace PangeaSkirmish
             // Mapa padrão: 30×30 células (era 20×20; +50% de lado). O editor de mapas saiu do jogo.
             int gridW = DefaultMapSize;
             int gridH = DefaultMapSize;
+            // Mapa pronto (testes e ferramentas); null = mapa padrão. Vem antes da câmera: o tamanho dele define o centro.
+            var mapForBattle = RuntimeMap.Selected;
+#if UNITY_EDITOR
+            if (mapForBattle == null && WallScenario.Pending) mapForBattle = WallScenario.BuildMap(gridW, gridH);   // cenário das paredes
+#endif
+#if UNITY_EDITOR
+            if (mapForBattle == null && ArmyScenario.Pending) mapForBattle = ArmyScenario.BuildMap();
+#endif
+            if (mapForBattle == null && ForestMapWanted()) mapForBattle = PlannedMap();
+            if (mapForBattle != null) { gridW = mapForBattle.width; gridH = mapForBattle.height; }
             float halfW = isoConfig.TileUnitsW * 0.5f;
             float halfH = isoConfig.TileUnitsH * 0.5f;
             // Migração XY→XZ (2026-07-20): centro do grid em coordenadas XZ (chão).
@@ -69,17 +79,12 @@ namespace PangeaSkirmish
             camCtrl.edgePanSpeed = tuning.edgePanSpeed;
             camCtrl.dragSpeed    = tuning.dragSpeed;
 
-            // Mapa pronto (testes e ferramentas); null = mapa padrão.
-            var mapForBattle = RuntimeMap.Selected;
-
             var gridGo = new GameObject("GridManager");
             var grid = gridGo.AddComponent<GridManager>();
             grid.iso = isoConfig;
             if (mapForBattle != null)
             {
                 grid.sourceMap = mapForBattle;
-                gridW = mapForBattle.width;
-                gridH = mapForBattle.height;
             }
             grid.width  = gridW;
             grid.height = gridH;
@@ -135,12 +140,60 @@ namespace PangeaSkirmish
             if (SandboxLauncher.Active) { SandboxLauncher.Attach(this); return; }
 
             hud.ShowWaitingForPlacement();
+            gameObject.AddComponent<SandboxController>().Init(planner);   // menu do Esc
 
             // Notificar PlacementSync de que o grid está pronto
             if (PlacementSync.Instance != null)
                 PlacementSync.Instance.OnGridReady(grid, hud, cam, camCtrl, round, planner, tileFx, tuning);
             else
                 Debug.LogError("[GameBootstrap] MP: PlacementSync.Instance NULL na cena Battle — o objeto de rede nao sobreviveu a troca de cena; posicionamento nao inicia.");
+        }
+
+        /// <summary>
+        /// Floresta por planta (2026-12-24). No multiplayer tudo sai do que todos já têm: a semente é o código da sala (o mapa nasce antes
+        /// da semente da batalha) e o número de vagas da Roda é o máximo de jogadores da sala, não quem está nela agora.
+        /// Tutoriais e cenários de depuração seguem no plano padrão (posições fixas).
+        /// </summary>
+        private static MapData PlannedMap()
+        {
+            bool mp = RuntimeMultiplayerSession.IsMultiplayer;
+            if (mp && GameModes.IsCoop) return LayerMap(1);
+            int seed = mp ? BattlePlan.LayerSeed(RuntimeMultiplayerSession.JoinCode, 1) : System.Environment.TickCount;
+            bool ffa = mp && GameModes.Current == GameModes.PvpFreeForAll;
+            var kind = BattlePlan.Pick(seed, ffa, false);
+            if (!mp) kind = MapPlanChoice.Forced != PlanKind.None ? MapPlanChoice.Forced : BattlePlan.PickAny(seed);   // Sandbox: a do menu, ou qualquer uma
+            int seats = mp && RuntimeMultiplayerSession.CurrentConfig != null ? RuntimeMultiplayerSession.CurrentConfig.maxPlayers : 4;
+            Debug.Log($"[Mapa] {BattlePlan.Name(kind)}, semente {seed}");
+            return BattlePlan.Generate(kind, seed, 0, seats);
+        }
+
+        /// <summary>Mapa de uma camada do cooperativo: sai do código da sala, então é igual em todos sem precisar viajar pela rede.</summary>
+        public static MapData LayerMap(int layer)
+        {
+            var kind = BattlePlan.PickLayer(RuntimeMultiplayerSession.JoinCode, layer);
+            Debug.Log($"[Mapa] camada {layer}: {BattlePlan.Name(kind)}");
+            return BattlePlan.Generate(kind, BattlePlan.LayerSeed(RuntimeMultiplayerSession.JoinCode, layer));
+        }
+
+        /// <summary>Limites da câmera e foco no centro do mapa (partida nova ou mapa trocado).</summary>
+        public static void FrameMap(GridManager grid, CameraController cam)
+        {
+            if (grid == null || cam == null || grid.iso == null) return;
+            float halfW = grid.iso.TileUnitsW * 0.5f, halfH = grid.iso.TileUnitsH * 0.5f;
+            var c = grid.AnchorToWorldCenter(new Vector2Int(grid.width / 2, grid.height / 2), 1);
+            float rx = (grid.width + grid.height) * halfW, rz = (grid.width + grid.height) * halfH;
+            cam.SetPanBounds(new Vector2(c.x - rx, c.z - rz), new Vector2(c.x + rx, c.z + rz));
+            cam.FocusOnArea(new Vector3(c.x, 0f, c.z), Tuning.Get().camInitialSize);
+        }
+
+        /// <summary>A batalha usa a floresta gerada? Não nos tutoriais nem nos cenários de depuração (posições fixas).</summary>
+        private static bool ForestMapWanted()
+        {
+            if (TutorialLauncher.Active || QuickTutorial.Active) return false;
+#if UNITY_EDITOR
+            if (BattleScenario.Pending || LeapScenario.Pending || DefenseScenario.Pending || WallScenario.Pending) return false;
+#endif
+            return true;
         }
 
         private Unit CreateUnit(string name, Team team, Vector2Int anchor, Color teamColor,

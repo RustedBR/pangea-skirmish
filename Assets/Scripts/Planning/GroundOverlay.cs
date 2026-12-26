@@ -4,7 +4,7 @@ using UnityEngine;
 namespace PangeaSkirmish
 {
     /// <summary>Camadas do desenho no chão, de baixo para cima.</summary>
-    public enum OverlayLayer { Zone, Targets, Plan, Preview, Highlight }
+    public enum OverlayLayer { Zone, Blocked, Targets, Plan, Preview, Highlight }
 
     /// <summary>
     /// Desenho no chão do planejamento (redesenho 2026-12-13): uma malha por camada, com um quad por célula no
@@ -35,6 +35,7 @@ namespace PangeaSkirmish
         private Material _material;
         private Layer[] _layers;
         private bool _wasAnimating;
+        private (int map, int terrain, int w, int h) _blockedSig = (-1, -1, -1, -1);
 
         private readonly List<Vector3> _verts = new List<Vector3>();
         private readonly List<Color32> _colors = new List<Color32>();
@@ -57,6 +58,7 @@ namespace PangeaSkirmish
         private void Build(GridManager grid)
         {
             _grid = grid;
+            GridManager.OnTerrainChanged -= HandleTerrainChanged; GridManager.OnTerrainChanged += HandleTerrainChanged;   // sem duplicar (OnEnable também assina)
             // As malhas são em coordenadas de mundo, como as dos chunks.
             transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
 
@@ -83,12 +85,14 @@ namespace PangeaSkirmish
             }
         }
 
-        private void OnEnable()  => GridManager.OnViewOrientationChanged += OnViewOrientationChanged;
-        private void OnDisable() => GridManager.OnViewOrientationChanged -= OnViewOrientationChanged;
+        private void OnEnable()  { GridManager.OnViewOrientationChanged += OnViewOrientationChanged; GridManager.OnTerrainChanged += HandleTerrainChanged; }
+        private void OnDisable() { GridManager.OnViewOrientationChanged -= OnViewOrientationChanged; GridManager.OnTerrainChanged -= HandleTerrainChanged; }
+        private void HandleTerrainChanged(GridManager g) { if (g == _grid) RefreshBlocked(); }
         private void OnViewOrientationChanged(int _) => Rebuild();
 
         private void OnDestroy()
         {
+            GridManager.OnTerrainChanged -= HandleTerrainChanged;
             if (_layers != null)
                 foreach (var l in _layers) DestroyAsset(l.Mesh);
             DestroyAsset(_material);
@@ -100,8 +104,24 @@ namespace PangeaSkirmish
             if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
         }
 
+        /// <summary>
+        /// Recompilar com o jogo em Play zera os campos que não são serializados (_layers, _material, _grid) e deixa os filhos órfãos.
+        /// Refaz a partir do GridManager pai; sem isso o LateUpdate estourava a cada quadro (959 mil NullReferenceException no
+        /// Editor.log de 2026-12-20) e o desenho do chão sumia até sair do Play.
+        /// </summary>
+        private bool EnsureBuilt()
+        {
+            if (_layers != null) return true;
+            var grid = GetComponentInParent<GridManager>();
+            if (grid == null) return false;
+            for (int i = transform.childCount - 1; i >= 0; i--) DestroyAsset(transform.GetChild(i).gameObject);
+            Build(grid);
+            return _layers != null;
+        }
+
         private void LateUpdate()
         {
+            if (!EnsureBuilt()) return;
             // Durante o giro da vista o chão ainda está no arco: o desenho volta quando ele assenta.
             var cam = CameraController.Instance;
             bool visible = cam == null || !cam.IsViewSpinning;
@@ -110,6 +130,12 @@ namespace PangeaSkirmish
             // A faixa nova sobe a cada quadro; o último refazer pega a altura final.
             bool animating = _grid != null && _grid.IsExpansionAnimating;
             if (animating || _wasAnimating) Rebuild();
+            // Obstáculos no mapa todo: refaz quando o mapa muda (camada nova, expansão terminou, bloco caiu).
+            if (_grid != null && Tuning.Get().showObstaclesAlways)
+            {
+                var sig = (_grid.MapBuildVersion, _grid.TerrainVersion, _grid.width, _grid.height);
+                if (!animating && (sig != _blockedSig || _wasAnimating)) RefreshBlocked();
+            }
             _wasAnimating = animating;
         }
 
@@ -118,8 +144,60 @@ namespace PangeaSkirmish
         /// <summary>Troca o conteúdo da camada por uma região (preenchimento + contorno externo).</summary>
         public void SetRegion(OverlayLayer layer, IEnumerable<Vector2Int> cells, Color fill, Color edge, bool dashed = false)
         {
+            if (!EnsureBuilt()) return;
             _layers[(int)layer].Shapes.Clear();
             AddCells(layer, cells, fill, edge, dashed);
+            if (layer == OverlayLayer.Zone) RefreshBlocked();
+        }
+
+        // ------------------------------------------------------------------ células bloqueadas (2026-12-20)
+
+        /// <summary>Quão longe da zona (em células, Chebyshev) o bloqueio é pintado: o jogador vê o que o barra, sem pintar o mapa todo.</summary>
+        private const int BlockedReach = 2;
+        private static readonly Color BlockedFill = new Color(0.55f, 0.18f, 0.14f, 0.38f);
+        private static readonly Color BlockedEdge = new Color(0.85f, 0.35f, 0.25f, 0.9f);
+        /// <summary>Preenchimento dos obstáculos sem ação armada (mapa todo): mais leve, o tracejado é o que avisa.</summary>
+        private static readonly Color BlockedFillIdle = new Color(0.55f, 0.18f, 0.14f, 0.18f);
+
+        /// <summary>
+        /// Pinta, ao redor da zona mostrada, as células que barram o corpo: prop vivo, parede de objeto, crista de pé.
+        /// Disjunta da zona (célula da zona nunca é bloqueada para o corpo). Corpo de unidade e Muralha ficam de fora (mudam por tick).
+        /// </summary>
+        private void RefreshBlocked()
+        {
+            if (_layers == null || _grid == null) return;
+            var zone = new HashSet<Vector2Int>();
+            foreach (var s in _layers[(int)OverlayLayer.Zone].Shapes) foreach (var c in s.Cells) zone.Add(c);
+            var blocked = new List<Vector2Int>();
+            bool always = Tuning.Get().showObstaclesAlways;
+            _blockedSig = (_grid.MapBuildVersion, _grid.TerrainVersion, _grid.width, _grid.height);
+            if (always)
+            {   // 2026-12-24 (Marcus): o tracejado só aparecia com uma ação armada; agora fica no mapa todo.
+                for (int x = 0; x < _grid.width; x++)
+                    for (int y = 0; y < _grid.height; y++)
+                    {
+                        var c = new Vector2Int(x, y);
+                        if (!zone.Contains(c) && _grid.IsBlockedCell(c)) blocked.Add(c);
+                    }
+            }
+            else if (zone.Count > 0)
+            {
+                var seen = new HashSet<Vector2Int>();
+                foreach (var z in zone)
+                    for (int dx = -BlockedReach; dx <= BlockedReach; dx++)
+                        for (int dy = -BlockedReach; dy <= BlockedReach; dy++)
+                        {
+                            var c = new Vector2Int(z.x + dx, z.y + dy);
+                            if (zone.Contains(c) || !seen.Add(c)) continue;
+                            if (_grid.IsBlockedCell(c)) blocked.Add(c);
+                        }
+                blocked.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+            }
+            var l = _layers[(int)OverlayLayer.Blocked];
+            l.Shapes.Clear();
+            if (blocked.Count == 0) { l.Mesh.Clear(); return; }
+            l.Shapes.Add(new Shape { Cells = blocked, Fill = zone.Count > 0 ? BlockedFill : BlockedFillIdle, Edge = BlockedEdge, Dashed = true });
+            RebuildLayer(l);
         }
 
         /// <summary>Acrescenta à camada a pegada de um corpo N×N.</summary>
@@ -129,6 +207,7 @@ namespace PangeaSkirmish
         /// <summary>Acrescenta à camada um conjunto de células com o próprio contorno (alpha 0 = sem contorno).</summary>
         public void AddCells(OverlayLayer layer, IEnumerable<Vector2Int> cells, Color fill, Color edge, bool dashed = false)
         {
+            if (!EnsureBuilt()) return;
             var l = _layers[(int)layer];
             l.Shapes.Add(new Shape { Cells = new List<Vector2Int>(cells), Fill = fill, Edge = edge, Dashed = dashed });
             RebuildLayer(l);
@@ -136,21 +215,27 @@ namespace PangeaSkirmish
 
         public void Clear(OverlayLayer layer)
         {
+            if (!EnsureBuilt()) return;
             var l = _layers[(int)layer];
             if (l.Shapes.Count == 0) return;
             l.Shapes.Clear();
             l.Mesh.Clear();
+            if (layer == OverlayLayer.Zone) RefreshBlocked();
         }
 
         public void ClearAll()
         {
-            for (int i = 0; i < _layers.Length; i++) Clear((OverlayLayer)i);
+            if (!EnsureBuilt()) return;
+            for (int i = 0; i < _layers.Length; i++)
+                if ((OverlayLayer)i != OverlayLayer.Blocked) Clear((OverlayLayer)i);   // obstáculos: o Clear(Zone) já os refaz
+            RefreshBlocked();
         }
 
         /// <summary>Células guardadas na camada (depuração e verificação).</summary>
         public int CellCount(OverlayLayer layer)
         {
             int n = 0;
+            if (!EnsureBuilt()) return 0;
             foreach (var s in _layers[(int)layer].Shapes) n += s.Cells.Count;
             return n;
         }
@@ -158,6 +243,7 @@ namespace PangeaSkirmish
         /// <summary>Refaz as malhas (vista girada, altura do chão mudando).</summary>
         public void Rebuild()
         {
+            if (!EnsureBuilt()) return;
             foreach (var l in _layers)
                 if (l.Shapes.Count > 0) RebuildLayer(l);
         }

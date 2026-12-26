@@ -28,7 +28,7 @@ namespace PangeaSkirmish
 
         // pesos (cópia, sem ler o asset no laço quente)
         private int wDeath, wHp, survMul, wDmg, wKill, wFocus, wTempo, wMana, wSta, wDull, wForm, wFlank, wControl;
-        private int wShared, wIgnore, wPhys, wHeal, pIntScaling, pNeutral, wSwap, retreatPct;
+        private int wShared, wIgnore, wPhys, wHeal, pIntScaling, pNeutral, wSwap, retreatPct, wApproach;
 
         public void Setup(SimState s, AiConfig cfg, TeamBlackboard bb, OpponentModel opp)
         {
@@ -39,7 +39,7 @@ namespace PangeaSkirmish
             wFocus = t.aiWFocus; wTempo = t.aiWTempo; wMana = t.aiWManaPt; wSta = t.aiWStaPt; wDull = t.aiWDull;
             wForm = t.aiWFormation; wFlank = t.aiWFlank; wControl = t.aiWControl; wShared = t.aiWSharedBuff; wIgnore = t.aiWIgnoreDefense;
             wPhys = t.aiWPhysicalSpell; wHeal = t.aiWHealPt; pIntScaling = t.aiPenaltyIntScaling; pNeutral = t.aiPenaltyNeutralPosture;
-            wSwap = t.aiWPostureSwap; retreatPct = t.aiRetreatHpPct;
+            wSwap = t.aiWPostureSwap; retreatPct = t.aiRetreatHpPct; wApproach = t.aiWApproach;
         }
 
         /// <summary>‰ de morte com o dano deslocado por k·σ (k = aversão a risco do tier).</summary>
@@ -146,6 +146,7 @@ namespace PangeaSkirmish
                 if (e.Info.Melee && g <= e.AttackRange(c)) inMelee = true;
             }
             if (nearIdx < 0) return 0;
+            v += Approach(o, self, end, role);
             // posição contra cada inimigo: frágil se cola; de quem bate no corpo a corpo, o atirador mantém distância
             bool shooter = role == BeastRole.Caster || role == BeastRole.Support || u.AttackRange(c) > 1;
             for (int i = 0; i < s.Count; i++)
@@ -198,6 +199,39 @@ namespace PangeaSkirmish
         private static int Cheb(Vector2Int a, Vector2Int b) => Mathf.Max(Mathf.Abs(a.x - b.x), Mathf.Abs(a.y - b.y));
 
         /// <summary>
+        /// Aproximação (2026-12-20). Longe de todo mundo (mais de uma andada além do alcance de bater), vale cada passo de
+        /// ROTA que o corpo encurta até o inimigo mais perto (o mesmo BFS da andada: parede, prop, altura, rampa), medido do
+        /// lugar onde ele está AGORA. Sem isso a única nota por chegar perto era binária (dentro do alcance no fim): a fera que
+        /// começa a 30 células não via diferença entre andar e esperar e ficava na zona de nascimento (logs de 2026-12-20).
+        /// Não vale com HP baixo (recuo) nem para o Suporte (segue as aliadas); para no alcance de bater, então o conjurador
+        /// e o atirador não passam do ponto de onde acertam.
+        /// </summary>
+        private long Approach(SimOutcome o, int self, Vector2Int end, BeastRole role)
+        {
+            if (wApproach <= 0 || role == BeastRole.Support) return 0;
+            var s = _s; var u = s.Units[self]; var c = s.Consts;
+            long maxC = Mathf.Max(1, u.S.MaxHp) * 100L;
+            if ((long)u.Hp * 100 < maxC * retreatPct) return 0;
+            int hold = u.AttackRange(c);
+            if (role == BeastRole.Caster && u.Info.BestDamageSpell != null)
+                hold = Mathf.Max(hold, SimRules.SpellReach(c, u, s.Field, u.Info.BestDamageSpell));
+            int holdSteps = Mathf.Max(0, hold - 1);
+            var terrain = s.Shared.Terrain;
+            int d0 = int.MaxValue, d1 = int.MaxValue;
+            for (int i = 0; i < s.Count; i++)
+            {
+                var h = s.Units[i];
+                if (h.IsDead || !s.Shared.Hostile(self, i)) continue;
+                d0 = Mathf.Min(d0, terrain.GoalDist(u.Anchor, h.Anchor, h.Fp, u.Fp));
+                d1 = Mathf.Min(d1, terrain.GoalDist(end, h.Anchor, h.Fp, u.Fp));
+            }
+            if (d0 >= SimTerrain.Unreachable) return 0;
+            if (d0 - holdSteps <= Mathf.Max(1, u.MoveStep(s.Field))) return 0;   // a uma andada de bater: vale a lógica de combate
+            if (d1 >= SimTerrain.Unreachable) d1 = d0 + 60;                       // acabou onde não chega no inimigo
+            return (long)wApproach * (Mathf.Max(holdSteps, d0) - Mathf.Max(holdSteps, d1));
+        }
+
+        /// <summary>
         /// Termos do PLANO (independentes da ordem de iniciativa): postura, estilo de magia (DECISIONS), buff
         /// compartilhado com quem de fato recebe, desperdício de Concentrar, plano parado com inimigo perto.
         /// </summary>
@@ -207,7 +241,7 @@ namespace PangeaSkirmish
             long v = 0;
             if (p.Posture == Posture.Neutral) v -= pNeutral;
             if (p.Posture != u.Posture) v -= wSwap;
-            Vector2Int at = p.Count > 0 ? StartAnchor(u) : u.Anchor;
+            Vector2Int at = p.StartAnchor;   // depois da fila carregada (andada, Dash cortado pela regra, Passo do vento)
             bool acts = false; int concentrates = 0, preps = 0; bool helpsAllies = false;
             int manaT = CandidateGen.ManaTarget(u);
             int mana = 0; SimPlan.PostureValues(u, p.Posture, out mana, out _, out _);
@@ -228,7 +262,11 @@ namespace PangeaSkirmish
                         var d = a.Def;
                         if (d == null) break;
                         mana -= d.ManaPart;
-                        if (d.IsPhysical && (!SpellResolver.IsPrep(d.effect) || d.BoostLevel(SpellBoost.Share) > 0)) v += wPhys;   // preparo só em si não ganha pontos por conjurar
+                        // Dash/Passo do vento: o corpo fica onde PARA (a.Dest: DashRule), não onde mirou. Não ganham o bônus de magia física
+                        // (2026-12-25): eram 120 pontos por qualquer Dash, até o que só colava em quem já estava no alcance. O valor deles é chegar.
+                        bool relocates = d.effect == SpellEffect.Leap || d.effect == SpellEffect.Teleport;
+                        if (relocates) at = a.Dest;
+                        if (d.IsPhysical && !relocates && (!SpellResolver.IsPrep(d.effect) || d.BoostLevel(SpellBoost.Share) > 0)) v += wPhys;   // preparo só em si não ganha pontos por conjurar
                         if (CandidateGen.IgnoresDefense(d)) v += wIgnore;
                         if (CandidateGen.IsIntScalingDamage(d)) v -= pIntScaling;
                         int share = d.BoostLevel(SpellBoost.Share);
@@ -325,13 +363,6 @@ namespace PangeaSkirmish
         {
             for (int j = k + 1; j < p.Count; j++) if (p.Actions[j].Type == ActionType.Attack) return true;
             return false;
-        }
-
-        private static Vector2Int StartAnchor(SimUnit u)
-        {
-            var at = u.Anchor;
-            for (int i = 0; i < u.QCount; i++) if (u.Q[i].Type == ActionType.Move) at = u.Q[i].Dest;
-            return at;
         }
 
         private void OpponentModelNearest(int self, Vector2Int a, out int gap)

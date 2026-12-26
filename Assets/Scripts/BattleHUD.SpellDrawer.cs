@@ -20,6 +20,10 @@ namespace PangeaSkirmish
 
         public bool SpellDrawerOpen => _incPopup != null && _incPopup.name == "spell-menu";
 
+        /// <summary>Janela aberta sobre o campo (gaveta de magia, incrementos, ficha); null se nenhuma.
+        /// O cartão do tutorial usa para não ficar por cima dela (2026-12-24).</summary>
+        public VisualElement OpenPopup => _incPopup != null && _incPopup.panel != null ? _incPopup : null;
+
         public void ToggleSpellMenu()
         {
             if (SpellDrawerOpen) CloseIncrementPopup(); else OpenSpellDrawer();

@@ -133,6 +133,18 @@ namespace PangeaSkirmish
             foreach (var z in new List<SpellZone>(Zones)) Remove(z);
         }
 
+        /// <summary>
+        /// Tira as zonas com tempo (lava, lama, vapor, areia) e deixa a Muralha, que é estrutura do mapa.
+        /// Fim de luta (2026-12-24, Marcus: "a área laranja do mapa é um monstro que atacou e morreu, aquilo ficou
+        /// marcado"): a rodada para no tick em que o último lado cai, então a zona não terminava de contar e ficava
+        /// pintada no chão durante o baú, o inventário e a camada seguinte.
+        /// </summary>
+        public void ClearTimed()
+        {
+            foreach (var z in new List<SpellZone>(Zones))
+                if (z.Kind != SpellEffect.Barrier) Remove(z);
+        }
+
         private static Color ZoneColor(SpellEffect k)
         {
             switch (k)
@@ -290,6 +302,10 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Duração da magia em ticks: rounds × ticks por round (2026-11-14).</summary>
+        /// <summary>Duração em rounds dos efeitos que ficam na unidade (Unit.RoundBuff).</summary>
+        public static int DurationRounds(SpellDef s) => s == null ? 0 : Mathf.Max(0, s.durationRounds);
+        /// <summary>Escudos e Esquiva perfeita: 2 rounds, +1 por nível do incremento Duração. O jogo, a IA e a gaveta de magia leem daqui.</summary>
+        public static int PrepRounds(SpellDef s) => 2 + DurationRounds(s);
         public static int DurationTicks(SpellDef s) => s == null ? 0 : Mathf.Max(0, s.durationRounds) * Mathf.Max(1, Tuning.Get().ticksPerRound);
         /// <summary>"1 round", "2 rounds" (descrições e histórico).</summary>
         public static string DurationText(SpellDef s) { int r = s != null ? s.durationRounds : 0; return $"{r} round{(r == 1 ? "" : "s")}"; }
@@ -369,6 +385,22 @@ namespace PangeaSkirmish
                     }
                 return log;
             }
+            // Linha de visão (2026-12-19, Marcus): magia mirada à distância não passa por parede de terreno, mesa nem
+            // tronco no caminho. O teleporte atravessa; o Dash já para no degrau.
+            // Teleguiado (2026-12-26, Marcus: "deveria funcionar com magias ranged também"): contorna, como a flecha. Antes esta parada vinha primeiro.
+            if (s.range > 0 && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Leap && ps.TargetUnit != caster && !Homes(caster, ps) && !NoDodge)
+            {
+                bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
+                var aimA = onUnit ? ps.TargetUnit.anchor : ps.TargetTile;
+                int aimFp = onUnit ? ps.TargetUnit.stats.Footprint : 1;
+                if (ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, aimA, aimFp) is Vector2Int stopCell)
+                {
+                    BattleFeedback.Status(caster, "Sem linha de visão", new Color(0.75f, 0.70f, 0.62f));
+                    log.Add($"{head}: <color=#6f6a5e>a parede no caminho segurou a magia</color>");
+                    if (grid != null && s.effect == SpellEffect.Damage) { var hr = grid.Hit(stopCell, 1 + Mathf.RoundToInt(caster.stats.INT), s.elements); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
+                    return log;
+                }
+            }
             switch (s.effect)
             {
                 case SpellEffect.Leap:
@@ -377,27 +409,20 @@ namespace PangeaSkirmish
                     // 8 direções), até o alcance. Para antes de obstáculo.
                     // Se um inimigo bloquear, para na célula antes dele e o empurra 2 células (médio) na mesma direção (sem dano).
                     // A âncora só muda ao fim do trajeto (DashTo, sem teleporte): o corpo anda junto com a animação.
+                    DashHit = null;
                     var from = caster.anchor;
                     var dir = DashPushDir(from, ps.TargetTile);   // para onde o bloqueador é empurrado
                     if (dir == Vector2Int.zero) { log.Add($"{head}: <color=#6f6a5e>sem direção</color>"); return log; }
                     int fpD = caster.stats.Footprint, reachD = Reach(caster, s);
-                    var end = from; Unit blocker = null;
-                    for (int step = 1; step <= 64; step++)
-                    {
-                        var next = DashCell(from, ps.TargetTile, step);
-                        if (GridManager.FootprintGap(from, fpD, next, fpD) > reachD) break;
-                        blocker = null;
-                        foreach (var e in all)
-                            if (e != caster && !e.IsDead && GridManager.FootprintsOverlap(e.anchor, e.stats.Footprint, next, fpD)) { blocker = e; break; }
-                        if (blocker != null) break;
-                        if (!FreeFor(caster, next, all, grid, field)) break;
-                        end = next;
-                        if (end == ps.TargetTile) break;
-                    }
+                    // A conta é a DashRule (2026-12-20): a mesma do simulador, da prévia e da busca da IA. Para antes de corpo,
+                    // célula que o corpo não ocupa (parede, prop, Muralha) e degrau maior que maxStepClimb (parede de terreno).
+                    var trace = DashRule.Trace(from, ps.TargetTile, fpD, reachD, new GameDashWorld(caster, all, grid, field));
+                    var end = trace.End;
+                    Unit blocker = trace.Blocker >= 0 ? all[trace.Blocker] : null;
                     if (end == from && blocker == null) { log.Add($"{head}: <color=#6f6a5e>sem espaço para o dash</color>"); return log; }
                     caster.DashTo(end);
                     int dashed = Mathf.Max(Mathf.Abs(end.x - from.x), Mathf.Abs(end.y - from.y));
-                    log.Add($"{head}: dash de {dashed} célula(s)");
+                    log.Add($"{head}: dash de {dashed} célula(s) (alcance {reachD} = andada {caster.EffectiveMoveStep} × {s.multiplier:0.##}; parou: {trace.Stop})");
                     // Empurrão do bloqueio: médio (2 células). A animação (RoundManager.PlayPendingPushes) faz o alvo deslizar.
                     // Impacto: dano no inimigo que bloqueia, no contato (a animação chama isto antes do empurrão).
                     int impactLvl = s.BoostLevel(SpellBoost.Impact);
@@ -408,6 +433,7 @@ namespace PangeaSkirmish
                     }
                     if (blocker != null && !blocker.IsSameSide(caster))
                     {
+                        DashHit = blocker;
                         int pushedDash = Shove(blocker, dir, PushMedium, caster, all, grid, field);
                         log.Add(pushedDash > 0 ? $"  ↳ {blocker.unitName} empurrado {pushedDash} célula(s)" : $"  ↳ {blocker.unitName} não cabe atrás e fica no lugar");
                     }
@@ -425,8 +451,7 @@ namespace PangeaSkirmish
                 log.Add($"{head}: deixa um rastro de fogo");
             }
             // Curva (magia física preparada): a magia segue a unidade mirada e contorna obstáculos.
-            bool curved = caster.curveReady && s.range > 0 && ps.TargetUnit != null && !ps.TargetUnit.IsDead
-                          && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
+            bool curved = Homes(caster, ps);
             if (curved)
             {
                 ps.TargetTile = ps.TargetUnit.anchor;
@@ -446,11 +471,18 @@ namespace PangeaSkirmish
                 for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++) areaCells.Add(center + new Vector2Int(dx, dy));
                 DamageWallsInCells(field, areaCells, amount, caster, log);
             }
+            // Magia de dano em área racha árvore e crista de terreno dentro da área: 1 + INT por bloco, uma vez por magia.
+            if (s.effect == SpellEffect.Damage && s.area > 0 && caster.Grid != null)
+            {
+                var ac = new HashSet<Vector2Int>();
+                for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++) ac.Add(center + new Vector2Int(dx, dy));
+                foreach (var r in caster.Grid.HitCells(ac, 1 + Mathf.RoundToInt(caster.stats.INT), perBlockFlat: true, elements: s.elements)) log.Add(GridManager.Describe(r, caster.unitName));
+            }
 
             switch (s.effect)
             {
                 case SpellEffect.Foresight:
-                    caster.foresightTicks = Mathf.Max(caster.foresightTicks, DurationTicks(s));
+                    caster.foresightRounds = Mathf.Max(caster.foresightRounds, DurationRounds(s)); caster.freshBuffs |= Unit.RoundBuff.Sight;
                     // 2026-12-06: Visão arcana também vale nas próximas fases de PLANEJAMENTO (rascunhos/IA pensando).
                     // Determinístico (toda máquina resolve igual); só cai no início do ActionRoutine.
                     caster.foresightPlans = Mathf.Max(caster.foresightPlans, Mathf.Max(1, s.durationRounds));
@@ -489,7 +521,7 @@ namespace PangeaSkirmish
                         if (u.IsDead || u.IsHostileTo(caster) || !InArea(u, center, radius)) continue;
                         int before = u.currentHP;
                         u.currentHP = Mathf.Min(u.stats.MaxHP, u.currentHP + amount);
-                        u.burningTicks = 0; u.soakedTicks = 0;
+                        u.burningTicks = 0; u.soakedRounds = 0;
                         healed++;
                         BattleFeedback.Heal(u, u.currentHP - before);
                         log.Add($"{head}: {u.unitName} +{u.currentHP - before} HP ({u.currentHP}/{u.stats.MaxHP})");
@@ -575,8 +607,16 @@ namespace PangeaSkirmish
                 return log;
             }
 
-            // Projétil: Muralha no caminho absorve; Tempestade de areia faz errar 50%.
-            if (!curved && s.area == 0 && field != null && targets.Count == 1)
+            // Projétil: prop alto no caminho segura (2026-12-19); Muralha absorve; Tempestade de areia faz errar.
+            if (!curved && !NoDodge && s.area == 0 && targets.Count == 1 && targets[0] != caster
+                && ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, targets[0].anchor, targets[0].stats.Footprint) is Vector2Int stopAt)
+            {
+                BattleFeedback.Absorbed(targets[0], "a árvore segurou a magia");
+                log.Add($"{head}: <color=#6f6a5e>parou no tronco no caminho</color>");
+                if (s.effect == SpellEffect.Damage && caster.Grid != null) { var hr = caster.Grid.Hit(stopAt, amount, s.elements); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
+                return log;
+            }
+            if (!curved && !NoDodge && s.area == 0 && field != null && targets.Count == 1)
             {
                 var t = targets[0];
                 var b = field.BarrierOnLine(caster.anchor, t.anchor);
@@ -637,9 +677,10 @@ namespace PangeaSkirmish
                 // corpo e a própria área: a área toda dentro do corpo = dano cheio; pegar só a ponta continua dando menos.
                 int whole = s.area > 0 ? Mathf.Max(1, Mathf.Min(full, (2 * radius + 1) * (2 * radius + 1))) : full;
                 int raw = Mathf.RoundToInt(amount * Mathf.Min(left, whole) / (float)whole);
+                if (s.range > 0) raw += HighGround.Steps(caster, t);   // terreno alto (2026-12-19): +1 por patamar acima do alvo
                 int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def);
                 dmg = StoneSkin(t, dmg, physical: false);
-                if (t.magicShieldTicks > 0 && t.magicBarrier > 0)   // Escudo mágico (2026-12-04): barreira absorve antes da vida
+                if (t.magicShieldRounds > 0 && t.magicBarrier > 0)   // Escudo mágico (2026-12-04): barreira absorve antes da vida
                 {
                     int beforeShield = dmg;
                     dmg = t.AbsorbMagBarrier(dmg);
@@ -659,7 +700,7 @@ namespace PangeaSkirmish
                 if (!t.IsDead && s.appliesStatus == "Burning")
                 { t.burningTicks = Mathf.Max(t.burningTicks, Equipment.HasEffect(t, ItemEffect.FireResist) ? Mathf.Max(1, DurationTicks(s) / 2) : DurationTicks(s)); t.burningDamage = Mathf.Max(t.burningDamage, TickDamage(s)); extra += " · Queimando"; BattleFeedback.Status(t, "Queimando", new Color(1f, 0.55f, 0.20f)); }
                 if (!t.IsDead && s.appliesStatus == "Soaked")
-                { if (!Equipment.HasEffect(t, ItemEffect.Dry)) t.soakedTicks = Mathf.Max(t.soakedTicks, DurationTicks(s)); if (t.burningTicks > 0) { t.burningTicks = 0; extra += " · apagou o fogo"; } extra += " · Encharcado"; BattleFeedback.Status(t, "Encharcado", new Color(0.45f, 0.72f, 1f)); }
+                { if (!Equipment.HasEffect(t, ItemEffect.Dry)) { t.soakedRounds = Mathf.Max(t.soakedRounds, DurationRounds(s)); t.freshBuffs |= Unit.RoundBuff.Soaked; } if (t.burningTicks > 0) { t.burningTicks = 0; extra += " · apagou o fogo"; } extra += " · Encharcado"; BattleFeedback.Status(t, "Encharcado", new Color(0.45f, 0.72f, 1f)); }
                 if (!t.IsDead && s.effect == SpellEffect.CancelMove)
                 {
                     // A andada que termina neste tick também para: a magia resolve antes dela (2026-11-14).
@@ -697,12 +738,6 @@ namespace PangeaSkirmish
                     log.Add($"🔥 {u.unitName} queima: {u.burningDamage}  ({(u.IsDead ? "MORTO" : u.currentHP + "/" + u.stats.MaxHP + " HP")})");
                     u.burningTicks--;
                 }
-                if (u.soakedTicks > 0) u.soakedTicks--;
-                if (u.stoneSkinTicks > 0 && --u.stoneSkinTicks == 0) { u.thornsDamage = 0; u.physBarrier = 0; }
-                if (u.magicShieldTicks > 0 && --u.magicShieldTicks == 0) { u.shieldAbsorb = false; u.magicBarrier = 0; }
-                if (u.flowTicks > 0) u.flowTicks--;
-                if (u.perfectTicks > 0 && --u.perfectTicks == 0) { u.perfectDodges = 0; u.flowDodgeBonus = 0; }
-                if (u.foresightTicks > 0) u.foresightTicks--;
             }
             if (field == null || !zones) return log;
             foreach (var z in new List<SpellZone>(field.Zones))
@@ -731,7 +766,6 @@ namespace PangeaSkirmish
         {
             int echo = s.BoostLevel(SpellBoost.Echo);
             int elem = s.BoostLevel(SpellBoost.Element);
-            int roundTicks = Mathf.Max(1, Tuning.Get().ticksPerRound);
             switch (s.effect)
             {
                 case SpellEffect.PrepFury:
@@ -745,7 +779,7 @@ namespace PangeaSkirmish
                     u.curveReady = true; u.curveCharges = echo; u.curveRicochet = elem > 0;
                     // 2026-12-05 (log: o texto antigo da Curva ainda aparecia): o Teleguiado só age se o tiro errar.
                     BattleFeedback.Status(u, "Teleguiado", ElementInfo.Color(SpellElement.Air));   // 2026-12-05: cor do elemento, como no resto da HUD
-                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância são teleguiados" : "o próximo ataque à distância é teleguiado")}: se errar, pode refazer o tiro sem Stamina");
+                    log.Add($"{head}: {(echo > 0 ? $"os próximos {echo + 1} ataques à distância são teleguiados" : "o próximo ataque à distância é teleguiado")}: a flecha contorna a cobertura e, se errar, pode refazer o tiro sem Stamina");
                     break;
                 case SpellEffect.PrepTrueAim:
                     u.trueAimCrit = Mathf.Max(0.0001f, s.critBonus);
@@ -754,30 +788,30 @@ namespace PangeaSkirmish
                 case SpellEffect.PrepStoneSkin:
                     // 2026-12-04 (Marcus, Escudo físico): barreira de STR+VIT que absorve dano físico antes da vida, por 2 rounds
                     // (ou até quebrar). O incremento Efeito soma tempo, como antes.
-                    u.stoneSkinTicks = roundTicks * 2 + DurationTicks(s);
+                    u.stoneSkinRounds = PrepRounds(s); u.freshBuffs |= Unit.RoundBuff.Stone;
                     u.physBarrier = Mathf.RoundToInt((u.stats.STR + u.stats.VIT) * s.multiplier);
                     u.stoneSkinMult = s.multiplier;
                     u.thornsDamage = elem;   // Espinhos
                     BattleFeedback.Status(u, "Escudo físico", ElementInfo.Color(SpellElement.Earth));
-                    log.Add($"{head}: barreira de {u.physBarrier} contra dano físico (STR+VIT), por {u.stoneSkinTicks} ações ou até quebrar");
+                    log.Add($"{head}: barreira de {u.physBarrier} contra dano físico (STR+VIT), por {u.stoneSkinRounds} rounds ou até quebrar");
                     break;
                 case SpellEffect.PrepMagicShield:
                     // 2026-12-04 (Marcus, Escudo mágico): barreira de VIT+WIS contra dano mágico, por 2 rounds ou até quebrar.
-                    u.magicShieldTicks = roundTicks * 2 + DurationTicks(s);
+                    u.magicShieldRounds = PrepRounds(s); u.freshBuffs |= Unit.RoundBuff.Magic;
                     u.magicShieldMult = s.multiplier;
                     u.magicBarrier = Mathf.RoundToInt((u.stats.VIT + u.stats.WIS) * s.multiplier);
                     u.shieldAbsorb = elem > 0;   // Absorver
                     BattleFeedback.Status(u, "Escudo mágico", ElementInfo.Color(SpellElement.Magic));
-                    log.Add($"{head}: barreira de {u.magicBarrier} contra dano mágico (VIT+WIS), por {u.magicShieldTicks} ações ou até quebrar");
+                    log.Add($"{head}: barreira de {u.magicBarrier} contra dano mágico (VIT+WIS), por {u.magicShieldRounds} rounds ou até quebrar");
                     break;
                 case SpellEffect.PrepFlow:
                     // 2026-12-04 (Esquiva perfeita, Marcus): 2 esquivas automáticas por 2 rounds. O incremento de Poder
                     // soma esquivas; o de Efeito soma rounds.
                     u.perfectDodges = 2 + s.BoostLevel(SpellBoost.Power);
-                    u.perfectTicks = roundTicks * 2 + DurationTicks(s);
+                    u.perfectRounds = PrepRounds(s); u.freshBuffs |= Unit.RoundBuff.Dodge;
                     u.flowDodgeBonus = elem;   // Correnteza: +1 tile de esquiva por nível enquanto durar a Esquiva perfeita
                     BattleFeedback.Status(u, "Fluxo", new Color(0.29f, 0.64f, 0.91f));
-                    log.Add($"{head}: esquiva automática em {u.perfectDodges} ataque(s) por {u.perfectTicks} ações");
+                    log.Add($"{head}: esquiva automática em {u.perfectDodges} ataque(s) por {u.perfectRounds} rounds");
                     break;
             }
         }
@@ -812,7 +846,7 @@ namespace PangeaSkirmish
         /// <summary>Pele de pedra: a defesa fixa da VIT conta ×N (a ×1 já foi aplicada). Só dano físico.</summary>
         public static int StoneSkin(Unit target, int dmg, bool physical)
         {
-            if (!physical || target.stoneSkinTicks <= 0) return dmg;
+            if (!physical || target.stoneSkinRounds <= 0) return dmg;
             int extra = Mathf.RoundToInt(target.stats.VIT * Mathf.Max(0f, target.stoneSkinMult));   // 2026-11-29: +VIT
             return Mathf.Max(Tuning.Get().minDamageFloor, dmg - extra);
         }
@@ -875,7 +909,7 @@ namespace PangeaSkirmish
         public static Vector2Int ClampToReach(Unit caster, SpellDef s, Vector2Int c)
         {
             if (caster == null || s == null || s.range <= 0) return c;
-            int fp = caster.stats.Footprint, reach = Reach(caster, s);
+            int fp = caster.stats.Footprint, reach = Reach(caster, s) + HighGround.Steps(caster, c);   // + terreno alto
             if (GridManager.FootprintGap(caster.anchor, fp, c, 1) <= reach) return c;
             var cc = AttackShape.Center(caster.anchor, fp);
             var d = c - cc;
@@ -886,6 +920,41 @@ namespace PangeaSkirmish
                 if (GridManager.FootprintGap(caster.anchor, fp, p, 1) <= reach) return p;
             }
             return cc;
+        }
+
+        /// <summary>O alvo travado ainda está ao alcance? A regra só segue a unidade nesse caso (+ terreno alto).</summary>
+        public static bool LockedInReach(Unit caster, PlannedSpell ps) =>
+            caster != null && ps.Def != null && ps.TargetUnit != null && !ps.TargetUnit.IsDead &&
+            GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
+                <= Reach(caster, ps.Def) + HighGround.Steps(caster, ps.TargetUnit);
+
+        /// <summary>Esta magia sai teleguiada? (Teleguiado pronto e projétil mirado numa unidade: segue o alvo e contorna obstáculos)</summary>
+        public static bool Homes(Unit caster, PlannedSpell ps)
+        {
+            var s = ps.Def;
+            return caster != null && s != null && caster.curveReady && s.range > 0 && ps.TargetUnit != null && !ps.TargetUnit.IsDead
+                   && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
+        }
+
+        /// <summary>
+        /// Onde DESENHAR a magia na hora em que ela sai (projétil, chão e câmera), igual à regra (2026-12-22): segue o
+        /// alvo travado só ao alcance; se ele fugiu, é o ponto mais perto que a magia alcança. Antes o projétil voava
+        /// até a unidade a qualquer distância e parecia acertar uma magia que tinha errado.
+        /// </summary>
+        public static (Vector2Int anchor, int footprint) VisualAim(Unit caster, PlannedSpell ps)
+        {
+            // Parede, tronco ou rocha no caminho (mesma conta de Resolve): o desenho para ali (2026-12-25).
+            var d = ps.Def;
+            if (caster != null && caster.Grid != null && d != null && d.range > 0 && d.effect != SpellEffect.Teleport && d.effect != SpellEffect.Leap && ps.TargetUnit != caster && !Homes(caster, ps))
+            {
+                bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
+                if (ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, onUnit ? ps.TargetUnit.anchor : ps.TargetTile, onUnit ? ps.TargetUnit.stats.Footprint : 1) is Vector2Int stop) return (stop, 1);
+            }
+            if (ps.TargetUnit != null && !ps.TargetUnit.IsDead)
+                return ps.TargetUnit == caster || LockedInReach(caster, ps)
+                    ? (ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
+                    : (AimCenter(caster, ps), 1);
+            return (ps.TargetTile, caster != null ? caster.stats.Footprint : AttributeStats.DefaultFootprint);
         }
 
         public static Vector2Int AimCenter(Unit caster, PlannedSpell ps, Vector2Int? targetAnchor = null)
@@ -936,7 +1005,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Inimigos que a magia de alvo/área vai atingir (sem efeitos). Mesma regra do Resolve.</summary>
-        /// <summary>Re-lançamento do Teleguiado: o ponto escolhido não é esquivado (2026-12-07).</summary>
+        /// <summary>Re-lançamento do Teleguiado: o ponto escolhido não é esquivado (2026-12-07) e, como a magia volta do ponto do erro, a cobertura entre o conjurador e a mira não conta (2026-12-26).</summary>
         public static bool NoDodge;
 
         /// <summary>Empurrão fraco / médio / forte, em células. O Dash usa o médio.</summary>
@@ -996,6 +1065,9 @@ namespace PangeaSkirmish
             return Shove(victim, dir, cells, pusher, all, grid, field);
         }
 
+        /// <summary>Inimigo em que o último Dash bateu (empurrado ou não). Só para a animação da trombada; null = passou livre.</summary>
+        public static Unit DashHit;
+
         /// <summary>Dano do Impacto do Dash, guardado até o contato. Null = nada pendente.</summary>
         public static System.Func<List<string>> PendingImpact;
 
@@ -1053,9 +1125,7 @@ namespace PangeaSkirmish
                 // Alvo travado (GDD-018 UX 1; 2026-11-14): a magia segue a unidade enquanto ela estiver ao
                 // alcance, mesmo que outra pise no tile mirado. Sem trava (ou fora de alcance): quem estiver no tile.
                 Unit t = null;
-                if (ps.TargetUnit != null && !ps.TargetUnit.IsDead &&
-                    GridManager.FootprintGap(caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint) <= Reach(caster, s))
-                    t = ps.TargetUnit;
+                if (LockedInReach(caster, ps)) t = ps.TargetUnit;
                 if (t == null && ps.TargetUnit == null) t = UnitAt(ps.TargetTile, fp, all);
                 else if (t == null && ps.TargetUnit != null) t = UnitAt(AimCenter(caster, ps), 1, all);   // fora do alcance: quem estiver no ponto mais próximo
                 if (t != null && t != caster && t.IsHostileTo(caster)) targets.Add(t);
@@ -1083,14 +1153,10 @@ namespace PangeaSkirmish
             return null;
         }
 
-        /// <summary>Subida máxima de um Salto, em níveis de altura: duas andadas de degrau. O Passo do vento não tem limite.</summary>
-        public static int LeapRise => Tuning.Get().maxStepClimb * 2;
-
-        private static bool FreeFor(Unit mover, Vector2Int dest, List<Unit> all, GridManager grid, SpellField field, int maxRise = int.MaxValue)
+        private static bool FreeFor(Unit mover, Vector2Int dest, List<Unit> all, GridManager grid, SpellField field)
         {
             int fp = mover.stats.Footprint;
             if (grid != null && !grid.IsAnchorInBounds(dest, fp)) return false;
-            if (grid != null && maxRise != int.MaxValue && grid.GetHeight(dest.x, dest.y) - grid.GetHeight(mover.anchor.x, mover.anchor.y) > maxRise) return false;
             foreach (var u in all)
                 if (u != mover && !u.IsDead && GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, dest, fp)) return false;
             if (field != null)
@@ -1111,11 +1177,21 @@ namespace PangeaSkirmish
             var delta = u.anchor - oldAnchor;
             if (delta == Vector2Int.zero || u.queue == null) return;
             var prev = u.anchor;
+            // A andada que sai NESTE tick já foi tirada da fila (RoundManager, "a fila já não inclui este tick"): ela anda o mesmo
+            // deslocamento, e as da fila seguem a partir do destino dela.
+            if (u.pendingMoveThisTick && !u.moveCancelledThisTick)
+            {
+                var pd = u.pendingMoveDest + delta;
+                bool pok = grid == null || (grid.IsAnchorInBounds(pd, u.stats.Footprint) && (pd == prev || grid.GetMoveRoute(prev, pd, u.stats.Footprint) != null));
+                u.pendingMoveDest = pok ? pd : prev;
+                prev = u.pendingMoveDest;
+            }
             foreach (var q in u.queue)
             {
                 if (q.Type != ActionType.Move) continue;
                 var nd = q.Dest + delta;
-                bool ok = grid == null || (grid.IsAnchorInBounds(nd, u.stats.Footprint) && (nd == prev || grid.CanStepBetween(prev, nd)));
+                // Recalcula a rota a partir do lugar novo: obstáculo, parede ou altura no meio a invalidam.
+                bool ok = grid == null || (grid.IsAnchorInBounds(nd, u.stats.Footprint) && (nd == prev || grid.GetMoveRoute(prev, nd, u.stats.Footprint) != null));
                 q.Dest = ok ? nd : prev;
                 prev = q.Dest;
             }

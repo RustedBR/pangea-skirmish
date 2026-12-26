@@ -222,6 +222,7 @@ namespace PangeaSkirmish
                     CarriedDuration    = seq.carriedDuration,
                 });
             }
+            u.RefreshSqueeze();   // os vãos não vão pela rede: cada máquina deriva o mesmo valor do plano e do mapa
         }
     }
 

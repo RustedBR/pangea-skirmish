@@ -17,8 +17,9 @@ public class CombatRulesTests
         Assert.IsTrue(st.strScalesDamage);
         Assert.AreEqual(1f, _t.statFormulas.dmgPctPerAttr, 1e-4f, "GDD-028 1:1: STR 1 ponto = +1 dano/tile (sem fração)");
         // 2026-11-29: o golpe CHEIO (forma inteira no alvo) vale arma + STR; o valor por tile é ele ÷ células da forma.
-        Assert.AreEqual(WeaponCatalog.Get("IronSword").damage + 10f, st.DamagePerTile * st.ShapeCells, 0.6f);
-        Assert.AreEqual((WeaponCatalog.Get("IronSword").damage + 10f) / st.ShapeCells, st.DamagePerTile, 0.01f);
+        // Conta nova: STR × k + bônus por tile (Espada de Ferro: 10×1 + 1×5 no teto).
+        var iw = WeaponCatalog.Get("IronSword"); var cv = st.Curve;
+        Assert.AreEqual(10f * iw.attrK + iw.tileBonus * iw.tileCap, cv.Total(cv.Count(99)), 0.01f);
     }
 
     [Test]
@@ -28,8 +29,8 @@ public class CombatRulesTests
         WeaponDef.ApplyTo(st, WeaponCatalog.Get("LongBow"), _t);
         Assert.IsTrue(st.dexScalesDamage);
         Assert.AreEqual(1f, _t.statFormulas.dexDmgPctPerAttr, 1e-4f, "GDD-028 1:1: DEX 1 ponto = +1 dano/tile (sem fração)");
-        Assert.AreEqual(WeaponCatalog.Get("LongBow").damage + 10, st.PhysicalDamage);
-        Assert.AreEqual((WeaponCatalog.Get("LongBow").damage + 10f) / st.ShapeCells, st.DamagePerTile, 0.01f);
+        var lb = WeaponCatalog.Get("LongBow"); var cv = st.Curve;
+        Assert.AreEqual(10f * lb.attrK + lb.tileBonus * lb.tileCap, cv.Total(cv.Count(99)), 0.01f);   // DEX 10 × 3 + 5 = 35
     }
 
     [Test]
@@ -318,7 +319,7 @@ public class CombatRulesTests
             att.offhandId = "Scepter";
             att.stats.DEX = 6;
             // HP de sobra (VIT 30) e armadura física zerada: a armadura comeria o golpe inteiro antes do Bloquear.
-            tgt.stats.VIT = 30;
+            tgt.stats.VIT = 300;   // a conta nova bate forte: HP de sobra para o total não ser cortado pela morte
             tgt.stats.ArmorPhys = -tgt.stats.PhysicalDefense;
             tgt.currentHP = tgt.stats.MaxHP;
             tgt.blockFlat = block;

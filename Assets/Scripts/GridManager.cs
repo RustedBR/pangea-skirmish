@@ -319,7 +319,7 @@ namespace PangeaSkirmish
             // Parte A: manter a camada de colisão sincronizada
             if (_collision != null)
             {
-                bool walkable = string.IsNullOrEmpty(_objectNames[x, y]) || !IsObjectWall(_objectNames[x, y]);
+                bool walkable = (string.IsNullOrEmpty(_objectNames[x, y]) || !IsObjectWall(_objectNames[x, y])) && !IsPropBlocked(x, y);
                 _collision.SetWalkable(x, y, walkable);
                 _collision.SetZLevel(x, y, cellHeight);
             }
@@ -528,6 +528,8 @@ namespace PangeaSkirmish
                 map.heights[f]     = _heights[x, y];
                 map.voidCells[f]   = _voidCells[x, y];
             }
+            map.props = ExportProps();
+            ExportRelief(map);
         }
 
         /// <summary>
@@ -587,6 +589,7 @@ namespace PangeaSkirmish
                 newMap.voidCells[nf] = _voidCells[x, y];
             }
 
+            newMap.props = ExportProps(offX, offY);
             Debug.Log($"[GridManager] Expand: dados copiados com offset ({offX},{offY})");
 
             // Reconstruir grid
@@ -615,12 +618,15 @@ namespace PangeaSkirmish
             _tilesRoot = null;
             if (_objectsRoot != null) DestroyGO(_objectsRoot.gameObject);
             _objectsRoot = null;
+            if (_propsRoot != null) DestroyGO(_propsRoot.gameObject);
+            _propsRoot = null;
             _highlightBorders.Clear();
             _highlighted.Clear();
 
             // Atualizar dimensões
             width = map.width;
             height = map.height;
+            MapBuildVersion++;
 
             // Recriar arrays
             _tiles = new SpriteRenderer[width, height];
@@ -649,6 +655,9 @@ namespace PangeaSkirmish
                 _voidCells[x, y] = map.IsVoid(x, y);
             }
 
+            LoadRelief(map);
+            LoadProps(map);   // antes da colisão: ela lê o bloqueio dos props
+
             // Parte A: sincronizar camada de colisão/ocupação com o terreno
             Collision.SyncFrom(this); // GDD-028: garante a camada de colisão mesmo sem Awake (EditMode)
 
@@ -672,7 +681,7 @@ namespace PangeaSkirmish
                 RefreshObjectAt(x, y);   // objetos de célula (árvore, pedra) seguem como sprite próprio
             }
             BuildChunks();
-
+            BuildProps();
         }
 
         public void Build()
@@ -723,7 +732,12 @@ namespace PangeaSkirmish
                 if (_voidCells[x, y]) continue;
                 RefreshObjectAt(x, y);   // objetos de célula (árvore, pedra) seguem como sprite próprio
             }
+            _hp.Clear();            // vida dos props e blocos: partida nova começa intacta (a expansão e o rebuild mantêm)
+            LoadRelief(sourceMap);  // rampas e origem global do gerador (antes da malha: a rampa é inclinada)
             BuildChunks();
+            LoadProps(sourceMap);   // props de várias células (a colisão abaixo já lê o bloqueio deles)
+            if (sourceMap == null) AddDefaultProps();
+            BuildProps();
 
             // Parte A: sincronizar camada de colisão/ocupação com o terreno recém-construído
             Collision.SyncFrom(this); // GDD-028: garante a camada de colisão mesmo sem Awake (EditMode)
@@ -816,6 +830,7 @@ namespace PangeaSkirmish
 
             // Terreno em chunk: a malha embute a orientação de vista — refaz tudo (o destaque é lógico, não muda).
             if (_tilesRoot != null) BuildChunks();
+            if (_propsRoot != null) BuildProps();
             if (_objectSprites != null)
             {
                 for (int x = 0; x < width; x++)
@@ -873,11 +888,13 @@ namespace PangeaSkirmish
         // Retorna o NOME do sprite (full=plano, half=empilhado).
         private string PickTileVariant(int x, int y, int tileHeight)
         {
-            string[] variants = tileHeight > 0 ? new[]{ "grass_tile_half" } : new[]{ "grass_tile_full" };
-            int hash = x * 1543 ^ y * 9547 ^ (x * y) * 71;
-            hash ^= hash >> 16;
-            int idx = ((hash % variants.Length) + variants.Length) % variants.Length;
-            return variants[idx];
+            // Mapa padrão provisório (2026-12-19): clareira da Floresta Primordial — terra no meio, terra com musgo em
+            // volta e musgo fora, com a borda ondulada. O gerador com semente (etapa 4 do plano) substitui isto.
+            float dx = x - (width - 1) * 0.5f, dy = y - (height - 1) * 0.5f;
+            float r = Mathf.Sqrt(dx * dx + dy * dy)
+                    + Mathf.Sin(x * 0.37f + y * 0.11f) * 2.2f + Mathf.Cos(y * 0.29f - x * 0.07f) * 2.2f;
+            if (tileHeight > 0) return "forest_mossdirt";
+            return r < 13f ? "forest_dirt" : r < 19f ? "forest_mossdirt" : "forest_moss";
         }
 
         // ---- Conversões isométricas ----
@@ -1112,6 +1129,8 @@ namespace PangeaSkirmish
             {
                 int maxH = 0;
                 foreach (int h in _heights) if (h > maxH) maxH = h;
+                // Com rampa (topo inclinado, 2026-12-19): anda pelo raio de cima para baixo até encostar no chão desenhado.
+                if (_rampCells != null && maxH > 0 && RaycastSurface(ray, maxH, out worldPoint)) return true;
                 for (int h = maxH; h >= 1; h--)
                 {
                     var plane = new Plane(Vector3.up, new Vector3(0f, h * _heightStep, 0f));
@@ -1148,11 +1167,31 @@ namespace PangeaSkirmish
             if (anchor.x < 0 || anchor.y < 0 ||
                 anchor.x + size > width || anchor.y + size > height) return false;
             // Verificar se algum cell do footprint é void / não caminhável (colisão real de terreno).
-            if (_collision != null) return _collision.IsWalkableArea(anchor, size);
+            if (_collision != null) { if (!_collision.IsWalkableArea(anchor, size)) return false; }
+            else
+                for (int dx = 0; dx < size; dx++)
+                    for (int dy = 0; dy < size; dy++)
+                        if (IsVoid(anchor.x + dx, anchor.y + dy)) return false;
+            return !StraddlesCliff(anchor, size);
+        }
+
+        /// <summary>
+        /// O corpo ficaria em cima de uma borda de penhasco/parede: duas células vizinhas dele com degrau maior que o de
+        /// andar. Rampa (degraus de 1–2) vale. Sem isto o teleporte deixava meio corpo no alto e meio embaixo, e o
+        /// modelo (na altura média) afundava no patamar (2026-12-19).
+        /// </summary>
+        public bool StraddlesCliff(Vector2Int anchor, int size)
+        {
+            if (_heights == null || size <= 1) return false;
+            int max = MaxStepClimb;
             for (int dx = 0; dx < size; dx++)
                 for (int dy = 0; dy < size; dy++)
-                    if (IsVoid(anchor.x + dx, anchor.y + dy)) return false;
-            return true;
+                {
+                    int x = anchor.x + dx, y = anchor.y + dy, h = _heights[x, y];
+                    if (dx + 1 < size && Mathf.Abs(_heights[x + 1, y] - h) > max) return true;
+                    if (dy + 1 < size && Mathf.Abs(_heights[x, y + 1] - h) > max) return true;
+                }
+            return false;
         }
 
         // ── Corpo = quadrado N×N de sub-tiles (2026-11-29: o círculo foi testado e voltou ao quadrado) ──
@@ -1263,6 +1302,12 @@ namespace PangeaSkirmish
                 }
             }
 
+            // Props depois da linha inserida andam uma célula (os que a linha corta ficam onde estão).
+            foreach (var p in _props)
+            {
+                bool after = column ? p.x >= index : p.y >= index;
+                data.props.Add(after ? p.Shifted(column ? 1 : 0, column ? 0 : 1) : p.Shifted(0, 0));
+            }
             return data;
         }
 
@@ -1332,7 +1377,7 @@ namespace PangeaSkirmish
         public Dictionary<Vector2Int, int> GetReachableAnchorDistances(Vector2Int from, int budget, int selfFootprint,
                                                                        List<Unit> blockerUnits = null)
         {
-            var dist = ReachSearch.Distances(from, budget, a => IsAnchorInBounds(a, selfFootprint), CanStepBetween);
+            var dist = GetMoveDistances(from, budget, selfFootprint);
             if (blockerUnits == null || Tuning.Get().unitsOverlapInAction) return dist;
             var blocked = new List<Vector2Int>();
             foreach (var anchor in dist.Keys)
@@ -1344,6 +1389,13 @@ namespace PangeaSkirmish
             foreach (var a in blocked) dist.Remove(a);
             return dist;
         }
+
+        /// <summary>
+        /// Caminho (âncoras: sem a origem, com o destino) de <paramref name="from"/> até <paramref name="to"/>
+        /// respeitando corpo, parede, altura e rampas (a mesma BFS da prévia de Andar). null = inalcançável.
+        /// </summary>
+        public List<Vector2Int> GetRoute(Vector2Int from, Vector2Int to, int selfFootprint, int maxSteps = 0) =>
+            ReachSearch.Path(from, to, a => IsAnchorInBounds(a, selfFootprint), CanStepBetween, maxSteps);
 
         // Regra (b): pode-se mover de 'from' para 'to' (vizinho adjacente)?
         // Bloqueia se a diferença de altura > maxStepClimb, A MENOS QUE haja

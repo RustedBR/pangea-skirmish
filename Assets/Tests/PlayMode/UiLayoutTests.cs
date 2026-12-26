@@ -152,7 +152,7 @@ public class UiLayoutTests
         b.Add("Fera", Team.Enemy, new Vector2Int(14, 12), "Claws", 1);
         hero.currentHP = Mathf.Max(1, hero.stats.MaxHP - 2);
         hero.physBarrier = 4; hero.magicBarrier = 3;
-        hero.burningTicks = 3; hero.perfectDodges = 2; hero.perfectTicks = 8; hero.curveReady = true;
+        hero.burningTicks = 3; hero.perfectDodges = 2; hero.perfectRounds = 8; hero.curveReady = true;
         hero.queue.Add(new QueuedAction { Type = ActionType.Attack, Duration = 2, Elapsed = 0 });
         // a câmera do campo de teste não enquadra ninguém: aponta para o Escudeiro
         b.Cam.transform.position = hero.HeadWorld + new Vector3(0f, 4f, -9f);

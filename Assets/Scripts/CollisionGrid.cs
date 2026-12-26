@@ -156,8 +156,8 @@ namespace PangeaSkirmish
             for (int x = 0; x < grid.width; x++)
                 for (int y = 0; y < grid.height; y++)
                 {
-                    // void → não caminhável
-                    _walkable[x, y] = !grid.IsVoid(x, y);
+                    // void → não caminhável; prop de várias células (árvore, rocha, raízes) também barra (2026-12-19)
+                    _walkable[x, y] = !grid.IsVoid(x, y) && !grid.IsPropBlocked(x, y);
                     // zLevel inicial = altura do tile (estruturas somam em AddStructure, Parte D)
                     _zLevel[x, y] = grid.GetHeight(x, y);
                 }

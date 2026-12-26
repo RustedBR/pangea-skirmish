@@ -555,9 +555,9 @@ namespace PangeaSkirmish
                 "Jato d'água aplica Encharcado: −1 tile de andada, e apaga Queimando. Veja a fera ficar encharcada.",
                 "Encharcado aplicado (−1 andada).");
             soaked.kind = TutorialLessonKind.Demo;
-            soaked.demo = () => { KeepFeraAlive(d); if (d.Fera != null) { d.Fera.soakedTicks = 0; Cast(d, "WaterJet", d.Fera, d.Fera.anchor); } };
-            soaked.gate = () => d.Fera != null && d.Fera.soakedTicks > 0;
-            soaked.assertion = () => d.Fera != null && d.Fera.soakedTicks > 0 ? null : "Encharcado não aplicado";
+            soaked.demo = () => { KeepFeraAlive(d); if (d.Fera != null) { d.Fera.soakedRounds = 0; Cast(d, "WaterJet", d.Fera, d.Fera.anchor); } };
+            soaked.gate = () => d.Fera != null && d.Fera.soakedRounds > 0;
+            soaked.assertion = () => d.Fera != null && d.Fera.soakedRounds > 0 ? null : "Encharcado não aplicado";
             L.Add(soaked);
 
             var zone = new TutorialLesson("zone", 6, "Zona: Magma (lava)", "Zona de lava",
@@ -647,9 +647,9 @@ namespace PangeaSkirmish
                 "Pele de pedra reduz o dano físico recebido (×5) por 1 round. Veja a proteção ativar.",
                 "Pele de pedra ativa (redução de dano).");
             stoneskin.kind = TutorialLessonKind.Demo;
-            stoneskin.demo = () => { if (d.PlayerUnit != null) { d.PlayerUnit.stoneSkinTicks = 0; Cast(d, "StoneSkin", null, d.PlayerUnit.anchor); } };
-            stoneskin.gate = () => d.PlayerUnit != null && d.PlayerUnit.stoneSkinTicks > 0;
-            stoneskin.assertion = () => d.PlayerUnit != null && d.PlayerUnit.stoneSkinTicks > 0 ? null : "Pele de pedra não ativou";
+            stoneskin.demo = () => { if (d.PlayerUnit != null) { d.PlayerUnit.stoneSkinRounds = 0; Cast(d, "StoneSkin", null, d.PlayerUnit.anchor); } };
+            stoneskin.gate = () => d.PlayerUnit != null && d.PlayerUnit.stoneSkinRounds > 0;
+            stoneskin.assertion = () => d.PlayerUnit != null && d.PlayerUnit.stoneSkinRounds > 0 ? null : "Pele de pedra não ativou";
             L.Add(stoneskin);
 
             var curve = new TutorialLesson("curve", 7, "Física: Curva", "Magia física Curva",

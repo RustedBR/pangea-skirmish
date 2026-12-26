@@ -138,7 +138,7 @@ namespace PangeaSkirmish
         public static SimQueueItem MoveToward(SimState s, int idx, Vector2Int target, int tfp, int want)
         {
             var u = s.Units[idx];
-            var r = s.Shared.Terrain.Reachable(u.Anchor, u.MoveStep(s.Field), u.Fp);
+            var r = s.Shared.Terrain.ReachableMove(u.Anchor, u.MoveStep(s.Field), u.Fp);
             Vector2Int best = u.Anchor; int bestGap = SimRules.Gap(u.Anchor, u.Fp, target, tfp), bestD = 0;
             if (bestGap <= want) return Wait();
             for (int i = 0; i < r.Length; i++)
@@ -151,7 +151,7 @@ namespace PangeaSkirmish
                 if (gc < bc || (gc == bc && d < bestD)) { best = a; bestGap = g; bestD = d; }
             }
             if (best == u.Anchor) return Wait();
-            return new SimQueueItem { Type = ActionType.Move, Dest = best, Duration = Mathf.Max(1, s.Consts.TicksMove), TargetIdx = -1, PlanIndex = -1 };
+            return new SimQueueItem { Type = ActionType.Move, Dest = best, Duration = Mathf.Max(1, s.Consts.TicksMove) + Mathf.Max(0, s.Shared.Terrain.MoveGaps(u.Anchor, best, u.Fp, Mathf.Max(1, u.MoveStep(s.Field)))), TargetIdx = -1, PlanIndex = -1 };
         }
 
         private static SimQueueItem Attack(SimState s, int idx, int t) => new SimQueueItem

@@ -67,6 +67,7 @@ namespace PangeaSkirmish
         public bool HasThreats;
 
         private SimState _s;
+        private readonly SimDashWorld _dash = new SimDashWorld();
 
         public void Reset(SimState s)
         {
@@ -115,8 +116,14 @@ namespace PangeaSkirmish
         private void ReserveStatic(int i, SimUnit u)
         {
             Cells.Add(new CellReservation { Owner = i, Anchor = u.Anchor, Fp = u.Fp, T0 = 0, T1 = Forever });
+            var at = u.Anchor;
             for (int k = 0; k < u.QCount; k++)
-                if (u.Q[k].Type == ActionType.Move) Cells.Add(new CellReservation { Owner = i, Anchor = u.Q[k].Dest, Fp = u.Fp, T0 = 0, T1 = Forever });
+            {
+                var to = SimDash.AfterQueued(_dash, _s, i, at, u.Q[k]);
+                if (to == at) continue;
+                at = to;
+                Cells.Add(new CellReservation { Owner = i, Anchor = to, Fp = u.Fp, T0 = 0, T1 = Forever });
+            }
         }
 
         /// <summary>Linha do tempo do plano: corpo em cada parada, áreas e linhas de tiro.</summary>
@@ -124,9 +131,7 @@ namespace PangeaSkirmish
         {
             var u = s.Units[i]; var c = s.Consts;
             int t = p.StartTicks;
-            Vector2Int at = u.Anchor;
-            for (int k = 0; k < u.QCount; k++)
-                if (u.Q[k].Type == ActionType.Move) at = u.Q[k].Dest;
+            Vector2Int at = p.StartAnchor;   // depois da fila carregada (andada, Dash cortado pela regra, Passo do vento)
             int since = 0;
             for (int k = 0; k < p.Count; k++)
             {
@@ -152,7 +157,7 @@ namespace PangeaSkirmish
                         if (d.effect == SpellEffect.Leap || d.effect == SpellEffect.Teleport)
                         {
                             Cells.Add(new CellReservation { Owner = i, Anchor = at, Fp = u.Fp, T0 = since, T1 = t1 });
-                            at = a.TargetTile; since = t1 - 1;
+                            at = a.Dest; since = t1 - 1;   // onde o corpo PARA (Dash cortado por parede/degrau), não o ponto mirado
                             break;
                         }
                         if (d.effect == SpellEffect.ZoneLava || d.effect == SpellEffect.ZoneMud || d.effect == SpellEffect.ZoneSandstorm || d.effect == SpellEffect.ZoneSteam)

@@ -142,8 +142,8 @@ namespace PangeaSkirmish
             if (s.effect == SpellEffect.PrepFury || s.effect == SpellEffect.PrepCurve)
                 { int n = 1 + s.BoostLevel(SpellBoost.Echo); return n == 1 ? "1 ataque" : $"{n} ataques"; }
             if (s.effect == SpellEffect.PrepStoneSkin || s.effect == SpellEffect.PrepMagicShield || s.effect == SpellEffect.PrepFlow)
-            { int r = 1 + Mathf.Max(0, s.durationRounds); return $"{r} rodada{(r == 1 ? "" : "s")}"; }   // 1 round + incremento Efeito
-            if (s.durationRounds > 0) return $"{s.durationRounds} rodada{(s.durationRounds == 1 ? "" : "s")}";
+            { int r = SpellResolver.PrepRounds(s); return $"{r} round{(r == 1 ? "" : "s")}"; }   // 2 rounds + incremento Duração
+            if (s.durationRounds > 0) return SpellResolver.DurationText(s);
             return "Instantânea";
         }
 
@@ -453,6 +453,7 @@ namespace PangeaSkirmish
 
         private void LateUpdate()
         {
+            HandleHudKeys();
             UpdateStepDrag();
             UpdatePhoneLayout();
             if (Time.unscaledTime >= _cardNextRefresh) RefreshUnitCard();
@@ -631,7 +632,7 @@ namespace PangeaSkirmish
             var combat = new VisualElement(); combat.AddToClassList("bh-igrid");
             if (compactPhone) combat.style.display = DisplayStyle.None;
             var w = WeaponCatalog.Get(u.weaponId);
-            combat.Add(Chip("dmg", $"{s.PhysicalDamage}", $"Golpe cheio: {s.PhysicalDamage} (arma + atributo), repartido pelos {s.ShapeCells} tiles da forma ({AttackShape.Describe(w)}); cada unidade tocada recebe a parte que caiu nela."));
+            combat.Add(Chip("dmg", $"{s.PhysicalDamage}", s.SplitStrike ? $"Golpe cheio: {s.PhysicalDamage} (arma + atributo), repartido pelos {s.ShapeCells} tiles da forma ({AttackShape.Describe(w)}); cada unidade tocada recebe a parte que caiu nela." : $"Golpe num alvo inteiro: {s.PhysicalDamage} = atributo ×{s.AttrK} + {s.TileBonus} por tile que pega o alvo, contando de {s.TileFloor} a {(s.TileCap > 0 ? s.TileCap.ToString() : "∞")} tiles ({AttackShape.Describe(w)})."));
             combat.Add(Chip("range", $"{u.EffectiveAttackRange}", "Alcance da arma em células (uma unidade ocupa 3)."));
             combat.Add(Chip("hit", $"{u.EffectiveHitChance * 100:0}%", "Chance de acertar (DEX)."));
             combat.Add(Chip("dodge", $"{s.DodgeChance * 100:0}%", $"Chance de esquiva (AGI); a esquiva tira {AttackResolver.DodgeFrac(u) * 100:0}% dos tiles do golpe."));
@@ -701,11 +702,11 @@ namespace PangeaSkirmish
             }
             void St(string icon, string name, string tip) => states.Add(Chip(icon, name, tip, "bh-ichip bh-ichip--state"));
             if (u.burningTicks > 0) St("burn", $"{u.burningTicks}t", $"Queimando: −{u.burningDamage} por ação.");
-            if (u.soakedTicks > 0) St("soaked", $"{u.soakedTicks}t", "Encharcado: −1 tile de andada. Apaga Queimando.");
-            if (u.stoneSkinTicks > 0) St("stone", $"{u.stoneSkinTicks}t", $"Pele de pedra: defesa física fixa ×{u.stoneSkinMult:0.#}.");
+            if (u.soakedRounds > 0) St("soaked", $"{u.soakedRounds}r", "Encharcado: −1 tile de andada. Apaga Queimando.");
+            if (u.stoneSkinRounds > 0) St("stone", $"{u.stoneSkinRounds}r", $"Pele de pedra: barreira de {u.physBarrier} contra dano físico.");
             if (u.furyReady > 0f) St("fury", "Fúria", $"Próximo golpe ×{u.furyReady:0.#}.");
             if (u.curveReady) St("eye", "Curva", "Próximo ataque à distância segue o alvo e contorna obstáculos.");
-            if (u.foresightTicks > 0) St("cast", $"{u.foresightTicks}t", "Visão arcana: vê a fila inimiga mais à frente.");
+            if (u.foresightRounds > 0) St("cast", $"{u.foresightRounds}r", "Visão arcana: vê a fila inimiga mais à frente.");
             if (u.IsDulled) St("dulled", "Embotado", $"Pouca Mana: −{T.dullRangePenalty} de alcance (ataques e magias) e −{T.dullHitPenalty * 100:0}% de acerto.");
             if (u.IsDead) St("hp", "Morto", "Fora da luta.");
             if (states.childCount > 0) _inspectBody.Add(states);
@@ -824,17 +825,27 @@ namespace PangeaSkirmish
         // ── NAVEGAÇÃO CASCATA (removida; no-ops de compatibilidade) ──
         public void ShowMainMenu() { }
         /// <summary>
-        /// Esc alterna o quanto a tela mostra (2026-11-14). Padrão (0): só a inspeção — o histórico e as
-        /// ações das outras unidades ficam escondidos. 1: mostra tudo. 2: esconde também a inspeção.
+        /// Quanto a tela mostra (2026-11-14; teclas próprias desde 2026-12-24, Marcus: o Esc é só o menu do jogo).
+        /// F1 = só a inspeção (padrão); F2 = tudo, com histórico e ações das outras unidades; F3 = esconde também a inspeção.
         /// </summary>
-        public void GoBack()
+        public void SetHudMode(int mode)
         {
-            _escLevel = (_escLevel + 1) % 3;
+            _escLevel = Mathf.Clamp(mode, 0, 2);
             ApplyEscLevel();
             RebuildTickRows();
-            string[] msg = { "Só a inspeção (Esc mostra tudo)", "Mostrando tudo: histórico e ações das outras unidades (Esc)", "Tudo escondido (Esc volta ao padrão)" };
+            string[] msg = { "F1: só a inspeção", "F2: tudo na tela, com histórico e ações das outras unidades", "F3: tela limpa (F1 volta ao padrão)" };
             ShowPlanNote(msg[_escLevel]);
         }
+
+        private void HandleHudKeys()
+        {
+            var kb = Keyboard.current;
+            if (kb == null || SandboxLauncher.MenuOpen) return;
+            if (kb.f1Key.wasPressedThisFrame) SetHudMode(0);
+            else if (kb.f2Key.wasPressedThisFrame) SetHudMode(1);
+            else if (kb.f3Key.wasPressedThisFrame) SetHudMode(2);
+        }
+
         /// <summary>O histórico e as linhas das outras unidades aparecem? (só no nível "mostrando tudo")</summary>
         public static bool ShowsOthers => _escLevel == 1;
         private static int _escLevel;
@@ -1258,7 +1269,7 @@ namespace PangeaSkirmish
             }
 
             if (me.perfectDodges > 0)
-                AddHint($"Esquiva perfeita: {me.perfectDodges} carga{(me.perfectDodges == 1 ? "" : "s")}, vence em {me.perfectTicks} {(me.perfectTicks == 1 ? "ação" : "ações")}", water);
+                AddHint($"Esquiva perfeita: {me.perfectDodges} carga{(me.perfectDodges == 1 ? "" : "s")}, vence em {me.perfectRounds} {(me.perfectRounds == 1 ? "round" : "rounds")}", water);
         }
 
         private void AddHint(string text, Color bar)
@@ -1414,13 +1425,13 @@ namespace PangeaSkirmish
             if (meRef == null) meRef = planUnit;
             c.meRef = meRef;
 
-            // Visão arcana (2026-12-06): resolvendo, foresightTicks revela as filas de todos; planejando, a visão do
+            // Visão arcana (2026-12-06): resolvendo, foresightRounds revela as filas de todos; planejando, a visão do
             // planejamento (foresightPlans) mostra os rascunhos ao vivo (feras pensando e outros jogadores).
             bool reveal = false, planSight = false;
             foreach (var o in _tlUnits)
             {
                 if (o == null || o.IsDead || !IsMineRow(o)) continue;
-                if (o.foresightTicks > 0) reveal = true;
+                if (o.foresightRounds > 0) reveal = true;
                 if (o.HasPlanningVision) planSight = true;
             }
             c.visionAll = reveal && TB.visionRevealsAllQueues;     // opção da sala
@@ -1472,7 +1483,22 @@ namespace PangeaSkirmish
             }
             else foreach (var u in draftUnits) AddBuiltRow(u, c);
             if (hiddenEnemies > 0 && !Phone) _ticksRows.Add(HiddenEnemiesRow(hiddenEnemies));
+            // Muita gente em ação (2026-12-24, batalha dos exércitos): a lista não pode cobrir o campo. Aliados primeiro, depois a iniciativa.
+            int rowsMax = c.mobile ? 4 : MaxOtherRows, over = otherUnits.Count - rowsMax;
+            if (over > 0)
+            {
+                var keep = otherUnits.FindAll(u => IsMineRow(u) || IsAllyRow(u, c));
+                foreach (var u in otherUnits) { if (keep.Count >= rowsMax) break; if (!keep.Contains(u)) keep.Add(u); }
+                over = otherUnits.Count - keep.Count;
+                otherUnits = otherUnits.FindAll(keep.Contains);
+            }
             foreach (var u in otherUnits) AddBuiltRow(u, c);
+            if (over > 0)
+            {
+                var more = new Label($"+{over} em ação") { pickingMode = PickingMode.Ignore, name = "tick-more" };
+                more.style.fontSize = Fb(13); more.style.color = new Color(0.725f, 0.663f, 0.541f); more.style.marginBottom = 2;
+                _ticksRows.Add(more);
+            }
             if (planRowUnit != null) AddBuiltRow(planRowUnit, c);
             _rowCtx = c;
             // Mudou o número de fileiras: o menu do bloco ficou ancorado na altura antiga e cobriria as fileiras novas.
@@ -1488,6 +1514,7 @@ namespace PangeaSkirmish
             }
         }
 
+        private const int MaxOtherRows = 8;
         private readonly HashSet<Unit> _intelUnits = new HashSet<Unit>();
 
         /// <summary>Escolhe os inimigos mais próximos sem rascunho à vista. Devolve quantos ficaram de fora.</summary>
@@ -2648,7 +2675,12 @@ namespace PangeaSkirmish
         /// <summary>Janela de escolha no canto inferior esquerdo, com título próprio (ex.: INCREMENTAR).</summary>
         // ── Inventário do coop (2026-11-30): equipado · mochila/baú · detalhe · descida ──
         public class InvItem { public string Name, Rarity, Slot; public Color RarityColor; }
-        public class InvButton { public string Label; public System.Action Act; public bool Enabled = true, On; }
+        public class InvButton
+        {
+            public string Label; public System.Action Act; public bool Enabled = true, On;
+            /// <summary>Classe extra do botão (2026-12-24, arte do handoff): ex. bh-inv-btn--go (descer, âmbar) e bh-inv-btn--back (recuar, vermelho).</summary>
+            public string Cls;
+        }
         public class InventoryView
         {
             public string Title, Sub, GridTitle, GridSub, DetailTitle, DetailRarity, DetailText, Status;
@@ -2670,6 +2702,7 @@ namespace PangeaSkirmish
         {
             var btn = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); b.Act?.Invoke(); }) { text = b.Label };
             btn.AddToClassList("bh-inv-btn"); if (cls != null) btn.AddToClassList(cls);
+            if (!string.IsNullOrEmpty(b.Cls)) btn.AddToClassList(b.Cls);
             if (b.On) btn.AddToClassList("bh-inv-btn--on");
             btn.SetEnabled(b.Enabled);
             return btn;
@@ -2702,7 +2735,7 @@ namespace PangeaSkirmish
                 var (slot, item, unequip) = v.Equipped[ei];
                 int eqIdx = ei;
                 var row = new VisualElement(); row.AddToClassList("bh-inv-slot");
-                if (item != null) row.style.borderLeftColor = row.style.borderRightColor = row.style.borderTopColor = row.style.borderBottomColor = item.RarityColor;
+                if (item != null) row.style.borderLeftColor = item.RarityColor;   // raridade na barra da esquerda; o resto é o filete do handout (2026-12-24)
                 if (eqIdx == v.EquippedSelected) row.AddToClassList("bh-inv-slot--sel");
                 var txt = new VisualElement(); txt.style.flexGrow = 1;
                 txt.Add(L2(slot.ToUpperInvariant(), "bh-inv-muted"));
@@ -2725,7 +2758,7 @@ namespace PangeaSkirmish
             var tabs = new VisualElement(); tabs.AddToClassList("bh-inv-tabs");
             foreach (var t in v.Tabs) tabs.Add(InvBtn(t, "bh-inv-tab"));
             mid.Add(tabs);
-            mid.Add(L2(v.GridSub, "bh-inv-muted"));
+            var gsub = L2(v.GridSub, "bh-inv-muted"); gsub.AddToClassList("bh-inv-gridsub"); mid.Add(gsub);
             var grid = new VisualElement(); grid.AddToClassList("bh-inv-grid");
             for (int i = 0; i < Mathf.Max(v.GridSize, v.Grid.Count); i++)
             {
@@ -2734,7 +2767,7 @@ namespace PangeaSkirmish
                 {
                     int idx = i; var it = v.Grid[i];
                     cell.clicked += () => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); v.Select?.Invoke(idx); };
-                    cell.style.borderLeftColor = cell.style.borderRightColor = cell.style.borderTopColor = cell.style.borderBottomColor = it.RarityColor;
+                    cell.style.borderLeftColor = it.RarityColor;   // raridade na barra da esquerda (2026-12-24)
                     if (i == v.Selected) cell.AddToClassList("bh-inv-cell--sel");
                     var sw = new VisualElement(); sw.AddToClassList("bh-inv-swatch"); sw.style.backgroundColor = it.RarityColor; cell.Add(sw);
                     cell.Add(L2(it.Name, "bh-inv-cellname"));
@@ -2803,7 +2836,7 @@ namespace PangeaSkirmish
             var ttl = new Label(title); ttl.AddToClassList("bh-loot-title");
             var st = new Label(sub); st.AddToClassList("bh-loot-sub");
             tcol.Add(ttl); tcol.Add(st); head.Add(tcol);
-            _lootTimer = new Label(""); _lootTimer.AddToClassList("bh-loot-sub");
+            _lootTimer = new Label(""); _lootTimer.AddToClassList("bh-loot-sub"); _lootTimer.AddToClassList("bh-loot-timer");
             head.Add(_lootTimer);
             _lootPanel.Add(head);
 
@@ -2811,7 +2844,7 @@ namespace PangeaSkirmish
             foreach (var r in rolls)
             {
                 var card = new VisualElement(); card.AddToClassList("bh-loot-card");
-                card.style.borderTopColor = card.style.borderBottomColor = card.style.borderLeftColor = card.style.borderRightColor = r.RarityColor;
+                card.style.borderLeftColor = r.RarityColor;   // raridade na barra da esquerda; o resto é o filete do handout (2026-12-24)
                 var top = new VisualElement(); top.AddToClassList("bh-loot-row");
                 var rar = new Label(r.Rarity.ToUpperInvariant()); rar.AddToClassList("bh-loot-rarity"); rar.style.color = r.RarityColor;
                 var slot = new Label(r.Slot); slot.AddToClassList("bh-loot-sub");
@@ -2842,7 +2875,7 @@ namespace PangeaSkirmish
             _lootPanel.Add(grid);
 
             var foot = new VisualElement(); foot.AddToClassList("bh-loot-head");
-            var rule = new Label("Preciso ganha de Quero. Empate: sorteio. Ninguém quis: vira moedas para cada um."); rule.AddToClassList("bh-loot-sub");
+            var rule = new Label("Preciso ganha de Quero. Empate: sorteio. Ninguém quis: vira moedas para cada um."); rule.AddToClassList("bh-loot-sub"); rule.AddToClassList("bh-loot-rule");
             var done = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); onDone?.Invoke(); }) { text = doneLabel };
             done.AddToClassList("pg-button"); done.AddToClassList("bh-loot-done");
             foot.Add(rule); foot.Add(done);
@@ -3008,6 +3041,9 @@ namespace PangeaSkirmish
             UI.HudScale.Shrink(_leaveButton, 100, 0);
                         _leaveRoot.Add(_leaveButton);
         }
+
+        /// <summary>"Sair da partida" do menu do Esc.</summary>
+        public void AskLeave() => ShowLeaveConfirm();
 
         private void ShowLeaveConfirm()
         {

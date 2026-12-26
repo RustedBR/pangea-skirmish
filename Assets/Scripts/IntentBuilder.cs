@@ -38,8 +38,8 @@ namespace PangeaSkirmish
             var blockers = Blockers(self, units);
             int fp = self.stats.Footprint;
 
-            if (hitPhysical && self.stoneSkinTicks <= 0) TrySelfSpell(self, "StoneSkin");
-            if (hitMagical && self.magicShieldTicks <= 0) TrySelfSpell(self, "MagicShield");
+            if (hitPhysical && self.stoneSkinRounds <= 0) TrySelfSpell(self, "StoneSkin");
+            if (hitMagical && self.magicShieldRounds <= 0) TrySelfSpell(self, "MagicShield");
 
             // 2026-12-01 (Marcus): feras com pequenas diferenças por tamanho.
             // Pequena pula sempre que o alvo está fora do alcance; média/grande só quando está longe.
@@ -83,7 +83,7 @@ namespace PangeaSkirmish
             return Finish(self);
         }
 
-        private static bool TrySelfSpell(Unit self, string id)
+        internal static bool TrySelfSpell(Unit self, string id)
         {
             var s = SpellCatalog.Get(id);
             if (s == null || !self.CanFitSpell(s, out _)) return false;
@@ -126,16 +126,20 @@ namespace PangeaSkirmish
             int fp = self.stats.Footprint, reach = SpellResolver.Reach(self, s);
             var from = self.plannedAnchor;
             Vector2Int best = from; int bestGap = Gap(from, fp, target);
+            var world = new GameDashWorld(self, blockers, grid, SpellField.Current);
             for (int dx = -reach - fp; dx <= reach + fp; dx++)
             for (int dy = -reach - fp; dy <= reach + fp; dy++)
             {
                 var a = new Vector2Int(from.x + dx, from.y + dy);
-                if (GridManager.FootprintGap(from, fp, a, fp) > reach || !grid.IsAnchorInBounds(a, fp)) continue;
+                if (ReachSearch.Chebyshev(from, a) > reach || !grid.IsAnchorInBounds(a, fp)) continue;
                 bool free = true;
                 foreach (var o in blockers) if (GridManager.FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) { free = false; break; }
                 if (!free) continue;
                 int g = Gap(a, fp, target);
-                if (g < bestGap || (g == bestGap && best != from && Before(a, best))) { bestGap = g; best = a; }
+                if (!(g < bestGap || (g == bestGap && best != from && Before(a, best)))) continue;
+                // Só pousa onde a reta chega (DashRule, 2026-12-20): parede, degrau, árvore ou corpo no caminho param o Dash antes.
+                if (DashRule.Trace(from, a, fp, reach, world).End != a) continue;
+                bestGap = g; best = a;
             }
             if (best == from) return false;
             AddSpell(self, s, best);
@@ -232,7 +236,7 @@ namespace PangeaSkirmish
             GridManager.FootprintGap(from, fp, target.anchor, target.stats.Footprint);
 
         /// <summary>Desempate fixo entre âncoras (x, depois y) — a ordem da lista nunca decide.</summary>
-        private static bool Before(Vector2Int a, Vector2Int b) => a.x < b.x || (a.x == b.x && a.y < b.y);
+        internal static bool Before(Vector2Int a, Vector2Int b) => a.x < b.x || (a.x == b.x && a.y < b.y);
 
         private static int NearestHostileGap(Unit self, Vector2Int from, List<Unit> units)
         {
@@ -245,7 +249,7 @@ namespace PangeaSkirmish
             return best;
         }
 
-        private static void AddMove(Unit self, Vector2Int dest)
+        internal static void AddMove(Unit self, Vector2Int dest)
         {
             self.plannedPath.Add(dest);
             self.actionSequence.Add(new ScheduledAction { Type = ActionType.Move, Index = self.plannedMoveCount });
@@ -276,11 +280,13 @@ namespace PangeaSkirmish
                 int here = Gap(pos, fp, target);
                 if (here <= self.EffectiveAttackRange) break;
                 Vector2Int best = pos; int bestGap = here;
-                foreach (var a in grid.GetReachableAnchors(pos, self.EffectiveMoveStep, fp, blockers))
-                {
-                    int g = Gap(a, fp, target);
-                    if (g < bestGap || (g == bestGap && best != pos && Before(a, best))) { bestGap = g; best = a; }
-                }
+                if (TutorialHud.Active || TutorialSession.Active)   // lições roteirizadas: a investida de sempre
+                    foreach (var a in grid.GetReachableAnchors(pos, self.EffectiveMoveStep, fp, blockers))
+                    {
+                        int g = Gap(a, fp, target);
+                        if (g < bestGap || (g == bestGap && best != pos && Before(a, best))) { bestGap = g; best = a; }
+                    }
+                else best = SoldierAI.StepToward(self, pos, target, blockers, grid);   // pelo caminho real, contornando árvores e corpos (2026-12-25)
                 if (best == pos) break; // sem caminho melhor
                 AddMove(self, best);
             }

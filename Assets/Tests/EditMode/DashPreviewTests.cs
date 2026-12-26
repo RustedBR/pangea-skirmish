@@ -40,7 +40,7 @@ public class DashPreviewTests
         var p = Dash(Cur + new Vector2Int(6, 0), 8);
         Assert.AreEqual(DashPreviewState.Ok, p.State);
         Assert.AreEqual(Cur + new Vector2Int(6, 0), p.End);
-        Assert.AreEqual("Dash: 6 de 11 células", p.Label);
+        Assert.AreEqual("Dash: 6 de 8 células", p.Label);
     }
 
     [Test]
@@ -48,7 +48,7 @@ public class DashPreviewTests
     {
         foreach (var aim in new[] { new Vector2Int(8, 2), new Vector2Int(-3, 10), new Vector2Int(11, -7), new Vector2Int(1, 9) })
         {
-            var p = Dash(Cur + aim, 8);
+            var p = Dash(Cur + aim, 12);
             Assert.AreEqual(DashPreviewState.Ok, p.State, aim.ToString());
             Assert.AreEqual(Cur + aim, p.End);
         }
@@ -75,14 +75,14 @@ public class DashPreviewTests
         Assert.AreEqual(DashPreviewState.Here, Dash(Cur, 8).State);
         var far = Dash(Cur + new Vector2Int(12, 0), 8);
         Assert.AreEqual(DashPreviewState.TooFar, far.State);
-        Assert.AreEqual("Longe demais (12 de 11)", far.Label);
+        Assert.AreEqual("Longe demais (12 de 8)", far.Label);
         Assert.IsFalse(far.CanCommit);
     }
 
     [Test]
     public void Dash_EnemyInTheWay_StopsBeforeAndShoves()
     {
-        var p = Dash(Cur + new Vector2Int(10, 0), 8, new PlanBody(Cur + new Vector2Int(8, 0), Fp, "Atacante", true));
+        var p = Dash(Cur + new Vector2Int(10, 0), 12, new PlanBody(Cur + new Vector2Int(8, 0), Fp, "Atacante", true));
         Assert.AreEqual(DashPreviewState.Shove, p.State);
         Assert.AreEqual(Cur + new Vector2Int(4, 0), p.End);
         Assert.AreEqual(1, p.BlockerIndex);
@@ -91,7 +91,7 @@ public class DashPreviewTests
     [Test]
     public void Dash_AllyRightInFront_Blocked()
     {
-        var p = Dash(Cur + new Vector2Int(10, 0), 8, new PlanBody(Cur + new Vector2Int(4, 0), Fp, "Protegido", false));
+        var p = Dash(Cur + new Vector2Int(10, 0), 12, new PlanBody(Cur + new Vector2Int(4, 0), Fp, "Protegido", false));
         Assert.AreEqual(DashPreviewState.Blocked, p.State);
         Assert.IsFalse(p.CanCommit);
     }

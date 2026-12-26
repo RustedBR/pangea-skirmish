@@ -443,7 +443,8 @@ namespace PangeaSkirmish
             {
                 // Andar (2026-11-14): no toque, a ação vem primeiro — arma o movimento e um toque no tile já põe na fila.
                 new BattleHUD.ActionBarItem { Id = "move", Glyph = "➜", Icon = "act_move", Key = "1", Name = "Andar",
-                    Tip = () => $"Mostra até onde você anda; toque ou clique no tile de destino. {Ticks(ActionType.Move)}.",
+                    Tip = () => $"Mostra até onde você anda; toque ou clique no tile de destino. {Ticks(ActionType.Move)}." +
+                                (_grid != null && _grid.SqueezeOn && _controlled.stats.Footprint >= 2 ? " Passar por um vão apertado (corpo de N cabe em N−1) custa +1 ação por vão." : ""),
                     Enabled = () => _controlled.CanFit(ActionType.Move),
                     Active = () => _mode == PlanMode.MovePicking,
                     OnClick = _ => OnMoveClick() },
@@ -839,14 +840,18 @@ namespace PangeaSkirmish
         {
             var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
             int reach = _controlled.EffectiveAttackRange;
-            _attackable = new List<Vector2Int>(PlanGeometry.RangeBand(from, fp, reach, c => _grid.IsAnchorInBounds(c, 1)));
+            // Terreno alto (2026-12-19): a faixa cresce +1 por patamar acima de cada célula (arma à distância).
+            // Obstáculo que cai (árvore, rocha, crista) também é mirável (2026-12-24, Marcus: "não é possível atacar obstáculos").
+            _attackable = new List<Vector2Int>(PlanGeometry.RangeBand(from, fp, reach > 1 ? reach + 4 : reach,
+                c => IsAimableCell(c) && GridManager.FootprintGap(from, fp, c, 1) <= _controlled.RangeTo(from, c)));
             var T = Tuning.Get();
             _overlay.SetRegion(OverlayLayer.Zone, _attackable, T.planAttackFillColor, T.planAttackEdgeColor);
             _overlay.Clear(OverlayLayer.Targets);
             foreach (var u in _targetableEnemies)
             {
                 if (u == null || u.IsDead) continue;
-                bool inRange = GridManager.FootprintGap(from, fp, u.anchor, u.stats.Footprint) <= reach;
+                bool inRange = GridManager.FootprintGap(from, fp, u.anchor, u.stats.Footprint)
+                               <= _controlled.RangeTo(from, AttackShape.Center(u.anchor, u.stats.Footprint));
                 _overlay.AddFootprint(OverlayLayer.Targets, u.anchor, u.stats.Footprint,
                     inRange ? T.planTargetInColor : T.planTargetOutColor,
                     inRange ? Color.white : T.planWarnColor, !inRange);
@@ -873,7 +878,8 @@ namespace PangeaSkirmish
                     if (u == hovered) break;
                     idx++;
                 }
-                var p = PlanPreview.AttackUnit(weapon, from, fp, _controlled.EffectiveAttackRange, _controlled.swingVertical,
+                var p = PlanPreview.AttackUnit(weapon, from, fp,
+                                               _controlled.RangeTo(from, AttackShape.Center(hovered.anchor, hovered.stats.Footprint)), _controlled.swingVertical,
                                                bodies, me, idx, _controlled.stats.ShapeTiles);
                 DrawAttackShape(p);
                 if (!AimClicked) return;
@@ -894,10 +900,14 @@ namespace PangeaSkirmish
             {
                 var p = PlanPreview.Attack(weapon, from, fp, cell.Value, _controlled.swingVertical, false,
                                            bodies, me, _controlled.stats.ShapeTiles);
-                DrawAttackShape(p);
+                // Golpe que só pega obstáculo: forma vermelha e etiqueta com o que racha, sem aviso de "golpe no vazio".
+                string blockLabel = p.EnemyTiles == 0 && p.AllyTiles == 0 ? BlockLabel(p.Cells) : null;
+                bool onBlock = blockLabel != null;
+                if (onBlock) p.Label = blockLabel;
+                DrawAttackShape(p, onBlock);
                 if (!AimClicked) return;
                 CommitAttackTile(cell.Value);
-                if (!p.Good) WarnAttack(p);
+                if (!p.Good && !onBlock) WarnAttack(p);
                 return;
             }
 
@@ -905,9 +915,12 @@ namespace PangeaSkirmish
             var bad = Tuning.Get().planInvalidColor;
             _overlay.Clear(OverlayLayer.Preview);
             AddPreviewFoot(cell.Value, 1, bad, 0.5f);
-            Marks?.ShowTag(cell.Value, 1, PlanPreview.OutOfBandLabel, PlanFieldMarks.TagKind.Bad);
+            bool fixedBlock = _grid.IsBlockedCell(cell.Value) && !_grid.TryBlockAt(cell.Value, out _);
+            string why = fixedBlock ? "Esse obstáculo não cai" : PlanPreview.OutOfBandLabel;
+            Marks?.ShowTag(cell.Value, 1, why, PlanFieldMarks.TagKind.Bad);
             if (AimClicked)
-                _hud.ShowPlanNote($"{PlanPreview.OutOfBandLabel}: clique no inimigo ou num tile da faixa vermelha.");
+                _hud.ShowPlanNote(fixedBlock ? "Esse obstáculo não cai (parede da borda ou objeto fixo): mire num inimigo, no chão ou numa árvore, rocha ou crista."
+                                             : $"{PlanPreview.OutOfBandLabel}: clique no inimigo ou num tile da faixa vermelha.");
         }
 
         /// <summary>Realce vermelho na unidade sob o cursor (null = nenhuma).</summary>
@@ -938,16 +951,17 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Forma do golpe no chão (vermelha; âmbar se não pega inimigo ou pega aliado) e a etiqueta embaixo dela.</summary>
-        private void DrawAttackShape(AttackPreview p)
+        private void DrawAttackShape(AttackPreview p, bool onBlock = false)
         {
             var T = Tuning.Get();
-            var color = p.Good ? T.planShapeGoodColor : T.planShapeWarnColor;
+            bool good = p.Good || onBlock;
+            var color = good ? T.planShapeGoodColor : T.planShapeWarnColor;
             var edge = color; edge.a = 0.85f;
             var cells = new List<Vector2Int>();
             Vector2Int min = p.Aim, max = p.Aim;
             foreach (var c in p.Cells)
             {
-                if (!_grid.IsAnchorInBounds(c, 1)) continue;
+                if (!IsAimableCell(c)) continue;
                 cells.Add(c);
                 min = Vector2Int.Min(min, c); max = Vector2Int.Max(max, c);
             }
@@ -957,7 +971,25 @@ namespace PangeaSkirmish
             int size = Mathf.Max(max.x - min.x, max.y - min.y) + 1;
             var anchor = new Vector2Int((min.x + max.x + 1 - size) / 2, (min.y + max.y + 1 - size) / 2);
             Marks?.ShowTag(anchor, size, p.Label + PlanPreview.SwingSuffix(p.Vertical),
-                           p.Good ? PlanFieldMarks.TagKind.Bad : PlanFieldMarks.TagKind.Warn);
+                           good ? PlanFieldMarks.TagKind.Bad : PlanFieldMarks.TagKind.Warn);
+        }
+
+        /// <summary>Célula onde a mira pode cair: chão livre ou bloco que cai (árvore, rocha, crista; 2026-12-24).</summary>
+        private bool IsAimableCell(Vector2Int c) =>
+            _grid.IsAnchorInBounds(c, 1) || (_grid.IsCellDrawn(c) && _grid.TryBlockAt(c, out _));
+
+        /// <summary>"Racha a árvore (12/20)" para os blocos que a forma do golpe cobre; null se não cobre nenhum.</summary>
+        private string BlockLabel(List<Vector2Int> cells)
+        {
+            if (cells == null) return null;
+            var seen = new HashSet<BlockId>(); var parts = new List<string>();
+            foreach (var c in cells)
+            {
+                if (!_grid.TryBlockAt(c, out var id) || !seen.Add(id)) continue;
+                if (_grid.BlockInfo(c, out string label, out int hp, out int max)) parts.Add($"{label} ({hp}/{max})");
+            }
+            if (parts.Count == 0) return null;
+            return "Racha " + (parts.Count == 1 ? parts[0] : string.Join(", ", parts.GetRange(0, parts.Count - 1)) + " e " + parts[parts.Count - 1]);
         }
 
         private void WarnAttack(AttackPreview p) =>
@@ -1077,16 +1109,12 @@ namespace PangeaSkirmish
         /// <summary>O Esc tem dono aqui (janela aberta ou algo armado)? O menu da Sandbox não abre junto.</summary>
         public bool ConsumesBack => IsPicking || (_hud != null && _hud.HasOpenPopup);
 
-        /// <summary>Esc, nesta ordem: fecha a janela, desarma o que estiver armado, senão alterna a HUD. Não desfaz.</summary>
+        /// <summary>Esc, nesta ordem: fecha a janela, desarma o que estiver armado; sem nada disso, quem responde é o menu do jogo. Não desfaz.</summary>
         private void HandleBack()
         {
             if (_hud.CloseOpenPopup()) { BackHandledFrame = Time.frameCount; return; }
             if (_hasPending) { CancelPending(); BackHandledFrame = Time.frameCount; return; }
-            if (_mode == PlanMode.Idle)
-            {
-                if (!SandboxLauncher.Active) _hud.GoBack();   // na Sandbox o Esc sem nada armado abre o menu da sala
-                return;
-            }
+            if (_mode == PlanMode.Idle) return;   // nada armado: o Esc é do menu do jogo (SandboxController)
             BackHandledFrame = Time.frameCount;
             if (_mode == PlanMode.SpellTilePicking)
             {
@@ -1145,8 +1173,9 @@ namespace PangeaSkirmish
 
         private bool CanReachFrom(Vector2Int from, Vector2Int to)
         {
-            var reach = _grid.GetReachableAnchors(from, _controlled.EffectiveMoveStep, _controlled.stats.Footprint, BlockerUnits(_controlled));
-            return to == from || reach.Contains(to);
+            // Espremer: a andada planejada atravessa vãos (a lista antiga é estrita e só serve à resolução e à IA antiga).
+            return to == from || _grid.GetReachableAnchorDistances(from, _controlled.EffectiveMoveStep, _controlled.stats.Footprint,
+                                                                   BlockerUnits(_controlled)).ContainsKey(to);
         }
 
         // ---------------------------------------------------------------- MAGIA (GDD-019)
@@ -1205,17 +1234,38 @@ namespace PangeaSkirmish
             _attackable.Clear();
             int fp = _controlled.stats.Footprint;
             int reach = SpellResolver.Reach(_controlled, s);
-            int budget = reach + fp;
+            int budget = reach + fp + 4;   // folga para o bônus de terreno alto
             for (int dx = -budget; dx <= budget; dx++)
             for (int dy = -budget; dy <= budget; dy++)
             {
                 var a = new Vector2Int(from.x + dx, from.y + dy);
                 if (!_grid.IsAnchorInBounds(a, fp)) continue;
-                if (GridManager.FootprintGap(from, fp, a, fp) <= reach) _attackable.Add(a);
+                // Terreno alto (2026-12-19): +1 célula por patamar acima do ponto mirado, só em magia à distância.
+                int bonus = s.range > 0 ? HighGround.Steps(_grid, from, fp, AttackShape.Center(a, fp)) : 0;
+                if (GridManager.FootprintGap(from, fp, a, fp) <= reach + bonus) _attackable.Add(a);
             }
             // Deslocamento (Dash, Passo do vento): área como a de Andar, em roxo. As outras magias, destaque por célula.
             if (MovesCaster(s))
             {
+                // Dash e Passo do vento medem pelo deslocamento do corpo (Chebyshev do anchor), não pela folga entre pegadas:
+                // a zona é exatamente o que a prévia sob o cursor aceita. Dash: só onde o corpo chega inteiro (DashRule).
+                _attackable.Clear();
+                var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
+                bool dash = s.effect == SpellEffect.Leap;
+                System.Func<Vector2Int, bool> inB = a => _grid.IsAnchorInBounds(a, fp);
+                System.Func<Vector2Int, bool> dashFree = a => inB(a) && !BarrierAt(a, fp);
+                var heightAt = (System.Func<Vector2Int, int>)(a => _grid.AvgHeight(a, fp));
+                int climb = Tuning.Get().maxStepClimb;
+                for (int dx = -reach; dx <= reach; dx++)
+                for (int dy = -reach; dy <= reach; dy++)
+                {
+                    if (dx == 0 && dy == 0) continue;
+                    var a = new Vector2Int(from.x + dx, from.y + dy);
+                    if (!inB(a)) continue;
+                    var pv = dash ? PlanPreview.Dash(from, a, fp, reach, bodies, me, dashFree, heightAt, climb)
+                                  : PlanPreview.Teleport(s.displayName, from, a, fp, reach, bodies, me, inB);
+                    if (pv.State == DashPreviewState.Ok || (dash && pv.State == DashPreviewState.Shove && pv.End == a)) _attackable.Add(a);
+                }
                 _grid.ClearHighlight();
                 _overlay.SetRegion(OverlayLayer.Zone, PlanGeometry.FootprintUnion(_attackable, fp),
                                    Tuning.Get().planDashFillColor, Tuning.Get().planDashEdgeColor);
@@ -1502,7 +1552,7 @@ namespace PangeaSkirmish
             AimingAttacker = _active && _mode == PlanMode.AttackUnitPicking ? _controlled : null;
             RefreshTouchBar();
             if (!_active || !PointerInput.Available) return;
-            // Sandbox: com o menu da sala aberto, o mapa não recebe nada.
+            // Com o menu do jogo aberto, o mapa não recebe nada.
             if (SandboxLauncher.MenuOpen) return;
             
             if (PointerInput.BackThisFrame) { HandleBack(); return; }
@@ -1599,6 +1649,8 @@ namespace PangeaSkirmish
             _overlay.AddFootprint(OverlayLayer.Preview, anchor, fp, fill, color, dashed);
         }
 
+        /// <summary>Rota da prévia sob o cursor (refeita quando a casa muda, ou a cada meio segundo).</summary>
+        private List<Vector2Int> _previewRoute; private Vector2Int _previewFrom, _previewTo; private float _previewUntil;
         private void UpdateMovePreview()
         {
             if (AimOverUI()) { ClearPreview(); return; }
@@ -1619,10 +1671,25 @@ namespace PangeaSkirmish
             _overlay.Clear(OverlayLayer.Preview);
             AddPreviewFoot(to, fp, color, T.planPreviewFillAlpha);
             if (over && p.SepSteps > 0) AddPreviewFoot(p.SepAnchor, fp, T.planWarnColor, T.planPreviewFillAlpha * 0.4f, true);
+            // Espremer: o trecho em que o corpo passa apertado sai tracejado, e o rótulo avisa o custo (+1 ação por vão).
+            if (_previewFrom != from || _previewTo != to || Time.unscaledTime > _previewUntil)
+            { _previewFrom = from; _previewTo = to; _previewUntil = Time.unscaledTime + 0.5f; _previewRoute = p.CanCommit ? WalkRoute.Preview(_controlled, from, to, _allUnits, _grid) : null; }
+            string squeezeNote = p.CanCommit && _previewRoute != null && _previewRoute.Count > p.Dist && !_previewRoute.Exists(a => _grid.IsSqueezedAnchor(a, fp)) ? " · contorna" : "";
+            var route = _previewRoute;
+            if (p.CanCommit && fp >= 2 && _grid.SqueezeOn)
+            {
+                int gaps = route != null ? SqueezeRule.CountGaps(route, a => _grid.IsSqueezedAnchor(a, fp)) : 0;
+                if (gaps > 0)
+                {
+                    squeezeNote = $" · espreme: +{gaps} ação{(gaps == 1 ? "" : "ões")}";
+                    var sq = T.planSqueezeColor; var sqFill = sq; sqFill.a = 0.18f;
+                    foreach (var c in route) if (_grid.SqueezedBody(c, fp, out var sb)) _overlay.AddFootprint(OverlayLayer.Preview, sb, fp - 1, sqFill, sq, true);
+                }
+            }
             if (Marks != null)
             {
-                if (p.CanCommit) Marks.ShowLine(from, to, fp, color); else Marks.HideLine();
-                Marks.ShowTag(to, fp, p.Label, !p.CanCommit ? PlanFieldMarks.TagKind.Bad
+                if (p.CanCommit) Marks.ShowLine(from, to, fp, color, route); else Marks.HideLine();
+                Marks.ShowTag(to, fp, p.Label + squeezeNote, !p.CanCommit ? PlanFieldMarks.TagKind.Bad
                               : over ? PlanFieldMarks.TagKind.Warn : PlanFieldMarks.TagKind.Ok);
             }
 
@@ -1647,6 +1714,18 @@ namespace PangeaSkirmish
             return AimAnchor();
         }
 
+        /// <summary>Corpo em cima de alguma Muralha viva (SpellField)?</summary>
+        private static bool BarrierAt(Vector2Int anchor, int fp)
+        {
+            var field = SpellField.Current;
+            if (field == null) return false;
+            foreach (var z in field.Zones)
+                if (z.Kind == SpellEffect.Barrier)
+                    foreach (var c in z.Cells)
+                        if (GridManager.FootprintsOverlap(anchor, fp, c, 1)) return true;
+            return false;
+        }
+
         private void UpdateMoveSpellPreview()
         {
             if (AimOverUI()) { ClearPreview(); return; }
@@ -1660,16 +1739,11 @@ namespace PangeaSkirmish
             bool dash = s.effect == SpellEffect.Leap;
             var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
             System.Func<Vector2Int, bool> inBounds = a => _grid.IsAnchorInBounds(a, fp);
-            var p = dash ? PlanPreview.Dash(from, aim, fp, reach, bodies, me, inBounds)
+            // O Dash para onde o jogo para (DashRule, 2026-12-20): corpo, Muralha e degrau maior que maxStepClimb
+            // (parede de terreno). O Passo do vento atravessa e só usa inBounds.
+            System.Func<Vector2Int, bool> dashFree = a => inBounds(a) && !BarrierAt(a, fp);
+            var p = dash ? PlanPreview.Dash(from, aim, fp, reach, bodies, me, dashFree, a => _grid.AvgHeight(a, fp), Tuning.Get().maxStepClimb)
                          : PlanPreview.Teleport(s.displayName, from, aim, fp, reach, bodies, me, inBounds);
-
-            // O Dash não sobe degrau maior que o limite (a mesma regra que recusava o clique antes).
-            if (dash && p.CanCommit && _grid.IsAnchorInBounds(p.End, fp) &&
-                _grid.GetHeight(p.End.x, p.End.y) - _grid.GetHeight(from.x, from.y) > SpellResolver.LeapRise)
-            {
-                p.State = DashPreviewState.Blocked;
-                p.Label = $"Alto demais para o Dash (até +{SpellResolver.LeapRise} de altura)";
-            }
 
             var T = Tuning.Get();
             bool warn = p.State == DashPreviewState.Short || p.State == DashPreviewState.Shove;

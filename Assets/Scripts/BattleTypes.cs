@@ -110,6 +110,16 @@ namespace PangeaSkirmish
         // Equipamento (GDD-021): defesa das armaduras e peso acima do limite (preenchidos por Equipment.ApplyTo).
         public int ArmorPhys, ArmorMag, OverWeight;
         public int AttackRange = 1;
+        // Curva de dano da arma (2026-12-20): dano = atributo × AttrK + dano da arma + TileBonus × tiles contados.
+        // SplitStrike = true é a conta antiga (golpe cheio repartido pelas células da forma): armas sem estes campos,
+        // garras de fera e desarmado.
+        public bool SplitStrike = true;
+        public int  AttrK = 1, TileBonus = 0, TileFloor = 1, TileCap = 0;
+        /// <summary>
+        /// Alcance só da arma (base + arma), sem o bônus de corpo a corpo e sem o de tamanho: é o alcance do
+        /// golpe de oportunidade (Marcus, 2026-12-20). 0 = não preenchido (cai no AttackRange).
+        /// </summary>
+        public int WeaponReach = 0;
         public bool strScalesDamage = true; // false para armas ranged com range > strDamageMaxRange
         /// <summary>Arma à distância: o dano escala com a DEX (antes não escalava com nada: o Arco Longo batia 1).</summary>
         public bool dexScalesDamage = false;
@@ -126,20 +136,46 @@ namespace PangeaSkirmish
         {
             get
             {
-                // GDD-028 (1:1): 1 ponto de atributo = +1 dano por tile, somado ao dano da arma.
-                // Sem multiplicadores ocultos (antes: ×(1 + STR×0.06) / ×(1 + DEX×0.02)).
-                float attr = strScalesDamage ? STR : dexScalesDamage ? DEX : 0f;
-                // 2026-11-29 (formas 9×9): o golpe CHEIO vale arma + atributo, repartido pelas células da forma.
-                // Cada unidade tocada recebe a fração que caiu sobre ela (tiles atingidos × este valor).
-                return ((WeaponDamage >= 0 ? WeaponDamage : F.weaponBase) + Mathf.Max(0f, attr)) / Mathf.Max(1, ShapeCells);
+                var c = Curve;
+                // Conta nova: dano por célula da forma inteira, no golpe típico (usado em terreno e muralha).
+                return c.Split ? c.PerTile(0) : c.Total(c.Count(ShapeTiles)) / Mathf.Max(1, ShapeCells);
             }
+        }
+
+        /// <summary>A curva de dano desta unidade, com o atributo de agora (postura e buffs já aplicados).</summary>
+        public StrikeCurve Curve
+        {
+            get
+            {
+                // GDD-028 (1:1): 1 ponto de atributo = +1 dano, somado ao dano da arma. Sem multiplicadores ocultos.
+                float attr = Mathf.Max(0f, strScalesDamage ? STR : dexScalesDamage ? DEX : 0f);
+                float baseDmg = WeaponDamage >= 0 ? WeaponDamage : F.weaponBase;
+                return new StrikeCurve
+                {
+                    Split = SplitStrike, ShapeCells = Mathf.Max(1, ShapeCells),
+                    Fixed = SplitStrike ? baseDmg + attr : baseDmg + attr * Mathf.Max(0, AttrK),
+                    Bonus = TileBonus, Floor = Mathf.Max(1, TileFloor), Cap = TileCap,
+                };
+            }
+        }
+        /// <summary>Tiles que contam no dano (piso e teto da arma), depois da conversão por tamanho do alvo.</summary>
+        public int CountTiles(int raw) => Curve.Count(raw);
+        /// <summary>Dano por tile para <paramref name="counted"/> tiles contados (golpe × este valor = dano).</summary>
+        public float PerTileFor(int counted) => Curve.PerTile(counted);
+
+        /// <summary>Copia da arma a curva de dano (usado ao equipar e ao trocar para a 2ª mão).</summary>
+        public void LoadStrike(WeaponDef w)
+        {
+            SplitStrike = w == null || w.splitAcrossShape;
+            AttrK = w != null ? w.attrK : 1; TileBonus = w != null ? w.tileBonus : 0;
+            TileFloor = w != null ? w.tileFloor : 1; TileCap = w != null ? w.tileCap : 0;
         }
         /// <summary>Tiles que a forma da arma pega num alvo 3×3 quando centralizada nele (clique na unidade).</summary>
         public int ShapeTiles = 1;
         /// <summary>Células da forma da arma (todas, dentro ou fora do alvo). Divide o golpe cheio entre elas.</summary>
         public int ShapeCells = 1;
         /// <summary>Dano de um golpe centralizado num alvo 3×3 (antes de defesa): dano por tile × tiles da forma.</summary>
-        public int PhysicalDamage => Mathf.RoundToInt(DamagePerTile * Mathf.Max(1, ShapeTiles));
+        public int PhysicalDamage { get { var c = Curve; return c.Split ? Mathf.RoundToInt(DamagePerTile * Mathf.Max(1, ShapeTiles)) : Mathf.RoundToInt(c.Total(c.Count(Mathf.Max(1, ShapeTiles)))); } }
 
         /// <summary>Peso da arma: o atributo conta × (ticks ÷ 2). Arma de 1 tick bate metade por golpe, a de 3 bate 1,5×.</summary>
         public float WeightFactor => Mathf.Max(1, AttackTicks) / 2f;
@@ -290,6 +326,13 @@ namespace PangeaSkirmish
         /// passava do limite strDamageMaxRange (0) e o dano dele passava a escalar com DEX em vez de STR.
         /// </summary>
         public int KindRange => range - rarityRange;
+        /// <summary>Tiles contados no dano (piso e teto da conta nova). Conta antiga: sem mudança.</summary>
+        public int CountTiles(int raw)
+        {
+            if (raw <= 0 || splitAcrossShape) return raw;
+            int n = Mathf.Max(raw, Mathf.Max(1, tileFloor));
+            return tileCap > 0 ? Mathf.Min(n, Mathf.Max(tileCap, Mathf.Max(1, tileFloor))) : n;
+        }
         public string id;          // = prefixo do sprite, ex "Hatchet" → HatchetattackNE_0
         public string displayName; // ex "Machado"
         [Tooltip("GDD-020: dano POR TILE que a forma pega no alvo.")]
@@ -301,6 +344,16 @@ namespace PangeaSkirmish
         public int shapeWidth = 1;
         [Tooltip("Comprimento da forma (na direção do golpe).")]
         public int shapeLength = 1;
+        [Tooltip("Conta antiga: o golpe cheio (dano + atributo) é repartido pelas células da forma. Desligado = conta nova.")]
+        public bool splitAcrossShape = true;
+        [Tooltip("Conta nova: cada ponto de atributo (STR no corpo a corpo, DEX à distância) soma este tanto de dano.")]
+        public int  attrK = 1;
+        [Tooltip("Conta nova: dano somado por tile que pega o alvo.")]
+        public int  tileBonus = 0;
+        [Tooltip("Conta nova: mínimo de tiles contados quando a forma encosta no alvo.")]
+        public int  tileFloor = 1;
+        [Tooltip("Conta nova: máximo de tiles contados (0 = sem teto).")]
+        public int  tileCap = 0;
         [Tooltip("Ações do ataque (2026-11-15): arma de 1 mão = 1, de 2 mãos = 2 (mínimo); Arco Longo 3. A DEX não muda.")]
         public int    attackTicks = 2;
         [Tooltip("Dureza: quanto dano FIXO o Bloquear absorve com esta arma/escudo (PF2e: Shield Block).")]
@@ -327,22 +380,29 @@ namespace PangeaSkirmish
                 stats.WeaponDamage = w.damage;
                 stats.ShapeTiles = AttackShape.CenteredTiles(w);
                 stats.ShapeCells = AttackShape.CellCount(w);
+                stats.LoadStrike(w);
                 stats.AttackTicks = Mathf.Max(1, w.attackTicks);
                 // Reach por tamanho (PF2e Table 9-1): Large +1, Huge +2, Gargantuan +3, Tiny -1.
                 stats.strScalesDamage = w.KindRange <= (tuning != null ? tuning.strDamageMaxRange : 4);
                 // 2026-11-30: corpo a corpo ganha alcance extra (o corpo tem poucos sub-tiles; 1–2 era encostar).
                 int melee = stats.strScalesDamage && tuning != null ? tuning.meleeReachBonus : 0;
                 stats.AttackRange = Mathf.Max(1, baseRange + w.range + melee + UnitSize.Of(stats.Footprint).reach);
+                // Corpo a corpo: o golpe de oportunidade alcança o comprimento da FORMA da arma (Marcus, 2026-12-20);
+                // à distância nem entra (só corpo a corpo contra-ataca).
+                stats.WeaponReach = stats.strScalesDamage ? Mathf.Max(1, w.range + Mathf.Max(1, w.shapeLength))
+                                                          : Mathf.Max(1, baseRange + w.range);
                 stats.dexScalesDamage = !stats.strScalesDamage;
             }
             else
             {
                 stats.WeaponDamage = tuning != null ? tuning.unarmedDamage : 1;
+                stats.LoadStrike(null);
                 stats.ShapeTiles = 1;
                 stats.ShapeCells = 1;
                 stats.AttackTicks = tuning != null ? Mathf.Max(1, tuning.ticksUnarmed) : 1;
                 stats.AttackRange = Mathf.Max(1, baseRange + (tuning != null ? tuning.unarmedRange + tuning.meleeReachBonus : 0)
                                                   + UnitSize.Of(stats.Footprint).reach);
+                stats.WeaponReach = Mathf.Max(1, baseRange + (tuning != null ? tuning.unarmedRange : 0));
                 stats.strScalesDamage = true;
                 stats.dexScalesDamage = false;
             }
@@ -350,6 +410,26 @@ namespace PangeaSkirmish
     }
 
     // ------------------------------------------------------------------ SEQUÊNCIA DE AÇÕES
+
+    /// <summary>
+    /// Dano de um golpe físico em função dos tiles que pegam o alvo. Conta nova: Fixed + Bonus × tiles, com os tiles
+    /// presos entre Floor e Cap. Conta antiga (Split): Fixed repartido pelas células da forma.
+    /// </summary>
+    public struct StrikeCurve
+    {
+        public bool Split;
+        public int ShapeCells, Floor, Cap;
+        public float Fixed, Bonus;
+
+        public int Count(int raw)
+        {
+            if (raw <= 0 || Split) return raw;
+            int n = Mathf.Max(raw, Floor);
+            return Cap > 0 ? Mathf.Min(n, Mathf.Max(Cap, Floor)) : n;
+        }
+        public float Total(int counted) => counted <= 0 ? 0f : Split ? Fixed / Mathf.Max(1, ShapeCells) * counted : Fixed + Bonus * counted;
+        public float PerTile(int counted) => Split ? Fixed / Mathf.Max(1, ShapeCells) : (counted <= 0 ? 0f : (Fixed + Bonus * counted) / counted);
+    }
 
     /// <summary>Novos tipos entram no FIM para manter os inteiros do PlanWire estáveis (Spell=4, Breathe=5).</summary>
     public enum ActionType { Move, Attack, Concentrate, Wait, Spell, Breathe, UseItem }   // UseItem (2026-11-30): poção da mochila
@@ -389,6 +469,11 @@ namespace PangeaSkirmish
         public bool       CarriedPaid;
         public int        CarriedPaidStamina;
         public int        CarriedDuration;   // duração na fila (Esperar não segue a regra: pode ser longo)
+        /// <summary>
+        /// Espremer (2026-12-20): ticks a mais desta andada por atravessar vãos (1 por vão). DERIVADO do plano e do mapa
+        /// (Unit.RefreshSqueeze), nunca enviado pela rede: toda máquina calcula o mesmo valor.
+        /// </summary>
+        public int        SqueezeExtra;
     }
 
     /// <summary>
@@ -487,8 +572,9 @@ namespace PangeaSkirmish
             Mathf.Max(1, FullDuration(u, a) - (a.Carried ? a.CarriedElapsed : 0));
 
         public static int FullDuration(Unit u, ScheduledAction a) =>
-            a.Carried && a.Type == ActionType.Wait && a.CarriedDuration > 0 ? a.CarriedDuration
-          : Duration(u, a.Type, a.IsBonus, a.Type == ActionType.Spell ? SpellOf(u, a) : null);
+            a.Carried && (a.Type == ActionType.Wait || a.Type == ActionType.Move) && a.CarriedDuration > 0 ? a.CarriedDuration
+          : Duration(u, a.Type, a.IsBonus, a.Type == ActionType.Spell ? SpellOf(u, a) : null)
+            + (a.Type == ActionType.Move && !(a.Carried && a.CarriedDuration > 0) && !a.IsBonus ? Mathf.Max(0, a.SqueezeExtra) : 0);
 
         /// <summary>SpellDef de uma ação Spell do plano (ou null).</summary>
         public static SpellDef SpellOf(Unit u, ScheduledAction a)

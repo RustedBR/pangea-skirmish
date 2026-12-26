@@ -18,6 +18,7 @@ namespace PangeaSkirmish
         public string Warning;            // null = sem aviso
         public bool Warn => Warning != null;
         public bool Blocked;              // do jeito que está, a ação não sai (os outros avisos só alertam)
+        public int Gaps;                  // andada: vãos estreitos que ela atravessa (+1 ação cada; espremer)
     }
 
     /// <summary>
@@ -47,6 +48,7 @@ namespace PangeaSkirmish
                     var to = me.plannedPath[a.Index];
                     step.Moves = true;
                     step.Pos = to;
+                    step.Gaps = a.IsBonus || a.Carried ? 0 : Mathf.Max(0, a.SqueezeExtra);
                     // Reordenar pode deixar a andada longe demais; a que veio do round anterior já está em curso.
                     if (!a.IsBonus && !a.Carried && to != pos)
                     {
@@ -135,7 +137,15 @@ namespace PangeaSkirmish
             step.HasAim = true;
             step.Aim = p.Aim;
             step.Cells = p.Cells;
-            if (step.Warning == null && !p.Good) step.Warning = p.Label;
+            if (step.Warning == null && !p.Good && !(atk.Mode == AttackMode.Tile && p.EnemyTiles == 0 && p.AllyTiles == 0 && HitsBlock(me.Grid, p.Cells)))
+                step.Warning = p.Label;   // golpe só em obstáculo (2026-12-24) não é "golpe no vazio"
+        }
+
+        private static bool HitsBlock(GridManager grid, List<Vector2Int> cells)
+        {
+            if (grid == null || cells == null) return false;
+            foreach (var c in cells) if (grid.TryBlockAt(c, out _)) return true;
+            return false;
         }
     }
 }

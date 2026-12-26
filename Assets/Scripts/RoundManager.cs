@@ -12,10 +12,8 @@ namespace PangeaSkirmish
     /// tudo que termina no mesmo tick resolve junto (movimento, depois ataques).
     /// Unidades ocupadas carregam a fila para o próximo ponto de decisão.
     /// </summary>
-    public class RoundManager : MonoBehaviour
+    public partial class RoundManager : MonoBehaviour
     {
-        /// <summary>Atraso para a fera chegar ao destino do Dash, somado ao tempo do avanço (segundos).</summary>
-        const float DashArriveDelay = 0.15f;
         /// <summary>Duração do deslize de qualquer empurrão (segundos): a distância é a da magia, o tempo é o mesmo.</summary>
         const float PushDuration = 0.12f;
 
@@ -41,6 +39,14 @@ namespace PangeaSkirmish
         private Camera _cam;
         private CameraController _camCtrl;
         private List<Unit> _units;
+
+        /// <summary>Vitória: quem ficou de pé comemora (só os corpos com as animações do Tripo).</summary>
+        private void CelebrateSurvivors()
+        {
+            if (_units == null) return;
+            foreach (var u in _units)
+                if (u != null && !u.IsDead && u.Model3D != null) u.Model3D.PlayVictory();
+        }
         private Unit _playerUnit;
         private ScreenFlash _screenFlash;
         private TileEffectManager _tileFx;
@@ -79,6 +85,7 @@ namespace PangeaSkirmish
         /// <summary>O grupo já descansou nesta camada (tutorial, Cap. 9).</summary>
         public bool RestedThisLayer => _restedThisLayer;
         private bool _awaitingDescent;   // camada vencida, esperando "descer ou recuar"
+        private bool _choosingSpawn;     // descendo: o mapa novo já está na tela e o grupo escolhe onde nascer
         public const string DeepestLayerKey = "pangea.coop.deepestLayer";
 
         // pose-base da câmera (alvo do overview entre rounds)
@@ -98,10 +105,16 @@ namespace PangeaSkirmish
 
         public RoundPhase Phase => _phase;
 
+        /// <summary>Troca de estado para a música dinâmica (só apresentação: não entra na simulação).</summary>
+        public static event System.Action<MusicState> OnMusicState;
+        private static void Music(MusicState s) => OnMusicState?.Invoke(s);
+
         private void OnDestroy()
         {
+            Music(MusicState.ReacaoFim);
             _spellField.Clear();
             if (SpellField.Current == _spellField) SpellField.Current = null;
+            Time.timeScale = 1f;   // sair da batalha no meio de uma câmera lenta (reação, câmera de ação) não pode levar a lentidão ao menu
         }
 
         public void Setup(GridManager grid, PlanningController planner, BattleHUD hud,
@@ -221,6 +234,7 @@ namespace PangeaSkirmish
         private IEnumerator StartRound()
         {
             _round++;
+            CombatTimeline.RoundStart(_round);   // log de tempos (2026-12-19)
             // GDD-029: quem terminou a ação sobreposto se empurra para fora, e o mapa cresce no lado
             // de que alguém chegou perto da borda — sempre aqui, na entrada do planejamento.
             if (_grid != null && Tuning.Get().unitsOverlapInAction)
@@ -246,12 +260,50 @@ namespace PangeaSkirmish
             // Reações renovam por "round de ticks" (ver AdvanceGlobalTick), não por ponto de decisão.
             if (_round == 1) foreach (var u in _units) if (!u.IsDead) u.ResetReactionsForRound();
             AudioManager.I?.Play(AudioManager.I.sfxRound);
+            DashFx.Light = _units.Count > 16;   // batalha dos exércitos: efeitos e passos reduzidos
+            if (_round == 1) Music(MusicState.Intro);
             _hud.SetPhase(PlateText("PLANEJANDO"));
             _hud.SetTimerVisible(false);
             _hud.SetConfirmVisible(false);
             LogTimeline();
             yield return new WaitForSeconds(Tuning.Get().roundBannerHold);
+            // 2026-12-20 (Marcus): antes de começar a planejar, um pequeno zoom e giro no personagem do jogador.
+            // No MP a câmera vai enquanto o planejamento já abre (não atrasa a coleta); no SP ela chega antes.
+            if (RuntimeMultiplayerSession.IsMultiplayer) StartCoroutine(PlanningCameraIntro(LocalPlanningUnit()));
+            else yield return PlanningCameraIntro(LocalPlanningUnit());
             EnterPlanning();
+        }
+
+        /// <summary>Unidade que o jogador local controla (SP: a do jogador; MP: a do dono local).</summary>
+        private Unit LocalPlanningUnit()
+        {
+            if (!RuntimeMultiplayerSession.IsMultiplayer) return _playerUnit;
+            ulong localId = Unity.Netcode.NetworkManager.Singleton != null
+                ? Unity.Netcode.NetworkManager.Singleton.LocalClientId
+                : RuntimeMultiplayerSession.LocalClientId;
+            foreach (var u in _units) if (u != null && !u.IsDead && u.ownerId == localId) return u;
+            return null;
+        }
+
+        private int _planningYawFlip = 1;
+
+        /// <summary>
+        /// Câmera de entrada do planejamento (2026-12-20, Marcus): a câmera começava longe demais. Dá um
+        /// pequeno zoom (zoomSize) no personagem do jogador e um leve giro (planningCamYaw), espera assentar
+        /// e volta o giro ao alinhado — o planejamento abre com o personagem em quadro.
+        /// </summary>
+        private IEnumerator PlanningCameraIntro(Unit u)
+        {
+            var T = Tuning.Get();
+            if (_camCtrl == null || u == null || u.IsDead || !T.planningCamEnabled || TutorialSession.Active) yield break;
+            if (_camCtrl.Mode == CameraMode.Manual) yield break;
+            float side = _planningYawFlip; _planningYawFlip = -_planningYawFlip;
+            _camCtrl.ActionFocus(u.transform.position, T.zoomSize, T.planningCamYaw * side);
+            int gen = _camCtrl.FocusGen;
+            if (_camCtrl.ActionSettled) { _camCtrl.LevelActionCam(gen); yield break; }
+            float waited = 0f;
+            while (!_camCtrl.ActionSettled && waited < T.actionCamMaxWait) { waited += Time.unscaledDeltaTime; yield return null; }
+            _camCtrl.LevelActionCam(gen);   // se a ação já começou nesse meio-tempo, a geração mudou e isto não mexe
         }
 
         /// <summary>
@@ -369,6 +421,7 @@ namespace PangeaSkirmish
         private void EnterPlanning()
         {
             _phase = RoundPhase.Planning;
+            Music(MusicState.Planejamento);
             _gracePeriodUsed = false;
             _pauseUsed = 0f;
             _waitingLockstep = false;
@@ -485,15 +538,15 @@ namespace PangeaSkirmish
             {
                 _hud.SetTimerVisible(false);
                 _hud.SetConfirmVisible(false);
-                StartCoroutine(ActionRoutine());
+                StartCoroutine(Flow.Smooth(ActionRoutine()));
                 return;
             }
             if (_playerUnit == null || _playerUnit.IsDead)
             {
                 _hud.SetTimerVisible(false);
                 _hud.SetConfirmVisible(false);
-                _hud.LogAction("<color=#a82c2c>Guerreiro eliminado — rodada automática.</color>");
-                StartCoroutine(ActionRoutine());
+                if (!ArmyScenario.Running) _hud.LogAction("<color=#a82c2c>Guerreiro eliminado — rodada automática.</color>");
+                StartCoroutine(Flow.Smooth(ActionRoutine()));
                 return;
             }
 
@@ -507,7 +560,7 @@ namespace PangeaSkirmish
         private const float UndoConfirmMinSeconds = 3f;
 
         /// <summary>Regras da sala Sandbox (30 s, sem fim). O cenário "Batalha grande" roda nela, mas joga para valer.</summary>
-        private static bool SandboxRules => SandboxLauncher.Active && !BattleScenario.Running;
+        private static bool SandboxRules => SandboxLauncher.Active && !BattleScenario.Running && !ArmyScenario.Running;
 
         private string PlateText(string state) => $"ROUND {_round}  ·  {state}";
 
@@ -604,6 +657,9 @@ namespace PangeaSkirmish
         {
             if (!TutorialSession.Active) return;
             StopAllCoroutines();
+            Music(MusicState.ReacaoFim);
+            Time.timeScale = 1f;   // a rotina cancelada podia estar numa câmera lenta (reação, câmera de ação) e não volta sozinha
+            _camCtrl?.EndActionCam();
             _phase = RoundPhase.Planning;
             _planner?.End();
             EnterPlanning();
@@ -645,7 +701,7 @@ namespace PangeaSkirmish
                 return;
             }
 
-            StartCoroutine(ActionRoutine());
+            StartCoroutine(Flow.Smooth(ActionRoutine()));
         }
 
         /// <summary>
@@ -728,6 +784,7 @@ namespace PangeaSkirmish
             // Sai de Planning já aqui: enquanto a fase ficava em Planning até o primeiro
             // movimento/ataque, o timer de decisão podia zerar e reenviar o plano.
             _phase = RoundPhase.Resolving;
+            CombatTimeline.ActionStart();
             _hud.TimelinePlanning = false;
             // Visão arcana no planejamento (2026-12-06): uma fase de planejamento a menos, em toda máquina, uma vez.
             foreach (var u in _units) if (u.foresightPlans > 0) u.foresightPlans--;
@@ -776,13 +833,17 @@ namespace PangeaSkirmish
             // Iniciativa em cascata (2026-12-05): todos rolam antes do round; o 1º age sozinho; o 2º começa quando o 1º termina;
             // cada seguinte entra quando o anterior cumpriu 2 ações do round.
             yield return RollRoundInitiative();
+            Music(MusicState.Acoes);
 
             for (int t = 0; ; t++)
             {
                 if (t >= segment && CascadeAllDone(segment)) break;
                 if (t > segment * (_units.Count + 4)) { Debug.LogWarning("[Iniciativa] cascata passou do limite de ticks"); break; }
                 UpdateCascadeRelease(segment);
+                if (ArmyScenario.Running)   // batalha dos exércitos: cada soldado revê o resto da fila a cada ação (2026-12-25)
+                    foreach (var u in _units) SoldierAI.Replan(u, _units, _grid, segment - (_ownTicks.TryGetValue(u, out var own) ? own : 0));
                 _tickStart = Time.time;
+                CombatTimeline.Tick();
                 _hud.SetPhase(PlateText("RESOLVENDO"));
 
                 // Avança a ação da frente de cada fila; coleta as que TERMINAM neste tick.
@@ -790,23 +851,31 @@ namespace PangeaSkirmish
                 var attacksThisSlot = new List<(Unit u, PlannedAttack atk, bool incr, bool aimed)>();
                 var spellsThisSlot  = new List<(Unit u, PlannedSpell sp)>();
                 _provokedThisTick.Clear();
+                bool didOther = false;        // concentrou, respirou ou bebeu: tem aviso na tela para ler
                 _tickHeadsAdvanced = false;   // só HUD: a reação antes do avanço ainda conta este tick na fila
                 // A magia paga Mana/Stamina no tick em que começa (2026-11-14): Concentrar/Respirar antes
                 // dela já contam. Sem recurso na hora (ex.: drenado), a magia falha e sai da fila.
                 foreach (var u in _units)
                 {
-                    if (u.IsDead || u.queue.Count == 0 || !CascadeActive(u, segment)) continue;
-                    var q = u.queue[0];
-                    if (q.Type != ActionType.Spell || q.Elapsed > 0 || q.Paid) continue;
-                    var d = q.Spell.Def;
-                    if (d != null && (u.currentMana < d.ManaPart || u.currentStamina < d.StaminaPart))
+                    if (u.IsDead || !CascadeActive(u, segment)) continue;
+                    // A frente da fila pode mudar aqui (magia sem recurso, Dash da IA que não serve mais): confere a seguinte também.
+                    // Antes, a magia que vinha depois de uma que falhou saía de graça (2026-12-25).
+                    while (u.queue.Count > 0)
                     {
-                        _hud.LogAction($"<color=#a82c2c>✕</color> {u.unitName}: sem recurso para <b>{d.displayName}</b> (Mana {u.currentMana}/{d.ManaPart}, Stamina {u.currentStamina}/{d.StaminaPart})", u);
-                        u.queue.RemoveAt(0);
-                        continue;
+                        var q = u.queue[0];
+                        if (q.Type != ActionType.Spell || q.Elapsed > 0 || q.Paid) break;
+                        var d = q.Spell.Def;
+                        if (d != null && d.effect == SpellEffect.Leap && BeastAI.Controls(u) && !CheckAiDash(u, segment - (_ownTicks.TryGetValue(u, out var spent) ? spent : 0))) continue;
+                        if (d != null && (u.currentMana < d.ManaPart || u.currentStamina < d.StaminaPart))
+                        {
+                            _hud.LogAction($"<color=#a82c2c>✕</color> {u.unitName}: sem recurso para <b>{d.displayName}</b> (Mana {u.currentMana}/{d.ManaPart}, Stamina {u.currentStamina}/{d.StaminaPart})", u);
+                            u.queue.RemoveAt(0);
+                            continue;
+                        }
+                        if (d != null) { u.currentMana -= d.ManaPart; u.currentStamina -= d.StaminaPart; }
+                        q.Paid = true;
+                        break;
                     }
-                    if (d != null) { u.currentMana -= d.ManaPart; u.currentStamina -= d.StaminaPart; }
-                    q.Paid = true;
                 }
                 // Conjurar dentro do alcance de um inimigo provoca o golpe de oportunidade (GDD-020 §8).
                 // EXCETO magias FÍSICAS (2026-11-14, regra do Marcus): conjurar uma magia física é ataque,
@@ -846,6 +915,7 @@ namespace PangeaSkirmish
                         case ActionType.Move:   movesThisSlot.Add((u, head.Dest, head.IsBonus)); break;
                         case ActionType.Attack: attacksThisSlot.Add((u, head.Attack, head.IsBonus, head.IsAimed)); break;
                         case ActionType.Concentrate:
+                            didOther = true;
                             // Concentrar dá Mana imediata, além da regeneração por tick (GDD-019 §4).
                             int regen = u.stats.ConcentrateMana;
                             u.GainMana(regen);
@@ -853,6 +923,7 @@ namespace PangeaSkirmish
                             _hud.LogAction($"✦ {u.unitName} concentrou +{regen} Mana", u);
                             break;
                         case ActionType.Breathe:
+                            didOther = true;
                             // Respirar: espelho do Concentrar para o Corpo (GDD-020 §9).
                             int breath = Mathf.Max(0, Tuning.Get().breatheStamina);
                             u.GainStamina(breath);
@@ -864,6 +935,7 @@ namespace PangeaSkirmish
                             break;
                         case ActionType.UseItem:
                         {
+                            didOther = true;
                             // Poção (2026-11-30): sai da mochila e faz efeito no fim do tick; sem poção, nada.
                             int bi = head.ItemId != null ? u.backpack.IndexOf(head.ItemId) : -1;
                             if (bi < 0) { _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName}: a poção não está mais na mochila", u); break; }
@@ -882,19 +954,12 @@ namespace PangeaSkirmish
                 bool anyAction = movesThisSlot.Count > 0 || attacksThisSlot.Count > 0 || spellsThisSlot.Count > 0;
                 if (anyAction) _hud.LogRound(_globalTick);
 
-                // Muralha bloqueia movimento: quem terminaria dentro ou atravessaria fica parado (GDD-019 §3.2).
-                if (_spellField.Zones.Count > 0 && movesThisSlot.Count > 0)
+                // Muralha bloqueia movimento: quem não tem rota até o destino desviando das células dela fica parado
+                // (GDD-019 §3.2). Com obstáculos e altura, a rota é recalculada (BFS) em vez da linha reta.
+                if (movesThisSlot.Count > 0)
                     movesThisSlot.RemoveAll(m =>
                     {
-                        bool blocked = false;
-                        foreach (var z in _spellField.Zones)
-                        {
-                            if (z.Kind != SpellEffect.Barrier) continue;
-                            foreach (var c in z.Cells)
-                                if (GridManager.FootprintsOverlap(m.dest, m.u.stats.Footprint, c, 1)) { blocked = true; break; }
-                            if (!blocked && _spellField.BarrierOnLine(m.u.anchor, m.dest) != null) blocked = true;
-                            if (blocked) break;
-                        }
+                        bool blocked = _spellField.Zones.Exists(z => z.Kind == SpellEffect.Barrier) && RouteBlockedByBarrier(m.u, m.dest);
                         if (blocked) _hud.LogAction($"<color=#6f6a5e>x</color> {m.u.unitName}: a Muralha bloqueia o caminho", m.u);
                         return blocked;
                     });
@@ -923,16 +988,21 @@ namespace PangeaSkirmish
                 if (earlyMoves.Count > 0)
                 {
                     foreach (var m in earlyMoves) _hud.LogAction($"<color=#2456a8>»</color> {m.u.unitName} é mais ágil: sai antes do golpe", m.u);
+                    CombatTimeline.Step("andar", "Andada (antes)", TimelineNames(earlyMoves.ConvertAll(m => m.u)), _globalTick);
+                    if (earlyMoves.Count > 0) yield return ActionCam(earlyMoves[0].u, null, false, wait: false);
                     yield return ResolveMovementSlot(earlyMoves);
+                    CombatTimeline.EndGroup("andar");
                 }
                 foreach (var u in _units) { u.pendingMoveThisTick = false; u.moveCancelledThisTick = false; }
-                foreach (var m in movesThisSlot) m.u.pendingMoveThisTick = true;
+                foreach (var m in movesThisSlot) { m.u.pendingMoveThisTick = true; m.u.pendingMoveDest = m.dest; }
                 // Magias que terminam neste tick (GDD-019) resolvem ANTES das andadas do mesmo tick
                 // (2026-11-14): quem ia sair do lugar toma o dano onde estava, e o visual bate com o dano. Ordem por unitId, como o resto do lockstep.
                 bool anySpellFx = false;
                 foreach (var (su, sp) in spellsThisSlot)
                 {
                     if (su.IsDead) continue;
+                    CombatTimeline.Step("magia", "Magia: " + sp.SpellId, su.unitName, _globalTick);
+                    yield return ActionCamForSpell(su, sp);
                     // Visual primeiro (lê posições de antes do efeito); o Salto anima de onde saiu.
                     var castFrom = su.transform.position;
                     var castFromCell = su.anchor;
@@ -940,6 +1010,7 @@ namespace PangeaSkirmish
                     // O visual nunca pode impedir a regra de resolver: se falhar, registra e segue.
                     try { ActionFx.MarkSpell(_grid, su, sp); ActionFx.PlaySpell(su, sp, _grid); }
                     catch (System.Exception ex) { Debug.LogError($"[Magia] falha no VISUAL de {sp.SpellId}: {ex}"); }
+                    if (ActionFx.CurvingSpell != null) yield return WatchHomingSpell(su, sp.TargetUnit);
                     // Esquivar também vale contra magia (Bloquear não, GDD-020 §8).
                     List<Vector2Int> spellCells = null;
                     if (sp.Def != null && sp.Def.area > 0)
@@ -962,6 +1033,8 @@ namespace PangeaSkirmish
                     }
                     foreach (var line in spellLines)
                         _hud.LogAction(line, su);
+                    bool prepared = sp.Def != null && su.Model3D != null && !su.IsDead && UnitModel3D.TryPrep(sp.Def.effect, out _);
+                    if (prepared) yield return PlayPrepBeat(su, sp.Def.effect);
                     yield return PlayPendingDodges();   // o dano da magia entrou: agora quem esquivou anda
                     yield return PlayAutoDodges();      // 2026-12-06: quem esquivou desta magia anda antes do Hit Again (o que sobrou aqui é só deles)
                     // 2026-12-04 (Teleguiado para magias): se a magia caiu num ponto vazio, o jogador refaz a mira de reação.
@@ -984,7 +1057,7 @@ namespace PangeaSkirmish
                                 var ps2 = sp; ps2.TargetTile = spAim; ps2.TargetUnit = null;
                                 // Mira com a forma da magia (2026-12-04): a área que ela vai cobrir, não só uma célula.
                                 ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air), 0.8f, 0.6f);
-                                BattleFeedback.Status(su, "Teleguiado!", ElementInfo.Color(SpellElement.Air));
+                                yield return FlyBack(su, "SpellOrb", spOrigin, spAim, ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air));
                                 List<string> relaunch;
                                 SpellResolver.NoDodge = true;
                                 try { relaunch = SpellResolver.Resolve(su, ps2, _units, _grid, _spellField); }
@@ -999,52 +1072,57 @@ namespace PangeaSkirmish
                     }
                     su.teleguiadoOrigin = null;   // o Teleguiado vale só para esta magia
                     var sdef = sp.Def;
-                    if (sdef != null && (sdef.effect == SpellEffect.Leap || sdef.effect == SpellEffect.Teleport) && su.Model3D != null
-                        && su.anchor != castFromCell && sdef.effect == SpellEffect.Leap)
-                    {
-                        // 2026-12-01: o voo dura mais quanto mais longe (antes 0,5 s para qualquer distância: 20+ tiles
-                        // pareciam teleporte) e o chão pintado acompanha o modelo.
-                        int leapCells = Mathf.Max(Mathf.Abs(su.anchor.x - castFromCell.x), Mathf.Abs(su.anchor.y - castFromCell.y));
-                        float leapDur = Mathf.Clamp(0.5f + 0.012f * leapCells, 0.5f, 0.9f);
-                        // Dash (2026-12-08): avanço de carga no chão, como um touro: o corpo anda célula a célula
-                        // de onde estava até o fim do trajeto. Se houve empurrão, o inimigo desliza 1 célula junto.
-                        var landing = su.anchor;
-                        su.DashTo(castFromCell);   // a regra já está no destino; a âncora volta à origem para a animação andar
-                        float chargeDur = Mathf.Clamp(0.25f + 0.08f * leapCells, 0.3f, 0.9f);
-                        var chargeWalk = WalkClock.Make(su, castFromCell, landing);
-                        chargeWalk.ChainedOut = true;   // não freia antes do contato: a desaceleração fica para depois de encostar
-                        var charge = new List<Walker> { chargeWalk };
-                        // A fera chega ao alvo com DashArriveDelay de atraso; o empurrão sai logo depois (PlayPendingPushes).
-                        yield return WalkClock.Run(charge, chargeDur + DashArriveDelay);
-                        foreach (var line in SpellResolver.TakePendingImpact()) _hud.LogAction(line, su);   // Impacto: dano no contato
-                        yield return PlayPendingPushes();
-                    }
+                    var dashHit = SpellResolver.DashHit; SpellResolver.DashHit = null;
+                    if (sdef != null && sdef.effect == SpellEffect.Leap && su.Model3D != null && !su.IsDead && (su.anchor != castFromCell || dashHit != null))
+                        yield return PlayDash(su, castFromCell, su.anchor, dashHit);
+                    // O dano do Impacto é regra: vale mesmo sem animação, e nunca sobra para o Dash seguinte.
+                    foreach (var line in SpellResolver.TakePendingImpact()) _hud.LogAction(line, su);
                     SpellResolver.DeferPushes = false;
                     if (SpellResolver.PendingPushes.Count > 0) yield return PlayPendingPushes();   // empurrões de magias (o Dash já animou o seu)
-                    anySpellFx = true;
+                    if (!prepared || DashFx.Light) anySpellFx = true;   // o gesto da magia física já deu o tempo dela
                 }
-                if (anySpellFx) yield return new WaitForSeconds(Tuning.Get().spellFxPause);
+                CombatTimeline.EndGroup("magia");
+                if (anySpellFx)
+                {
+                    CombatTimeline.Step("pausa", "Pausa depois das magias", "", _globalTick);
+                    yield return new WaitForSeconds(Tuning.Get().spellFxPause);
+                    CombatTimeline.EndGroup("pausa");
+                }
 
                 // Ataques também resolvem ANTES das andadas do mesmo tick (2026-11-14), como magias e reações:
                 // ordem do tick = magias → ataques → andadas. Quem ia sair toma o golpe onde estava.
                 if (attacksThisSlot.Count > 0)
+                {
+                    RetargetAi(attacksThisSlot);
+                    CombatTimeline.Step("golpe", "Golpe", TimelineNames(attacksThisSlot.ConvertAll(a => a.u)), _globalTick);
+                    yield return ActionCamForAttack(attacksThisSlot[0].u, attacksThisSlot[0].atk);
                     yield return ResolveAttackSlot(attacksThisSlot);
+                    CombatTimeline.EndGroup("golpe");
+                }
 
                 movesThisSlot.RemoveAll(m => m.u.moveCancelledThisTick || m.u.IsDead);   // Lasca de pedra / morreu na magia ou no golpe
-                // Empurrado neste mesmo tick: a andada de agora segue o Dest já deslocado na fila.
+                // Empurrado neste mesmo tick: a andada de agora segue o deslocamento do empurrão (SpellResolver.ShiftQueuedMoves desloca o
+                // pendingMoveDest). 2026-12-20: antes lia o Dest do PRÓXIMO Move da fila, e com dois Moves seguidos o primeiro andava
+                // para o destino do segundo (parado quando ele passava do alcance de uma andada: a fera nunca saía do lugar).
                 for (int mi = 0; mi < movesThisSlot.Count; mi++)
                 {
                     var mv = movesThisSlot[mi];
-                    if (mv.u.queue.Count > 0 && mv.u.queue[0].Type == ActionType.Move && mv.u.queue[0].Dest != mv.dest)
-                        movesThisSlot[mi] = (mv.u, mv.u.queue[0].Dest, mv.incr);
+                    if (mv.u.pendingMoveDest != mv.dest)
+                        movesThisSlot[mi] = (mv.u, mv.u.pendingMoveDest, mv.incr);
                 }
                 var beforeAnchor = new Dictionary<Unit, Vector2Int>();
                 if (movesThisSlot.Count > 0)
                 {
                     foreach (var (u, _, _) in movesThisSlot)
                         beforeAnchor[u] = u.anchor;
+                    CombatTimeline.Step("andar", "Andada", TimelineNames(movesThisSlot.ConvertAll(m => m.u)), _globalTick);
+                    yield return ActionCam(movesThisSlot[0].u, null, false, wait: false);
                     yield return ResolveMovementSlot(movesThisSlot);
+                    CombatTimeline.EndGroup("andar");
                 }
+                // A marca de "andada neste tick" vale só até aqui: um empurrão fora do tick (entrada do planejamento) não pode
+                // usar o destino de uma andada que já acabou como ponto de partida da fila.
+                foreach (var (u, _, _) in movesThisSlot) u.pendingMoveThisTick = false;
 
                 foreach (var (u, _, _) in movesThisSlot)
                 {
@@ -1113,7 +1191,10 @@ namespace PangeaSkirmish
                     {
                         _waitingAttacks.RemoveAll(w => ready.Contains(w));
                         foreach (var w in ready) _hud.LogAction($"<color=#2456a8>⚔</color> {w.u.unitName}: {w.atk.TargetUnit.unitName} entrou no alcance — golpe planejado sai agora", w.u);
+                        CombatTimeline.Step("golpe", "Golpe (alvo entrou no alcance)", TimelineNames(ready.ConvertAll(a => a.u)), _globalTick);
+                        yield return ActionCamForAttack(ready[0].u, ready[0].atk);
                         yield return ResolveAttackSlot(ready);
+                        CombatTimeline.EndGroup("golpe");
                     }
                 }
                 // A andada seguinte que o corpo esperava não veio (reação, golpe de oportunidade, atraso, morte):
@@ -1124,7 +1205,11 @@ namespace PangeaSkirmish
                 LogTimeline();
                 // Fluxo contínuo (2026-11-29): sem janela de Golpe Poderoso/Mirar entre ticks (só no planejamento).
                 // Tick de duração fixa: se tudo acabou antes, completa o tempo; animações longas seguem no próximo.
-                while (Time.time - _tickStart < Tuning.Get().tickDuration) yield return null;
+                CombatTimeline.Step("espera", "Espera do tick", "", _globalTick);
+                // Ninguém fez nada visível (só preparo): passa rápido, para uma ação emendar na outra (2026-12-24).
+                float hold = anyAction || didOther || _provokedThisTick.Count > 0 ? Tuning.Get().tickDuration : Mathf.Min(Tuning.Get().tickDuration, QuietTick);
+                while (Time.time - _tickStart < hold) yield return null;
+                CombatTimeline.EndGroup("espera");
 
                 if (!CheckAnyFactionAlive()) break;
 
@@ -1132,7 +1217,7 @@ namespace PangeaSkirmish
                 // próximo tick de andada em vez de parar 0,1 s entre eles.
                 bool onlyWalked = attacksThisSlot.Count == 0 && spellsThisSlot.Count == 0 && _provokedThisTick.Count == 0;
                 if (anyAction && !onlyWalked)
-                    yield return new WaitForSeconds(slotPause);
+                    if (slotPause > 0f) yield return new WaitForSeconds(slotPause);
             }
 
             // Cascata acabou: efeitos de fim de round uma vez só e o relógio volta a alinhar com ticksPerRound.
@@ -1178,6 +1263,9 @@ namespace PangeaSkirmish
                 u.hasPlannedBonus = false;
             }
 
+            CombatTimeline.RoundEnd();   // log de tempos do round (2026-12-19)
+            _camCtrl?.EndActionCam();
+
             // ---- Win condition (SP / MP-TDM / MP-FFA) ----
             if (RuntimeMultiplayerSession.IsMultiplayer)
             {
@@ -1209,9 +1297,14 @@ namespace PangeaSkirmish
             }
             else
             {
-                if (!AnyAlive(Team.Player)) { GameOver("Derrota! Inimigos venceram."); yield break; }
+                if (ArmyScenario.Running)
+                {
+                    int left = ArmyScenario.AliveArmies(_units, out int survivor);
+                    if (left <= 1) { GameOver(left == 0 ? "Empate! Todos eliminados." : $"Vitória! {ArmyScenario.ArmyName(survivor)} venceram a batalha."); yield break; }
+                }
+                else if (!AnyAlive(Team.Player)) { GameOver("Derrota! Inimigos venceram."); yield break; }
                 // Sandbox: não há inimigos, então "sem inimigos vivos" não é vitória — segue para o próximo round.
-                if (!AnyAlive(Team.Enemy) && !SandboxRules) { GameOver("Vitória! Todos os inimigos eliminados."); yield break; }
+                else if (!AnyAlive(Team.Enemy) && !SandboxRules) { GameOver("Vitória! Todos os inimigos eliminados."); yield break; }
             }
 
             if (RuntimeMultiplayerSession.IsMultiplayer)
@@ -1240,10 +1333,13 @@ namespace PangeaSkirmish
         {
             _phase = RoundPhase.Resolving;
             _awaitingDescent = true;
+            Music(MusicState.FimDeBatalha);
+            _spellField.ClearTimed();   // a luta acabou no meio da rodada: lava/lama/vapor não ficam pintadas no chão
             LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: nenhuma busca da IA atravessa a troca de camada
             _hud.SetTimerVisible(false);
             _hud.SetConfirmVisible(false);
             AudioManager.I?.Play(AudioManager.I.sfxVictory);
+            CelebrateSurvivors();
 
             if (Layer > PlayerPrefs.GetInt(DeepestLayerKey, 0))
             {
@@ -1556,10 +1652,10 @@ namespace PangeaSkirmish
                 v.Status = $"<b>Votação</b> · {string.Join(" · ", parts)}" + (names.Count > 0 ? $"\nAguardando: {string.Join(", ", names)}" : "");
             }
             void Vote(PlacementSync.DescentChoice c) => ps.DescentVoteServerRpc(id, Layer, (int)c);
-            v.Descent.Add(new BattleHUD.InvButton { Label = "Recuar", On = myChoice == PlacementSync.DescentChoice.Retreat, Act = () => Vote(PlacementSync.DescentChoice.Retreat) });
+            v.Descent.Add(new BattleHUD.InvButton { Label = "Recuar", Cls = "bh-inv-btn--back", On = myChoice == PlacementSync.DescentChoice.Retreat, Act = () => Vote(PlacementSync.DescentChoice.Retreat) });
             if (!_restedThisLayer)
                 v.Descent.Add(new BattleHUD.InvButton { Label = $"Descansar ({DayNight.Name(next).ToLower()})", On = myChoice == PlacementSync.DescentChoice.Rest, Act = () => Vote(PlacementSync.DescentChoice.Rest) });
-            v.Descent.Add(new BattleHUD.InvButton { Label = $"Descer para a camada {Layer + 1}", On = myChoice == PlacementSync.DescentChoice.Descend, Act = () => Vote(PlacementSync.DescentChoice.Descend) });
+            v.Descent.Add(new BattleHUD.InvButton { Label = $"Descer para a camada {Layer + 1}", Cls = "bh-inv-btn--go", On = myChoice == PlacementSync.DescentChoice.Descend, Act = () => Vote(PlacementSync.DescentChoice.Descend) });
             _hud.ShowInventory(v);
         }
 
@@ -1629,13 +1725,29 @@ namespace PangeaSkirmish
             _hud.ShowChoice($"Camada {Layer} vencida. Aguardando o grupo decidir...");
         }
 
+        /// <summary>Todas as máquinas: fecha as telas da camada vencida; o mapa novo entra e cada um escolhe a entrada (PlacementSync).</summary>
+        public void EnterLayerPlacement(int layer)
+        {
+            LockstepBattleSync.Instance?.OnBattleFlowReset();
+            Layer = layer;
+            _awaitingDescent = false; _choosingSpawn = true;
+            _lootView = LootView.Closed;
+            _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
+            _hud.HideReactionMenu();
+            _hud.SetPhase($"Camada {layer}: escolha onde nascer");
+        }
+
+        /// <summary>Quem reconecta no meio da descida: em que camada o grupo está.</summary>
+        public void SetLayer(int layer) => Layer = layer;
+
         /// <summary>Todas as máquinas: a próxima camada começa (unidades já preparadas e feras criadas).</summary>
         public void BeginNextLayer(int layer)
         {
             LockstepBattleSync.Instance?.OnBattleFlowReset();
             DraftStream.Reset();
             Layer = layer;
-            _awaitingDescent = false;
+            _awaitingDescent = false; _choosingSpawn = false;
+            _spellField.ClearTimed();   // garantia: camada nova começa sem zona da anterior
             _lootView = LootView.Closed;
             _restedThisLayer = false;
             _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
@@ -1794,48 +1906,98 @@ namespace PangeaSkirmish
             {
                 live[i].initiativeRoll = totals[live[i]]; live[i].initiativeRank = i; live[i].initiativeWaiting = i > 0;
             }
+            if (ArmyScenario.Running)
+            {
+                // Multidão: ninguém espera a vez nem ganha zoom na rolagem; a ordem ainda decide quem golpeia primeiro no tick.
+                foreach (var u in live) { _released.Add(u); u.initiativeWaiting = false; u.initiativeRevealed = true; }
+                yield break;
+            }
             var sb = new System.Text.StringBuilder("Iniciativa:");
             for (int i = 0; i < live.Count; i++) sb.Append($" {i + 1}º {live[i].unitName} ({totals[live[i]]})");
             _hud.LogAction($"<color=#2456a8>◎</color> {sb}", null);
-            if (live.Count > 1) yield return InitiativeReveal(live, totals);
+            if (live.Count > 1) { Music(MusicState.Iniciativa); yield return InitiativeReveal(live, totals); }
             else foreach (var u in live) u.initiativeRevealed = true;
         }
 
         /// <summary>
         /// Rolagem de iniciativa na tela (2026-12-05): zoom out mostrando todos com os números girando (3 a 6 s);
         /// depois um zoom em cada unidade, na ordem, 0,7 s, onde o número para e mostra a posição.
+        /// 2026-12-25 (Marcus): isso levava 10 s com 4 pessoas, em todo round. Fica só no 1º round da batalha ou da camada; nos outros a câmera
+        /// mostra todos e os números param um atrás do outro (<see cref="InitiativeTimes"/>).
         /// </summary>
         private IEnumerator InitiativeReveal(List<Unit> order, Dictionary<Unit, int> totals)
         {
             foreach (var u in order) u.initiativeRevealed = false;
+            bool intro = _introLayer.HasValue ? _introLayer.Value != Layer : _round <= 1;   // quem reconecta no meio não repete a apresentação
+            _introLayer = Layer; _camActor = null;   // a câmera sai de quem agiu por último
+            var time = InitiativeTimes(order.Count, intro);
+            var T = Tuning.Get();
             bool cam = _camCtrl != null && _camCtrl.Mode != CameraMode.Manual;
+            bool dyn = cam && T.actionCamEnabled;
+            int gen = _camCtrl != null ? _camCtrl.FocusGen : 0;
+            Vector3 previous = Vector3.zero;
             if (cam)
             {
                 var all = new List<Vector3>();
                 foreach (var u in order) all.Add(u.transform.position);
                 var c = Vector3.zero; foreach (var v in all) c += v; c /= all.Count;
-                _camCtrl.FocusOnArea(c, Mathf.Max(CalcZoomForPositions(all.ToArray(), 4f), Tuning.Get().tickFrameMinSize));
+                float overviewSize = Mathf.Max(CalcZoomForPositions(all.ToArray(), 4f), T.tickFrameMinSize);
+                if (dyn)
+                {
+                    // 2026-12-20 (Marcus): a rolagem de iniciativa usa a mesma câmera dinâmica das ações
+                    // (enquadramento suave com giro leve, esperando chegar antes de revelar cada número).
+                    float side = _camYawFlip; _camYawFlip = -_camYawFlip;
+                    _camCtrl.ActionFocus(c, overviewSize, T.actionCamYaw * side);
+                    gen = _camCtrl.FocusGen;
+                }
+                else _camCtrl.FocusOnArea(c, overviewSize);
                 _lastFrameSize = -1f;   // o primeiro tick reenquadra de verdade
+                previous = c;
             }
             AudioManager.I?.Play(AudioManager.I.sfxDice);
             _hud.SetPhase("Rolando iniciativa…");
-            yield return new WaitForSeconds(Mathf.Clamp(1.5f + 0.35f * order.Count, 1.5f, 5f));
+            yield return new WaitForSeconds(time.spin);
             for (int i = 0; i < order.Count; i++)
             {
                 var u = order[i];
-                if (cam)
+                bool autoNow = intro && cam && _camCtrl != null && _camCtrl.Mode != CameraMode.Manual;
+                if (dyn && autoNow)
                 {
                     var pos = u.transform.position;
-                    _camCtrl.FocusOnArea(pos, Mathf.Max(CalcZoomForPositions(new[] { pos }, 3.5f), Tuning.Get().tickFrameMinSize));
+                    float unitSize = Mathf.Max(CalcZoomForPositions(new[] { pos }, 3.5f), T.tickFrameMinSize);
+                    float side = Mathf.Sign((pos - previous).x == 0f ? 1f : (pos - previous).x);
+                    if (side == 0f) side = 1f;
+                    _camCtrl.ActionFollow(u.transform, null, unitSize, true, T.actionCamYaw * side);
+                    gen = _camCtrl.FocusGen;
+                    previous = pos;
+                    // Espera a câmera chegar (em tempo real) antes de parar o número; o giro termina durante a revelação.
+                    float waited = 0f;
+                    while (!_camCtrl.ActionFramed && waited < T.actionCamMaxWait && _camCtrl.Mode != CameraMode.Manual)
+                    { waited += Time.unscaledDeltaTime; yield return null; }
+                }
+                else if (intro && cam && _camCtrl != null && _camCtrl.Mode != CameraMode.Manual)
+                {
+                    var pos = u.transform.position;
+                    _camCtrl.FocusOnArea(pos, Mathf.Max(CalcZoomForPositions(new[] { pos }, 3.5f), T.tickFrameMinSize));
                 }
                 u.initiativeRevealed = true; u.initiativeRevealTime = Time.time;
                 _hud.SetPhase($"Iniciativa: {u.unitName} — {i + 1}º ({totals[u]})");
                 var col = i == 0 ? new Color(1f, 0.82f, 0.30f) : i == 1 ? new Color(0.80f, 0.84f, 0.90f) : i == 2 ? new Color(0.80f, 0.55f, 0.32f) : new Color(0.62f, 0.62f, 0.62f);
                 BattleFeedback.Status(u, $"{i + 1}º · {totals[u]}" + (i == 0 ? "  AGE PRIMEIRO" : ""), col);
                 AudioManager.I?.Play(AudioManager.I.sfxDice);
-                yield return new WaitForSeconds(1.3f);
+                yield return new WaitForSeconds(time.step);
             }
+            if (!intro) _hud.SetPhase($"Iniciativa: {order[0].unitName} age primeiro");
+            if (time.hold > 0f) yield return new WaitForSeconds(time.hold);
+            if (dyn) _camCtrl?.LevelActionCam(gen);   // volta o giro ao alinhado, mantendo o foco na última
         }
+
+        /// <summary>Camada em que a apresentação completa da iniciativa já passou (null = nenhuma ainda).</summary>
+        private int? _introLayer;
+
+        /// <summary>Segundos da rolagem: números girando, intervalo entre uma parada e outra, e o tempo de ler o resultado. Na curta, cerca de 2 s com qualquer número de pessoas.</summary>
+        public static (float spin, float step, float hold) InitiativeTimes(int count, bool intro) =>
+            intro ? (Mathf.Clamp(1.5f + 0.35f * count, 1.5f, 5f), 1.3f, 0f) : (0.6f, Mathf.Min(0.25f, 1f / Mathf.Max(1, count)), 0.5f);
 
         private static bool IsFinished(Unit u, int segment, Dictionary<Unit, int> own) =>
             u == null || u.IsDead || u.queue.Count == 0 || (own.TryGetValue(u, out var n) && n >= segment);
@@ -1913,8 +2075,11 @@ namespace PangeaSkirmish
                         if (u.stats.MaxMana > 0) u.GainMana(u.stats.ManaPerRound);
                     }
                     StatusEffectSystem.TickEndOfRound(u.statusEffects);
+                    u.EndRoundBuffs();   // escudos, Esquiva perfeita, Visão arcana, Encharcado (2026-12-25)
                     u.ResetReactionsForRound();
                 }
+            if (_grid != null)
+                foreach (var r in _grid.BurnTick()) _hud?.LogAction(GridManager.Describe(r, "O fogo"));
             if (_tileFx != null) yield return _tileFx.EndOfRoundTick(_units, null);
         }
 
@@ -1923,6 +2088,7 @@ namespace PangeaSkirmish
         private IEnumerator FrameGroup(List<Vector3> positions, List<Unit> playing)
         {
             if (_camCtrl == null || _camCtrl.Mode == CameraMode.Manual) yield break;
+            if (Tuning.Get().actionCamEnabled) yield break;   // a câmera de ação enquadra cada ação (sem vai-e-vem por tick)
             // 2026-12-07 (Marcus): segue quem está jogando agora (na cascata, começa só com o 1º da iniciativa), com
             // folga em volta e sempre com pelo menos duas unidades no quadro.
             var all = new List<Vector3>(positions);
@@ -1972,8 +2138,98 @@ namespace PangeaSkirmish
         {
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
             // Batalha encerrada ou camada vencida: quem decide o próximo passo é a descida.
-            if (_phase == RoundPhase.GameOver || _awaitingDescent) return;
+            if (_phase == RoundPhase.GameOver || _awaitingDescent || _choosingSpawn) return;
             StartCoroutine(NextRoundAfterPause());
+        }
+
+        /// <summary>Preparo do dash no lugar, antes de disparar (s).</summary>
+        public const float DashWind = 0.2f;
+        /// <summary>Tempo de voo do dash (s): relâmpago, mas ainda dá para ver o caminho num dash comprido.</summary>
+        public static float DashFly(int cells) => cells <= 0 ? 0f : Mathf.Clamp(0.10f + 0.013f * cells, 0.14f, 0.55f);
+
+        /// <summary>
+        /// Dash "passo relâmpago" (2026-12-25, escolhas do Marcus): afunda e gira o pé, some num risco e reaparece em guarda; se bateu
+        /// em alguém, trombada de ombro, tremor e uma pausa curtinha, e o inimigo sai deslizando. A regra já resolveu tudo: aqui só anda o corpo.
+        /// </summary>
+        private IEnumerator PlayDash(Unit su, Vector2Int from, Vector2Int landing, Unit hit)
+        {
+            int cells = Mathf.Max(Mathf.Abs(landing.x - from.x), Mathf.Abs(landing.y - from.y));
+            su.DashTo(from);   // a regra já está no destino; a âncora volta à origem para a animação andar
+            Vector3 dir = cells > 0 ? su.WorldOf(landing) - su.WorldOf(from) : hit != null ? hit.transform.position - su.transform.position : Vector3.zero;
+            bool own = su.Model3D.HasDash;
+            // Encostado no inimigo (0 casas): o corpo arma e bate no lugar. Sem clipe próprio (só o escudo na mão): corre no tempo antigo.
+            float fly = !own ? Mathf.Clamp(0.25f + 0.08f * cells, 0.3f, 0.9f) + 0.15f : cells > 0 ? DashFly(cells) : hit != null ? 0.08f : 0f;
+            DashFx.Light = _units.Count > 16;
+            if (own)
+            {
+                if (cells == 0) su.FaceToward(dir);   // sem andada ninguém vira o corpo: depois da trombada ele voltava a dar as costas
+                su.Model3D.PlayDash(dir, DashWind, fly, hit != null, su.WorldOf(landing));
+                yield return new WaitForSeconds(DashWind);
+                if (su.IsDead) { su.DashTo(landing); yield break; }
+            }
+            if (cells > 0)
+            {
+                if (!own) su.Model3D.SetRunGait(true);
+                else if (!DashFx.Light) _camCtrl?.Kick(0.10f, fly + 0.25f);
+                var walk = WalkClock.Make(su, from, landing);
+                walk.HardStop = hit != null;   // não freia antes do contato
+                yield return WalkClock.Run(new List<Walker> { walk }, fly);
+            }
+            else if (own && fly > 0f) yield return new WaitForSeconds(fly);
+            foreach (var line in SpellResolver.TakePendingImpact()) _hud.LogAction(line, su);   // Impacto: dano no contato
+            Coroutine slow = null;
+            if (hit != null)
+            {
+                _camCtrl?.Shake(0.22f, DashFx.Light ? 0.12f : 0.30f);
+                if (own && !DashFx.Light) { yield return HitStop(0.07f); slow = StartCoroutine(SlowTail(TackleSlowSeconds, TackleSlowScale)); }
+            }
+            yield return PlayPendingPushes(own ? su : null);
+            if (slow != null) yield return slow;   // o tempo volta ao normal antes da próxima ação: quem guarda a velocidade não guarda a lenta
+        }
+
+        /// <summary>Espera o gesto da magia física passar do auge; no estouro da Fúria e na batida do metal, tremor e uma pausa curtinha. Na batalha dos exércitos não segura nada.</summary>
+        private IEnumerator PlayPrepBeat(Unit su, SpellEffect fx)
+        {
+            DashFx.Light = _units.Count > 16;
+            if (DashFx.Light) yield break;   // a pausa do fim do tick vale para todas juntas
+            UnitModel3D.TryPrep(fx, out var kind);
+            float at = UnitModel3D.PrepContact(kind); bool hits = kind == PrepKind.Fury || kind == PrepKind.Stone || kind == PrepKind.Magic;
+            yield return new WaitForSeconds(at);
+            if (hits)
+            {
+                bool fury = kind == PrepKind.Fury;
+                _camCtrl?.Shake(fury ? 0.40f : 0.18f, fury ? 0.32f : 0.18f);
+                if (fury) _camCtrl?.Kick(0.08f, 0.45f);
+                yield return HitStop(0.05f);
+            }
+            yield return new WaitForSeconds(UnitModel3D.PrepBeat(kind) - at);
+        }
+
+        /// <summary>Câmera lenta da trombada (2026-12-26, Marcus: "Sim, mais longa"): segundos de relógio real e velocidade no começo.</summary>
+        public const float TackleSlowSeconds = 0.5f, TackleSlowScale = 0.25f;
+
+        /// <summary>O jogo anda devagar por <paramref name="seconds"/> s de relógio real e acelera de volta no fim.</summary>
+        private IEnumerator SlowTail(float seconds, float scale)
+        {
+            if (seconds <= 0f || _together) yield break;
+            float prev = Time.timeScale;
+            for (float e = 0f; e < seconds; e += Time.unscaledDeltaTime)
+            {
+                float k = Mathf.Clamp01((e / seconds - 0.55f) / 0.45f);
+                Time.timeScale = Mathf.Lerp(Mathf.Min(prev, scale), prev, k * k);
+                yield return null;
+            }
+            Time.timeScale = prev;
+        }
+
+        /// <summary>Pausa curtinha no contato: o jogo quase para por <paramref name="seconds"/> s de relógio real.</summary>
+        private IEnumerator HitStop(float seconds)
+        {
+            if (seconds <= 0f || _together) yield break;
+            float prev = Time.timeScale;
+            Time.timeScale = Mathf.Min(prev, 0.05f);
+            for (float e = 0f; e < seconds; e += Time.unscaledDeltaTime) yield return null;
+            Time.timeScale = prev;
         }
 
         /// <summary>
@@ -1981,7 +2237,8 @@ namespace PangeaSkirmish
         /// a distância da magia (fraco 1, médio 2, forte 3 células). Se quem empurra estava encostado, ele entra
         /// ~3/4 de célula no alvo ao empurrar, como na colisão da fase de ação.
         /// </summary>
-        private IEnumerator PlayPendingPushes()
+        /// <param name="tackler">Quem deu a trombada do dash: o clipe dele já entra no alvo, sem o avanço de sempre.</param>
+        private IEnumerator PlayPendingPushes(Unit tackler = null)
         {
             var orders = SpellResolver.TakePendingPushes();
             var walkers = new List<Walker>();
@@ -1993,7 +2250,7 @@ namespace PangeaSkirmish
                 var w = WalkClock.Make(o.Unit, o.From, o.To);
                 w.Pushed = true;
                 walkers.Add(w);
-                if (o.Lunge && o.Pusher != null && !o.Pusher.IsDead)
+                if (o.Lunge && o.Pusher != null && !o.Pusher.IsDead && o.Pusher != tackler)
                 {
                     Vector3 dirWorld = o.Pusher.WorldOf(o.Pusher.anchor + o.Dir) - o.Pusher.WorldOf(o.Pusher.anchor);
                     lunges.Add(StartCoroutine(o.Pusher.ImpactLunge(dirWorld * 0.75f, PushDuration)));
@@ -2009,7 +2266,8 @@ namespace PangeaSkirmish
 
         private IEnumerator SlidePushed(Unit u, Vector2Int from, System.Action onDone)
         {
-            if (u != null) yield return u.AnimateMoveFrom(from, 2f);
+            if (u != null) { u.SetPushedVisual(true); yield return u.AnimateMoveFrom(from, 2f); }
+            if (u != null) u.SetPushedVisual(false);
             onDone?.Invoke();
         }
 
@@ -2065,28 +2323,28 @@ namespace PangeaSkirmish
                                         bool canPush, Dictionary<Unit, Vector2Int> pushes)
         {
             int fp = u.stats.Footprint;
-            float Limit(int a, int b) => Mathf.Min(a, b) / 3f * (a < b ? (float)a / b : 1f);
-            bool Fits(Unit who, Vector2Int at, Vector2Int prev, List<(Unit u, Vector2Int a)> list)
+            bool Fits(Unit who, Vector2Int at, Vector2Int prev, List<(Unit u, Vector2Int a)> list) => WalkRoute.Fits(who, at, prev, list);
+            int maxSteps = Mathf.Max(1, u.EffectiveMoveStep), wide = WalkRoute.Limit(maxSteps, fp), reached = -1;
+            // O melhor caminho (WalkRoute, 2026-12-25): contorna quem está parado e o alcance dos inimigos; só se espreme sem outro jeito.
+            var route = WalkRoute.Best(u, from, dest, wide, _grid, others, a => BarrierOverlapsAnchor(a, fp), canPush ? o => o.stats.Footprint < fp : (System.Func<Unit, bool>)null)
+                        ?? RouteAvoidingBarrier(from, dest, fp, maxSteps);
+            // A IA não para encostada em quem está no caminho: vai até a casa livre de onde falta menos (2026-12-25). O jogador vai para onde mirou.
+            List<Vector2Int> Closer(Vector2Int than) => !BeastAI.Controls(u) ? null
+                : WalkRoute.Closest(from, dest, than, maxSteps, wide, a => _grid.IsAnchorInBounds(a, fp) && !BarrierOverlapsAnchor(a, fp), a => Fits(u, a, from, others), _grid.CanStepBetween);
+            if (route == null || route.Count == 0)
             {
-                int wfp = who.stats.Footprint;
-                foreach (var (o, oa) in list)
-                {
-                    if (o == who) continue;
-                    int ofp = o.stats.Footprint;
-                    float pen = GridManager.FootprintPenetration(at, wfp, oa, ofp);
-                    if (pen > Limit(wfp, ofp) + 0.001f && pen > GridManager.FootprintPenetration(prev, wfp, oa, ofp) + 0.001f) return false;
-                }
-                return true;
+                var away = Closer(from);
+                if (away == null) return from;
+                _walkRoutes[u] = away; return away[away.Count - 1];
             }
-            var d = dest - from;
-            int steps = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
-            var dir = new Vector2Int(System.Math.Sign(d.x), System.Math.Sign(d.y));
             var best = from;
-            for (int i = 1; i <= steps; i++)
+            var prev = from;
+            for (int i = 0; i < route.Count; i++)
             {
-                var p = new Vector2Int(from.x + d.x * i / steps, from.y + d.y * i / steps);
+                var p = route[i];
+                var dir = new Vector2Int(System.Math.Sign(p.x - prev.x), System.Math.Sign(p.y - prev.y));
                 // O maior empurra quem é menor e está parado neste tick.
-                if (canPush)
+                if (canPush && !_grid.IsSqueezedAnchor(p, fp))   // vão é só passagem: não empurra ninguém por onde não para
                     for (int k = 0; k < others.Count; k++)
                     {
                         var (o, oa) = others[k];
@@ -2099,13 +2357,26 @@ namespace PangeaSkirmish
                         var rest = new List<(Unit u, Vector2Int a)>(others); rest[k] = (o, to); rest.Add((u, p));
                         if (!Fits(o, to, oa, rest)) continue;
                         others[k] = (o, to); pushes[o] = to;
-                        if (!_bumps.ContainsKey(u)) _bumps[u] = (i, dir);   // primeiro contato: a entrada da fera acontece aqui
+                        if (!_bumps.ContainsKey(u)) _bumps[u] = (i + 1, dir);   // primeiro contato: a entrada da fera acontece aqui
                     }
                 if (!Fits(u, p, from, others)) break;
-                best = p;
+                if (!_grid.IsSqueezedAnchor(p, fp)) { best = p; reached = i; }   // só para num encaixe inteiro (vão é só passagem)
+                prev = p;
             }
+            if (best != dest && !_bumps.ContainsKey(u))
+            {   // destino ocupado: gasta o resto do movimento até o lugar livre mais perto dele, em vez de encostar e parar
+                var near = BeastAI.Controls(u) ? Closer(best) : WalkRoute.Nearest(u, from, dest, ReachSearch.Chebyshev(best, dest), maxSteps, _grid, others, a => BarrierOverlapsAnchor(a, fp));
+                if (near != null)
+                {   // o mesmo lugar pelo melhor caminho (sem passar pelo alcance de um inimigo à toa)
+                    if (BeastAI.Controls(u)) near = WalkRoute.Best(u, from, near[near.Count - 1], wide, _grid, others, a => BarrierOverlapsAnchor(a, fp)) ?? near;
+                    _walkRoutes[u] = near; return near[near.Count - 1];
+                }
+            }
+            _walkRoutes[u] = reached >= 0 ? route.GetRange(0, reached + 1) : new List<Vector2Int>();
             return best;
         }
+        /// <summary>A rota escolhida por LimitOverlap para a andada deste tick, já cortada onde o corpo para.</summary>
+        private readonly Dictionary<Unit, List<Vector2Int>> _walkRoutes = new Dictionary<Unit, List<Vector2Int>>();
         private readonly HashSet<Unit> _pushable = new HashSet<Unit>();
         /// <summary>Contato da colisão por unidade que empurra: passo em que empurrou e direção (para o Bump da andada).</summary>
         private readonly Dictionary<Unit, (int step, Vector2Int dir)> _bumps = new Dictionary<Unit, (int step, Vector2Int dir)>();
@@ -2126,7 +2397,7 @@ namespace PangeaSkirmish
             var startAnchors = new Dictionary<Unit, Vector2Int>();
             foreach (var (u, _, _) in moves)
                 startAnchors[u] = u.anchor;
-            var pushedWalkers = new List<Walker>();
+            var pushedWalkers = new List<Walker>(); var pushedBy = new Dictionary<Unit, Unit>();
 
             // Posições já ocupadas por quem NÃO se move neste slot
             var occupied = new List<(Vector2Int anchor, int fp)>();
@@ -2226,7 +2497,7 @@ namespace PangeaSkirmish
                 toMove.Sort((x, y) => UnitRegistry.GetId(x.u).CompareTo(UnitRegistry.GetId(y.u)));
                 var placed = new List<(Unit u, Vector2Int a)>();
                 foreach (var o in _units) if (!o.IsDead && !toMove.Exists(m => m.u == o)) placed.Add((o, o.anchor));
-                _pushable.Clear();
+                _pushable.Clear(); _walkRoutes.Clear();
                 foreach (var (o, _) in placed) _pushable.Add(o);
                 var pushes = new Dictionary<Unit, Vector2Int>();
                 _bumps.Clear();
@@ -2236,6 +2507,7 @@ namespace PangeaSkirmish
                     // 2026-12-04 (Marcus: "feras grandes empurram as unidades pequenas e causa desconexão do planejado"):
                     // sem empurrão no tick, a grande para no contato e a pequena fica onde o plano a deixou.
                     var limited = LimitOverlap(u, u.anchor, dest, placed, Tuning.Get().pushStandingInAction, pushes);
+                    foreach (var kv in pushes) if (!pushedBy.ContainsKey(kv.Key)) pushedBy[kv.Key] = u;
                     if (limited != dest) _hud.LogAction($"<color=#6f6a5e>▣</color> {u.unitName} encosta e para", u);
                     toMove[i] = (u, limited, bonus);
                     placed.Add((u, limited));
@@ -2255,17 +2527,25 @@ namespace PangeaSkirmish
             // 1) Andadas simultâneas, CÉLULA A CÉLULA (2026-12-03, Marcus: "quero que o anchor ande junto com a
             //    representação para o player"). O anchor, o chão pintado e o modelo trocam de célula juntos; o
             //    golpe de oportunidade sai na borda do alcance (BorderStrike), com o corpo onde a regra está.
+            //    A rota é o caminho real da BFS (obstáculos, paredes, altura e rampas), não a linha reta.
             var walkers = new List<Walker>();
             float walkDur = 0.05f;
             foreach (var (u, dest, incr) in toMove)
             {
                 if (u.IsDead || dest == u.anchor) continue;
-                var w = WalkClock.Make(u, u.anchor, dest); w.Incr = incr;
+                var route = _walkRoutes.TryGetValue(u, out var chosen) && chosen.Count > 0 && chosen[chosen.Count - 1] == dest ? chosen : RouteAvoidingBarrier(u.anchor, dest, u.stats.Footprint, Mathf.Max(1, u.EffectiveMoveStep));
+                if (_grid != null && route == null)
+                {
+                    _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName}: sem rota até o destino", u);
+                    continue;
+                }
+                var w = WalkClock.Make(u, u.anchor, dest, route); w.Incr = incr;
+                float sqDur = SqueezeWalkTimes(u, w);
                 // Entrada no contato (colisão, como na fase de ação): o corpo de quem empurra entra ~3/4 de célula
                 // no alvo no passo em que empurrou, e volta logo depois. Só pose: a âncora anda como sempre.
                 if (_bumps.TryGetValue(u, out var bump))
                 {
-                    int cells = Mathf.Max(Mathf.Abs(dest.x - u.anchor.x), Mathf.Abs(dest.y - u.anchor.y));
+                    int cells = route != null ? route.Count : Mathf.Max(Mathf.Abs(dest.x - u.anchor.x), Mathf.Abs(dest.y - u.anchor.y));
                     if (cells > 0 && bump.step <= cells)
                     {
                         float c = bump.step / (float)cells;
@@ -2274,8 +2554,24 @@ namespace PangeaSkirmish
                     }
                 }
                 walkers.Add(w);
-                walkDur = Mathf.Max(walkDur, u.StepDuration());
+                int tiles = route != null ? route.Count : Mathf.Max(Mathf.Abs(dest.x - u.anchor.x), Mathf.Abs(dest.y - u.anchor.y));
+                // Várias ações de andar seguidas são UMA caminhada (2026-12-24): se o trajeto todo é corrida, corre do começo ao fim.
+                bool linkedIn = u.lastWalkTick == _globalTick - 1; int ahead = 0; var leg = dest;
+                foreach (var nq in u.queue) { if (nq.Type != ActionType.Move) break; ahead += Mathf.Max(Mathf.Abs(nq.Dest.x - leg.x), Mathf.Abs(nq.Dest.y - leg.y)); leg = nq.Dest; }
+                bool linked = linkedIn || ahead > 0, run = Unit.IsRun(tiles + ahead) || (linkedIn && u.lastWalkRan);
+                w.Dur = sqDur > 0f ? sqDur : run && linked ? u.LinkedRunDuration(tiles) : u.WalkDuration(tiles);
+                walkDur = Mathf.Max(walkDur, w.Dur);
+                u.lastWalkRan = run;
+                if (u.Model3D != null)
+                {   // Espremendo: passo lento sempre (não corre), do começo ao fim da andada.
+                    bool squeezing = false;
+                    if (route != null && u.stats.Footprint >= 2 && _grid.SqueezeOn)
+                        foreach (var rc in route) if (_grid.IsSqueezedAnchor(rc, u.stats.Footprint)) { squeezing = true; break; }
+                    u.Model3D.SetRunGait(!squeezing && run);
+                }
             }
+            foreach (var pw in pushedWalkers)   // o empurrado desliza no ritmo de quem empurra
+            { var by = pushedBy.TryGetValue(pw.U, out var pu2) ? walkers.Find(w => w.U == pu2) : null; if (by != null) pw.Dur = by.Dur; }
             walkers.AddRange(pushedWalkers);
             walkers.Sort((a, b) => UnitRegistry.GetId(a.U).CompareTo(UnitRegistry.GetId(b.U)));
             // Andada em sequência (2026-12-03: "anda-para-anda-para"): o corpo não acelera nem freia entre ticks seguidos.
@@ -2310,6 +2606,7 @@ namespace PangeaSkirmish
             }
             walkers.RemoveAll(w => w.Stopped || w.U == null || w.U.IsDead);
             yield return WalkClock.Run(walkers, walkDur, BorderStrike);
+            foreach (var w in walkers) SettleOnFullAnchor(w);   // parou dentro de um vão: recua para o último encaixe inteiro
             foreach (var w in walkers) if (!w.Pushed && w.U != null) w.U.lastWalkTick = w.Unbraked ? _globalTick : int.MinValue;
 
             foreach (var w in walkers) if (w.Stopped) stoppedAtBorder.Add(w.U);
@@ -2340,22 +2637,14 @@ namespace PangeaSkirmish
             var from = u.anchor;
             int fp   = u.stats.Footprint;
             if (from == dest) return from;
-
-            int dx    = dest.x - from.x;
-            int dy    = dest.y - from.y;
-            int steps = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy));
+            int budget = u.EffectiveMoveStep;
+            if (budget <= 0) return from;
+            var route = RouteAvoidingBarrier(from, dest, fp, budget);
+            if (route == null || route.Count == 0) return from;
 
             Vector2Int best = from;
-            for (int i = 1; i <= steps; i++)
+            foreach (var candidate in route)
             {
-                float t = (float)i / steps;
-                var candidate = new Vector2Int(
-                    from.x + Mathf.RoundToInt(dx * t),
-                    from.y + Mathf.RoundToInt(dy * t));
-
-                if (!_grid.IsAnchorInBounds(candidate, fp)) break;
-                if (GridManager.FootprintGap(from, fp, candidate, fp) > u.EffectiveMoveStep) break;
-
                 bool free = true;
                 foreach (var (oAnchor, ofp) in occupied)
                 {
@@ -2364,7 +2653,7 @@ namespace PangeaSkirmish
                 }
 
                 if (!free) break;
-                best = candidate;
+                if (!_grid.IsSqueezedAnchor(candidate, fp)) best = candidate;   // só para num encaixe inteiro
             }
 
             return best;
@@ -2443,245 +2732,321 @@ namespace PangeaSkirmish
 
             // GDD-014: todas as animações do tick tocam JUNTAS; o dano resolve em seguida,
             // em ordem de iniciativa (determinístico), com a reação sim/não de cada alvo.
-            var willHitMap = new Dictionary<Unit, bool>();
-            int animating = 0;
-            float slotStart = Time.time;   // impacto do golpe = attackImpactAt da animação (2026-11-29)
-            var animStart = new Dictionary<Unit, float>();
-            var deferredAnim = new HashSet<Unit>();
+            var slot = new StrikeSlot { Start = Time.time };   // impacto do golpe = attackImpactAt da animação (2026-11-29)
             foreach (var (u, atk, incr, aimed) in sorted)
             {
                 if (u.IsDead) continue;
                 bool willHit = WillAttackHit(u, atk);
-                willHitMap[u] = willHit;
+                slot.WillHit[u] = willHit;
                 if (atk.Mode == AttackMode.Unit && !willHit) continue;
                 // 2026-12-01 (Marcus): quem vai provocar ao atirar só puxa o arco DEPOIS do golpe de oportunidade —
                 // a flecha não sai na tela se a regra atrasar o tiro.
-                if (WillProvokeShot(u)) { deferredAnim.Add(u); continue; }
-                StartAttackAnim(u, atk, incr, () => animating--);
-                animating++;
-                animStart[u] = slotStart;
+                if (IsHoming(u, atk)) { slot.Homing[u] = atk.TargetUnit.anchor; continue; }   // teleguiada: sai depois das reações, já sabendo para onde o alvo fugiu
+                if (WillProvokeShot(u)) { slot.Deferred.Add(u); continue; }
+                StartAttackAnim(u, atk, incr);
+                slot.AnimStart[u] = slot.Start;
             }
             // Reação no começo do golpe (2026-11-29): a animação segue tocando (em câmera lenta durante
             // a escolha) e as reações/dano resolvem já; não espera a animação acabar.
 
-            foreach (var (u, atk, incr, aimed) in sorted)
+            // Golpes que não envolvem as mesmas pessoas saem ao mesmo tempo (2026-12-25); os outros esperam, em ordem de iniciativa.
+            yield return RunStrikes(sorted, slot);
+            yield return Recover(slot.AnimStart);
+            if (postActionPause > 0f) yield return new WaitForSeconds(postActionPause);
+        }
+
+        /// <summary>O que os golpes de uma mesma ação dividem: quem acerta, quando a animação de cada um começou e quem só puxa o arco depois.</summary>
+        private class StrikeSlot
+        {
+            public readonly Dictionary<Unit, bool> WillHit = new Dictionary<Unit, bool>();
+            public readonly Dictionary<Unit, float> AnimStart = new Dictionary<Unit, float>();
+            public readonly HashSet<Unit> Deferred = new HashSet<Unit>();
+            public readonly Dictionary<Unit, Vector2Int> Homing = new Dictionary<Unit, Vector2Int>();   // flecha teleguiada → onde o alvo estava
+            public float Start;
+        }
+
+        /// <summary>Um golpe inteiro: oportunidade, reações, impacto, empurrões e Hit Again.</summary>
+        private IEnumerator StrikeOne(StrikeSlot slot, Unit u, PlannedAttack atk, bool incr, bool aimed)
+        {
+            if (u.IsDead || !slot.WillHit.TryGetValue(u, out bool willHit)) yield break;
+
+            // Ataque a UNIDADE sem alcance: perdido. O PAB do Golpe Poderoso/Mirar volta.
+            if (atk.Mode == AttackMode.Unit && !willHit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
             {
-                if (u.IsDead || !willHitMap.TryGetValue(u, out bool willHit)) continue;
-
-                // Ataque a UNIDADE sem alcance: perdido. O PAB do Golpe Poderoso/Mirar volta.
-                if (atk.Mode == AttackMode.Unit && !willHit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
-                {
-                    // Fora de alcance agora: espera o alvo entrar no alcance até o fim do round.
-                    _waitingAttacks.Add((u, atk, incr, aimed));
-                    _hud.LogAction($"<color=#6f6a5e>…</color> {u.unitName}: {atk.TargetUnit.unitName} fora de alcance — o golpe espera até o fim do round", u);
-                    continue;
-                }
-                if (atk.Mode == AttackMode.Unit && !willHit)
-                {
-                    string alvo = atk.TargetUnit != null ? atk.TargetUnit.unitName : "alvo";
-                    AudioManager.I?.PlayAtPoint(AudioManager.I.sfxMiss, u.transform.position);
-                    BattleLabel.CreateMiss(_cam, u.HeadWorld);
-                    _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName}: {alvo} fora de alcance — ataque perdido", u);
-                    // Ataque perdido devolve a Stamina do golpe poderoso / mirar.
-                    if (incr) u.GainStamina(Tuning.Get().staminaPowerStrike);
-                    if (aimed) u.GainStamina(Tuning.Get().staminaAim);
-                    _hud.RefreshUnitInfo();
-                    continue;
-                }
-
-                Unit attackTarget = (atk.Mode == AttackMode.Unit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
-                    ? atk.TargetUnit : null;
-
-                // ── Reações de quem está na forma do golpe (GDD-020 §8) ──
-                u.swingVertical = atk.Vertical;   // a forma sai na orientação planejada (R)
-                var atkEff = atk;
-                _reactionAttacker = u;
-                Vector2Int aimCell;
-                if (atk.Mode == AttackMode.Tile) aimCell = atk.TargetTile;
-                else
-                {
-                    var aimUnit = attackTarget ?? (atk.Mode == AttackMode.Auto ? AttackResolver.FindTargetInRange(u, _units) : null);
-                    aimCell = aimUnit != null ? AttackShape.Center(aimUnit.anchor, aimUnit.stats.Footprint)
-                                              : AttackShape.Center(u.anchor, u.stats.Footprint);
-                }
-                var inShape = AttackResolver.Preview(u, u.anchor, aimCell, atk.Mode == AttackMode.Tile && !atk.Clamped, _units);
-                var shapeCells = AttackResolver.CellsFor(u, aimCell);
-
-                // Tiro à distância perto de um inimigo corpo a corpo provoca o golpe de oportunidade.
-                // 2026-11-30 (Marcus): só ARMA à distância provoca ao atirar; golpe corpo a corpo não (mesmo com alcance longo).
-                // 2026-12-01 (Marcus): se acertar, o tiro NÃO é cancelado — atrasa 1 tick (no fim do round, sai no
-                // começo do próximo). A ação volta à frente da fila com só o último tick faltando.
-                bool rangedShot = !CanCounterWith(u) && inShape.Count > 0;
-                if (rangedShot)
-                {
-                    yield return Provoke(u, "atirou", null);
-                    if (u.IsDead) continue;
-                    if (u.counterInterrupted)
-                    {
-                        u.counterInterrupted = false;
-                        int d = Mathf.Max(1, TickRules.Duration(u, ActionType.Attack, incr));
-                        u.DelayAction(new QueuedAction { Type = ActionType.Attack, Attack = atk, IsBonus = incr, IsAimed = aimed,
-                                                         Duration = d, Elapsed = d - 1, Paid = true }, _globalTick);
-                        u.provokeImmuneTick = _globalTick + 1;
-                        _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou o tiro 1 ação", u);
-                        BattleFeedback.Status(u, "Tiro atrasado", new Color(1f, 0.70f, 0.35f));
-                        continue;
-                    }
-                }
-                if (deferredAnim.Contains(u))
-                {
-                    // O tiro vai sair: agora sim o arco puxa e a flecha voa; o impacto conta a partir daqui.
-                    StartAttackAnim(u, atk, incr, () => animating--);
-                    animating++;
-                    animStart[u] = Time.time;
-                }
-
-                if (incr && willHit) u.bonusDamageThisAttack = true;
-                u.aimBonusThisAttack = aimed;
-                if (incr && willHit)
-                    AudioManager.I?.PlayAtPoint(AudioManager.I.sfxCritical, AttackAimPos(u, atk));
-
-                // Interpor (2026-11-13): qualquer aliado que chegue colado ao atingido com até duas andadas.
-                Unit guardUnit = null, guarded = null;
-                foreach (var (hitU, _, _) in inShape)
-                {
-                    var gs = FindInterceptors(hitU, u);
-                    if (gs.Count == 0) continue;
-                    _interceptedBy = null;
-                    _interceptFor = hitU;
-                    var gl = new List<(Unit, List<ReactionKind>)>();
-                    foreach (var g in gs) gl.Add((g, new List<ReactionKind> { ReactionKind.Intercept }));
-                    yield return AskReaction(gl, u);
-                    var who = _lastReactor;
-                    if (_lastApplied == ReactionKind.Intercept && who != null)
-                    {
-                        AttackResolver.GuardedFrom = hitU.anchor;
-                        yield return MoveToGuard(who, hitU, u);
-                        yield return AfterReaction(who, ReactionKind.Intercept, u, null);
-                    }
-                    if (_interceptedBy != null)
-                    {
-                        guardUnit = _interceptedBy; guarded = hitU; _interceptedBy = null;
-                        _hud.LogAction($"<color=#8f5a0c>🛡</color> {guardUnit.unitName}: interpôs-se por {hitU.unitName}!", guardUnit);
-                        break;
-                    }
-                }
-                // Interpor (2026-11-30): o protegido fica atrás do protetor — não defende nem esquiva.
-                // Esquiva perfeita: sai antes do golpe; Bloquear só aparece para quem continuou dentro da forma.
-                foreach (var (hitU, _, _) in inShape)
-                    if (hitU != guarded && hitU != guardUnit) PerfectPreDodge(hitU, u, shapeCells);
-                yield return PlayDodgesBeforeImpact(shapeCells);
-                foreach (var (hitU, _, _) in inShape)
-                    if (hitU != guarded && !hitU.IsDead && hitU.CanReact() && !EscapedPerfectly(hitU, shapeCells))
-                        yield return React(hitU, DefenseOptions(hitU, u), u, shapeCells);
-                if (guardUnit != null && !guardUnit.IsDead && guardUnit.CanReact())
-                    yield return React(guardUnit, DefenseOptions(guardUnit, u), u, shapeCells);
-
-                // Golpe visível (2026-11-29): a forma acende no chão até o dano sair; o dano espera o
-                // meio da animação, tem um instante de câmera lenta no impacto e uma pausa curta depois.
-                var Tv = Tuning.Get();
-                var swingMarks = ActionFx.HoldMarks(_grid, shapeCells, new Color(0.95f, 0.25f, 0.20f, 0.55f));
-                // Esquiva visível (2026-11-29): quem esquivou pula para fora ANTES do impacto; os sub-tiles do
-                // corpo que saíram da forma piscam azul, os que ficaram são os que o golpe pega.
-                yield return PlayDodgesBeforeImpact(shapeCells);
-                float impactAt = Mathf.Max(0f, Tv.attackAnimDuration * Tv.attackImpactAt);
-                float swingAt = animStart.TryGetValue(u, out var st0) ? st0 : slotStart;
-                while (Time.time - swingAt < impactAt) yield return null;
-                yield return SlowBeat(Tv.attackImpactSlowMo);
-
-                // O golpe fica nos tiles de onde foi mirado: quem esquivou para fora da forma escapa.
-                AttackResolver.AimLock = aimCell;
-                string log = AttackResolver.ResolveAttack(u, atkEff, _units, guardUnit, guarded);
-                AttackResolver.AimLock = null;
-                AttackResolver.GuardedFrom = null;
-                foreach (var o in _units) o.perfectDodged = false;
-                // Interpor no golpe que conecta (2026-12-09, Marcus): o protetor continua entre os dois. O protegido é
-                // empurrado MUITO (3 células) para longe do atacante, e o atacante, se o golpe for corpo a corpo, leva
-                // um pouco (1 célula) para longe do protetor: direções opostas. O empurrão para nas unidades.
-                if (guardUnit != null && guarded != null && !guardUnit.IsDead && !guarded.IsDead && !u.IsDead
-                    && AttackResolver.Last.Hit.Contains(guardUnit))
-                {
-                    SpellResolver.DeferPushes = true;
-                    SpellResolver.PushAway(guarded, u, SpellResolver.PushStrong, guardUnit, _units, _grid, _spellField);
-                    // Recuo do atacante (1 célula) só quando o golpe encosta no protetor (corpo a corpo). Usa o contato real
-                    // com o protetor, não AttackResolver.Last.Ranged (que mede a distância até o alvo mirado, o protegido).
-                    bool contactWithGuard = GridManager.FootprintGap(u.anchor, u.stats.Footprint, guardUnit.anchor, guardUnit.stats.Footprint) <= 1;
-                    if (contactWithGuard) SpellResolver.PushAway(u, guardUnit, SpellResolver.PushWeak, guardUnit, _units, _grid, _spellField);
-                    SpellResolver.DeferPushes = false;
-                    yield return PlayPendingPushes();
-                }
-                // Bloqueio que segurou o golpe inteiro (2026-12-09, Marcus): o atacante é empurrado 3 células pelo
-                // bloqueador e NÃO perde a ação; a fila dele anda 1 ação para frente, como uma reação.
-                var blockedBy = AttackResolver.Last.BlockedBy;
-                if (blockedBy != null && !blockedBy.IsDead && !u.IsDead)
-                {
-                    SpellResolver.DeferPushes = true;
-                    SpellResolver.PushAway(u, blockedBy, SpellResolver.PushStrong, blockedBy, _units, _grid, _spellField);
-                    SpellResolver.DeferPushes = false;
-                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {blockedBy.unitName} segurou o golpe: {u.unitName} é empurrado e a fila anda 1 ação", u);
-                    u.ReactionPushQueue();
-                    yield return PlayPendingPushes();
-                }
-
-                // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
-                // você mira de novo, tile a tile, e o golpe sai com bônus de mira livre e sem errar.
-                // 2026-12-06 (Marcus): o Hit Again só abre depois de todo mundo se mover/desviar.
-                // (só quem errou/esquivou espera; os demais andam no fim do golpe)
-                var missed = AttackResolver.Last.Missed;
-                if (missed != null && missed.Count > 0)
-                {
-                    var escaped = new HashSet<Unit>(missed);
-                    yield return PlayPendingDodges(escaped);
-                    yield return PlayAutoDodges(escaped);
-                }
-                bool emptyMiss = AttackResolver.Last.EmptyMissAim.HasValue;
-                if (((missed != null && missed.Count > 0) || emptyMiss) && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
-                {
-                    var miss = emptyMiss ? u : missed[0];
-                    _hitAgainEmptyAim = emptyMiss ? AttackResolver.Last.EmptyMissAim : null;
-                    if (log != null) { _hud.LogAction(log, u); log = null; }
-                    _reactionAttacker = miss; _hitAgainTarget = emptyMiss ? null : miss;
-                    yield return React(u, new List<ReactionKind> { ReactionKind.HitAgain }, miss);
-                    if (_lastApplied == ReactionKind.HitAgain && !u.IsDead)
-                    {
-                        var hitAim = _hitAgainAim ?? HitAgainFallback();
-                        ActionFx.GroundFlash(_grid, AttackResolver.CellsFor(u, hitAim), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
-                        // 2026-12-04 (Teleguiado): a flecha do re-tiro sai do ponto onde a primeira errou, não do arqueiro.
-                        var teleFrom = u.teleguiadoOrigin;
-                        if (teleFrom.HasValue && u.Model3D != null)
-                        {
-                            float sc = u.Model3D.ProjectileScale;
-                            ActionFx.Projectile("Arrow", _grid.AnchorToWorldCenter(teleFrom.Value, 1) + Vector3.up * 0.5f * sc,
-                                                _grid.AnchorToWorldCenter(hitAim, 1) + Vector3.up * 0.5f * sc, 0.25f, null, 0.15f, sc);
-                        }
-                        log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
-                    }
-                    _hitAgainTarget = null; _hitAgainAim = null; _hitAgainEmptyAim = null;
-                    u.teleguiadoOrigin = null;   // o Teleguiado vale só para o re-tiro deste tiro
-                }
-                if (log != null)
-                {
-                    _hud.LogAction(log, u);
-                    _hud.RefreshUnitInfo();
-                    var Tfx = Tuning.Get();
-                    if (incr && willHit)
-                        _camCtrl?.Shake(Tfx.shakeDurationCrit, Tfx.shakeMagnitudeCrit);
-                    else if (willHit)
-                        _camCtrl?.Shake(Tfx.shakeDurationNormal, Tfx.shakeMagnitudeNormal);
-                }
-                yield return PlayPendingDodges();   // o dano entrou: agora quem esquivou anda
-                if (Tv.attackImpactPause > 0f) yield return new WaitForSecondsRealtime(Tv.attackImpactPause);
-                ActionFx.ClearMarks(swingMarks);
+                // Fora de alcance agora: espera o alvo entrar no alcance até o fim do round.
+                _waitingAttacks.Add((u, atk, incr, aimed));
+                _hud.LogAction($"<color=#6f6a5e>…</color> {u.unitName}: {atk.TargetUnit.unitName} fora de alcance — o golpe espera até o fim do round", u);
+                yield break;
             }
-            yield return new WaitForSeconds(postActionPause);
+            if (atk.Mode == AttackMode.Unit && !willHit)
+            {
+                string alvo = atk.TargetUnit != null ? atk.TargetUnit.unitName : "alvo";
+                AudioManager.I?.PlayAtPoint(AudioManager.I.sfxMiss, u.transform.position);
+                BattleLabel.CreateMiss(_cam, u.HeadWorld);
+                _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName}: {alvo} fora de alcance — ataque perdido", u);
+                // Ataque perdido devolve a Stamina do golpe poderoso / mirar.
+                if (incr) u.GainStamina(Tuning.Get().staminaPowerStrike);
+                if (aimed) u.GainStamina(Tuning.Get().staminaAim);
+                _hud.RefreshUnitInfo();
+                yield break;
+            }
+
+            Unit attackTarget = (atk.Mode == AttackMode.Unit && atk.TargetUnit != null && !atk.TargetUnit.IsDead)
+                ? atk.TargetUnit : null;
+
+            // ── Reações de quem está na forma do golpe (GDD-020 §8) ──
+            u.swingVertical = atk.Vertical;   // a forma sai na orientação planejada (R)
+            var atkEff = atk;
+            _reactionAttacker = u;
+            Vector2Int aimCell;
+            if (atk.Mode == AttackMode.Tile) aimCell = atk.TargetTile;
+            else
+            {
+                var aimUnit = attackTarget ?? (atk.Mode == AttackMode.Auto ? AttackResolver.FindTargetInRange(u, _units) : null);
+                aimCell = aimUnit != null ? AttackShape.Center(aimUnit.anchor, aimUnit.stats.Footprint)
+                                          : AttackShape.Center(u.anchor, u.stats.Footprint);
+            }
+            var inShape = AttackResolver.Preview(u, u.anchor, aimCell, atk.Mode == AttackMode.Tile && !atk.Clamped, _units);
+            var shapeCells = AttackResolver.CellsFor(u, aimCell);
+
+            // Tiro à distância perto de um inimigo corpo a corpo provoca o golpe de oportunidade.
+            // 2026-11-30 (Marcus): só ARMA à distância provoca ao atirar; golpe corpo a corpo não (mesmo com alcance longo).
+            // 2026-12-01 (Marcus): se acertar, o tiro NÃO é cancelado — atrasa 1 tick (no fim do round, sai no
+            // começo do próximo). A ação volta à frente da fila com só o último tick faltando.
+            bool rangedShot = !CanCounterWith(u) && inShape.Count > 0;
+            if (rangedShot)
+            {
+                yield return Provoke(u, "atirou", null);
+                if (u.IsDead) yield break;
+                if (u.counterInterrupted)
+                {
+                    u.counterInterrupted = false;
+                    int d = Mathf.Max(1, TickRules.Duration(u, ActionType.Attack, incr));
+                    u.DelayAction(new QueuedAction { Type = ActionType.Attack, Attack = atk, IsBonus = incr, IsAimed = aimed,
+                                                     Duration = d, Elapsed = d - 1, Paid = true }, _globalTick);
+                    u.provokeImmuneTick = _globalTick + 1;
+                    _hud.LogAction($"<color=#8f5a0c>↷</color> {u.unitName}: o golpe de oportunidade atrasou o tiro 1 ação", u);
+                    BattleFeedback.Status(u, "Tiro atrasado", new Color(1f, 0.70f, 0.35f));
+                    yield break;
+                }
+            }
+            if (slot.Deferred.Contains(u))
+            {
+                // O tiro vai sair: agora sim o arco puxa e a flecha voa; o impacto conta a partir daqui.
+                StartAttackAnim(u, atk, incr);
+                slot.AnimStart[u] = Time.time;
+            }
+
+            if (incr && willHit) u.bonusDamageThisAttack = true;
+            u.aimBonusThisAttack = aimed;
+
+            // Interpor (2026-11-13): qualquer aliado que chegue colado ao atingido com até duas andadas.
+            Unit guardUnit = null, guarded = null;
+            foreach (var (hitU, _, _) in inShape)
+            {
+                var gs = FindInterceptors(hitU, u);
+                if (gs.Count == 0) continue;
+                _interceptedBy = null;
+                _interceptFor = hitU;
+                var gl = new List<(Unit, List<ReactionKind>)>();
+                foreach (var g in gs) gl.Add((g, new List<ReactionKind> { ReactionKind.Intercept }));
+                yield return AskReaction(gl, u);
+                var who = _lastReactor;
+                if (_lastApplied == ReactionKind.Intercept && who != null)
+                {
+                    AttackResolver.GuardedFrom = hitU.anchor;
+                    yield return MoveToGuard(who, hitU, u);
+                    yield return AfterReaction(who, ReactionKind.Intercept, u, null);
+                }
+                if (_interceptedBy != null)
+                {
+                    guardUnit = _interceptedBy; guarded = hitU; _interceptedBy = null;
+                    _hud.LogAction($"<color=#8f5a0c>🛡</color> {guardUnit.unitName}: interpôs-se por {hitU.unitName}!", guardUnit);
+                    break;
+                }
+            }
+            // Interpor (2026-11-30): o protegido fica atrás do protetor — não defende nem esquiva.
+            // Esquiva perfeita: sai antes do golpe; Bloquear só aparece para quem continuou dentro da forma.
+            foreach (var (hitU, _, _) in inShape)
+                if (hitU != guarded && hitU != guardUnit) PerfectPreDodge(hitU, u, shapeCells);
+            yield return PlayDodgesBeforeImpact(shapeCells);
+            foreach (var (hitU, _, _) in inShape)
+                if (hitU != guarded && !hitU.IsDead && hitU.CanReact() && !EscapedPerfectly(hitU, shapeCells))
+                    yield return React(hitU, DefenseOptions(hitU, u), u, shapeCells);
+            if (guardUnit != null && !guardUnit.IsDead && guardUnit.CanReact())
+                yield return React(guardUnit, DefenseOptions(guardUnit, u), u, shapeCells);
+
+            Unit homingAt = null; Vector2Int homingFrom = default;
+            if (slot.Homing.TryGetValue(u, out homingFrom) && attackTarget != null)
+            {
+                homingAt = attackTarget;
+                StartHoming(u, atk, incr, attackTarget, homingFrom);
+                slot.AnimStart[u] = Time.time;
+            }
+
+            // Golpe visível (2026-11-29): a forma acende no chão até o dano sair; o dano espera o
+            // meio da animação, tem um instante de câmera lenta no impacto e uma pausa curta depois.
+            var Tv = Tuning.Get();
+            var swingMarks = ActionFx.HoldMarks(_grid, shapeCells, new Color(0.95f, 0.25f, 0.20f, 0.55f));
+            // Esquiva visível (2026-11-29): quem esquivou pula para fora ANTES do impacto; os sub-tiles do
+            // corpo que saíram da forma piscam azul, os que ficaram são os que o golpe pega.
+            yield return PlayDodgesBeforeImpact(shapeCells);
+            float impactAt = Mathf.Max(0f, Tv.attackAnimDuration * Tv.attackImpactAt);
+            float swingAt = slot.AnimStart.TryGetValue(u, out var st0) ? st0 : slot.Start;
+            if (homingAt != null) yield return WatchHoming(u, homingAt, swingAt, impactAt);
+            else while (Time.time - swingAt < impactAt) yield return null;
+            yield return SlowBeat(Tv.attackImpactSlowMo);
+            if (incr && willHit) AudioManager.I?.PlayNamed("sfx_critical", AudioManager.I.sfxCritical);   // golpe poderoso: no acerto, não na preparação
+
+            // O golpe fica nos tiles de onde foi mirado: quem esquivou para fora da forma escapa.
+            AttackResolver.AimLock = aimCell;
+            string log = AttackResolver.ResolveAttack(u, atkEff, _units, guardUnit, guarded);
+            AttackResolver.AimLock = null;
+            AttackResolver.GuardedFrom = null;
+            foreach (var o in _units) o.perfectDodged = false;
+            // Interpor no golpe que conecta (2026-12-09, Marcus): o protetor continua entre os dois. O protegido é
+            // empurrado MUITO (3 células) para longe do atacante, e o atacante, se o golpe for corpo a corpo, leva
+            // um pouco (1 célula) para longe do protetor: direções opostas. O empurrão para nas unidades.
+            if (guardUnit != null && guarded != null && !guardUnit.IsDead && !guarded.IsDead && !u.IsDead
+                && AttackResolver.Last.Hit.Contains(guardUnit))
+            {
+                SpellResolver.DeferPushes = true;
+                SpellResolver.PushAway(guarded, u, SpellResolver.PushStrong, guardUnit, _units, _grid, _spellField);
+                // Recuo do atacante (1 célula) só quando o golpe encosta no protetor (corpo a corpo). Usa o contato real
+                // com o protetor, não AttackResolver.Last.Ranged (que mede a distância até o alvo mirado, o protegido).
+                bool contactWithGuard = GridManager.FootprintGap(u.anchor, u.stats.Footprint, guardUnit.anchor, guardUnit.stats.Footprint) <= 1;
+                if (contactWithGuard) SpellResolver.PushAway(u, guardUnit, SpellResolver.PushWeak, guardUnit, _units, _grid, _spellField);
+                SpellResolver.DeferPushes = false;
+                yield return PlayPendingPushes();
+            }
+            // Bloqueio que segurou o golpe inteiro (2026-12-09, Marcus): o atacante é empurrado 3 células pelo
+            // bloqueador e NÃO perde a ação; a fila dele anda 1 ação para frente, como uma reação.
+            var blockedBy = AttackResolver.Last.BlockedBy;
+            if (blockedBy != null && !blockedBy.IsDead && !u.IsDead)
+            {
+                SpellResolver.DeferPushes = true;
+                SpellResolver.PushAway(u, blockedBy, SpellResolver.PushStrong, blockedBy, _units, _grid, _spellField);
+                SpellResolver.DeferPushes = false;
+                _hud.LogAction($"<color=#8f5a0c>🛡</color> {blockedBy.unitName} segurou o golpe: {u.unitName} é empurrado e a fila anda 1 ação", u);
+                u.ReactionPushQueue();
+                yield return PlayPendingPushes();
+            }
+
+            // Reação Hit Again (2026-11-29): o SEU golpe deixou alguém escapar (errou/esquivou) →
+            // você mira de novo, tile a tile, e o golpe sai com bônus de mira livre e sem errar.
+            // 2026-12-06 (Marcus): o Hit Again só abre depois de todo mundo se mover/desviar.
+            // (só quem errou/esquivou espera; os demais andam no fim do golpe)
+            var missed = AttackResolver.Last.Missed;
+            if (missed != null && missed.Count > 0)
+            {
+                var escaped = new HashSet<Unit>(missed);
+                yield return PlayPendingDodges(escaped);
+                yield return PlayAutoDodges(escaped);
+            }
+            bool emptyMiss = AttackResolver.Last.EmptyMissAim.HasValue;
+            if (((missed != null && missed.Count > 0) || emptyMiss) && !u.IsDead && u.CanReact(ReactionKind.HitAgain))
+            {
+                var miss = emptyMiss ? u : missed[0];
+                _hitAgainEmptyAim = emptyMiss ? AttackResolver.Last.EmptyMissAim : null;
+                if (log != null) { _hud.LogAction(log, u); log = null; }
+                _reactionAttacker = miss; _hitAgainTarget = emptyMiss ? null : miss;
+                yield return React(u, new List<ReactionKind> { ReactionKind.HitAgain }, miss);
+                if (_lastApplied == ReactionKind.HitAgain && !u.IsDead)
+                {
+                    var hitAim = _hitAgainAim ?? HitAgainFallback();
+                    ActionFx.GroundFlash(_grid, AttackResolver.CellsFor(u, hitAim), new Color(0.33f, 0.80f, 1f), 0.8f, 0.6f);
+                    // 2026-12-04 (Teleguiado): a flecha do re-tiro sai do ponto onde a primeira errou, não do arqueiro.
+                    var teleFrom = u.teleguiadoOrigin;
+                    if (teleFrom.HasValue && u.Model3D != null)
+                    {
+                        yield return FlyBack(u, "Arrow", teleFrom.Value, hitAim, ElementInfo.Color(SpellElement.Air));   // a flecha volta, e o dano entra quando ela chega
+                    }
+                    log = AttackResolver.ResolveHitAgain(u, hitAim, _units);
+                }
+                _hitAgainTarget = null; _hitAgainAim = null; _hitAgainEmptyAim = null;
+                u.teleguiadoOrigin = null;   // o Teleguiado vale só para o re-tiro deste tiro
+            }
+            if (log != null)
+            {
+                _hud.LogAction(log, u);
+                _hud.RefreshUnitInfo();
+                var Tfx = Tuning.Get();
+                if (incr && willHit)
+                    _camCtrl?.Shake(Tfx.shakeDurationCrit, Tfx.shakeMagnitudeCrit);
+                else if (willHit)
+                    _camCtrl?.Shake(Tfx.shakeDurationNormal, Tfx.shakeMagnitudeNormal);
+            }
+            yield return PlayPendingDodges();   // o dano entrou: agora quem esquivou anda
+            if (Tv.attackImpactPause > 0f) yield return new WaitForSecondsRealtime(Tv.attackImpactPause);
+            ActionFx.ClearMarks(swingMarks);
+        }
+
+        /// <summary>
+        /// Uma ação emenda na outra (2026-12-25, Marcus): o dano já entrou, e a volta do golpe toca enquanto o jogo segue. Só espera quem
+        /// golpeou e vai agir de novo na ação seguinte, até a arma ter voltado o bastante (attackRecoverAt) para o próximo gesto sair dela.
+        /// </summary>
+        private IEnumerator Recover(Dictionary<Unit, float> animStart)
+        {
+            var T = Tuning.Get(); float until = 0f;
+            foreach (var kv in animStart)
+            {
+                var u = kv.Key;
+                if (u == null || u.IsDead || u.queue.Count == 0) continue;
+                var q = u.queue[0];
+                if (q.Type == ActionType.Wait || q.Remaining > 1 || !CascadeActive(u, Mathf.Max(1, T.ticksPerRound))) continue;
+                until = Mathf.Max(until, kv.Value + T.attackAnimDuration * T.attackRecoverAt);
+            }
+            while (Time.time < until) yield return null;
+        }
+
+        /// <summary>O Dash da IA ainda serve? Confere na hora, antes de cobrar (AiDash). false = ele saiu da frente da fila (virou golpe, andada ou nada).</summary>
+        private bool CheckAiDash(Unit u, int ticksLeft)
+        {
+            if (TutorialHud.Active || TutorialSession.Active) return true;
+            var use = AiDash.Apply(u, _units, _grid, _spellField, ticksLeft, out var foe);
+            string who = foe != null ? foe.unitName : "";
+            if (use == DashUse.Strike) _hud.LogAction($"<color=#2456a8>➤</color> {u.unitName} já alcança {who}: golpeia em vez do Dash", u);
+            else if (use == DashUse.Aim) _hud.LogAction($"<color=#2456a8>➤</color> {u.unitName} acerta a mira do Dash: {who}", u);
+            else if (use == DashUse.Walk) _hud.LogAction($"<color=#2456a8>➤</color> {u.unitName} troca o Dash por uma andada", u);
+            else if (use == DashUse.Skip) _hud.LogAction($"<color=#6f6a5e>x</color> {u.unitName} desiste do Dash", u);
+            return use == DashUse.Keep || use == DashUse.Aim;
+        }
+
+        /// <summary>
+        /// Alvo da IA fugiu do alcance ou caiu antes do golpe (2026-12-25): se outro inimigo está no alcance, com o caminho livre, o golpe
+        /// vai nele em vez de sair no vazio. Só unidades da IA; o jogador escolhe os próprios alvos. Determinístico: o mais perto, empate por id.
+        /// </summary>
+        private void RetargetAi(List<(Unit u, PlannedAttack atk, bool incr, bool aimed)> attacks)
+        {
+            for (int i = 0; i < attacks.Count; i++)
+            {
+                var (u, atk, incr, aimed) = attacks[i];
+                if (atk.Mode != AttackMode.Unit || u.IsDead || !BeastAI.Controls(u) || TutorialHud.Active || TutorialSession.Active) continue;
+                if (atk.TargetUnit != null && !atk.TargetUnit.IsDead && WillAttackHit(u, atk)) continue;
+                Unit best = null; int bestGap = int.MaxValue; uint bestId = uint.MaxValue; int fp = u.stats.Footprint;
+                foreach (var o in _units)
+                {
+                    if (o == u || o.IsDead || !o.IsHostileTo(u)) continue;
+                    int g = GridManager.FootprintGap(u.anchor, fp, o.anchor, o.stats.Footprint); uint id = UnitRegistry.GetId(o);
+                    if (g > u.EffectiveAttackRange || g > bestGap || (g == bestGap && id >= bestId)) continue;
+                    if (g > 1 && ShotLine.Blocked(_grid, u.anchor, fp, o.anchor, o.stats.Footprint).HasValue) continue;
+                    best = o; bestGap = g; bestId = id;
+                }
+                if (best == null) continue;
+                atk.TargetUnit = best; atk.TargetTile = best.anchor; attacks[i] = (u, atk, incr, aimed);
+                _hud.LogAction($"<color=#2456a8>➤</color> {u.unitName} troca de alvo: {best.unitName}", u);
+            }
         }
 
         /// <summary>Começa a animação do golpe (marca na grade, rótulo e o golpe/flecha).</summary>
-        private void StartAttackAnim(Unit u, PlannedAttack atk, bool incr, System.Action onDone)
+        private void StartAttackAnim(Unit u, PlannedAttack atk, bool incr)
         {
             BattleLabel.CreateAttack(_cam, u.HeadWorld, u.unitName);
             ActionFx.MarkAttack(_grid, u, atk);      // onde na grade o golpe acontece
-            StartCoroutine(RunThen(u.PlayAttackAnim(AttackAimPos(u, atk), incr), onDone));
+            // A flecha voa até onde a regra diz: para na cobertura (2026-12-25). Com o Teleguiado ela faz a curva: RoundManager.Homing.cs.
+            var aim = AttackAimPos(u, atk); var (stop, curved) = AttackResolver.ShotStop(u, atk, _units);
+            if (stop.HasValue && !curved && !CanCounterWith(u)) aim = _grid.AnchorToWorldCenter(stop.Value, 1);
+            StartCoroutine(u.PlayAttackAnim(aim, incr));
         }
 
         /// <summary>Este tiro vai provocar golpe de oportunidade? (arma à distância e um inimigo corpo a corpo que alcança)</summary>
@@ -2700,12 +3065,6 @@ namespace PangeaSkirmish
                 return atk.TargetUnit.transform.position;
             var nearest = AttackResolver.FindTargetInRange(u, _units);
             return nearest != null ? nearest.transform.position : u.transform.position;
-        }
-
-        private static IEnumerator RunThen(IEnumerator routine, System.Action onDone)
-        {
-            yield return routine;
-            onDone();
         }
 
         /// <summary>Defesa preferida das feras: AGI ≥ VIT → Esquivar; senão Bloquear.</summary>
@@ -2776,8 +3135,7 @@ namespace PangeaSkirmish
                 var Ta = Tuning.Get();
                 var oppMarks = ActionFx.HoldMarks(_grid, oppCells0, new Color(0.95f, 0.25f, 0.20f, 0.55f));
                 float swingStart = Time.time;
-                bool swinging = true;
-                StartCoroutine(RunThen(striker.PlayAttackAnim(provoker.transform.position), () => swinging = false));
+                StartCoroutine(striker.PlayAttackAnim(provoker.transform.position, counter: true));   // o fim do golpe toca enquanto a andada segue (2026-12-25)
                 float oppImpact = Mathf.Max(0f, Ta.attackAnimDuration * Ta.attackImpactAt);
                 while (Time.time - swingStart < oppImpact) yield return null;
                 yield return PlayDodgesBeforeImpact(oppCells0);
@@ -2787,7 +3145,6 @@ namespace PangeaSkirmish
                 _lastCounterHit = AttackResolver.Last.AnyHit;
                 if (log != null) { _hud.LogAction(log, striker); _hud.RefreshUnitInfo(); }
                 if (Ta.attackImpactPause > 0f) yield return new WaitForSecondsRealtime(Ta.attackImpactPause);
-                while (swinging && Time.time - swingStart < Ta.attackAnimDuration + 0.5f) yield return null;
                 ActionFx.ClearMarks(oppMarks);
             }
             _reactionAttacker = savedAttacker;
@@ -2806,7 +3163,7 @@ namespace PangeaSkirmish
             {
                 if (e == provoker || e == exclude || e.IsDead || !e.IsHostileTo(provoker) || !e.CanReact(ReactionKind.CounterAttack)) continue;
                 if (!CanCounterWith(e)) continue;
-                if (GridManager.FootprintGap(at, provoker.stats.Footprint, e.anchor, e.stats.Footprint) > e.EffectiveAttackRange) continue;
+                if (GridManager.FootprintGap(at, provoker.stats.Footprint, e.anchor, e.stats.Footprint) > e.OpportunityRange) continue;
                 cands.Add(e);
             }
             return cands;
@@ -2824,8 +3181,108 @@ namespace PangeaSkirmish
         /// <summary>Reação + o golpe de oportunidade que reagir no alcance de um inimigo provoca.</summary>
         private IEnumerator React(Unit reactor, List<ReactionKind> options, Unit trigger, List<Vector2Int> dodgeCells = null)
         {
+            CombatTimeline.Step("reacao", "Reação", reactor != null ? reactor.unitName : "", _globalTick);
             yield return AskReaction(new List<(Unit, List<ReactionKind>)> { (reactor, options) }, trigger);
             yield return AfterReaction(_lastReactor, _lastApplied, trigger, dodgeCells);
+            CombatTimeline.EndGroup("reacao");
+        }
+
+        private int _camYawFlip = 1;
+
+        /// <summary>
+        /// Câmera de ação (2026-12-19, Marcus): enquadra quem vai agir (e o alvo, com close no golpe), com um giro leve
+        /// para o lado da ação. Enquanto a câmera anda o mundo fica lento; a ação só começa quando ela chegou (ou no
+        /// tempo máximo). Não mexe em regra nem em lockstep: é só visual e espera em tempo real.
+        /// </summary>
+        private Unit _camActor;
+        private IEnumerator ActionCam(Unit actor, Unit target, bool closeUp, Vector3? impact = null, bool wait = true)
+        {
+            var T = Tuning.Get();
+            if (_camCtrl == null || actor == null || actor.IsDead || !T.actionCamEnabled) yield break;
+            Vector3 a = actor.transform.position;
+            float size = T.actionCamSize, side;
+            Unit followTarget = null;
+            Vector3 point = default; bool hasPoint = false;
+            if (target != null && target != actor && !target.IsDead)
+            {
+                var b = target.transform.position;
+                size = Mathf.Max(size, Vector3.Distance(a, b) * 0.55f + 3f);
+                side = Mathf.Sign((b - a).x == 0f ? 1f : (b - a).x);
+                followTarget = target;
+            }
+            else if (impact.HasValue)
+            {
+                // 2026-12-20 (Marcus): golpe/magia mirados no campo — enquadra quem age E o ponto onde atinge.
+                // Antes o close seguia só o corpo de quem age e o impacto caía fora da tela.
+                point = impact.Value;
+                size = Mathf.Max(size, Vector3.Distance(a, point) * 0.55f + 3f);
+                side = Mathf.Sign((point - a).x == 0f ? 1f : (point - a).x);
+                hasPoint = true;
+            }
+            else { if (_camActor != actor) _camYawFlip = -_camYawFlip; side = _camYawFlip; }   // o mesmo personagem de novo: não balança de lado
+            _camActor = actor;
+            // 2026-12-20 (Marcus): a câmera fica presa no corpo de quem age (e no alvo/ponto de impacto), não no ponto onde a ação começou.
+            _camCtrl.ActionFollow(actor.transform, followTarget != null ? followTarget.transform : null, point, hasPoint, size, closeUp, T.actionCamYaw * side);
+            // Andada (2026-12-24): a câmera acompanha andando junto. Parar o jogo para ela chegar congelava o corpo no meio da corrida.
+            if (!wait || _camCtrl.ActionSettled) yield break;
+            CombatTimeline.Step("camera", "Câmera", actor.unitName, _globalTick);
+            float prev = Time.timeScale;
+            Time.timeScale = Mathf.Min(prev, Mathf.Clamp(T.actionCamSlowMo, 0.05f, 1f));
+            float waited = 0f;
+            while (!_camCtrl.ActionSettled && waited < T.actionCamMaxWait) { waited += Time.unscaledDeltaTime; yield return null; }
+            Time.timeScale = prev;
+            CombatTimeline.EndGroup("camera");
+        }
+
+        /// <summary>Centro em mundo da célula (a câmera só usa x/z).</summary>
+        private Vector3 CellWorld(Vector2Int cell) => _grid.CellToWorld(cell) + _grid.positionOffset;
+
+        /// <summary>
+        /// 2026-12-25: a câmera não segura mais o golpe — ela chega durante o preparo (o impacto só vem na metade da animação).
+        /// Câmera de ação de um golpe: segue quem age e onde o golpe atinge — a unidade-alvo, ou a célula mirada
+        /// (mira livre e golpe cortado para o alcance máximo). 2026-12-20 (Marcus): o ataque ocorria fora da tela.
+        /// </summary>
+        private IEnumerator ActionCamForAttack(Unit actor, PlannedAttack atk)
+        {
+            var conv = AttackResolver.ClampIfOutOfRange(actor, atk);   // mesma conversão do ResolveAttackSlot, sem log
+            if (conv.Mode == AttackMode.Unit && conv.TargetUnit != null && !conv.TargetUnit.IsDead)
+                yield return ActionCam(actor, conv.TargetUnit, true, wait: false);
+            else if (conv.Mode == AttackMode.Tile)
+                yield return ActionCam(actor, null, true, CellWorld(conv.TargetTile), wait: false);
+            else
+            {
+                var t = AttackResolver.FindTargetInRange(actor, _units);
+                if (t != null) yield return ActionCam(actor, t, true, wait: false);
+                else yield return ActionCam(actor, null, true, wait: false);
+            }
+        }
+
+        /// <summary>Câmera de ação de uma magia: segue quem conjura e o alvo, ou o centro de onde a magia pega (mirada no campo).</summary>
+        private IEnumerator ActionCamForSpell(Unit caster, PlannedSpell sp)
+        {
+            bool wait = _camActor != caster;   // a câmera já está em quem conjura: emenda sem parar (2026-12-25)
+            if (sp.TargetUnit != caster && SpellResolver.LockedInReach(caster, sp))   // fugiu do alcance: mostra onde a magia cai
+            {
+                yield return ActionCam(caster, sp.TargetUnit, true, wait: wait);
+                yield break;
+            }
+            var s = sp.Def;
+            Vector2Int c;
+            if (s != null && s.effect == SpellEffect.Barrier && sp.Pieces != null && sp.Pieces.Count > 0)
+            {
+                // Muralha: centros dos blocos planejados (1º bloco basta para o enquadramento).
+                c = sp.Pieces[0];
+            }
+            else c = SpellResolver.AimCenter(caster, sp);
+            yield return ActionCam(caster, null, false, CellWorld(c), wait);
+        }
+
+        /// <summary>Nomes para o log de tempos.</summary>
+        private static string TimelineNames(List<Unit> us)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var u in us) { if (u == null) continue; if (sb.Length > 0) sb.Append(", "); sb.Append(u.unitName); }
+            return sb.ToString();
         }
 
         /// <summary>O que vem depois de reagir: golpe de oportunidade de quem está perto, e a esquiva anda.</summary>
@@ -2968,7 +3425,7 @@ namespace PangeaSkirmish
             else _pendingDodges.RemoveAll(d => only.Contains(d.u));
             // 2026-12-07 (Marcus): pequena câmera lenta até a esquiva terminar.
             float prevScale = Time.timeScale;
-            Time.timeScale = Mathf.Min(prevScale, Mathf.Clamp(Tuning.Get().dodgeSlowMo, 0.01f, 1f));
+            if (!_together) Time.timeScale = Mathf.Min(prevScale, Mathf.Clamp(Tuning.Get().dodgeSlowMo, 0.01f, 1f));
             var running = new List<Coroutine>();
             foreach (var (u, from) in list)
                 if (u != null && !u.IsDead) running.Add(u.StartCoroutine(u.AnimateMoveFrom(from, DodgeAnimSpeed)));
@@ -3000,7 +3457,7 @@ namespace PangeaSkirmish
         public static int DodgeMoveTiles(Unit u) =>
             // 2026-11-29: em sub-tiles (×3 — a fórmula era da escala de tile cheio e andava só 1 sub-tile).
             Mathf.Max(1, 1 + Mathf.FloorToInt(u.stats.AGI / Mathf.Max(1f, Tuning.Get().dodgeAgiPerMoveTile))
-                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0) + (u.perfectTicks > 0 ? u.flowDodgeBonus : 0)) * 3;   // Correnteza (Esquiva perfeita ativa)
+                         - u.stats.OverWeight + (Equipment.HasEffect(u, ItemEffect.LightFeet) ? 1 : 0) + (u.perfectRounds > 0 ? u.flowDodgeBonus : 0)) * 3;   // Correnteza (Esquiva perfeita ativa)
 
         private ReactionKind _lastApplied;
         private bool _reactionApplied;
@@ -3052,13 +3509,105 @@ namespace PangeaSkirmish
         /// ainda na última célula dentro dele — o relógio da andada para durante a reação. Acertou: ela para ali e
         /// o resto da andada vai para o tick seguinte (não provoca de novo nele). Quem só se aproxima não provoca.
         /// </summary>
+        /// <summary>
+        /// Rota (BFS: corpo, prop, parede, altura/rampas) de <paramref name="from"/> até <paramref name="dest"/>
+        /// desviando das células das Muralhas vivas. null = inalcançável dentro de <paramref name="maxSteps"/> (0 = sem limite).
+        /// </summary>
+        private List<Vector2Int> RouteAvoidingBarrier(Vector2Int from, Vector2Int dest, int fp, int maxSteps = 0, bool strict = false)
+        {
+            if (_grid == null) return null;
+            bool anyBarrier = false;
+            foreach (var z in _spellField.Zones)
+                if (z.Kind == SpellEffect.Barrier && z.Cells.Count > 0) { anyBarrier = true; break; }
+            // Espremer (2026-12-20): a andada atravessa vãos (corpo N como N−1). Muralha é bloqueio duro: a caixa N×N inteira não a toca.
+            if (!anyBarrier) return strict ? _grid.GetRoute(from, dest, fp, maxSteps) : _grid.GetMoveRoute(from, dest, fp, maxSteps);
+            if (strict || fp < 2 || !_grid.SqueezeOn)
+                return ReachSearch.Path(from, dest,
+                    a => _grid.IsAnchorInBounds(a, fp) && !BarrierOverlapsAnchor(a, fp),
+                    _grid.CanStepBetween, maxSteps);
+            return ReachSearch.PathFit(from, dest,
+                a => { int f = _grid.MoveFit(a, fp); return f != 0 && !BarrierOverlapsAnchor(a, fp) ? f : 0; },
+                _grid.StepFit, maxSteps);
+        }
+
+        private const float SqueezeMaxSeconds = 4f;
+        /// <summary>
+        /// Espremer (só desenho): as células normais andam no ritmo de sempre; cada célula do vão leva pelo menos
+        /// WalkClock.SqueezeSlow vezes isso, e o tick extra de cada vão é gasto inteiro dentro dele. Devolve a duração
+        /// total (0 = sem vão).
+        /// </summary>
+        private float SqueezeWalkTimes(Unit u, Walker w)
+        {
+            int fp = u.stats.Footprint;
+            if (_grid == null || fp < 2 || !_grid.SqueezeOn || w.Cells == null || w.Cells.Count == 0) return 0f;
+            int n = w.Cells.Count, nGap = 0;
+            var sq = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                sq[i] = _grid.IsSqueezedAnchor(w.Cells[i], fp) || (i > 0 && _grid.IsSqueezedAnchor(w.Cells[i - 1], fp));
+                if (sq[i]) nGap++;
+            }
+            if (nGap == 0) return 0f;
+            int gaps = SqueezeRule.CountGaps(w.Cells, a => _grid.IsSqueezedAnchor(a, fp));
+            int nNormal = n - nGap;
+            var T = Tuning.Get();
+            float tN = nNormal > 0 ? u.WalkDuration(nNormal) / nNormal : Mathf.Max(0.05f, T.walkSecondsPerTile);
+            float tG = Mathf.Max(WalkClock.SqueezeSlow * tN, Mathf.Max(1, gaps) * u.StepDuration() / nGap);
+            w.SegTime = new float[n];
+            float total = 0f;
+            for (int i = 0; i < n; i++) { w.SegTime[i] = sq[i] ? tG : tN; total += w.SegTime[i]; }
+            // Vão comprido chegava a 9 s (2026-12-25): a andada inteira cabe em SqueezeMaxSeconds, com as mesmas proporções.
+            if (total > SqueezeMaxSeconds) { float f = SqueezeMaxSeconds / total; for (int i = 0; i < n; i++) w.SegTime[i] *= f; total = SqueezeMaxSeconds; }
+            return total;
+        }
+
+        /// <summary>
+        /// Espremer: um corpo só PARA num encaixe inteiro. Se o golpe de oportunidade (ou outro corte) o deixou dentro de um
+        /// vão, ele volta ao último encaixe inteiro da rota (ou à partida). Espelho: SimExecutor.SettleFull.
+        /// </summary>
+        private void SettleOnFullAnchor(Walker w)
+        {
+            var u = w.U;
+            if (u == null || u.IsDead || _grid == null || w.Pushed || w.AnchorOnly || w.Cells == null) return;
+            int fp = u.stats.Footprint;
+            if (fp < 2 || !_grid.SqueezeOn || !_grid.IsSqueezedAnchor(u.anchor, fp)) return;
+            int at = w.Cells.IndexOf(u.anchor);
+            var to = w.From;
+            for (int i = at - 1; i >= 0; i--)
+                if (!_grid.IsSqueezedAnchor(w.Cells[i], fp)) { to = w.Cells[i]; break; }
+            u.TeleportTo(to);
+            _hud.LogAction($"<color=#8f5a0c>↩</color> {u.unitName} não para no vão: volta ao último ponto onde cabe", u);
+        }
+
+        private bool BarrierOverlapsAnchor(Vector2Int anchor, int fp)
+        {
+            foreach (var z in _spellField.Zones)
+            {
+                if (z.Kind != SpellEffect.Barrier) continue;
+                foreach (var c in z.Cells)
+                    if (GridManager.FootprintsOverlap(anchor, fp, c, 1)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>A rota (desviando da Muralha se preciso) até <paramref name="dest"/> não existe?</summary>
+        private bool RouteBlockedByBarrier(Unit u, Vector2Int dest)
+        {
+            if (_grid == null) return false;
+            bool anyBarrier = false;
+            foreach (var z in _spellField.Zones)
+                if (z.Kind == SpellEffect.Barrier && z.Cells.Count > 0) { anyBarrier = true; break; }
+            if (!anyBarrier) return false;
+            return RouteAvoidingBarrier(u.anchor, dest, u.stats.Footprint, Mathf.Max(1, u.EffectiveMoveStep)) == null;
+        }
+
         /// <summary>A andada inteira (partida e todas as células) fica dentro da metade do alcance de <paramref name="e"/>.</summary>
         private bool PathStaysInReach(Walker w, Unit e)
         {
             // 2026-12-04 (Marcus: "deveria ser metade do alcance de ataque, está muito frequente"): o golpe na hora só
             // vale quando a andada inteira fica na METADE mais perto do alcance de ataque. Saindo do alcance inteiro,
             // continua valendo o golpe na borda (BorderStrike).
-            int fp = w.U.stats.Footprint, reach = Mathf.Max(1, e.EffectiveAttackRange / 2);
+            int fp = w.U.stats.Footprint, reach = Mathf.Max(1, e.OpportunityRange / 2);
             if (GridManager.FootprintGap(w.From, fp, e.anchor, e.stats.Footprint) > reach) return false;
             foreach (var c in w.Cells)
                 if (GridManager.FootprintGap(c, fp, e.anchor, e.stats.Footprint) > reach) return false;
@@ -3073,7 +3622,7 @@ namespace PangeaSkirmish
             var here = CounterCandidates(u, u.anchor, null);
             if (here.Count == 0) yield break;
             int fp = u.stats.Footprint;
-            var leaving = here.FindAll(e => GridManager.FootprintGap(next, fp, e.anchor, e.stats.Footprint) > e.EffectiveAttackRange);
+            var leaving = here.FindAll(e => GridManager.FootprintGap(next, fp, e.anchor, e.stats.Footprint) > e.OpportunityRange);
             if (leaving.Count == 0) yield break;
             u.SnapToAnchor();   // o golpe acerta o corpo onde a regra está (ele estava até meia célula à frente)
             yield return Provoke(u, "saiu do alcance", null, null, leaving);
@@ -3126,10 +3675,13 @@ namespace PangeaSkirmish
 
             // Reações v2 (2026-11-29): deixa claro quem escolhe (chão branco + "ESCOLHE") e quem
             // é o alvo (vermelho se é inimigo de quem reage, azul se aliado + "ALVO").
-            var spot = ReactionSpotlight(list, trigger);
+            // Batalha dos exércitos: dezenas de reações por round. Sem janela nem destaque (piscavam a tela); fica o nome da reação (2026-12-25).
+            bool crowd = ArmyScenario.Running;
+            var spot = crowd ? null : ReactionSpotlight(list, trigger);
             var T = Tuning.Get();
             float prevScale = Time.timeScale;
             Time.timeScale = Mathf.Clamp(T.reactionSlowMo, 0.01f, 1f);   // câmera lenta enquanto escolhe
+            if (!crowd) Music(MusicState.ReacaoInicio);   // sem janela, a música não abafa
 
             // Tela de reação v3 (2026-11-29): a tela abre para TODOS. A IA "passa o mouse" pelas opções
             // e para na escolhida (igual em toda máquina: a escolha é determinística, o hover é só visual).
@@ -3143,11 +3695,14 @@ namespace PangeaSkirmish
                     && (BeastAI.Controls(u) || (!RuntimeMultiplayerSession.IsMultiplayer && u.team == Team.Enemy)))
                 {
                     var k = AutoPickReaction(u, o);
-                    float beat = Mathf.Max(0.5f, T.reactionAiBeat);
-                    _hud.ShowReactionMenu(u, trigger, o, beat, null, interactive: false);
-                    yield return AiHover(o, k, beat);
-                    _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
-                    Time.timeScale = prevScale;
+                    if (!crowd)
+                    {
+                        float beat = Mathf.Max(0.5f, T.reactionAiBeat);
+                        _hud.ShowReactionMenu(u, trigger, o, beat, null, interactive: false);
+                        yield return AiHover(o, k, beat);
+                        _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
+                    }
+                    Time.timeScale = prevScale; Music(MusicState.ReacaoFim);
                     if (k == ReactionKind.HitAgain) _hitAgainAim = HitAgainFallback();
                     DoApply(u, k, trigger);
                     ShowReactionChoice(u, k);
@@ -3161,7 +3716,7 @@ namespace PangeaSkirmish
 
             if (RuntimeMultiplayerSession.IsMultiplayer && sync == null)
             {
-                Time.timeScale = prevScale; EndSpotlight(spot);
+                Time.timeScale = prevScale; Music(MusicState.ReacaoFim); EndSpotlight(spot);
                 yield break;   // rede sem a sincronização (testes, queda): sem janela, ninguém reage
             }
             if (!mp)
@@ -3187,7 +3742,7 @@ namespace PangeaSkirmish
                 ActionFx.ClearMarks(marks);
                 if (!done && aiming) { pick = ReactionKind.HitAgain; _hitAgainAim = HitAgainFallback(); }
                 _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
-                Time.timeScale = prevScale;
+                Time.timeScale = prevScale; Music(MusicState.ReacaoFim);
                 if (pick != ReactionKind.None) DoApply(me, pick, trigger);
                 ShowReactionChoice(me, pick);
                 EndSpotlight(spot);
@@ -3237,7 +3792,7 @@ namespace PangeaSkirmish
             }
             ActionFx.ClearMarks(mMarks);
             _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
-            Time.timeScale = prevScale;
+            Time.timeScale = prevScale; Music(MusicState.ReacaoFim);
             _curReactSeq = 0; _curReactLocalChooser = false;
 
             // Aplica o que o anfitrião repassou (igual em todas as máquinas).
@@ -3395,7 +3950,7 @@ namespace PangeaSkirmish
         /// <summary>Pausa curta em câmera lenta (tempo real), para a reação da IA ser vista.</summary>
         private IEnumerator SlowBeat(float seconds)
         {
-            if (seconds <= 0f) yield break;
+            if (seconds <= 0f || _together) yield break;   // vários golpes ao mesmo tempo: a câmera lenta de um atrasaria os outros
             float prev = Time.timeScale;
             Time.timeScale = Mathf.Clamp(Tuning.Get().reactionSlowMo, 0.01f, 1f);
             for (float e = 0f; e < seconds; e += Time.unscaledDeltaTime) yield return null;
@@ -3485,7 +4040,10 @@ namespace PangeaSkirmish
             var (guardAt, _) = plan.Value;
             // 2026-12-09: o protetor fica encostado do lado do golpe; o protegido só é empurrado quando o golpe conecta.
             if (guardAt != g.anchor)
-                yield return WalkClock.Run(new List<Walker> { WalkClock.Make(g, g.anchor, guardAt) }, g.StepDuration());
+            {
+                var route = RouteAvoidingBarrier(g.anchor, guardAt, g.stats.Footprint, Mathf.Max(1, Mathf.RoundToInt(g.EffectiveMoveStep + g.stats.VIT)), true);   // Interpor fica estrito
+                if (route != null) yield return WalkClock.Run(new List<Walker> { WalkClock.Make(g, g.anchor, guardAt, route) }, g.StepDuration());
+            }
         }
 
         /// <summary>Quem seria protegido no pedido de Interpor em andamento (decisão da IA).</summary>
@@ -3658,7 +4216,7 @@ namespace PangeaSkirmish
 
             if (chosen.HasValue)
             {
-                AudioManager.I?.PlayAtPoint(AudioManager.I.sfxDash, u.transform.position);
+                AudioManager.I?.PlayNamed("sfx_dash", AudioManager.I.sfxDash);
                 yield return u.MoveToDestination(chosen.Value);
                 _hud.LogAction($"<color=#8f5a0c>*</color> {u.unitName}: passo extra", u);
             }
@@ -3748,10 +4306,13 @@ namespace PangeaSkirmish
             // Sandbox: sem inimigos, a partida não acaba (sai pelo Esc → Sair da sala).
             if (SandboxRules) { Debug.Log("[Sandbox] GameOver suprimido: " + message); return; }
             _phase = RoundPhase.GameOver;
+            Music(MusicState.FimDeBatalha);
+            _spellField.ClearTimed();   // idem LayerCleared: nada de zona pintada sob a tela de fim
             LockstepBattleSync.Instance?.OnBattleFlowReset();   // 2026-12-06: para a busca da IA no fim da batalha
             DraftStream.Reset();
             bool victory = message.StartsWith("Vitória") || message.Contains("venceu");
             AudioManager.I?.Play(victory ? AudioManager.I.sfxVictory : AudioManager.I.sfxDefeat);
+            if (victory) CelebrateSurvivors();
             _hud.SetPhase("Fim de jogo");
             _hud.ShowEndScreen(message);
 
@@ -3843,7 +4404,7 @@ namespace PangeaSkirmish
             _hud.SetUndoConfirmVisible(false);
             _hud.HideWaitingForPlacement();
             BattleRng.Seed(seed);
-            StartCoroutine(ActionRoutineMp());
+            StartCoroutine(Flow.Smooth(ActionRoutineMp()));
         }
 
         private IEnumerator ActionRoutineMp()
@@ -3852,7 +4413,7 @@ namespace PangeaSkirmish
             // Após a fase de ação, calcula e reporta hash
             if (LockstepBattleSync.Instance != null)
             {
-                ulong hash = LockstepBattleSync.ComputeStateHash(_units);
+                ulong hash = LockstepBattleSync.ComputeStateHash(_units, Grid);
                 LockstepBattleSync.Instance.ReportRoundHash(hash);
             }
         }
@@ -3863,8 +4424,11 @@ namespace PangeaSkirmish
         /// Retorna true se ainda existem 2+ facções vivas (a batalha continua).
         /// SP: 2 teams; MP-TDM: 2+ teamIds; MP-FFA: 2+ ownerIds.
         /// </summary>
+        private const float QuietTick = 0.12f;
+
         private bool CheckAnyFactionAlive()
         {
+            if (ArmyScenario.Running) return ArmyScenario.AliveArmies(_units, out _) >= 2;   // sem jogador: antes o round acabava na 1ª ação
             if (RuntimeMultiplayerSession.IsMultiplayer)
             {
                 if (GameModes.IsTeamBased)

@@ -180,11 +180,27 @@ namespace PangeaSkirmish
 
         // ── Public API ──
 
+        /// <summary>
+        /// Ponto do CHÃO que, no centro da tela, deixa <paramref name="world"/> (com a altura dele) no centro. A câmera olha o
+        /// chão (y = 0) com 30° de inclinação: um ponto a altura y aparece 0,866·y acima do centro. Para compensar, o centro
+        /// avança y / tan(30°) no chão, na direção do olhar (2026-12-20, Marcus: a câmera "dava zoom onde a ação foi feita" e
+        /// não na unidade, que em cima de mesa ou parede saía do enquadramento). Sem altura, devolve o próprio x/z.
+        /// </summary>
+        public static Vector2 GroundCenterFor(Vector3 world, float yawDeg)
+        {
+            float yaw = yawDeg * Mathf.Deg2Rad;
+            float lift = world.y / Mathf.Tan(World3D.CamPitch * Mathf.Deg2Rad);
+            return new Vector2(world.x + Mathf.Sin(yaw) * lift, world.z + Mathf.Cos(yaw) * lift);
+        }
+
+        /// <summary>Centro (ponto do chão) para onde a câmera está indo. Só leitura (testes e depuração).</summary>
+        public Vector2 TargetCenter => _targetXY;
+
         /// <summary>Foca um ponto do mundo. Só funciona em modo Auto.</summary>
         public void FocusOn(Vector3 center, float size = -1f)
         {
             if (_mode == CameraMode.Manual) return;
-            _targetXY = ClampCenter(new Vector2(center.x, center.z));
+            _targetXY = ClampCenter(GroundCenterFor(center, _yawTarget));
             if (size > 0f) _targetSize = size;
         }
 
@@ -192,7 +208,7 @@ namespace PangeaSkirmish
         public void FocusOnArea(Vector3 center, float requiredSize)
         {
             if (_mode == CameraMode.Manual) return;
-            _targetXY = ClampCenter(new Vector2(center.x, center.z));
+            _targetXY = ClampCenter(GroundCenterFor(center, _yawTarget));
             _targetSize = Mathf.Clamp(requiredSize, zoomMin, zoomMax);
         }
 
@@ -411,6 +427,115 @@ namespace PangeaSkirmish
             _shakeTimer = 0f;
         }
 
+        private float _kick, _kickT, _kickDur;
+        /// <summary>Abre (ou fecha, se negativo) o zoom por um instante e volta: arranque do dash (2026-12-25).</summary>
+        public void Kick(float amount, float seconds) { _kick = amount; _kickT = 0f; _kickDur = Mathf.Max(0.01f, seconds); }
+        private float KickNow => _kickT < _kickDur ? _kick * Mathf.Sin(Mathf.PI * Mathf.Sqrt(_kickT / _kickDur)) : 0f;
+
+        // ── Câmera de ação (2026-12-19, Marcus): segue quem age, com aceleração e freio, um leve giro e sem trancos ──
+        private bool _actionCam;
+        private float _yawDeg, _yawTarget, _velSize, _velYaw;
+        private Vector2 _velXY;
+        // 2026-12-20 (Marcus): a câmera ficava no ponto onde a ação começou. Agora ela fica presa no corpo
+        // de quem age (e no alvo) e recalcula o enquadramento todo quadro, então acompanha a andada e o golpe.
+        private Transform _followActor, _followTarget;
+        private Vector3 _followPoint;
+        private bool _followHasPoint;
+        private float _followSize;
+        private bool _followClose;
+
+        private int _focusGen;
+
+        /// <summary>Geração do foco: sobe a cada ActionFocus/ActionFollow, para um pedido antigo não mexer na câmera de outro.</summary>
+        public int FocusGen => _focusGen;
+
+        /// <summary>Vira o giro de volta ao alinhado e sai do modo de câmera de ação, mantendo o foco e o zoom pedidos.</summary>
+        public void LevelActionCam(int gen)
+        {
+            if (gen != _focusGen) return;   // outra câmera assumiu depois (a ação começou, por exemplo)
+            _actionCam = false;
+            _followActor = _followTarget = null;
+            _followHasPoint = false;
+            _yawTarget = 0f;
+        }
+
+        /// <summary>Enquadra quem está agindo: centro, zoom e um giro leve (graus em volta do eixo vertical).</summary>
+        public void ActionFocus(Vector3 center, float size, float yawDeg)
+        {
+            _actionCam = true;
+            _focusGen++;
+            _followActor = _followTarget = null;
+            _followHasPoint = false;
+            if (_mode == CameraMode.Manual) SetAuto();   // a câmera de ação manda durante a fase de ação
+            _yawTarget = yawDeg;   // antes do centro: a compensação de altura depende do giro
+            _targetXY = ClampCenter(GroundCenterFor(center, _yawTarget));
+            _targetSize = Mathf.Clamp(size, zoomMin, zoomMax);
+        }
+
+        /// <summary>
+        /// Enquadra quem está agindo e passa a seguir o corpo: o centro e o zoom são recalculados todo quadro a
+        /// partir do ator (e do alvo, se houver). Assim a câmera acompanha a andada, o salto e o golpe em vez de
+        /// ficar parada no lugar onde a ação começou. O giro leve é fixo no começo.
+        /// </summary>
+        public void ActionFollow(Transform actor, Transform target, float size, bool closeUp, float yawDeg)
+            => ActionFollow(actor, target, Vector3.zero, false, size, closeUp, yawDeg);
+
+        /// <summary>
+        /// Como o ActionFollow, mas quando não há alvo-unidade (golpe/magia mirados no campo) o segundo ponto é
+        /// <paramref name="point"/>: onde o golpe atinge (2026-12-20, Marcus — o ataque saía fora da tela).
+        /// </summary>
+        public void ActionFollow(Transform actor, Transform target, Vector3 point, bool hasPoint, float size, bool closeUp, float yawDeg)
+        {
+            if (actor == null) { ActionFocus(hasPoint ? point : Vector3.zero, size, yawDeg); return; }
+            _actionCam = true;
+            _focusGen++;
+            if (_mode == CameraMode.Manual) SetAuto();
+            _followActor = actor;
+            _followTarget = target != null && target != actor ? target : null;
+            _followPoint = point;
+            _followHasPoint = _followTarget == null && hasPoint;
+            _followSize = size;
+            _followClose = closeUp;
+            _yawTarget = yawDeg;
+            RefreshFollowTarget();
+        }
+
+        /// <summary>Recalcula o alvo da câmera a partir das posições atuais do ator e do alvo (ou do ponto de impacto).</summary>
+        private void RefreshFollowTarget()
+        {
+            if (_followActor == null) return;
+            Vector3 a = _followActor.position, center = a;
+            float size = _followSize;
+            Vector3 other = Vector3.zero; bool hasOther = false;
+            if (_followTarget != null) { other = _followTarget.position; hasOther = true; }
+            else if (_followHasPoint) { other = _followPoint; hasOther = true; }
+            if (hasOther)
+            {
+                center = (a + other) * 0.5f;
+                size = Mathf.Max(size, Vector3.Distance(a, other) * 0.55f + 3f);
+            }
+            if (_followClose) size *= Tuning.Get().actionCamCloseFactor;
+            _targetXY = ClampCenter(GroundCenterFor(center, _yawTarget));   // com a altura de quem age (mesa, parede)
+            _targetSize = Mathf.Clamp(size, zoomMin, zoomMax);
+        }
+
+        /// <summary>Fim da fase de ação: o giro volta a zero suave e a câmera volta ao seguir normal.</summary>
+        public void EndActionCam()
+        {
+            _actionCam = false;
+            _followActor = _followTarget = null;
+            _followHasPoint = false;
+            _yawTarget = 0f;
+        }
+
+        /// <summary>Câmera de ação parada no enquadramento pedido?</summary>
+        public bool ActionSettled =>
+            Vector2.Distance(_curXY, _targetXY) < 0.25f && Mathf.Abs(_curSize - _targetSize) < 0.2f && Mathf.Abs(Mathf.DeltaAngle(_yawDeg, _yawTarget)) < 0.5f;
+
+        /// <summary>Só o enquadramento (centro e zoom) chegou ao pedido; o giro leve pode estar terminando.</summary>
+        public bool ActionFramed =>
+            Vector2.Distance(_curXY, _targetXY) < 0.25f && Mathf.Abs(_curSize - _targetSize) < 0.2f;
+
         public bool IsSettled =>
             Vector2.Distance(_curXY, _targetXY) < Tuning.Get().camSettleThreshold &&
             Mathf.Abs(_curSize - _targetSize) < Tuning.Get().camSettleThreshold;
@@ -464,9 +589,26 @@ namespace PangeaSkirmish
                 }
             }
 
-            float k = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
-            _curXY   = Vector2.Lerp(_curXY, _targetXY, k);
-            _curSize = Mathf.Lerp(_curSize, _targetSize, k);
+            if (_actionCam)
+            {
+                var actTuning = Tuning.Get();
+                // 2026-12-20: o alvo é o corpo de quem age, então precisa ser recalculado a cada quadro.
+                if (_followActor != null && _mode == CameraMode.Auto) RefreshFollowTarget();
+                // Tempo real: a câmera anda no ritmo normal enquanto o mundo está em câmera lenta.
+                float udt = Time.unscaledDeltaTime, st = Mathf.Max(0.05f, actTuning.actionCamSmoothTime);
+                if (_followActor != null) st = Mathf.Min(st, Mathf.Max(0.05f, actTuning.actionCamFollowSmoothTime));
+                _curXY   = Vector2.SmoothDamp(_curXY, _targetXY, ref _velXY, st, Mathf.Infinity, udt);
+                _curSize = Mathf.SmoothDamp(_curSize, _targetSize, ref _velSize, st, Mathf.Infinity, udt);
+            }
+            else
+            {
+                float k = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
+                _curXY   = Vector2.Lerp(_curXY, _targetXY, k);
+                _curSize = Mathf.Lerp(_curSize, _targetSize, k);
+                _velXY = Vector2.zero; _velSize = 0f;
+            }
+            _yawDeg = Mathf.SmoothDampAngle(_yawDeg, _yawTarget, ref _velYaw, Mathf.Max(0.05f, Tuning.Get().actionCamSmoothTime * 1.4f),
+                                            Mathf.Infinity, Time.unscaledDeltaTime);
 
             // Rotação da vista: NÃO é mais da câmera (Caminho 3). O grid
             // gira no GridManager (_gridRig, eixo Z do mundo). Câmera só pan/zoom/shake.
@@ -499,11 +641,13 @@ namespace PangeaSkirmish
                 }
             }
 
+            if (_kickT < _kickDur) _kickT += Time.unscaledDeltaTime;
+
             // Screen shake
             _shakeOffset = Vector2.zero;
             if (_shakeTimer < _shakeDuration)
             {
-                _shakeTimer += Time.deltaTime;
+                _shakeTimer += Time.unscaledDeltaTime;   // em tempo real: na câmera lenta do golpe o tremor não se arrasta
                 float damp = 1f - (_shakeTimer / _shakeDuration);
                 _shakeOffset = new Vector2(
                     UnityEngine.Random.Range(-1f, 1f) * _shakeMagnitude * damp,
@@ -619,18 +763,21 @@ namespace PangeaSkirmish
         private void ApplyToCamera()
         {
             // _curXY = (X mundo, Z mundo). Câmera reto de cima, altura fixa.
-            _cam.orthographicSize = _curSize * (1f + _zoomPunch);
+            _cam.orthographicSize = _curSize * (1f + _zoomPunch + KickNow);
             // _curXY é o ponto do CHÃO no centro da tela; a câmera recua ao longo da visão.
+            // Giro leve da câmera de ação (yaw): mesmo ângulo com o chão, só olha um pouco de lado.
+            var baseRot = Mathf.Abs(_yawDeg) < 0.01f ? World3D.CamRotation : Quaternion.Euler(World3D.CamPitch, _yawDeg, 0f);
             _cam.transform.position = new Vector3(_curXY.x, 0f, _curXY.y)
-                                      - (World3D.CamRotation * Vector3.forward) * CAM_HEIGHT;
+                                      - (baseRot * Vector3.forward) * CAM_HEIGHT;
 
             // Roll em torno do próprio forward: gira a imagem na tela sem mudar o
             // ângulo de visão com o chão, então NÃO reintroduz a dupla distorção
             // isométrica (que vinha de inclinar a câmera, não de rolá-la).
-            var baseRot = World3D.CamRotation;
             _cam.transform.rotation = Mathf.Abs(_rollDeg) < 0.01f
                 ? baseRot
                 : Quaternion.AngleAxis(_rollDeg, baseRot * Vector3.forward) * baseRot;
+            // Tremor (2026-12-26): desde a migração para XZ o valor era calculado e ninguém o usava.
+            _cam.transform.position += _cam.transform.right * _shakeOffset.x + _cam.transform.up * _shakeOffset.y;
         }
     }
 }

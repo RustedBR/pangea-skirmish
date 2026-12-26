@@ -182,14 +182,14 @@ namespace PangeaSkirmish
             u.remainingBAP = u.currentStamina;
             u.remainingReactions = 1;
             u.furyReady = 0f;
-            u.stoneSkinTicks = 0;
+            u.stoneSkinRounds = 0; u.freshBuffs = Unit.RoundBuff.None;
             u.stoneSkinMult = 1f;
-            u.magicShieldTicks = 0; u.magicShieldMult = 1f; u.flowTicks = 0; u.perfectDodges = 0; u.perfectTicks = 0; u.flowDodgeBonus = 0; u.teleguiadoOrigin = null; u.curveCharges = 0;
+            u.magicShieldRounds = 0; u.magicShieldMult = 1f; u.flowRounds = 0; u.perfectDodges = 0; u.perfectRounds = 0; u.flowDodgeBonus = 0; u.teleguiadoOrigin = null; u.curveCharges = 0;
             u.curveReady = false;
             u.trueAimCrit = 0f;
             u.burningTicks = 0;
-            u.soakedTicks = 0;
-            u.foresightTicks = 0;
+            u.soakedRounds = 0;
+            u.foresightRounds = 0;
             u.foresightPlans = 0;   // 2026-12-06: Visão arcana no planejamento também zera
             u.dodgeReactTiles = 0;
             u.blockFlat = 0;

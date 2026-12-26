@@ -334,7 +334,7 @@ namespace PangeaSkirmish
                 bool moves = x.Type == ActionType.Move || (x.Type == ActionType.Spell && x.Def != null && (x.Def.effect == SpellEffect.Leap || x.Def.effect == SpellEffect.Teleport));
                 if (moves)
                 {
-                    var dest = x.Type == ActionType.Move ? x.Dest : x.TargetTile;
+                    var dest = x.Dest;   // Move: destino; Dash: onde o corpo para (DashRule); Passo do vento: o ponto
                     if (bb.CellConflict(self, dest, u.Fp, t1 - 1, TeamBlackboard.Forever)) return true;
                 }
                 t = t1;

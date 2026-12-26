@@ -174,7 +174,7 @@ namespace PangeaSkirmish
         [Tooltip("Fluxo contínuo: duração fixa de uma ação (s). Animações mais longas seguem tocando na ação seguinte.")]
         public float tickDuration = 0.5f;
         [Tooltip("Reações v2: segundos (tempo real) de câmera lenta antes da reação da IA, para ser vista.")]
-        public float reactionAiBeat = 3.0f;
+        public float reactionAiBeat = 1.5f;
         [Tooltip("Dano de ataque sem arma equipada.")]
         public int unarmedDamage = 1;
         [Tooltip("Alcance (tiles) do ataque sem arma equipada. 0 = só alcança com a base.")]
@@ -265,7 +265,9 @@ namespace PangeaSkirmish
         [Tooltip("2026-11-29: câmera lenta no impacto do golpe (segundos reais).")]
         public float attackImpactSlowMo = 0.1f;
         [Tooltip("2026-11-29: pausa curta de leitura depois do golpe (segundos reais).")]
-        public float attackImpactPause = 0.3f;
+        public float attackImpactPause = 0.1f;
+        [Range(0.5f, 1f), Tooltip("2026-12-25: fração do golpe em que quem golpeou já pode começar a ação seguinte. Depois do impacto; menor = emenda mais cedo.")]
+        public float attackRecoverAt = 0.75f;
         [Tooltip("Frames por segundo da caminhada durante o movimento. Maior = pernas mais rápidas (não muda a velocidade real).")]
         public float walkAnimFps = 8f;
         [Tooltip("Segundos entre os frames do balanço parado (alterna 2 poses eretas). Maior = idle mais calmo.")]
@@ -274,6 +276,14 @@ namespace PangeaSkirmish
         public float moveDurationBase = 0.9f;
         [Tooltip("Duração mínima por tile (s) — trava de velocidade para AGI altíssima.")]
         public float moveDurationMin = 0.18f;
+        [Tooltip("Andada da fase de ação, só visual: segundos por casa percorrida (o tick espera o corpo chegar). 0 = andada no tempo de um tick.")]
+        public float walkSecondsPerTile = 0.2f;
+        [Tooltip("Andadas com mais casas que isto viram corrida (animação de correr e o tempo de runSecondsPerTile).")]
+        public int runFromTiles = 5;
+        [Tooltip("Corrida, só visual: segundos por casa. Nunca leva menos que a caminhada mais longa (runFromTiles casas).")]
+        public float runSecondsPerTile = 0.12f;
+        [Tooltip("Teto (s) da andada/corrida visual da fase de ação, para as mais longas.")]
+        public float walkMaxSeconds = 3f;
         [Tooltip("Duração (s) do deslocamento do passo rápido (ação bônus).")]
         public float bonusMoveDuration = 0.3f;
         [Tooltip("Duração (s) do flash vermelho ao tomar dano.")]
@@ -343,6 +353,27 @@ namespace PangeaSkirmish
         public float camSettleThreshold = 0.05f;
         [Tooltip("Timeout (s) esperando a câmera assentar antes de prosseguir a ação mesmo assim.")]
         public float camSettleTimeout = 1.2f;
+        [Header("Câmera de ação (2026-12-19)")]
+        [Tooltip("Liga a câmera que segue quem age: espera enquadrar, close no golpe, leve giro e mundo lento enquanto ela anda.")]
+        public bool actionCamEnabled = true;
+        [Tooltip("Suavidade (s) do movimento da câmera de ação: maior = mais lenta e macia (aceleração e freio).")]
+        public float actionCamSmoothTime = 0.35f;
+        [Tooltip("Suavidade (s) enquanto a câmera segue o corpo que anda: menor = mais colada na unidade (2026-12-20).")]
+        public float actionCamFollowSmoothTime = 0.12f;
+        [Tooltip("Velocidade do mundo enquanto a câmera de ação anda (1 = normal).")]
+        public float actionCamSlowMo = 0.35f;
+        [Tooltip("Giro leve (graus) da câmera de ação, para o lado de quem age.")]
+        public float actionCamYaw = 6f;
+        [Tooltip("Zoom (tamanho ortográfico) da câmera de ação em quem age sozinho.")]
+        public float actionCamSize = 9f;
+        [Tooltip("Close no golpe/magia com alvo: fração do enquadramento (menor = mais perto).")]
+        public float actionCamCloseFactor = 0.8f;
+        [Tooltip("Espera máxima (s, tempo real) pela câmera chegar antes da ação seguir.")]
+        public float actionCamMaxWait = 1.5f;
+        [Tooltip("Liga o pequeno zoom e giro no personagem do jogador antes de começar o planejamento (2026-12-20).")]
+        public bool planningCamEnabled = true;
+        [Tooltip("Giro leve (graus) da câmera ao entrar no planejamento; alterna de lado a cada round.")]
+        public float planningCamYaw = 6f;
         [Tooltip("Espera mínima (s) pela câmera no foco automático de ações.")]
         public float camSettleMinDuration = 0.2f;
         [Tooltip("Margem extra (s) de espera após a câmera assentar no foco automático.")]
@@ -485,10 +516,18 @@ namespace PangeaSkirmish
         public float planOverlayEdgeWidth = 0.08f;
         [Tooltip("Período do contorno tracejado no chão, em células.")]
         public float planDashPeriod = 0.5f;
+        [Tooltip("Obstáculos (árvore, rocha, crista, objeto-parede) com o contorno tracejado no mapa todo, o tempo todo (2026-12-24). Desligado: só perto da área da ação armada.")]
+        public bool showObstaclesAlways = true;
         [Tooltip("Prévia sob o cursor: pegada válida.")]
         public Color planPreviewOkColor = new Color(0.890f, 0.929f, 1f, 1f);
         [Tooltip("Prévia sob o cursor: não pode ir ali.")]
         public Color planInvalidColor = new Color(1f, 0.416f, 0.314f, 1f);
+        [Tooltip("Espremer (2026-12-20): corpo N×N passa por vão de N−1 (4×4 vira 3×3), +1 tick por vão. Igual em todos os clientes.")]
+        public bool squeezeEnabled = true;
+        [Tooltip("Espremer, só desenho: quantas vezes mais devagar o corpo anda em cada célula do vão (era 8; issue #126 achou lento demais).")]
+        public float squeezeWalkSlow = 2f;
+        [Tooltip("Trecho espremido no planejamento: contorno tracejado e nota de tick.")]
+        public Color planSqueezeColor = new Color(0.62f, 0.78f, 1f, 1f);
         [Tooltip("Prévia sob o cursor: pode, mas com aviso (em cima de alguém, Dash curto).")]
         public Color planWarnColor = new Color(1f, 0.824f, 0.478f, 1f);
         [Tooltip("Preenchimento da pegada de prévia (o contorno é a cor cheia).")]
@@ -867,6 +906,8 @@ namespace PangeaSkirmish
         public int aiWDull = 200;
         [Tooltip("Desempate de formação (linha de frente na frente dos conjuradores).")]
         public int aiWFormation = 40;
+        [Tooltip("Valor por célula de ROTA que a fera avança rumo ao inimigo mais próximo quando ele está a mais de uma andada do alcance de bater (para no alcance). Sem isso o descanso (+vida) e o medo de apanhar valem mais que andar, e as feras ficam paradas na zona de nascimento (logs de 2026-12-20). Medido: andar 12 células custa ~570 em vida/tempo; 100 por célula vence isso.")]
+        public int aiWApproach = 100;
         [Tooltip("Desempate de flanco (feras dos dois lados do alvo).")]
         public int aiWFlank = 30;
         [Tooltip("Valor por efeito de controle (Queimando, Encharcado, Cancelar andada, Empurrar, Lama, Vapor…).")]

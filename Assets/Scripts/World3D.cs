@@ -154,6 +154,40 @@ namespace PangeaSkirmish
                 r.SetPropertyBlock(null);
                 r.sortingOrder = MeshSortingOrder + 10;
             }
+            // Corpo com esqueleto (FBX do Tripo): fantasma com a textura dele, de pé como na batalha.
+            foreach (var r in go.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                var src = r.sharedMaterials;
+                var dst = new Material[src.Length];
+                for (int i = 0; i < src.Length; i++)
+                {
+                    var tex = src[i] != null ? src[i].mainTexture : null;
+                    string mk = $"tex_{(tex != null ? tex.name : "")}_{Mathf.RoundToInt(alpha * 100)}";
+                    if (!_ghostMats.TryGetValue(mk, out var m) || m == null)
+                    {
+                        m = new Material(_ghostShader) { name = "ghost_" + mk };
+                        if (tex != null) m.mainTexture = tex;
+                        m.SetColor(BaseColorId, Color.white);
+                        m.SetFloat("_Alpha", alpha);
+                        _ghostMats[mk] = m;
+                    }
+                    dst[i] = m;
+                }
+                r.sharedMaterials = dst;
+                r.sortingOrder = MeshSortingOrder + 10;
+            }
+            var anim = go.GetComponentInChildren<Animator>();
+            if (anim != null && anim.avatar != null && anim.avatar.isHuman)
+            {
+                UnitModel3D.StandUpright(anim, go.transform);
+                float sole = UnitModel3D.SoleHeight(go.transform);   // pé no chão, como a unidade (antes do idle)
+                if (ClipAnimator.Available) ClipAnimator.Pose(anim, "idle", 0f);   // postura da batalha
+                anim.enabled = false;
+                go.transform.localPosition -= Vector3.up * sole;
+            }
+            // Fera com clipes próprios (urso): parada como na batalha.
+            var beast = go.GetComponentInChildren<MonsterClips>();
+            if (beast != null) { var idle = beast.Get("idle"); if (idle != null) idle.SampleAnimation(beast.gameObject, 0f); }
             return go;
         }
 
@@ -268,7 +302,16 @@ namespace PangeaSkirmish
 
             Color top  = new Color(0.42f, 0.62f, 0.26f);   // grama
             Color side = new Color(0.52f, 0.38f, 0.24f);   // terra
-            if (n.Contains("water") || n.Contains("agua"))      { top = new Color(0.22f, 0.50f, 0.85f); side = new Color(0.16f, 0.34f, 0.60f); }
+            // Floresta Primordial (paleta do PDF do Mario: musgo #6E8A3A, terra #8C6A3A): o topo e a lateral vêm do atlas
+            // (GridManager.TileSlot); esta cor fica na "tampa" da lateral e em quem não tem a textura.
+            if (n.StartsWith("forest_"))
+            {
+                side = new Color(0.45f, 0.31f, 0.19f);
+                top = n == "forest_dirt" ? new Color(0.55f, 0.42f, 0.23f)
+                    : n == "forest_mossdirt" ? new Color(0.49f, 0.50f, 0.24f)
+                    : new Color(0.43f, 0.54f, 0.23f);
+            }
+            else if (n.Contains("water") || n.Contains("agua"))      { top = new Color(0.22f, 0.50f, 0.85f); side = new Color(0.16f, 0.34f, 0.60f); }
             else if (n.Contains("lava") || n.Contains("fire"))  { top = new Color(0.95f, 0.42f, 0.10f); side = new Color(0.35f, 0.16f, 0.12f); }
             else if (n.Contains("snow") || n.Contains("ice"))   { top = new Color(0.90f, 0.94f, 0.97f); side = new Color(0.60f, 0.68f, 0.76f); }
             else if (n.Contains("sand") || n.Contains("desert")){ top = new Color(0.86f, 0.76f, 0.50f); side = new Color(0.68f, 0.56f, 0.36f); }

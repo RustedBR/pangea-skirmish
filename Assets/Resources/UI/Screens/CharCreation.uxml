@@ -125,8 +125,8 @@
                             <ui:Label text="MÃO DIREITA" class="cc-eq-slot" />
                             <ui:Label name="weapon-label" text="—" class="cc-eq-item" />
                         </ui:VisualElement>
-                        <ui:Button name="weapon-prev" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
-                        <ui:Button name="weapon-next" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                        <ui:Button name="weapon-prev" text="‹" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="weapon-next" text="›" class="cc-step cc-step--sm cc-step--next no-autofit" />
                     </ui:VisualElement>
                         <ui:Label name="weapon-info" text="" class="cc-weapon-info" />
                         <ui:VisualElement class="cc-eq-row" name="eq-row-left">
@@ -135,8 +135,8 @@
                             <ui:Label text="MÃO ESQUERDA" class="cc-eq-slot" />
                             <ui:Label name="eq-label-left" text="—" class="cc-eq-item" />
                         </ui:VisualElement>
-                        <ui:Button name="eq-prev-left" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
-                        <ui:Button name="eq-next-left" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                        <ui:Button name="eq-prev-left" text="‹" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="eq-next-left" text="›" class="cc-step cc-step--sm cc-step--next no-autofit" />
                     </ui:VisualElement>
                         <ui:VisualElement class="cc-eq-row" name="eq-row-head">
                         <ui:VisualElement class="cc-ico cc-ico--md cc-ico-helm" />
@@ -144,8 +144,8 @@
                             <ui:Label text="CABEÇA" class="cc-eq-slot" />
                             <ui:Label name="eq-label-head" text="—" class="cc-eq-item" />
                         </ui:VisualElement>
-                        <ui:Button name="eq-prev-head" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
-                        <ui:Button name="eq-next-head" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                        <ui:Button name="eq-prev-head" text="‹" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="eq-next-head" text="›" class="cc-step cc-step--sm cc-step--next no-autofit" />
                     </ui:VisualElement>
                         <ui:VisualElement class="cc-eq-row" name="eq-row-torso">
                         <ui:VisualElement class="cc-ico cc-ico--md cc-ico-chest" />
@@ -153,8 +153,8 @@
                             <ui:Label text="TORSO" class="cc-eq-slot" />
                             <ui:Label name="eq-label-torso" text="—" class="cc-eq-item" />
                         </ui:VisualElement>
-                        <ui:Button name="eq-prev-torso" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
-                        <ui:Button name="eq-next-torso" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                        <ui:Button name="eq-prev-torso" text="‹" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="eq-next-torso" text="›" class="cc-step cc-step--sm cc-step--next no-autofit" />
                     </ui:VisualElement>
                         <ui:VisualElement class="cc-eq-row" name="eq-row-legs">
                         <ui:VisualElement class="cc-ico cc-ico--md cc-ico-boots" />
@@ -162,8 +162,8 @@
                             <ui:Label text="PERNAS" class="cc-eq-slot" />
                             <ui:Label name="eq-label-legs" text="—" class="cc-eq-item" />
                         </ui:VisualElement>
-                        <ui:Button name="eq-prev-legs" text="" class="cc-step cc-step--sm cc-step--prev no-autofit" />
-                        <ui:Button name="eq-next-legs" text="" class="cc-step cc-step--sm cc-step--next no-autofit" />
+                        <ui:Button name="eq-prev-legs" text="‹" class="cc-step cc-step--sm cc-step--prev no-autofit" />
+                        <ui:Button name="eq-next-legs" text="›" class="cc-step cc-step--sm cc-step--next no-autofit" />
                     </ui:VisualElement>
                         <ui:Label name="eq-weight" text="" class="cc-weapon-info" />
                         

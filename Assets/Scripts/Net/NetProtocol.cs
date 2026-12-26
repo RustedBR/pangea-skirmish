@@ -9,9 +9,14 @@ namespace PangeaSkirmish
     {
         /// <summary>
         /// Versão atual. Histórico: 1 = antes da IA nova (sem campo); 2 = IA do host (hostAi/reactionMode no plano,
-        /// rascunhos da Visão arcana, envelope em pedaços, UnitStateEntry com postura).
+        /// rascunhos da Visão arcana, envelope em pedaços, UnitStateEntry com postura); 3 = hash e snapshot do terreno
+        /// destrutível; 4 = a floresta ganhou objetos: a mesma semente só dá o mesmo mapa entre versões iguais;
+        /// 5 = vida e elemento dos objetos mudaram, o fogo deles entra no hash e no snapshot, o mapa sai das plantas (BattlePlan) e muda a cada camada da descida, com nova escolha de lugar;
+        /// 6 = a rota da andada (WalkRoute), a ordem das casas (cada corpo no próprio ritmo), a troca de alvo da IA e a vida dos objetos mudaram;
+        /// 7 = escudos, Esquiva perfeita, Visão arcana e Encharcado duram rounds, não ações;
+        /// 8 = a IA confere o Dash na hora de usar e contorna quem parou no caminho dela; magia depois de uma que falhou por falta de recurso paga o custo.
         /// </summary>
-        public const int Version = 2;
+        public const int Version = 8;   // 8: Dash da IA conferido na hora (2026-12-25)
 
         /// <summary>Chave pública do lobby com a versão do host.</summary>
         public const string LobbyKey = "proto";

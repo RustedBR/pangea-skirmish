@@ -23,6 +23,7 @@ namespace PangeaSkirmish
         {
             if (_controlled == null) return;
             ClearPlanDrawing();
+            _controlled.RefreshSqueeze();   // o custo dos vãos precisa estar em dia antes de PlanSimulator ler
             _planSteps = PlanSimulator.Run(_controlled, _allUnits, CanWalk);
 
             foreach (var u in _allUnits) if (u != null) u.SetAttackMarked(false);
@@ -72,12 +73,19 @@ namespace PangeaSkirmish
                     var fill = T.moveFillColor;
                     if (!final) fill.a *= 0.5f;
                     _overlay.AddFootprint(OverlayLayer.Plan, s.Pos, fp, fill, s.Warn ? T.planWarnColor : T.planMoveEdgeColor, !final);
+                    if (s.Gaps > 0 && fp >= 2)
+                    {   // trecho espremido da andada, tracejado
+                        var route = WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid);
+                        var sq = T.planSqueezeColor; var sqFill = sq; sqFill.a = 0.16f;
+                        if (route != null)
+                            foreach (var c in route) if (_grid.SqueezedBody(c, fp, out var sb)) _overlay.AddFootprint(OverlayLayer.Plan, sb, fp - 1, sqFill, sq, true);
+                    }
                 }
                 else if (s.Cells == null) continue;
                 else if (s.Type == ActionType.Attack)
                 {
                     foreach (var c in s.Cells)
-                        if (_grid.IsAnchorInBounds(c, 1)) (s.Warn ? doubts : hits).Add(c);
+                        if (IsAimableCell(c)) (s.Warn ? doubts : hits).Add(c);
                 }
                 else if (s.Spell != null)
                 {   // magia de alvo ou área: as células que a resolução vai usar, na cor do elemento
@@ -101,19 +109,24 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             int fp = _controlled.stats.Footprint;
             var path = new List<Vector2Int> { _controlled.PlanStartAnchor };
-            var chips = new List<PlanFieldMarks.Chip>();
+            var chips = new List<PlanFieldMarks.Chip>(); var stops = new HashSet<int>();
             foreach (var s in _planSteps)
             {
-                if (s.Moves) path.Add(s.Pos);
+                if (s.Moves)
+                {   // o caminho que o corpo vai fazer, com seta só nas paradas (2026-12-25)
+                    var way = s.Type == ActionType.Move ? WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid) : null;
+                    if (way != null) for (int i = 0; i < way.Count - 1; i++) path.Add(way[i]);
+                    path.Add(s.Pos); stops.Add(path.Count - 1);
+                }
                 chips.Add(new PlanFieldMarks.Chip
                 {
                     Anchor = s.HasAim ? s.Aim : s.Pos,
                     Size = s.HasAim ? 1 : fp,
-                    Text = (s.Index + 1).ToString(),
+                    Text = (s.Index + 1).ToString() + (s.Gaps > 0 ? "+" + s.Gaps : ""),
                     Color = s.Warn ? T.planChipWarnColor : ChipColor(s)
                 });
             }
-            marks.SetPath(path, fp, T.planMoveEdgeColor);
+            marks.SetPath(path, fp, T.planMoveEdgeColor, stops);
             marks.SetChips(chips, T.planChipSizePct);
         }
 
@@ -174,7 +187,7 @@ namespace PangeaSkirmish
             if (_highlight < 0) return;
             var s = _planSteps[_highlight];
             var fill = new Color(1f, 1f, 1f, 0.28f);
-            if (s.Cells != null) _overlay.AddCells(OverlayLayer.Highlight, s.Cells.FindAll(c => _grid.IsAnchorInBounds(c, 1)), fill, Color.white);
+            if (s.Cells != null) _overlay.AddCells(OverlayLayer.Highlight, s.Cells.FindAll(c => IsAimableCell(c)), fill, Color.white);
             else _overlay.AddFootprint(OverlayLayer.Highlight, s.Pos, _controlled.stats.Footprint, fill, Color.white);
         }
 

@@ -1,0 +1,132 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!243 &-4092117608209561893
+AudioMixerGroupController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Musica
+  m_AudioMixer: {fileID: 24100000}
+  m_GroupID: 1791d04192937b18cb66a604d7ab2159
+  m_Children: []
+  m_Volume: f3ff8a9e25deee1d59a26a2cea1a762c
+  m_Pitch: adfe89c666b1abac6a079b93e2ccc26c
+  m_Send: 00000000000000000000000000000000
+  m_Effects:
+  - {fileID: 2901272005996390420}
+  - {fileID: -1221515075983308488}
+  m_UserColorIndex: 0
+  m_Mute: 0
+  m_Solo: 0
+  m_BypassEffects: 0
+--- !u!244 &-1221515075983308488
+AudioMixerEffectController:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_EffectID: 598a067f8ad102cc78ed679580250b7f
+  m_EffectName: Lowpass
+  m_MixLevel: b6866650238f769cfb7880624e1bd535
+  m_Parameters:
+  - m_ParameterName: Cutoff freq
+    m_GUID: 4deae45672c6e1394803d41f85d612f4
+  - m_ParameterName: Resonance
+    m_GUID: 662590f54f2761f3288a347af1a5c43e
+  m_SendTarget: {fileID: 0}
+  m_EnableWetMix: 0
+  m_Bypass: 0
+--- !u!241 &24100000
+AudioMixerController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: BattleMusic
+  m_OutputGroup: {fileID: 0}
+  m_MasterGroup: {fileID: 24300002}
+  m_Snapshots:
+  - {fileID: 24500006}
+  - {fileID: 4804899675044993675}
+  m_StartSnapshot: {fileID: 24500006}
+  m_SuspendThreshold: -80
+  m_EnableSuspend: 1
+  m_UpdateMode: 1
+  m_ExposedParameters: []
+  m_AudioMixerGroupViews: []
+  m_CurrentViewIndex: 0
+  m_TargetSnapshot: {fileID: 24500006}
+--- !u!243 &24300002
+AudioMixerGroupController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Master
+  m_AudioMixer: {fileID: 24100000}
+  m_GroupID: 8dab41693dc95632a9d46f84929bb2e1
+  m_Children:
+  - {fileID: -4092117608209561893}
+  m_Volume: e420add222086522fa38638d1bb879b9
+  m_Pitch: ff222a66999e360f181222c973bffcbb
+  m_Send: 00000000000000000000000000000000
+  m_Effects:
+  - {fileID: 24400004}
+  m_UserColorIndex: 0
+  m_Mute: 0
+  m_Solo: 0
+  m_BypassEffects: 0
+--- !u!244 &24400004
+AudioMixerEffectController:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_EffectID: b638d0cc2549dc323839a6eaab3d8ba6
+  m_EffectName: Attenuation
+  m_MixLevel: d531e0aca416e2587a8062f7a312fa3d
+  m_Parameters: []
+  m_SendTarget: {fileID: 0}
+  m_EnableWetMix: 0
+  m_Bypass: 0
+--- !u!245 &24500006
+AudioMixerSnapshotController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Normal
+  m_AudioMixer: {fileID: 24100000}
+  m_SnapshotID: 9e4518962ac435f9f9a0970dbd7457a7
+  m_FloatValues:
+    4deae45672c6e1394803d41f85d612f4: 22000
+  m_TransitionOverrides: {}
+--- !u!244 &2901272005996390420
+AudioMixerEffectController:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_EffectID: e0d016d6fea4a177aae32d5820fdf352
+  m_EffectName: Attenuation
+  m_MixLevel: 6dfa3504108dbb5e2b98c81fe0f909a2
+  m_Parameters: []
+  m_SendTarget: {fileID: 0}
+  m_EnableWetMix: 0
+  m_Bypass: 0
+--- !u!245 &4804899675044993675
+AudioMixerSnapshotController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Reacao
+  m_AudioMixer: {fileID: 24100000}
+  m_SnapshotID: 27eb3c6fc83feca7fa74770ccd16a614
+  m_FloatValues:
+    4deae45672c6e1394803d41f85d612f4: 800
+  m_TransitionOverrides: {}

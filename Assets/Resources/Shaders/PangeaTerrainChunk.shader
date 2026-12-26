@@ -3,11 +3,15 @@
 // Pangea/LowPoly, e no TOPO desenha a grade e os destaques a partir da coordenada lógica da célula:
 //   uv0 = coordenada lógica contínua (célula x,y ocupa [x,x+1]×[y,y+1]); uv1.x = 1 no topo, 0 na lateral.
 //   _HighlightTex: 1 pixel por célula (rgb = cor, a = intensidade); _GridSize = (largura, altura).
+//   uv1.y = slot do _TileAtlas (atlas 8×4; −1 = cor lisa; + 32 × orientação no topo). Topo: tile inteiro na célula. Lateral: uv0 = (posição ao
+//   longo da borda em células, profundidade em mundo) na faixa de terra da linha de baixo (2026-12-19).
 Shader "Pangea/TerrainChunk"
 {
     Properties
     {
         _HighlightTex ("Destaques (1 px por célula)", 2D) = "black" {}
+        _TileAtlas ("Atlas de tiles (8×4)", 2D) = "white" {}
+        _SideDepth ("Profundidade da faixa de terra (mundo)", Float) = 1.6
         _GridSize ("Tamanho do grid", Vector) = (1,1,0,0)
         _LineColor ("Cor da grade", Color) = (1,1,1,0.25)
         _LineWidth ("Espessura da grade (fração da célula)", Float) = 0.035
@@ -30,6 +34,8 @@ Shader "Pangea/TerrainChunk"
 
             TEXTURE2D(_HighlightTex);
             SAMPLER(sampler_point_clamp);
+            TEXTURE2D(_TileAtlas);
+            SAMPLER(sampler_linear_clamp);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _HighlightTex_ST;
@@ -38,6 +44,8 @@ Shader "Pangea/TerrainChunk"
                 float  _LineWidth;
                 half4  _BorderColor;
                 float  _BorderWidth;
+                float4 _TileAtlas_ST;
+                float  _SideDepth;
             CBUFFER_END
 
             struct Attributes
@@ -54,6 +62,7 @@ Shader "Pangea/TerrainChunk"
                 half4  color      : COLOR;
                 float2 cell       : TEXCOORD0;
                 float  isTop      : TEXCOORD1;
+                float  slot       : TEXCOORD2;
             };
 
             Varyings vert(Attributes v)
@@ -66,12 +75,40 @@ Shader "Pangea/TerrainChunk"
                 o.color = half4(v.color.rgb * shade, 1);
                 o.cell = v.uv0;
                 o.isTop = v.uv1.x;
+                o.slot = v.uv1.y;
                 return o;
             }
 
             half4 frag(Varyings i) : SV_Target
             {
                 half3 col = i.color.rgb;
+                float slot = round(i.slot);
+                if (slot >= 0)
+                {
+                    float2 uvA;
+                    if (i.isTop > 0.5)
+                    {
+                        // Tile inteiro na célula (borda recuada meio texel para não pegar o vizinho do atlas).
+                        float2 f = clamp(i.cell - floor(i.cell), 0.004, 0.996);
+                        // slot = tile + 32 × orientação: giro de 90° (bits 0–1) e espelho (bit 2), sorteados por célula.
+                        float orient = floor(slot / 32);
+                        slot -= orient * 32;
+                        if (orient >= 4) { f.x = 1 - f.x; orient -= 4; }
+                        if (orient >= 2) { f = 1 - f; orient -= 2; }
+                        if (orient >= 1) f = float2(f.y, 1 - f.x);
+                        float colI = fmod(slot, 8), rowI = floor(slot / 8);
+                        uvA = float2((colI + f.x) * 0.125, 1 - (rowI + 1 - f.y) * 0.25);
+                    }
+                    else
+                    {
+                        // Faixa de terra: repete a cada 4 células ao longo da borda; profundidade presa à altura da faixa.
+                        float u = frac(i.cell.x * 0.125);
+                        // Parede alta: a faixa se repete espelhada (vai e volta) em vez de esticar a última linha.
+                        float d = 1 - abs(frac(i.cell.y / (2 * _SideDepth)) * 2 - 1);
+                        uvA = float2(u, clamp(0.25 - d * 0.25, 0.003, 0.247));
+                    }
+                    col *= SAMPLE_TEXTURE2D(_TileAtlas, sampler_linear_clamp, uvA).rgb;
+                }
                 if (i.isTop > 0.5)
                 {
                     float2 cellId = floor(i.cell);

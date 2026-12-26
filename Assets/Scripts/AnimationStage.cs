@@ -13,50 +13,101 @@ namespace PangeaSkirmish
     {
         public enum View { Game, Side, Front, Free }
 
-        /// <summary>Animações disponíveis: id, nome na tela e quanto tempo observar (s).</summary>
-        public static readonly (string id, string label, float seconds)[] Clips =
+        /// <summary>
+        /// Animações disponíveis: id, nome na tela, quanto tempo observar (s) e o clipe próprio que cada corpo usa nela
+        /// (Aventureiro / Urso). Vazio = esse corpo não tem clipe novo para a ação, e ela não aparece (2026-12-23: só o que é novo).
+        /// </summary>
+        public static readonly (string id, string label, float seconds, string human, string beast)[] Clips =
         {
-            ("idle", "Parado", 2.0f), ("walk", "Andar", 1.0f),
-            ("attack", "Atacar", 0.7f), ("attack-power", "Golpe poderoso", 0.9f),
-            ("hit", "Levar dano", 0.5f), ("block", "Bloquear", 0.9f), ("dodge", "Esquivar", 0.6f),
-            ("cast", "Conjurar", 1.2f), ("release", "Soltar magia", 0.6f), ("flex", "Magia física", 0.7f),
-            ("leap", "Salto", 0.6f), ("death", "Morrer", 2.2f),
+            ("idle", "Parado", 2.0f, "idle", "idle"), ("walk", "Andar", 1.0f, "walk", "walk"), ("run", "Correr", 1.2f, "run", "run"),
+            ("attack", "Atacar", 1.4f, "slash", "slash"), ("bite", "Morder", 1.4f, "", "bite"),
+            ("attack-power", "Golpe poderoso", 1.4f, "power", "smash"), ("counter", "Contra-ataque", 1.4f, "counter", "counter"),
+            ("block", "Bloquear", 0.9f, "block", "block"), ("intercept", "Interpor", 0.9f, "intercept", "intercept"),
+            ("dodge", "Esquivar", 0.9f, "dodge", "dodge"), ("hit", "Levar dano", 0.7f, "hit", "hit"),
+            ("pushed", "Empurrado", 1.2f, "pushed", "pushed"), ("squeeze", "Espremer", 2.4f, "squeeze", "squeeze"),
+            ("cast", "Conjurar", 1.2f, "cast", "cast"), ("release", "Soltar magia", 0.9f, "release", "smash"),
+            ("flex", "Rugir", 1.5f, "", "roar"), ("dash", "Dash", 1.5f, "dash", "dash"), ("tackle", "Dash com trombada", 1.5f, "tackle", "tackle"), ("leap", "Salto", 0.6f, "", "dash"),
+            ("fury", "Fúria", 2.2f, "fury", "fury"), ("stone", "Pele de pedra", 2.2f, "stone", "stone"), ("magic", "Escudo mágico", 2.2f, "stone", "stone"),
+            ("flow", "Esquiva perfeita", 2.2f, "flow", "flow"), ("aim", "Teleguiado", 2.2f, "aim", "aim"),
+            ("death", "Morrer", 2.2f, "death", "death"),
         };
 
+        /// <summary>As animações que este ator tem de próprio, na ordem da tela.</summary>
+        public static List<(string id, string label)> ClipsFor(string actorId)
+        {
+            var list = new List<(string, string)>();
+            foreach (var c in Clips) if ((actorId == BearActor ? c.beast : c.human) != "") list.Add((c.id, c.label));
+            return list;
+        }
+
         /// <summary>
-        /// Atores: toda arma do catálogo (2026-11-15; antes eram 5 fixas) e a Fera. O id é o da arma.
+        /// Atores: só os corpos com animação própria. O Aventureiro aparece com cada par de mãos que tem conjunto novo
+        /// (espada ou machado de uma mão na direita; nada, escudo ou qualquer arma de uma mão na esquerda), com as armas de duas mãos e os arcos; o Mago, o Guerreiro, o Tanque e a Arqueira, com as mesmas armas; e o Urso.
+        /// Id dos humanos: "corpo/direita/esquerda" (Aventureiro, Mago, Guerreiro, Tanque ou Arqueira).
         /// </summary>
         public static (string id, string label)[] Actors
         {
             get
             {
                 if (_actors != null) return _actors;
+                var one = new List<WeaponDef>();
+                foreach (var w in WeaponCatalog.All()) if (!Equipment.IsTwoHanded(w)) one.Add(w);
                 var list = new List<(string, string)>();
+                foreach (var right in one)
+                {
+                    void Add(string left, string name) => list.Add(($"Aventureiro/{right.id}/{left}", $"Aventureiro: {right.displayName}{name}"));
+                    Add("", "");
+                    Add("WoodenShield", " + Escudo");   // os escudos do catálogo usam o mesmo modelo
+                    foreach (var left in one) Add(left.id, " + " + left.displayName);
+                }
+                list.Add(("Aventureiro//", "Aventureiro: Desarmado"));
                 foreach (var w in WeaponCatalog.All())
-                    list.Add((w.id, $"{w.displayName} ({w.id}){(Equipment.IsTwoHanded(w) ? " · 2 mãos" : "")}"));
-                list.Add(("Fera", "Fera (morder)"));
+                    if (Equipment.IsTwoHanded(w)) list.Add(($"Aventureiro/{w.id}/", $"Aventureiro: {w.displayName}"));
+                foreach (var w in WeaponCatalog.All())
+                {
+                    list.Add(($"Mago/{w.id}/", $"Mago: {w.displayName}"));
+                    if (Equipment.IsTwoHanded(w)) continue;
+                    list.Add(($"Mago/{w.id}/WoodenShield", $"Mago: {w.displayName} + Escudo"));
+                    foreach (var left in one) list.Add(($"Mago/{w.id}/{left.id}", $"Mago: {w.displayName} + {left.displayName}"));
+                }
+                list.Add(("Mago//", "Mago: Desarmado"));
+                foreach (var right in one)
+                {
+                    list.Add(($"Guerreiro/{right.id}/", $"Guerreiro: {right.displayName}"));
+                    list.Add(($"Guerreiro/{right.id}/WoodenShield", $"Guerreiro: {right.displayName} + Escudo"));
+                    foreach (var left in one) list.Add(($"Guerreiro/{right.id}/{left.id}", $"Guerreiro: {right.displayName} + {left.displayName}"));
+                }
+                foreach (var w in WeaponCatalog.All())
+                    if (Equipment.IsTwoHanded(w)) list.Add(($"Guerreiro/{w.id}/", $"Guerreiro: {w.displayName}"));
+                list.Add(("Guerreiro//", "Guerreiro: Desarmado"));
+                foreach (var right in one)
+                {
+                    list.Add(($"Tanque/{right.id}/", $"Tanque: {right.displayName}"));
+                    list.Add(($"Tanque/{right.id}/WoodenShield", $"Tanque: {right.displayName} + Escudo"));
+                    foreach (var left in one) list.Add(($"Tanque/{right.id}/{left.id}", $"Tanque: {right.displayName} + {left.displayName}"));
+                }
+                foreach (var w in WeaponCatalog.All())
+                    if (Equipment.IsTwoHanded(w)) list.Add(($"Tanque/{w.id}/", $"Tanque: {w.displayName}"));
+                list.Add(("Tanque//", "Tanque: Desarmado"));
+                foreach (var right in one)
+                {
+                    list.Add(($"Arqueira/{right.id}/", $"Arqueira: {right.displayName}"));
+                    list.Add(($"Arqueira/{right.id}/WoodenShield", $"Arqueira: {right.displayName} + Escudo"));
+                    foreach (var left in one) list.Add(($"Arqueira/{right.id}/{left.id}", $"Arqueira: {right.displayName} + {left.displayName}"));
+                }
+                foreach (var w in WeaponCatalog.All())
+                    if (Equipment.IsTwoHanded(w)) list.Add(($"Arqueira/{w.id}/", $"Arqueira: {w.displayName}"));
+                list.Add(("Arqueira//", "Arqueira: Desarmado"));
+                list.Add((BearActor, "Urso"));
                 return _actors = list.ToArray();
             }
         }
         private static (string id, string label)[] _actors;
-
-        /// <summary>Mão esquerda possível: nada, armas de 1 mão e escudos.</summary>
-        public static (string id, string label)[] Offhands
-        {
-            get
-            {
-                if (_offhands != null) return _offhands;
-                var list = new List<(string, string)> { ("", "Nada") };
-                foreach (var w in WeaponCatalog.All()) if (!Equipment.IsTwoHanded(w)) list.Add((w.id, w.displayName + " (arma)"));
-                foreach (var it in ItemCatalog.All) if (it.isShield) list.Add((it.id, it.displayName + " (escudo)"));
-                return _offhands = list.ToArray();
-            }
-        }
-        private static (string id, string label)[] _offhands;
+        public const string BearActor = "Urso";
 
         public RenderTexture Texture { get; private set; }
         public Unit Actor { get; private set; }
-        public string ActorId { get; private set; } = "IronSword";
+        public string ActorId { get; private set; } = BearActor;
         public string ClipId { get; private set; } = "idle";
         public View CurrentView { get; private set; } = View.Game;
         /// <summary>Câmera livre do editor de rig (2026-11-15): giro em graus e zoom (1 = enquadra o ator).</summary>
@@ -98,7 +149,7 @@ namespace PangeaSkirmish
             _cam.backgroundColor = new Color(0.13f, 0.15f, 0.22f, 1f);
             _cam.targetTexture = Texture;
             _cam.depth = -60;
-            SetActor(ActorId);
+            SetActor(Actors[0].id);
         }
 
         public static float ClipSeconds(string clip)
@@ -113,34 +164,28 @@ namespace PangeaSkirmish
             Respawn();
         }
 
-        /// <summary>Corpos que o editor de rig pode escolher (vazio = o padrão da arma).</summary>
-        public static readonly string[] Bodies = { "", "Warrior", "Mage", "Archer", "Tank", "Character" };
-        /// <summary>Corpo forçado (Unit.modelId); vazio usa o da arma, como no jogo.</summary>
-        public string BodyId { get; private set; } = "";
-        public void SetBody(string body) { BodyId = body ?? ""; Respawn(); }
-        /// <summary>Item da mão esquerda (arma de 1 mão ou escudo); ignorado com arma de 2 mãos.</summary>
-        public string OffhandId { get; private set; } = "";
-        public void SetOffhand(string id) { OffhandId = id ?? ""; Respawn(); }
-
         public void SetView(View v) { CurrentView = v; PlaceCamera(); }
 
         private void Respawn()
         {
             if (Actor != null) DestroyImmediate(Actor.gameObject);
-            bool monster = ActorId == "Fera";
+            bool monster = ActorId == BearActor;
             var u = new GameObject(monster ? "Fera do palco" : "Ator do palco").AddComponent<Unit>();
             u.transform.SetParent(transform, false);
-            u.unitName = monster ? "Fera" : "Ator";
+            u.unitName = monster ? ActorId : "Ator";
             u.team = Team.Player;
-            u.weaponId = monster ? "Claws" : ActorId;
-            if (!monster && !string.IsNullOrEmpty(BodyId)) u.modelId = BodyId;
-            if (!monster && !Equipment.IsTwoHanded(ActorId)) u.offhandId = OffhandId;
+            if (monster) u.weaponId = "Claws";
+            else
+            {
+                var hands = ActorId.Split('/');
+                u.modelId = hands[0] + "Fbx"; u.weaponId = hands[1]; u.offhandId = hands[2];
+            }
             u.stats = new UnitStatBlock { STR = 5, VIT = 5, DEX = 5, AGI = 5, INT = 5, WIS = 5, Footprint = monster ? 3 : 4 }.ToAttributeStats();
             var tint = RuntimeTuning.Active != null ? RuntimeTuning.Active.playerTeamColor : Color.white;
             u.Init(_grid, new Vector2Int(3, 3), tint, "Sprites/TinyTactics/Warrior");
             u.currentHP = u.stats.MaxHP;
             Actor = u;
-            _walkLeft = 0f;
+            _walkLeft = 0f; _dashClock = -1f; _dashLook = null;
             // Placa de nome/vida fora do palco: cobre a arma erguida e não é animação.
             foreach (var t in u.GetComponentsInChildren<Transform>(true))
                 if (t.name == "WorldBars") t.gameObject.SetActive(false);
@@ -151,7 +196,8 @@ namespace PangeaSkirmish
         private void MeasureActor()
         {
             var b = new Bounds(Actor.transform.position, Vector3.zero); bool any = false;
-            foreach (var r in Actor.GetComponentsInChildren<MeshRenderer>())
+            foreach (var r in Actor.GetComponentsInChildren<Renderer>())
+                if (r is MeshRenderer || r is SkinnedMeshRenderer)
             {
                 if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
             }
@@ -176,9 +222,9 @@ namespace PangeaSkirmish
                 case View.Free:  rot = Quaternion.Euler(Mathf.Clamp(Pitch, -80f, 85f), Yaw, 0f); break;
                 default:         rot = World3D.CamRotation; break;
             }
-            Vector3 look = Actor.transform.position + _center;
+            Vector3 look = (_dashLook ?? Actor.transform.position) + _center;
             _cam.transform.SetPositionAndRotation(look - rot * Vector3.forward * 60f, rot);
-            _cam.orthographicSize = _height * 1.05f / Mathf.Max(0.1f, Zoom);     // folga para arma erguida, investida e salto
+            _cam.orthographicSize = _height * (_dashLook.HasValue ? 1.35f : 1.05f) / Mathf.Max(0.1f, Zoom);     // folga para arma erguida, investida e salto
         }
 
         /// <summary>Recria o ator parado. Espere alguns quadros antes de Play: ao nascer, o modelo ainda
@@ -200,30 +246,69 @@ namespace PangeaSkirmish
             switch (clip)
             {
                 case "walk": _walkLeft = ClipSeconds(clip); break;
-                case "attack": m.PlayAttack(0.6f, target, false); break;
-                case "attack-power": m.PlayAttack(0.6f, target, true); break;
+                case "bite": m.PlayAttack(StrikeDur, target, false); m.PlayAttack(StrikeDur, target, false); break;   // patada e mordida se alternam: a segunda é a mordida
+                case "attack": m.PlayAttack(StrikeDur, target, false); break;
+                case "attack-power": m.PlayAttack(StrikeDur, target, true); break;
                 case "hit": m.PlayHit(); break;
                 case "block": m.PlayBlock(0.7f); break;
                 case "dodge": m.PlayDodge(); break;
                 case "cast":
                     Actor.queue.Clear();
-                    Actor.queue.Add(new QueuedAction { Type = ActionType.Spell, Spell = new PlannedSpell { SpellId = "Ember", TargetTile = Actor.anchor }, Duration = 99 });
+                    Actor.queue.Add(new QueuedAction { Type = ActionType.Spell, Spell = new PlannedSpell { SpellId = "Ember", TargetTile = Actor.anchor }, Duration = 99, Paid = true });
                     break;
                 case "release": m.PlayCastRelease(new Color(1f, 0.45f, 0.1f)); break;
                 case "flex": m.PlayFlex(); break;
                 case "leap": m.PlayLeap(pos - Forward * 3f, 0.45f); break;
+                case "counter": m.PlayAttack(StrikeDur, target, false, true); break;
+                case "intercept": m.PlayBlock(0.7f, true); break;
+                case "dash": case "tackle":
+                    _dashLook = pos; _dashFrom = pos - Forward * Mathf.Sqrt(2f) * DashCells * 0.5f; Actor.transform.position = _dashFrom;   // atravessa o palco: metade antes e metade depois do meio
+                    m.PlayDash(Forward, RoundManager.DashWind, RoundManager.DashFly(DashCells), clip == "tackle", _dashFrom + Forward * Mathf.Sqrt(2f) * DashCells);
+                    _dashClock = 0f; DashFx.View = _cam; DashFx.Light = false; break;
+                case "fury": m.PlayPrep(PrepKind.Fury); Actor.furyReady = 1f; DashFx.View = _cam; DashFx.Light = false; break;
+                case "stone": m.PlayPrep(PrepKind.Stone); Actor.stoneSkinRounds = 2; Actor.physBarrier = 10; DashFx.View = _cam; DashFx.Light = false; break;
+                case "magic": m.PlayPrep(PrepKind.Magic); Actor.magicShieldRounds = 2; Actor.magicBarrier = 10; DashFx.View = _cam; DashFx.Light = false; break;
+                case "flow": m.PlayPrep(PrepKind.Flow); Actor.perfectDodges = 2; Actor.perfectRounds = 2; DashFx.View = _cam; DashFx.Light = false; break;
+                case "aim": m.PlayPrep(PrepKind.Aim); Actor.curveReady = true; DashFx.View = _cam; DashFx.Light = false; break;
+                case "pushed": m.SetPushed(true); _pushLeft = 0.3f; break;
+                case "squeeze": m.Squeezed = true; _walkLeft = ClipSeconds(clip); break;
+                case "run": m.SetRunGait(true); _walkLeft = ClipSeconds(clip); break;
                 case "death": Actor.currentHP = 0; m.PlayDeath(); break;
             }
             return ClipSeconds(clip);
         }
 
+        /// <summary>O golpe toca na duração do jogo.</summary>
+        private float StrikeDur => Tuning.Get().attackAnimDuration;
+        private float _pushLeft;
+        /// <summary>Quantas casas o dash atravessa no palco.</summary>
+        private const int DashCells = 6;
+        private float _dashClock = -1f; private Vector3 _dashFrom; private Vector3? _dashLook;   // no dash a câmera fica parada no meio do palco
+        /// <summary>Velocidade no palco: a do jogo, senão a corrida aparece em câmera lenta.</summary>
+        private float GaitSpeed
+        {
+            get
+            {
+                float tile = Mathf.Sqrt(2f);   // lado de uma célula no mundo (_halfW = 1)
+                return ClipId == "run" ? tile / Tuning.Get().runSecondsPerTile : ClipId == "squeeze" ? tile / (Tuning.Get().walkSecondsPerTile * WalkClock.SqueezeSlow) : tile / Tuning.Get().walkSecondsPerTile;
+            }
+        }
+
         private void Update()
         {
             if (Actor == null) return;
+            if (_pushLeft > 0f && (_pushLeft -= Time.deltaTime) <= 0f && Actor.Model3D != null) Actor.Model3D.SetPushed(false);
+            if (_dashClock >= 0f)
+            {   // a unidade atravessa as casas depois do preparo, como na batalha
+                _dashClock += Time.deltaTime;
+                float k = Mathf.Clamp01((_dashClock - RoundManager.DashWind) / RoundManager.DashFly(DashCells));
+                Actor.transform.position = _dashFrom + Forward * Mathf.Sqrt(2f) * DashCells * WalkClock.Ease(k, true, ClipId != "tackle", DashCells);
+                if (k >= 1f) _dashClock = -1f;
+            }
             if (_walkLeft > 0f)
             {
                 _walkLeft -= Time.deltaTime;
-                Actor.transform.position += Forward * 1.8f * Time.deltaTime;   // o modelo anda quando a posição muda
+                Actor.transform.position += Forward * GaitSpeed * Time.deltaTime;   // o modelo anda quando a posição muda
             }
         }
 
@@ -256,6 +341,9 @@ namespace PangeaSkirmish
         private void OnDestroy()
         {
             if (Texture != null) { Texture.Release(); Destroy(Texture); }
+            // O chão e o ator ficam no GridRig, na raiz da cena: sem isto, o último ator sobrava por baixo do próximo palco.
+            var rig = _grid?.GridRig;
+            if (rig != null) Destroy(rig.gameObject);
         }
     }
 }

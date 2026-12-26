@@ -29,8 +29,22 @@ namespace PangeaSkirmish
         public bool[] voidCells;   // idx = x * height + y → cell vazia (não renderiza)
         public string[] objectNames; // idx = x * height + y → nome do objeto (1 por célula) ou "" se vazio
         public List<UnitPlacement> units = new List<UnitPlacement>();
+        /// <summary>Props de várias células (árvore gigante, rocha…), com bloqueio próprio (PropCatalog, 2026-12-19).</summary>
+        public List<PropPlacement> props = new List<PropPlacement>();
+        /// <summary>Célula de rampa (topo inclinado no visual; a regra de andar segue as alturas inteiras).</summary>
+        public bool[] rampCells;
+        /// <summary>Célula de parede de terreno do gerador (crista alta e intransponível). Só o gerador usa.</summary>
+        public bool[] wallCells;
+        /// <summary>Mapa do gerador (ForestGenerator): semente e coordenada global da célula (0,0), para a expansão continuar.</summary>
+        public bool generated;
+        public int genSeed, genOriginX, genOriginY;
+        /// <summary>Planta de batalha (BattlePlan) que desenhou o mapa; 0 = floresta antiga, sem planta.</summary>
+        public int genPlan;
+        /// <summary>Por onde cada time entra (coordenada local). Vazio = metade ou quadrante do mapa (SpawnZone).</summary>
+        public List<SpawnArea> spawns = new List<SpawnArea>();
 
         public int Flat(int x, int y) => x * height + y;
+        public bool IsRamp(int x, int y) => rampCells != null && Flat(x, y) < rampCells.Length && rampCells[Flat(x, y)];
         public string TileAt(int x, int y)  => terrainNames[Flat(x, y)] ?? "";
         public string TerrainAt(int x, int y) => terrainNames[Flat(x, y)] ?? "";
         public int HeightAt(int x, int y) => heights[Flat(x, y)];
@@ -58,6 +72,14 @@ namespace PangeaSkirmish
             if (voidCells == null) voidCells = new bool[width * height];
             voidCells[Flat(x, y)] = v;
         }
+    }
+
+    /// <summary>Uma entrada de um time no mapa: retângulo de células onde o corpo inteiro pode nascer.</summary>
+    [Serializable]
+    public class SpawnArea
+    {
+        public int team, x, y, w, h;
+        public RectInt Rect => new RectInt(x, y, w, h);
     }
 
     // Sobrevive ao LoadScene (igual RuntimeTuning). null = batalha padrão.
@@ -117,22 +139,18 @@ namespace PangeaSkirmish
         private const string MageSprite = "Sprites/TinyTactics/Characters/mage";
         public static readonly CharacterLookDef[] All =
         {
-            new CharacterLookDef { displayName = "Automático", modelId = "",          spritePath = Fighter,    blurb = "O corpo acompanha a arma: cajado vira Mago, arco vira Arqueiro, lâmina vira Guerreiro." },
-            new CharacterLookDef { displayName = "Guerreiro",  modelId = "Warrior",   spritePath = Fighter,    blurb = "Faixa na cabeça, ombreiras e bandoleira." },
-            new CharacterLookDef { displayName = "Tanque",     modelId = "Tank",      spritePath = Fighter,    blurb = "Elmo de crânio e peitoral de osso." },
-            new CharacterLookDef { displayName = "Arqueiro",   modelId = "Archer",    spritePath = Fighter,    blurb = "Capuz, aljava nas costas e botas altas." },
-            new CharacterLookDef { displayName = "Mago",       modelId = "Mage",      spritePath = MageSprite, blurb = "Manto, chapéu pontudo e conduíte no peito." },
-            new CharacterLookDef { displayName = "Guerreiro (FBX)", modelId = "GuerreiroFbx", spritePath = Fighter, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Aventureiro (FBX)", modelId = "AventureiroFbx", spritePath = Fighter, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Mago (FBX)", modelId = "MagoFbx", spritePath = MageSprite, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Tanque (FBX)", modelId = "TanqueFbx", spritePath = Fighter, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Arqueira (FBX)", modelId = "ArqueiraFbx", spritePath = Fighter, blurb = "Modelo do Tripo com esqueleto, usando a animação do jogo." },
-            new CharacterLookDef { displayName = "Aventureiro",modelId = "Character", spritePath = Fighter,    blurb = "Sem adereços." },
+            new CharacterLookDef { displayName = "Automático",  modelId = "",               spritePath = Fighter,    blurb = "O corpo acompanha a arma: cajado vira Mago, arco vira Arqueira, lâmina vira Guerreiro." },
+            new CharacterLookDef { displayName = "Guerreiro",   modelId = "GuerreiroFbx",   spritePath = Fighter,    blurb = "Armadura de placas e capa." },
+            new CharacterLookDef { displayName = "Tanque",      modelId = "TanqueFbx",      spritePath = Fighter,    blurb = "Armadura pesada, feito para segurar a frente." },
+            new CharacterLookDef { displayName = "Arqueira",    modelId = "ArqueiraFbx",    spritePath = Fighter,    blurb = "Colete acolchoado, capuz e aljava nas costas." },
+            new CharacterLookDef { displayName = "Mago",        modelId = "MagoFbx",        spritePath = MageSprite, blurb = "Manto longo e capuz." },
+            new CharacterLookDef { displayName = "Aventureiro", modelId = "AventureiroFbx", spritePath = Fighter,    blurb = "Roupa de viagem, sem armadura." },
         };
 
         public static int IndexOf(string modelId)
         {
-            for (int i = 0; i < All.Length; i++) if (All[i].modelId == (modelId ?? "")) return i;
+            string id = UnitModel3D.FbxBody(modelId ?? "");   // perfis antigos guardam "Warrior", "Mage"...
+            for (int i = 0; i < All.Length; i++) if (All[i].modelId == id) return i;
             return 0;
         }
     }

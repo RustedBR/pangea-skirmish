@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace PangeaSkirmish
 {
-    public class AudioManager : MonoBehaviour
+    public partial class AudioManager : MonoBehaviour
     {
         public static AudioManager I { get; private set; }
 
@@ -105,13 +105,46 @@ namespace PangeaSkirmish
             return clip;
         }
 
+        // ---- sons das ações (2026-12-26): várias tomadas por som (nome, nome_2, nome_3...) e tom levemente diferente, para não repetir igual
+        private const int Voices = 12, SameSoundMax = 3;
+        private const float SameSoundWindow = 0.05f;
+        private AudioSource[] _voices;
+        private int _voice;
+        private readonly System.Collections.Generic.Dictionary<string, AudioClip[]> _takes = new System.Collections.Generic.Dictionary<string, AudioClip[]>();
+        private readonly System.Collections.Generic.Dictionary<string, (int last, float since, int count)> _recent = new System.Collections.Generic.Dictionary<string, (int, float, int)>();
+        private readonly System.Random _pick = new System.Random();   // só som: nunca o sorteio da batalha
+
+        /// <summary>As tomadas de um som, com cache. Vazio se o arquivo não existir.</summary>
+        public AudioClip[] Takes(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return System.Array.Empty<AudioClip>();
+            if (_takes.TryGetValue(name, out var t)) return t;
+            var list = new System.Collections.Generic.List<AudioClip>();
+            for (var c = Named(name); c != null; c = Named(name + "_" + (list.Count + 1))) list.Add(c);
+            return _takes[name] = list.ToArray();
+        }
+
         /// <summary>Toca um som pelo nome; se o arquivo não existir, toca <paramref name="fallback"/> (pode ser null).</summary>
         public void PlayNamed(string name, AudioClip fallback = null, float volume = 1f)
         {
-            var clip = Named(name) ?? fallback;
-            if (clip == null || _sfxSource == null) return;
+            var takes = Takes(name);
+            if ((takes.Length == 0 && fallback == null) || _sfxSource == null) return;
+            // Muitos golpes no mesmo instante (batalha dos exércitos): o mesmo som não se empilha até estourar.
+            _recent.TryGetValue(name, out var r); float now = Time.unscaledTime;
+            if (now - r.since > SameSoundWindow) { r.since = now; r.count = 0; }
+            if (++r.count > SameSoundMax) { _recent[name] = r; return; }
+            int k = takes.Length == 0 ? 0 : _pick.Next(takes.Length);
+            if (takes.Length > 1 && k == r.last) k = (k + 1) % takes.Length;
+            r.last = k; _recent[name] = r;
             LastNamed = name;
-            _sfxSource.PlayOneShot(clip, GameSettings.SfxGain * volume);
+            if (_voices == null)
+            {
+                _voices = new AudioSource[Voices];
+                for (int i = 0; i < Voices; i++) { _voices[i] = gameObject.AddComponent<AudioSource>(); _voices[i].playOnAwake = false; }
+            }
+            var v = _voices[_voice = (_voice + 1) % Voices];
+            v.pitch = takes.Length > 1 ? 0.96f + 0.08f * (float)_pick.NextDouble() : 1f;
+            v.PlayOneShot(takes.Length > 0 ? takes[k] : fallback, GameSettings.SfxGain * volume);
         }
 
         /// <summary>Último som pedido por nome (testes).</summary>
@@ -126,6 +159,7 @@ namespace PangeaSkirmish
         public void PlayMusic(AudioClip clip)
         {
             if (clip == null || _musicSource == null) return;
+            StopBattleMusic();
             _musicSource.volume = GameSettings.MusicGain;
             if (_musicSource.clip == clip && _musicSource.isPlaying) return;
             _musicSource.Stop();
@@ -135,6 +169,7 @@ namespace PangeaSkirmish
 
         public void StopMusic()
         {
+            StopBattleMusic();
             if (_musicSource != null && _musicSource.isPlaying)
             {
                 _musicSource.Stop();

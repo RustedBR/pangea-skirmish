@@ -102,7 +102,8 @@ namespace PangeaSkirmish
         {
             STR = a.STR, VIT = a.VIT, DEX = a.DEX, AGI = a.AGI, INT = a.INT, WIS = a.WIS, Footprint = a.Footprint,
             WeaponDamage = a.WeaponDamage, ArmorPhys = a.ArmorPhys, ArmorMag = a.ArmorMag, OverWeight = a.OverWeight,
-            AttackRange = a.AttackRange, strScalesDamage = a.strScalesDamage, dexScalesDamage = a.dexScalesDamage,
+            AttackRange = a.AttackRange, WeaponReach = a.WeaponReach,
+            SplitStrike = a.SplitStrike, AttrK = a.AttrK, TileBonus = a.TileBonus, TileFloor = a.TileFloor, TileCap = a.TileCap, strScalesDamage = a.strScalesDamage, dexScalesDamage = a.dexScalesDamage,
             ShapeTiles = a.ShapeTiles, ShapeCells = a.ShapeCells, AttackTicks = a.AttackTicks,
         };
 
@@ -143,8 +144,8 @@ namespace PangeaSkirmish
                     STR = st.STR, VIT = st.VIT, DEX = st.DEX, AGI = st.AGI, INT = st.INT, WIS = st.WIS,
                     MaxHp = st.MaxHP, MaxMana = st.MaxMana, MaxSta = st.MaxStamina,
                     PhysDef = st.PhysicalDefense, MagDef = st.MagicDefense, PhysReduction = st.PhysicalReduction,
-                    AttackRange = st.AttackRange, HitChance = st.HitChance, Crit = st.CritChance, CritChance = st.CritChance,
-                    DodgeChance = st.DodgeChance, MoveStep = st.MoveStep, DamagePerTile = st.DamagePerTile,
+                    AttackRange = st.AttackRange, WeaponReach = st.WeaponReach, HitChance = st.HitChance, Crit = st.CritChance, CritChance = st.CritChance,
+                    DodgeChance = st.DodgeChance, MoveStep = st.MoveStep, DamagePerTile = st.DamagePerTile, Curve = st.Curve,
                     IniMod = Mathf.RoundToInt(st.AGI * ini0) + Mathf.RoundToInt(st.DEX * ini1),
                     InterruptThreshold = Mathf.Max(1, Mathf.CeilToInt(st.MaxHP * c.SpellInterruptHpFraction)),
                     BlockAmount = Mathf.Max(1, Mathf.RoundToInt(st.VIT * (T != null ? T.blockFlatPerVIT : 1f)) + hard),
@@ -156,10 +157,12 @@ namespace PangeaSkirmish
                 if (off != null)
                 {
                     // 2ª arma (AttackResolver.ResolveAttack, AttackResolver.cs:128): dano × oneHandDamageMult, forma dela.
-                    st.WeaponDamage = Mathf.Max(1, Mathf.RoundToInt(off.damage * c.OneHandDamageMult));
+                    st.WeaponDamage = Mathf.Max(off.damage > 0 ? 1 : 0, Mathf.RoundToInt(off.damage * c.OneHandDamageMult));
+                    st.LoadStrike(off);
                     st.ShapeTiles = AttackShape.CenteredTiles(off);
                     st.ShapeCells = AttackShape.CellCount(off);
                     ps.OffDamagePerTile = st.DamagePerTile;
+                    ps.OffCurve = st.Curve;
                 }
                 info.P[p] = ps;
             }
@@ -185,11 +188,11 @@ namespace PangeaSkirmish
                 DefaultReaction = u.defaultReaction, ReactionMode = u.reactionMode,
                 FuryPotency = Mathf.RoundToInt(u.furyReady), FuryCharges = u.furyCharges, FuryBurn = u.furyBurn,
                 CurveReady = u.curveReady, CurveCharges = u.curveCharges, CurveRicochet = u.curveRicochet,
-                StoneSkinTicks = u.stoneSkinTicks, PhysBarrier = u.physBarrier, Thorns = u.thornsDamage,
-                MagicShieldTicks = u.magicShieldTicks, MagicBarrier = u.magicBarrier, ShieldAbsorb = u.shieldAbsorb,
-                PerfectDodges = u.perfectDodges, PerfectTicks = u.perfectTicks, FlowDodgeBonus = u.flowDodgeBonus, FlowTicks = u.flowTicks,
-                BurnTicks = u.burningTicks, BurnDmg = u.burningDamage, SoakTicks = u.soakedTicks,
-                ForesightTicks = u.foresightTicks, ForesightPlans = u.foresightPlans,
+                StoneSkinRounds = u.stoneSkinRounds, PhysBarrier = u.physBarrier, Thorns = u.thornsDamage,
+                MagicShieldRounds = u.magicShieldRounds, MagicBarrier = u.magicBarrier, ShieldAbsorb = u.shieldAbsorb,
+                PerfectDodges = u.perfectDodges, PerfectRounds = u.perfectRounds, FlowDodgeBonus = u.flowDodgeBonus, FlowRounds = u.flowRounds,
+                BurnTicks = u.burningTicks, BurnDmg = u.burningDamage, SoakRounds = u.soakedRounds,
+                ForesightRounds = u.foresightRounds, ForesightPlans = u.foresightPlans, FreshBuffs = u.freshBuffs,
                 ProvokeImmuneTick = u.provokeImmuneTick, PendingAutoDodgeFrom = -1,
             };
             su.HpStart = su.Hp;
@@ -308,7 +311,7 @@ namespace PangeaSkirmish
                 {
                     var u = Units[i];
                     Mix((int)u.Info.Id); Mix(u.Anchor.x); Mix(u.Anchor.y); Mix((int)u.Posture); Mix(u.Hp); Mix(u.Mana); Mix(u.Sta);
-                    Mix(u.ReactionsLeft); Mix(u.CarriedTicks); Mix(u.BurnTicks); Mix(u.SoakTicks); Mix(u.PerfectDodges); Mix(u.PhysBarrier); Mix(u.MagicBarrier);
+                    Mix(u.ReactionsLeft); Mix(u.CarriedTicks); Mix(u.BurnTicks); Mix(u.SoakRounds); Mix(u.PerfectDodges); Mix(u.PhysBarrier); Mix(u.MagicBarrier);
                     Mix(u.FuryPotency); Mix(u.CurveReady ? 1 : 0); Mix(u.QCount);
                     for (int k = 0; k < u.QCount; k++)
                     {
