@@ -524,7 +524,11 @@ MonoBehaviour:
   pushStandingInAction: 0
   overlapPushMaxPasses: 32
   mapExpandTrigger: 9
-  mapExpandWidth: 9
+  mapExpandWidth: 18
+  mapTrimDistance: 54
+  mapMinSide: 72
+  coopContinuousMap: 1
+  coopEncounterDistance: 40
   maxMapSize: 50
   sfxVolume: 1
   musicVolume: 0.799

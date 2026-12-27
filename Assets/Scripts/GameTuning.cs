@@ -685,8 +685,16 @@ namespace PangeaSkirmish
         public int overlapPushMaxPasses = 32;
         [Tooltip("GDD-029: distância (tiles) da borda que dispara a expansão do mapa.")]
         public int mapExpandTrigger = 9;
-        [Tooltip("GDD-029: largura (tiles) da faixa nova criada na expansão do mapa.")]
-        public int mapExpandWidth = 9;
+        [Tooltip("GDD-029: largura (tiles) da faixa nova criada na expansão do mapa. Arredondada para cima em chunks inteiros (18) desde o mapa contínuo (2026-12-27).")]
+        public int mapExpandWidth = 18;
+        [Tooltip("Mapa contínuo (2026-12-27): um chunk de borda some quando nada do jogo (unidade, muralha, zona) está a menos disto dele. 0 = nunca corta.")]
+        public int mapTrimDistance = 54;
+        [Tooltip("Mapa contínuo: o corte nunca deixa um lado do mapa menor que isto.")]
+        public int mapMinSide = 72;
+        [Tooltip("Cooperativo (2026-12-27): a descida segue no MESMO mapa contínuo (as feras da camada nova aparecem adiante) em vez de trocar o mapa.")]
+        public bool coopContinuousMap = true;
+        [Tooltip("Cooperativo contínuo: distância (casas) do centro do grupo até o centro do encontro da camada nova.")]
+        public int coopEncounterDistance = 40;
         [Tooltip("Tamanho máximo do mapa (lado maior) permitido no Sandbox.")]
         public int maxMapSize = 50;
 

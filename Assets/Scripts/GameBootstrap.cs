@@ -179,11 +179,19 @@ namespace PangeaSkirmish
         public static void FrameMap(GridManager grid, CameraController cam)
         {
             if (grid == null || cam == null || grid.iso == null) return;
+            var c = FitPanBounds(grid, cam);
+            cam.FocusOnArea(new Vector3(c.x, 0f, c.z), Tuning.Get().camInitialSize);
+        }
+
+        /// <summary>Só os limites da câmera, sem mexer nela (o mapa contínuo cresce e corta no meio da partida). Devolve o centro do mapa.</summary>
+        public static Vector3 FitPanBounds(GridManager grid, CameraController cam)
+        {
+            if (grid == null || grid.iso == null) return Vector3.zero;
             float halfW = grid.iso.TileUnitsW * 0.5f, halfH = grid.iso.TileUnitsH * 0.5f;
             var c = grid.AnchorToWorldCenter(new Vector2Int(grid.width / 2, grid.height / 2), 1);
             float rx = (grid.width + grid.height) * halfW, rz = (grid.width + grid.height) * halfH;
-            cam.SetPanBounds(new Vector2(c.x - rx, c.z - rz), new Vector2(c.x + rx, c.z + rz));
-            cam.FocusOnArea(new Vector3(c.x, 0f, c.z), Tuning.Get().camInitialSize);
+            if (cam != null) cam.SetPanBounds(new Vector2(c.x - rx, c.z - rz), new Vector2(c.x + rx, c.z + rz));
+            return c;
         }
 
         /// <summary>A batalha usa a floresta gerada? Não nos tutoriais nem nos cenários de depuração (posições fixas).</summary>

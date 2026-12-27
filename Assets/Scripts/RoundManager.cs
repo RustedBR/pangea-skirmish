@@ -257,7 +257,7 @@ namespace PangeaSkirmish
                 }
                 while (sliding > 0) yield return null;
             }
-            if (_grid != null) MapExpansion.ExpandIfNeeded(_grid, _units, _tileFx);
+            if (_grid != null) MapExpansion.ExpandIfNeeded(_grid, _units, _tileFx, _round);   // 2026-12-27: só o 1º round respeita a entrada
             // GDD-028: sincroniza a colisão real (unidades vivas + muralhas) no início de cada round.
             if (_grid != null) UnitCollisionBridge.SyncAll(_grid);
             // Reações renovam por "round de ticks" (ver AdvanceGlobalTick), não por ponto de decisão.
@@ -578,6 +578,7 @@ namespace PangeaSkirmish
         {
             HandleInspectClick();
 
+            if (_exploring) { ExploreUpdate(); return; }   // pós-batalha em tempo real (RoundManager.Explore)
             if (_phase != RoundPhase.Planning) return;
             // Tutorial: o relógio de decisão fica desligado (GDD-027 §8).
             if (TutorialSession.Active) return;
@@ -1399,7 +1400,12 @@ namespace PangeaSkirmish
             // Loot (GDD-024 etapa B): o host gera drops + baú e manda para todos.
             if (RuntimeMultiplayerSession.IsHost && PlacementSync.Instance != null) PlacementSync.Instance.HostGenerateLoot(Layer);
 
-            // 2026-11-30 (Marcus): sem cartas. Baú (votação) → Inventário → Descer.
+            // 2026-12-27 (Marcus): o pós-batalha é em tempo real. O grupo anda livre pelo mapa (duas ações cada, todos juntos);
+            // o baú fica no mapa, e o inventário e a votação de descer ficam na barra (RoundManager.Explore, PlacementSync.Explore).
+            if (RuntimeMultiplayerSession.IsHost && PlacementSync.Instance != null) PlacementSync.Instance.HostBeginExplore(Layer);
+            EnterExplore();
+
+            // 2026-11-30 (Marcus): sem cartas. Baú (votação) → mapa → Descer.
             if (LocalPlayerUnit() != null && PlacementSync.Instance != null) { ShowLootMenu(); return; }
             ShowDescentChoice();
         }
@@ -1481,6 +1487,7 @@ namespace PangeaSkirmish
         {
             var ps = PlacementSync.Instance;
             if (ps != null && ps.Rolls.Count > 0 && (_rollsLayer != Layer || !_rollsSeen)) { ShowLootRolls(); return; }
+            if (_exploring) { RefreshExplore(); return; }   // pós-batalha: o inventário abre pela barra (I) ou no baú do mapa
             ShowLootMenu(LootView.List);
         }
 
@@ -1538,7 +1545,7 @@ namespace PangeaSkirmish
             _hud.ShowLootRolls("Baú do grupo",
                 $"Camada {Layer} vencida · {killed} fera{(killed == 1 ? "" : "s")} · +{xp} XP, +{gold} moedas · {PlayerProfile.Gold} moedas",
                 views, () => ps.RollsCloseAt - Time.realtimeSinceStartup,
-                () => { _rollsVisible = false; _rollsSeen = true; _hud.HideLootRolls(); ShowLootMenu(LootView.List); },
+                () => { _rollsVisible = false; _rollsSeen = true; _hud.HideLootRolls(); if (_exploring) RefreshExplore(); else ShowLootMenu(LootView.List); },
                 ps.RollsOpen ? "Continuar (não votados = Passo)" : "Continuar");
         }
 
@@ -1550,7 +1557,7 @@ namespace PangeaSkirmish
 
         private void ShowLootMenu(LootView view) => ShowInventory();
 
-        public void OnDescentVotesChanged() { if (_invVisible) ShowInventory(); }
+        public void OnDescentVotesChanged() { if (_invVisible) ShowInventory(); RefreshExplore(); }
 
         private static BattleHUD.InvItem InvItemOf(ItemDef it) => it == null ? null : new BattleHUD.InvItem
         {
@@ -1689,25 +1696,11 @@ namespace PangeaSkirmish
                 }
             }
 
-            // Descida por votação: cada um escolhe; quando todos escolheram, a maioria decide.
-            ps.DescentVotes.TryGetValue(id, out var myChoice);
-            var pending = ps.DescentPending();
-            int t = DayNight.Current, next = (t + 1) % 3;
-            if (myChoice == PlacementSync.DescentChoice.None)
-                v.Status = $"Camada {Layer} vencida · {DayNight.Icon(t)} {DayNight.Name(t)}. Escolha o próximo passo do grupo.";
-            else
-            {
-                var parts = new List<string>();
-                foreach (var kv in ps.DescentVotes) { var vu = UnitRegistry.Get(kv.Key); parts.Add($"{(vu != null ? vu.unitName : "?")}: {DescentName(kv.Value)}"); }
-                var names = new List<string>(); foreach (var pu in pending) names.Add(pu.unitName);
-                v.Status = $"<b>Votação</b> · {string.Join(" · ", parts)}" + (names.Count > 0 ? $"\nAguardando: {string.Join(", ", names)}" : "");
-            }
-            void Vote(PlacementSync.DescentChoice c) => ps.DescentVoteServerRpc(id, Layer, (int)c);
-            v.Descent.Add(new BattleHUD.InvButton { Label = "Recuar", Cls = "bh-inv-btn--back", On = myChoice == PlacementSync.DescentChoice.Retreat, Act = () => Vote(PlacementSync.DescentChoice.Retreat) });
-            if (!_restedThisLayer)
-                v.Descent.Add(new BattleHUD.InvButton { Label = $"Descansar ({DayNight.Name(next).ToLower()})", On = myChoice == PlacementSync.DescentChoice.Rest, Act = () => Vote(PlacementSync.DescentChoice.Rest) });
-            v.Descent.Add(new BattleHUD.InvButton { Label = $"Descer para a camada {Layer + 1}", Cls = "bh-inv-btn--go", On = myChoice == PlacementSync.DescentChoice.Descend, Act = () => Vote(PlacementSync.DescentChoice.Descend) });
+            // Descida por votação: cada um escolhe; quando todos escolheram, a maioria decide (a mesma da barra do pós-batalha).
+            v.Status = FillDescentVote(ps, id, v.Descent);
+            if (_exploring) { v.Close = CloseInventoryToMap; v.Side = true; }   // exploração: de lado, sem travar o mapa
             _hud.ShowInventory(v);
+            RefreshExplore();   // o botão da barra vira "Fechar inventário"
         }
 
         private static string DescentName(PlacementSync.DescentChoice c) =>
@@ -1724,6 +1717,7 @@ namespace PangeaSkirmish
             _invVisible = false; _hud.HideInventory();
             _hud.Log($"<color=#227446>☾ Descanso.</color> Vida e Mana cheias, caídos de pé. Agora é {DayNight.Icon(DayNight.Current)} {DayNight.Name(DayNight.Current).ToLower()}.");
             _hud.RefreshUnitInfo();
+            RefreshExplore();   // sem o botão Descansar e com quem estava caído de pé
             ShowRestMenu();
         }
 
@@ -1772,13 +1766,19 @@ namespace PangeaSkirmish
         /// <summary>2026-11-30: a escolha de descer fica no rodapé do inventário (votação do grupo).</summary>
         private void ShowDescentChoice()
         {
-            if (LocalPlayerUnit() != null && PlacementSync.Instance != null) { ShowInventory(); return; }
+            if (LocalPlayerUnit() != null && PlacementSync.Instance != null)
+            {
+                // Pós-batalha em tempo real: fecha a ficha DESCANSO e volta ao mapa; a votação está na barra.
+                if (_exploring) { _hud.HideReactionMenu(); RefreshExplore(); return; }
+                ShowInventory(); return;
+            }
             _hud.ShowChoice($"Camada {Layer} vencida. Aguardando o grupo decidir...");
         }
 
         /// <summary>Todas as máquinas: fecha as telas da camada vencida; o mapa novo entra e cada um escolhe a entrada (PlacementSync).</summary>
         public void EnterLayerPlacement(int layer)
         {
+            EndExplore();   // o pós-batalha acaba: ninguém anda mais no mapa velho
             LockstepBattleSync.Instance?.OnBattleFlowReset();
             Layer = layer;
             _awaitingDescent = false; _choosingSpawn = true; _waitingHost = false;
@@ -1794,6 +1794,7 @@ namespace PangeaSkirmish
         /// <summary>Todas as máquinas: a próxima camada começa (unidades já preparadas e feras criadas).</summary>
         public void BeginNextLayer(int layer)
         {
+            EndExplore();
             LockstepBattleSync.Instance?.OnBattleFlowReset();
             DraftStream.Reset();
             Layer = layer;
@@ -1810,6 +1811,7 @@ namespace PangeaSkirmish
         /// <summary>Todas as máquinas: o grupo recuou; a descida termina em vitória.</summary>
         public void EndDescent(int layersCleared)
         {
+            EndExplore();
             _awaitingDescent = false;
             KeepLoadout();
             _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
@@ -4404,6 +4406,7 @@ namespace PangeaSkirmish
             }
             // Sandbox: sem inimigos, a partida não acaba (sai pelo Esc → Sair da sala).
             if (SandboxRules) { Debug.Log("[Sandbox] GameOver suprimido: " + message); return; }
+            EndExplore();
             _phase = RoundPhase.GameOver;
             Music(MusicState.FimDeBatalha);
             _spellField.ClearTimed();   // idem LayerCleared: nada de zona pintada sob a tela de fim

@@ -1006,3 +1006,20 @@
 .bh-root .bh-inv-status, .bh-root .bh-loot-rule { font-size: 17px; }
 .bh-root .bh-loot-btn, .bh-root .bh-inv-btn--small { font-size: 15px; }
 .bh-root .bh-loot-done, .bh-root .bh-inv-btn--descent { font-size: 16px; }
+
+/* PÓS-BATALHA EM TEMPO REAL (2026-12-27): barra no pé da tela com a fila de duas ações e a votação do grupo.
+   Não cobre o mapa: o grupo anda enquanto decide. Cores do inventário (handout). */
+.bh-explore { position: absolute; left: 18%; right: 18%; bottom: 2%; padding: 10px 14px; flex-direction: column;
+  background-color: rgba(27, 20, 8, 0.92); border-width: 1px; border-color: rgb(124, 98, 54); border-radius: 10px; }
+.bh-explore-row { flex-direction: row; justify-content: space-between; align-items: center; }
+.bh-explore-title { font-size: 16px; -unity-font-style: bold; color: rgb(201, 164, 92); white-space: normal; flex-shrink: 1; }
+.bh-explore-btns { flex-direction: row; }
+.bh-explore-btns .bh-inv-btn { margin-left: 6px; padding: 0 10px; }
+.bh-explore-queue { font-size: 14px; color: rgb(246, 231, 194); margin: 6px 0 2px 0; white-space: normal; }
+.bh-explore .bh-inv-status { max-width: 55%; }
+.bh-mobile .bh-explore { left: 2%; right: 2%; }
+.bh-explore-btns { flex-wrap: wrap; justify-content: flex-end; }
+.bh-explore-btns .bh-inv-btn { margin-bottom: 4px; }
+/* Inventário na exploração: de lado, o mapa continua clicável (2026-12-27). */
+.bh-inv.bh-inv--side { left: auto; right: 1%; width: 46%; top: 5%; bottom: 26%; }
+.bh-mobile .bh-inv.bh-inv--side { left: 2%; right: 2%; width: auto; bottom: 34%; }

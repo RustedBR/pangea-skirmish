@@ -173,7 +173,7 @@ public class ResyncPlayTests
     public IEnumerator Rejoin_WhileTheGroupVotes_EntersTheVote()
     {
         yield return Battle(); KillBeasts(); yield return null; var s = Copy(SyncReason.Rejoin); s.stage = (int)HostStage.BetweenLayers; int gold = PlayerProfile.Gold; _rm.JoinInProgress(); yield return null; Assert.IsTrue(_rm.NotReadyForRound);
-        _sync.TakeState(s); yield return null; Assert.AreEqual(HostStage.BetweenLayers, _rm.Stage); Assert.IsFalse(_rm.NotReadyForRound); Assert.IsTrue(Field<bool>(_rm, "_invVisible") || Field<bool>(_rm, "_rollsVisible"), "com o baú ou o inventário na tela, onde se vota"); Assert.AreEqual(gold, PlayerProfile.Gold, "quem voltou não recebe duas vezes");
+        _sync.TakeState(s); yield return null; Assert.AreEqual(HostStage.BetweenLayers, _rm.Stage); Assert.IsFalse(_rm.NotReadyForRound); Assert.IsTrue(Field<bool>(_rm, "_invVisible") || Field<bool>(_rm, "_rollsVisible") || Field<bool>(_rm, "_exploring"), "com o baú, o inventário ou a barra do pós-batalha (2026-12-27) na tela, onde se vota"); Assert.AreEqual(gold, PlayerProfile.Gold, "quem voltou não recebe duas vezes");
     }
 
     /// <summary>O plano confirmado que o anfitrião não recebeu vai de novo; e o aviso de próximo round que chega cedo espera a vez.</summary>
