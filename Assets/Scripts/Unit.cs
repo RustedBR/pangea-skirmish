@@ -908,8 +908,11 @@ namespace PangeaSkirmish
                 return teamId != other.teamId;
             return ownerId != other.ownerId;
         }
-        /// <summary>Mesmo lado (cura em área, empurrão): o time; no todos contra todos, só a própria unidade.</summary>
-        public bool IsSameSide(Unit other) => other != null && (ArmyScenario.Running ? teamId == other.teamId : BattleScenario.Running ? other == this : team == other.team);
+        /// <summary>
+        /// Mesmo lado (Compartilhar, Dash): o contrário de <see cref="IsHostileTo"/>, e nunca o campo team. Em rede ele é só a cor na tela de cada um:
+        /// no todos contra todos, os outros dois jogadores pareciam do mesmo time para quem olhava, e o Dash de um no outro dava um resultado em cada máquina.
+        /// </summary>
+        public bool IsSameSide(Unit other) => other != null && (other == this || !IsHostileTo(other));
         public Vector2Int CenterCell => anchor;
 
         public Sprite CurrentSprite => _sr != null ? _sr.sprite : null;

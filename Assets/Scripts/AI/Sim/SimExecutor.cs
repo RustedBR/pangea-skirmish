@@ -1370,7 +1370,7 @@ namespace PangeaSkirmish
                     for (int i = 0; i < S.Count; i++)
                     {
                         var al = S.Units[i];
-                        if (i == ci || al.IsDead || al.Info.Team != cu.Info.Team) continue;
+                        if (i == ci || al.IsDead || Sh.Hostile(i, ci)) continue;
                         if (SimRules.Gap(cu.Anchor, cu.Fp, al.Anchor, al.Fp) > share) continue;
                         ApplyPrep(cu, al, s);
                     }
@@ -1571,7 +1571,7 @@ namespace PangeaSkirmish
             var end = trace.End; int blocker = trace.Blocker;
             if (end == from && blocker < 0) return;
             cu.Anchor = end;
-            if (blocker >= 0 && S.Units[blocker].Info.Team != cu.Info.Team)
+            if (blocker >= 0 && Sh.Hostile(blocker, ci))
             {
                 // Impacto: dano no bloqueador no contato, antes do empurrão (mesma conta do jogo, sem esquiva)
                 if (s.BoostLevel(SpellBoost.Impact) > 0)

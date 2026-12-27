@@ -296,7 +296,7 @@ namespace PangeaSkirmish
                             for (int j = 0; j < s.Count; j++)
                             {
                                 var al = s.Units[j];
-                                if (j == self || al.IsDead || al.Info.Team != u.Info.Team) continue;
+                                if (j == self || al.IsDead || s.Shared.Hostile(j, self)) continue;
                                 // 2026-12-06: compromisso da PRÓPRIA fera (passada anterior) não tira receptor
                                 if (SimRules.Gap(at, u.Fp, al.Anchor, al.Fp) <= share
                                     && !_bb.BuffCommittedByOther(j, self, d.effect)) recv++;

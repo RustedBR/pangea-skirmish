@@ -745,7 +745,7 @@ namespace PangeaSkirmish
                         for (int j = 0; j < s.Count; j++)
                         {
                             var al = s.Units[j];
-                            if (j == self || al.IsDead || al.Info.Team != u.Info.Team) continue;
+                            if (j == self || al.IsDead || s.Shared.Hostile(j, self)) continue;
                             if (_bb.BuffCommittedByOther(j, self, d.effect)) continue;   // o próprio compromisso não conta
                             int g = SimRules.Gap(p.ProjAnchor, u.Fp, al.Anchor, al.Fp);
                             for (int lv = Mathf.Max(1, g); lv <= 3; lv++) _shareRecv[lv]++;

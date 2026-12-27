@@ -17,7 +17,7 @@ namespace PangeaSkirmish
         /// 8 = a IA confere o Dash na hora de usar e contorna quem parou no caminho dela; magia depois de uma que falhou por falta de recurso paga o custo;
         /// 9 = magias miram e ferem objetos;
         /// 10 = Terra nova: a Muralha tem formato, uso e dono no plano, no hash e no snapshot; paredes sofrem com Ar e choque térmico; Alcance dá +2 células;
-        /// 11 = Ar novo: Rajada com batida, Furacão, Puxar e Vento forte; Passo do vento cai no alto das coisas, com Pressa e Onda; terreno alto muda alcance e dano nos dois sentidos.
+        /// 11 = Ar novo: Rajada com batida, Furacão, Puxar e Vento forte; Passo do vento cai no alto das coisas, com Pressa e Onda; terreno alto muda alcance e dano nos dois sentidos; Dash e Compartilhar olham o lado de verdade no todos contra todos.
         /// </summary>
         public const int Version = 11;
 
