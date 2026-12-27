@@ -141,3 +141,39 @@ A primeira partida Coop jogada (sozinho, 1 contra 2) terminou com o jogador mort
 - **Quantidade de feras:** `jogadores + camada − 1` (1 fera na camada 1 jogando sozinho).
 - **Força das feras:** 55% dos pontos de atributo do jogador na camada 1 (antes 65%), +10% por camada.
 - **Reenvio de plano:** a fase sai de Planejamento assim que a resolução começa; o timer não reenvia mais o plano.
+
+## 11. Visão futura: três modos e a cidade / hub **[CANON — FUTURO]**
+
+> Registro da visão do Marcus (2026-12-27). É direção de longo prazo, **sem plano de implementação** e fora do escopo atual. A cidade fica para depois.
+
+### 11.1 Três modos, como no Pathfinder 2e
+
+| Modo do jogo | Equivalente no PF2e | O que é |
+|--------------|---------------------|---------|
+| **Batalha** | Encounter | O combate por ticks que já existe. Já está como o Marcus quer. |
+| **Exploração** | Exploration | O pós-batalha socializado: o grupo anda livre pelo mundo infinito (mapa gerado em chunks), sai para um lado do mapa e faz ações de exploração (seção 11.2). |
+| **Cidade** | Downtime | Para onde o grupo vai quando **recua**. |
+
+### 11.2 Ações na exploração
+
+- Cada jogador tem **2 ações** na fila.
+- Dá para usar **magias e ataques** como numa batalha normal.
+- Uma ação que custa **mais de 3 ações** prende o personagem nela por mais tempo.
+- **Só na exploração:** mexer no inventário, falar, abrir o baú e interagir com o ambiente.
+- Também dá para **descansar** e **subir de nível** na exploração. O jogo avisa quando o jogador já pode upar ao descansar.
+- **Ciclo de dia e noite (em desenvolvimento, primeiro na exploração):** descansar passa cerca de 8 horas. Depois pode valer para o jogo todo, inclusive na batalha.
+
+### 11.3 A cidade como hub de jogadores
+
+- **Hoje:** o dinheiro só pode ser gasto no próprio menu.
+- **No futuro:** o menu **vira a própria cidade**, um **hub de jogadores** no multiplayer.
+- No menu, as pessoas andam por aí com seus personagens, parecido com o menu do Deadlock.
+- Continua **simples de usar**: as opções do jogo ficam acessíveis como num menu.
+- Ao mesmo tempo, tem a **socialização** de um hub: os jogadores se encontram ali.
+
+### 11.4 Em aberto
+
+Perguntas ainda sem resposta. Nada aqui está decidido.
+
+1. **Socialização na exploração e no hub:** quais formas entram? Sugestões a avaliar: troca de itens com os dois jogadores aceitando, emotes, balão de fala rápido e marcar um ponto no mapa.
+2. **Ação de mais de 3 custos na exploração:** por quanto tempo ela prende o personagem?
