@@ -167,4 +167,51 @@ public class ExploreRulesTests
         Assert.AreEqual(1.0f, ExploreRules.WalkSeconds(6, 0.2f, 0.12f, 5), 1e-4f, "corrida curta nunca leva menos que a caminhada mais longa");
         Assert.Greater(ExploreRules.WalkSeconds(48, 0.2f, 0.12f, 5), ExploreRules.WalkSeconds(24, 0.2f, 0.12f, 5), "sem teto: mais longe leva mais tempo");
     }
+
+    [Test]
+    public void LongActions_LockTheCharacter_AboveThree()
+    {
+        Assert.IsFalse(ExploreRules.Locks(1));
+        Assert.IsFalse(ExploreRules.Locks(3), "até 3 ações a próxima ainda entra na fila");
+        Assert.IsTrue(ExploreRules.Locks(4), "mais de 3 ações prende até acabar");
+        Assert.IsTrue(ExploreRules.Locks(ExploreRules.RestCost), "descansar (8 horas) prende");
+        Assert.AreEqual(3f * ExploreRules.ActionSeconds, ExploreRules.ActSeconds(3), 1e-4f);
+        Assert.AreEqual(ExploreRules.ActionSeconds, ExploreRules.ActSeconds(0), 1e-4f, "nunca menos que uma ação");
+    }
+
+    [Test]
+    public void InPlaceActions_DoNotWalk()
+    {
+        Assert.IsTrue(ExploreRules.InPlace(ExploreKind.Attack));
+        Assert.IsTrue(ExploreRules.InPlace(ExploreKind.Spell));
+        Assert.IsTrue(ExploreRules.InPlace(ExploreKind.Talk));
+        Assert.IsTrue(ExploreRules.InPlace(ExploreKind.Rest));
+        Assert.IsTrue(ExploreRules.InPlace(ExploreKind.Inventory));
+        Assert.IsFalse(ExploreRules.InPlace(ExploreKind.Walk));
+        Assert.IsFalse(ExploreRules.InPlace(ExploreKind.OpenChest), "vai até o baú antes de abrir");
+        Assert.IsFalse(ExploreRules.InPlace(ExploreKind.Interact), "vai até o objeto antes de interagir");
+    }
+
+    [Test]
+    public void Phrase_IndexIsClamped()
+    {
+        Assert.AreEqual(ExploreRules.Phrases[0], ExploreRules.Phrase(-5));
+        Assert.AreEqual(ExploreRules.Phrases[ExploreRules.Phrases.Length - 1], ExploreRules.Phrase(999));
+    }
+
+    [Test]
+    public void SpotsAround_OneCellObject_AllTouchIt()
+    {
+        var obj = new Vector2Int(20, 20);
+        var spots = ExploreRules.SpotsAround(obj, 1, 4, new Vector2Int(0, 0));
+        Assert.IsNotEmpty(spots);
+        foreach (var s in spots) Assert.IsTrue(ExploreRules.InReach(s, 4, obj, 1));
+    }
+
+    [Test]
+    public void EveryKind_HasALabel()
+    {
+        foreach (ExploreKind k in System.Enum.GetValues(typeof(ExploreKind)))
+            if (k != ExploreKind.None) Assert.AreNotEqual("—", ExploreRules.Label(k), k.ToString());
+    }
 }

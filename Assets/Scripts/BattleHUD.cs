@@ -2703,6 +2703,8 @@ namespace PangeaSkirmish
             public List<InvButton> Descent = new List<InvButton>();
             /// <summary>Pós-batalha em tempo real (2026-12-27): fecha o painel e volta a andar pelo mapa. null = sem botão.</summary>
             public System.Action Close;
+            /// <summary>Exploração: painel de lado, sem cobrir o mapa (dá para seguir clicando no chão com ele aberto).</summary>
+            public bool Side;
         }
         private VisualElement _invPanel;
 
@@ -2727,6 +2729,7 @@ namespace PangeaSkirmish
                 (Root.Q<VisualElement>("root") ?? Root).Add(_invPanel);
             }
             _invPanel.Clear();
+            _invPanel.EnableInClassList("bh-inv--side", v.Side);
             var head = new VisualElement(); head.AddToClassList("bh-inv-head");
             head.Add(L2(v.Title, "bh-inv-title")); head.Add(L2(v.Sub, "bh-inv-muted", true));
             if (v.Close != null) head.Add(InvBtn(new InvButton { Label = "Voltar ao mapa (I)", Act = v.Close }, "bh-inv-btn--small"));

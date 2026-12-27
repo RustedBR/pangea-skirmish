@@ -1698,7 +1698,7 @@ namespace PangeaSkirmish
 
             // Descida por votação: cada um escolhe; quando todos escolheram, a maioria decide (a mesma da barra do pós-batalha).
             v.Status = FillDescentVote(ps, id, v.Descent);
-            if (_exploring) v.Close = CloseInventoryToMap;
+            if (_exploring) { v.Close = CloseInventoryToMap; v.Side = true; }   // exploração: de lado, sem travar o mapa
             _hud.ShowInventory(v);
             RefreshExplore();   // o botão da barra vira "Fechar inventário"
         }

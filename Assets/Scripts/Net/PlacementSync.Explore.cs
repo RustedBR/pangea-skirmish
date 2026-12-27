@@ -1,15 +1,17 @@
 // Net/PlacementSync.Explore.cs
-// Pós-batalha em tempo real (2026-12-27, Marcus): depois de vencer a camada, o grupo anda livre pelo mapa ao mesmo tempo.
+// Modo exploração (2026-12-27, Marcus): depois de vencer a camada, o grupo anda livre pelo mapa ao mesmo tempo.
 // Cada jogador tem até duas ações (a que está acontecendo + a próxima). Não há timer, iniciativa nem "Confirmar".
+// Ações: andar, abrir o baú, atacar e conjurar como na batalha, falar, interagir com o ambiente, descansar, mexer no inventário.
+// Ação que custa mais de 3 ações (ExploreRules.LockAbove) prende o personagem: a próxima só entra quando ela acabar.
 //
 // Quem manda é o host:
-//   cliente clica → ExploreOrderServerRpc(unidade, tipo, alvo)
-//   → host põe na fila da unidade (ExploreQueue). Se nada rodava, resolve o trecho (destino livre, caminho, limite de casas)
-//   → ExploreStartClientRpc para TODOS: cada máquina anda a unidade até o MESMO destino, do anchor onde ela está.
-//   → a máquina do host termina a andada → HostExploreDone → próxima ação da fila (ou o mesmo pedido continua, se o trecho
-//     não chegou ao destino e o jogador não pediu outra coisa).
-// Como o destino vai pronto no RPC e cada máquina executa os começos em ordem, todo mundo termina no mesmo lugar, mesmo que
-// uma máquina ande um pouco atrasada.
+//   cliente escolhe → ExploreOrderServerRpc(unidade, tipo, alvo, frase/magia)
+//   → host põe na fila da unidade (ExploreQueue). Se nada rodava, resolve a ação (destino livre, caminho, alcance, Mana)
+//   → ExploreStartClientRpc para TODOS: cada máquina executa a mesma ação, com o mesmo destino e alvo, na ordem de chegada.
+//   → a máquina do host termina a ação → HostExploreDone → próxima da fila (ou o mesmo pedido continua, se a andada parou
+//     no meio do caminho e o jogador não pediu outra coisa).
+// Magias e ataques da exploração acertam o mapa (objetos, árvores, pedras) e o próprio conjurador, nunca os outros jogadores:
+// assim o resultado não depende de onde um corpo que ainda anda em outra máquina está naquele quadro.
 
 using System.Collections.Generic;
 using Unity.Netcode;
@@ -24,7 +26,7 @@ namespace PangeaSkirmish
         public bool ExploreHasChest { get; private set; }
         /// <summary>Âncora do baú (ocupa <see cref="ExploreRules.ChestFootprint"/>² células).</summary>
         public Vector2Int ExploreChest { get; private set; }
-        /// <summary>Camada do pós-batalha em curso (ordens de outra camada são ignoradas).</summary>
+        /// <summary>Camada da exploração em curso (ordens de outra camada são ignoradas).</summary>
         public int ExploreLayer { get; private set; }
 
         // ── Host ──
@@ -32,7 +34,18 @@ namespace PangeaSkirmish
         private readonly Dictionary<uint, ExploreQueue> _hostQueues = new Dictionary<uint, ExploreQueue>();
         private readonly Dictionary<uint, Vector2Int> _hostReserved = new Dictionary<uint, Vector2Int>();   // onde o corpo está ou vai parar
         private readonly Dictionary<uint, int> _hostSeq = new Dictionary<uint, int>();
-        private readonly Dictionary<uint, bool> _hostFinal = new Dictionary<uint, bool>();                  // o trecho em curso chega ao destino?
+        private readonly Dictionary<uint, bool> _hostFinal = new Dictionary<uint, bool>();                  // a andada em curso chega ao destino?
+        private readonly Dictionary<uint, int> _hostCost = new Dictionary<uint, int>();                     // custo (ações) da ação em curso
+        private readonly HashSet<uint> _hostRested = new HashSet<uint>();                                   // já descansou nesta camada
+
+        /// <summary>O que o host decidiu para a ação da vez.</summary>
+        private struct ExploreStep
+        {
+            public Vector2Int Dest, Target;
+            public bool Final;
+            public int Cost, Param;
+            public string SpellId;
+        }
 
         private ExploreQueue HostQueue(uint id)
         {
@@ -40,16 +53,18 @@ namespace PangeaSkirmish
             return q;
         }
 
+        private bool InGrid(Vector2Int c) => _grid != null && c.x >= 0 && c.y >= 0 && c.x < _grid.width && c.y < _grid.height;
+
         private static ClientRpcParams To(ulong clientId) =>
             new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } } };
 
-        /// <summary>Host: camada vencida. Abre o pós-batalha e põe o baú perto do grupo.</summary>
+        /// <summary>Host: camada vencida. Abre a exploração e põe o baú perto do grupo.</summary>
         public void HostBeginExplore(int layer)
         {
             if (!IsServer || _grid == null) return;
+            ClearHostExplore();
             _hostExploring = true;
             ExploreLayer = layer;
-            _hostQueues.Clear(); _hostReserved.Clear(); _hostSeq.Clear(); _hostFinal.Clear();
             ExploreHasChest = false;   // o lugar do baú novo não pode contar o baú da camada anterior
 
             var sum = Vector2Int.zero; int n = 0;
@@ -68,15 +83,20 @@ namespace PangeaSkirmish
             ExploreBeginClientRpc(layer, chest.x, chest.y);
         }
 
-        /// <summary>Host: o pós-batalha acabou (desceu, recuou ou fim de jogo). Toda máquina: esquece o baú.</summary>
+        private void ClearHostExplore()
+        {
+            _hostQueues.Clear(); _hostReserved.Clear(); _hostSeq.Clear(); _hostFinal.Clear(); _hostCost.Clear(); _hostRested.Clear();
+        }
+
+        /// <summary>Host: a exploração acabou (desceu, recuou ou fim de jogo). Esquece o baú.</summary>
         public void ExploreReset()
         {
             _hostExploring = false;
-            _hostQueues.Clear(); _hostReserved.Clear(); _hostSeq.Clear(); _hostFinal.Clear();
+            ClearHostExplore();
             ExploreHasChest = false;
         }
 
-        /// <summary>Quem reconecta no pós-batalha recebe o baú (as posições se acertam na próxima ação de cada um).</summary>
+        /// <summary>Quem reconecta na exploração recebe o baú (as posições se acertam na próxima ação de cada um).</summary>
         private void HostSyncExplore(ClientRpcParams target)
         {
             if (!_hostExploring || !ExploreHasChest) return;
@@ -101,14 +121,20 @@ namespace PangeaSkirmish
 
         /// <summary>Cliente → host: uma ordem nova para a minha unidade. <paramref name="kind"/> 0 = limpar a próxima ação.</summary>
         [ServerRpc(RequireOwnership = false)]
-        public void ExploreOrderServerRpc(uint unitId, int layer, int kind, int x, int y, ServerRpcParams rpc = default)
+        public void ExploreOrderServerRpc(uint unitId, int layer, int kind, int x, int y, int param, string spellId, ServerRpcParams rpc = default)
         {
             if (!_hostExploring || layer != ExploreLayer) return;
-            if (kind < (int)ExploreKind.None || kind > (int)ExploreKind.OpenChest) return;
+            if (kind < (int)ExploreKind.None || kind > (int)ExploreKind.Inventory) return;
             if (!OwnsUnit(unitId, rpc.Receive.SenderClientId, out var u) || u.IsDead) return;
             var q = HostQueue(unitId);
-            var o = new ExploreOrder((ExploreKind)kind, new Vector2Int(x, y));
+            var o = new ExploreOrder((ExploreKind)kind, new Vector2Int(x, y), param, spellId);
             if (o.Kind == ExploreKind.OpenChest) o.Target = ExploreChest;   // o host não confia na posição que veio
+            // Ação longa (mais de 3 ações) em curso: o personagem está preso nela, nada entra na fila até ela acabar.
+            if (o.Kind != ExploreKind.None && q.Running.HasValue && _hostCost.TryGetValue(unitId, out int busy) && ExploreRules.Locks(busy))
+            {
+                ExploreRefusedClientRpc(unitId, $"Preso em {ExploreRules.Label(q.Running.Value.Kind)} até terminar.", To(u.ownerId));
+                return;
+            }
             if (q.Push(o)) HostStartNext(u, q);
             else BroadcastQueue(unitId, q);
         }
@@ -127,14 +153,17 @@ namespace PangeaSkirmish
             while (q.Running.HasValue)
             {
                 var o = q.Running.Value;
-                if (HostResolveLeg(u, id, o, out var dest, out bool final, out string why))
+                if (HostResolve(u, id, o, out var step, out string why))
                 {
-                    _hostReserved[id] = dest;
-                    _hostFinal[id] = final;
+                    _hostReserved[id] = step.Dest;
+                    _hostFinal[id] = step.Final;
+                    _hostCost[id] = step.Cost;
+                    if (o.Kind == ExploreKind.Rest) _hostRested.Add(id);
                     int seq = (_hostSeq.TryGetValue(id, out int s) ? s : 0) + 1;
                     _hostSeq[id] = seq;
                     var w = q.Waiting;
-                    ExploreStartClientRpc(id, seq, (int)o.Kind, dest.x, dest.y, final,
+                    ExploreStartClientRpc(id, seq, (int)o.Kind, step.Dest.x, step.Dest.y, step.Final, step.Target.x, step.Target.y,
+                                          step.Cost, step.Param, step.SpellId ?? "",
                                           (int)(w?.Kind ?? ExploreKind.None), w?.Target.x ?? 0, w?.Target.y ?? 0);
                     return;
                 }
@@ -142,36 +171,79 @@ namespace PangeaSkirmish
                 q.Drop();
             }
             _hostReserved[id] = u.anchor;
+            _hostCost.Remove(id);
             BroadcastQueue(id, q);
         }
 
         /// <summary>
-        /// Host: até onde vai o trecho desta ordem, a partir de onde a unidade está agora. false = não acontece
+        /// Host: como a ordem acontece, a partir de onde a unidade está agora. false = não acontece
         /// (<paramref name="why"/> vazio quando não há o que avisar, ex.: clicou onde já está).
         /// </summary>
-        private bool HostResolveLeg(Unit u, uint id, ExploreOrder o, out Vector2Int dest, out bool final, out string why)
+        private bool HostResolve(Unit u, uint id, ExploreOrder o, out ExploreStep step, out string why)
         {
-            dest = u.anchor; final = true; why = null;
+            step = new ExploreStep { Dest = u.anchor, Target = o.Target, Final = true, Cost = 1, Param = o.Param, SpellId = o.SpellId };
+            why = null;
+            int fp = u.stats.Footprint;
+            switch (o.Kind)
+            {
+                case ExploreKind.Walk:
+                case ExploreKind.OpenChest:
+                case ExploreKind.Interact:
+                    return HostResolveWalk(u, id, o, ref step, out why);
+
+                case ExploreKind.Attack:
+                {
+                    if (!InGrid(o.Target)) { why = "Mira fora do mapa."; return false; }
+                    if (GridManager.FootprintGap(u.anchor, fp, o.Target, 1) > u.AimRangeTo(u.anchor, o.Target)) { why = "Fora de alcance: chegue mais perto."; return false; }
+                    step.Cost = Mathf.Max(1, u.stats.AttackTicks);
+                    return true;
+                }
+                case ExploreKind.Spell:
+                {
+                    var d = SpellCatalog.Get(o.SpellId);
+                    if (d == null || !ExploreSpellAllowed(d)) { why = "Essa magia não vale na exploração."; return false; }
+                    if (u.currentMana < d.ManaPart || u.currentStamina < d.StaminaPart) { why = $"Sem recurso para {d.displayName} ({d.CostText})."; return false; }
+                    if (ExploreSpellAimed(d))
+                    {
+                        if (!InGrid(o.Target)) { why = "Mira fora do mapa."; return false; }
+                        bool reachCheck = d.effect != SpellEffect.Leap && d.effect != SpellEffect.Teleport;
+                        if (reachCheck && GridManager.FootprintGap(u.anchor, fp, o.Target, 1) > SpellResolver.AimReachTo(u, d, u.anchor, o.Target))
+                        { why = "Fora de alcance: chegue mais perto."; return false; }
+                    }
+                    step.Cost = Mathf.Max(1, d.ticksBase);
+                    return true;
+                }
+                case ExploreKind.Talk:
+                    step.Param = Mathf.Clamp(o.Param, 0, ExploreRules.Phrases.Length - 1);
+                    return true;
+                case ExploreKind.Rest:
+                    if (_hostRested.Contains(id)) { why = "Você já descansou nesta camada."; return false; }
+                    step.Cost = ExploreRules.RestCost;
+                    return true;
+                case ExploreKind.Inventory:
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Magias que fazem sentido sem inimigos: fora a Muralha (precisa dos blocos planejados) e a Visão arcana (vê a fila inimiga).</summary>
+        public static bool ExploreSpellAllowed(SpellDef d) =>
+            d != null && d.effect != SpellEffect.Barrier && d.effect != SpellEffect.Foresight;
+
+        /// <summary>A magia precisa de um ponto no mapa? (as de preparo e as sem alcance caem em quem conjura; o Dash mira a direção)</summary>
+        public static bool ExploreSpellAimed(SpellDef d) =>
+            d != null && !SpellResolver.IsPrep(d.effect) && (d.range > 0 || d.effect == SpellEffect.Leap || d.effect == SpellEffect.Teleport);
+
+        /// <summary>Host: até onde vai a andada (andar, ir ao baú, ir até um objeto para interagir).</summary>
+        private bool HostResolveWalk(Unit u, uint id, ExploreOrder o, ref ExploreStep step, out string why)
+        {
+            why = null;
             int fp = u.stats.Footprint;
             System.Func<Vector2Int, bool> free = a => _grid.IsAnchorInBounds(a, fp) && !HostTaken(a, fp, id);
             Vector2Int goal;
             List<Vector2Int> route = null;
 
-            if (o.Kind == ExploreKind.OpenChest)
-            {
-                if (!ExploreHasChest) { why = "O baú ainda não apareceu."; return false; }
-                if (ExploreRules.InChestReach(u.anchor, fp, ExploreChest)) return true;   // já está do lado: só abre
-                goal = u.anchor; int tries = 0;
-                foreach (var spot in ExploreRules.ChestSpots(ExploreChest, fp, u.anchor))
-                {
-                    if (!free(spot)) continue;
-                    route = _grid.GetMoveRoute(u.anchor, spot, fp);
-                    if (route != null) { goal = spot; break; }
-                    if (++tries >= 8) break;   // cada tentativa é uma busca no mapa: chega de 8
-                }
-                if (route == null) { why = "Não há caminho até o baú."; return false; }
-            }
-            else
+            if (o.Kind == ExploreKind.Walk)
             {
                 var g = ExploreRules.Nearest(o.Target, ExploreRules.FreeSearchRadius, free);
                 if (!g.HasValue) { why = "Não há lugar livre aí."; return false; }
@@ -180,12 +252,37 @@ namespace PangeaSkirmish
                 route = _grid.GetMoveRoute(u.anchor, goal, fp);
                 if (route == null) { why = "Não há caminho até lá."; return false; }
             }
+            else
+            {
+                Vector2Int target; int tfp;
+                if (o.Kind == ExploreKind.OpenChest)
+                {
+                    if (!ExploreHasChest) { why = "O baú ainda não apareceu."; return false; }
+                    target = ExploreChest; tfp = ExploreRules.ChestFootprint;
+                }
+                else
+                {
+                    if (!InGrid(o.Target) || string.IsNullOrEmpty(_grid.GetObjectName(o.Target.x, o.Target.y)))
+                    { why = "Não há nada para interagir aí."; return false; }
+                    target = o.Target; tfp = 1;
+                }
+                if (ExploreRules.InReach(u.anchor, fp, target, tfp)) return true;   // já está do lado: só faz
+                goal = u.anchor; int tries = 0;
+                foreach (var spot in ExploreRules.SpotsAround(target, tfp, fp, u.anchor))
+                {
+                    if (!free(spot)) continue;
+                    route = _grid.GetMoveRoute(u.anchor, spot, fp);
+                    if (route != null) { goal = spot; break; }
+                    if (++tries >= 8) break;   // cada tentativa é uma busca no mapa: chega de 8
+                }
+                if (route == null) { why = o.Kind == ExploreKind.OpenChest ? "Não há caminho até o baú." : "Não há caminho até lá."; return false; }
+            }
 
             if (route.Count == 0) return true;
             int end = ExploreRules.LegEnd(route, ExploreRules.LegTiles(u.stats.MoveStep), free);
             if (end < 0) { why = "O caminho está tomado."; return false; }
-            dest = route[end];
-            final = end == route.Count - 1;
+            step.Dest = route[end];
+            step.Final = end == route.Count - 1;
             return true;
         }
 
@@ -198,6 +295,7 @@ namespace PangeaSkirmish
             if (u == null) return;
             var q = HostQueue(unitId);
             bool arrived = !_hostFinal.TryGetValue(unitId, out bool f) || f;
+            _hostCost.Remove(unitId);
             if (!u.IsDead && q.Advance(arrived)) { HostStartNext(u, q); return; }
             q.Clear();
             _hostReserved[unitId] = u.anchor;
@@ -214,11 +312,15 @@ namespace PangeaSkirmish
         }
 
         [ClientRpc]
-        private void ExploreStartClientRpc(uint unitId, int seq, int kind, int dx, int dy, bool final, int waitKind, int wx, int wy)
+        private void ExploreStartClientRpc(uint unitId, int seq, int kind, int dx, int dy, bool final, int tx, int ty,
+                                           int cost, int param, string spellId, int waitKind, int wx, int wy)
         {
             if (_round != null)
-                _round.OnExploreStart(unitId, seq, (ExploreKind)kind, new Vector2Int(dx, dy), final,
-                                      (ExploreKind)waitKind, new Vector2Int(wx, wy));
+                _round.OnExploreStart(unitId, new RoundManager.ExploreRun
+                {
+                    Seq = seq, Kind = (ExploreKind)kind, Dest = new Vector2Int(dx, dy), Final = final,
+                    Target = new Vector2Int(tx, ty), Cost = cost, Param = param, SpellId = spellId,
+                }, (ExploreKind)waitKind, new Vector2Int(wx, wy));
         }
 
         [ClientRpc]

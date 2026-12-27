@@ -1018,3 +1018,8 @@
 .bh-explore-queue { font-size: 14px; color: rgb(246, 231, 194); margin: 6px 0 2px 0; white-space: normal; }
 .bh-explore .bh-inv-status { max-width: 55%; }
 .bh-mobile .bh-explore { left: 2%; right: 2%; }
+.bh-explore-btns { flex-wrap: wrap; justify-content: flex-end; }
+.bh-explore-btns .bh-inv-btn { margin-bottom: 4px; }
+/* Inventário na exploração: de lado, o mapa continua clicável (2026-12-27). */
+.bh-inv.bh-inv--side { left: auto; right: 1%; width: 46%; top: 5%; bottom: 26%; }
+.bh-mobile .bh-inv.bh-inv--side { left: 2%; right: 2%; width: auto; bottom: 34%; }

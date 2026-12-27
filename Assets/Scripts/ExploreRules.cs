@@ -11,17 +11,26 @@ namespace PangeaSkirmish
     //   PlacementSync.Explore (host decide destino e ordem das ações) e RoundManager.Explore (toda máquina executa).
     // ─────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>O que uma ação do pós-batalha faz.</summary>
-    public enum ExploreKind { None = 0, Walk = 1, OpenChest = 2 }
+    /// <summary>
+    /// O que uma ação da exploração faz (2026-12-27, Marcus: "na exploration você vai ter duas ações, mas vai poder castar magia e
+    /// ataques como numa batalha normal [...] mexer no inventário, falar, abrir o baú, interagir com o ambiente vão ser ações que você
+    /// pode colocar só durante a exploration"). Valores fixos: vão pela rede como int; novos entram no fim.
+    /// </summary>
+    public enum ExploreKind { None = 0, Walk = 1, OpenChest = 2, Attack = 3, Spell = 4, Talk = 5, Interact = 6, Rest = 7, Inventory = 8 }
 
-    /// <summary>Uma ordem do jogador: andar até um lugar ou ir abrir o baú.</summary>
+    /// <summary>Uma ordem do jogador.</summary>
     public struct ExploreOrder
     {
         public ExploreKind Kind;
-        /// <summary>Walk: âncora pedida (já centrada no clique). OpenChest: âncora do baú.</summary>
+        /// <summary>Walk: âncora pedida (já centrada no clique). OpenChest: âncora do baú. Attack/Spell/Interact: célula mirada.</summary>
         public Vector2Int Target;
+        /// <summary>Talk: índice da frase pronta (<see cref="ExploreRules.Phrases"/>).</summary>
+        public int Param;
+        /// <summary>Spell: id do catálogo.</summary>
+        public string SpellId;
 
-        public ExploreOrder(ExploreKind kind, Vector2Int target) { Kind = kind; Target = target; }
+        public ExploreOrder(ExploreKind kind, Vector2Int target, int param = 0, string spellId = null)
+        { Kind = kind; Target = target; Param = param; SpellId = spellId; }
     }
 
     /// <summary>
@@ -69,6 +78,30 @@ namespace PangeaSkirmish
 
     public static class ExploreRules
     {
+        /// <summary>Quanto dura UMA ação da exploração, em segundos (o mesmo "1 ação" da fila da batalha).</summary>
+        public const float ActionSeconds = 1f;
+        /// <summary>Ação que custa mais do que isto prende o personagem: a próxima só entra na fila quando ela terminar.</summary>
+        public const int LockAbove = 3;
+        /// <summary>Descansar: "8 horas" no jogo. Sem relógio de dia e noite ainda, vale 8 ações (8 s) e prende o personagem.
+        /// Quando houver relógio, é aqui que as horas passam (RestHours).</summary>
+        public const int RestHours = 8;
+        public static int RestCost => RestHours;
+        /// <summary>Frases prontas da ação Falar (aparecem sobre o personagem para todos).</summary>
+        public static readonly string[] Phrases =
+            { "Aqui!", "Vem cá!", "Tem item no baú.", "Vou descansar.", "Vamos descer?", "Boa luta!" };
+
+        /// <summary>A ação acontece onde o personagem está (sem andar antes)?</summary>
+        public static bool InPlace(ExploreKind k) =>
+            k == ExploreKind.Attack || k == ExploreKind.Spell || k == ExploreKind.Talk || k == ExploreKind.Rest || k == ExploreKind.Inventory;
+
+        /// <summary>Custo em ações que prende (mais de <see cref="LockAbove"/>).</summary>
+        public static bool Locks(int cost) => cost > LockAbove;
+
+        /// <summary>Segundos de uma ação parada que custa <paramref name="cost"/> ações.</summary>
+        public static float ActSeconds(int cost) => Mathf.Max(1, cost) * ActionSeconds;
+
+        public static string Phrase(int i) => Phrases[Mathf.Clamp(i, 0, Phrases.Length - 1)];
+
         /// <summary>Lado do baú em células (o baú ocupa ChestFootprint × ChestFootprint).</summary>
         public const int ChestFootprint = 3;
         /// <summary>Quantas células de folga entre o corpo e o baú ainda contam como "do lado".</summary>
@@ -100,24 +133,31 @@ namespace PangeaSkirmish
 
         public static int Chebyshev(Vector2Int a, Vector2Int b) => Mathf.Max(Mathf.Abs(a.x - b.x), Mathf.Abs(a.y - b.y));
 
+        /// <summary>O corpo em <paramref name="anchor"/> está do lado do alvo (sem estar em cima dele)?</summary>
+        public static bool InReach(Vector2Int anchor, int fp, Vector2Int target, int targetFp) =>
+            !Overlaps(anchor, fp, target, targetFp) && Gap(anchor, fp, target, targetFp) <= ChestReach;
+
         /// <summary>O corpo em <paramref name="anchor"/> está do lado do baú (sem estar em cima dele)?</summary>
-        public static bool InChestReach(Vector2Int anchor, int fp, Vector2Int chest) =>
-            !Overlaps(anchor, fp, chest, ChestFootprint) && Gap(anchor, fp, chest, ChestFootprint) <= ChestReach;
+        public static bool InChestReach(Vector2Int anchor, int fp, Vector2Int chest) => InReach(anchor, fp, chest, ChestFootprint);
 
         /// <summary>O clique caiu no baú ou rente a ele?</summary>
         public static bool IsChestClick(Vector2Int cell, Vector2Int chest) => Gap(cell, 1, chest, ChestFootprint) <= ChestReach;
 
         /// <summary>Lugares (âncoras) de onde um corpo <paramref name="fp"/>×<paramref name="fp"/> alcança o baú,
         /// do mais perto de <paramref name="from"/> para o mais longe (empate: x, depois y — igual em toda máquina).</summary>
-        public static List<Vector2Int> ChestSpots(Vector2Int chest, int fp, Vector2Int from)
+        public static List<Vector2Int> ChestSpots(Vector2Int chest, int fp, Vector2Int from) => SpotsAround(chest, ChestFootprint, fp, from);
+
+        /// <summary>Lugares de onde um corpo <paramref name="fp"/> alcança um alvo <paramref name="targetFp"/>×<paramref name="targetFp"/>,
+        /// do mais perto de <paramref name="from"/> para o mais longe (empate: x, depois y).</summary>
+        public static List<Vector2Int> SpotsAround(Vector2Int target, int targetFp, int fp, Vector2Int from)
         {
             var l = new List<Vector2Int>();
-            int lo = -fp - ChestReach, hi = ChestFootprint + ChestReach;
-            for (int x = chest.x + lo; x <= chest.x + hi; x++)
-                for (int y = chest.y + lo; y <= chest.y + hi; y++)
+            int lo = -fp - ChestReach, hi = targetFp + ChestReach;
+            for (int x = target.x + lo; x <= target.x + hi; x++)
+                for (int y = target.y + lo; y <= target.y + hi; y++)
                 {
                     var a = new Vector2Int(x, y);
-                    if (InChestReach(a, fp, chest)) l.Add(a);
+                    if (InReach(a, fp, target, targetFp)) l.Add(a);
                 }
             l.Sort((p, q) =>
             {
@@ -169,7 +209,20 @@ namespace PangeaSkirmish
             return Mathf.Max(0.15f, t);
         }
 
-        public static string Label(ExploreKind k) =>
-            k == ExploreKind.Walk ? "Andar" : k == ExploreKind.OpenChest ? "Abrir o baú" : "—";
+        public static string Label(ExploreKind k)
+        {
+            switch (k)
+            {
+                case ExploreKind.Walk: return "Andar";
+                case ExploreKind.OpenChest: return "Abrir o baú";
+                case ExploreKind.Attack: return "Atacar";
+                case ExploreKind.Spell: return "Magia";
+                case ExploreKind.Talk: return "Falar";
+                case ExploreKind.Interact: return "Interagir";
+                case ExploreKind.Rest: return "Descansar";
+                case ExploreKind.Inventory: return "Mexer no inventário";
+                default: return "—";
+            }
+        }
     }
 }

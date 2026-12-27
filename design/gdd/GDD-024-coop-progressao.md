@@ -58,24 +58,39 @@ numa sala com todos os pontos gastos.
 - **Personagem acima do nível 2 não é mais editado:** só ganha pontos. Arma, itens, aparência, nome
   e pontos já gastos ficam (`PlayerProfile.WhyEditBlocked`, conferido também ao salvar).
 
-## Pós-batalha em tempo real (2026-12-27)
+## Modo exploração (2026-12-27)
 
-Pedido do Marcus: "rework do pós-batalha para ser uma parte em que a fase de planejamento e ação acontecem ao mesmo tempo,
-os jogadores podem colocar duas ações e se mexer por aí ao mesmo tempo". Um dos três itens para sair do alpha.
+Pedidos do Marcus no dia: "rework do pós-batalha para ser uma parte em que a fase de planejamento e ação acontecem ao mesmo
+tempo, os jogadores podem colocar duas ações e se mexer por aí ao mesmo tempo"; depois, por voz: três modos como no PF2e
+(batalha = encounter, exploração, cidade = downtime); "na exploration você vai ter duas ações, mas vai poder castar magia e
+ataques como se fosse uma batalha normal; se a ação for mais de três ações, você fica preso"; "mexer no inventário, falar,
+abrir o baú, interagir com o ambiente vão ser ações só da exploration"; "durante a exploração também deveria ser possível
+descansar e upar, com informação para o jogador de que dá para upar quando descansa".
 
-- Vencida a camada, o grupo **anda livre pelo mapa ao mesmo tempo**. Não há timer, iniciativa nem "Confirmar".
-- **Duas ações por jogador**: a que está acontecendo e a próxima. Enquanto a primeira roda, o jogador já escolhe a segunda;
-  um clique novo troca a segunda; o botão direito (ou "Limpar a próxima") a apaga. A ação em curso termina sozinha.
-- Ações: **Andar** (clique no chão) e **Abrir o baú** (clique no baú; anda até o lado dele e abre o inventário na aba do baú).
-- Uma ação de andar é um **trecho** de até o dobro da andada de combate (mínimo 4 casas). Destino mais longe: o personagem
-  continua sozinho no trecho seguinte, a menos que o jogador tenha posto outra ação na fila.
-- Velocidade constante (anda; corre acima de `runFromTiles` casas), sem o teto de tempo da fase de ação.
-- Os corpos se atravessam no caminho, mas ninguém para em cima de outro jogador nem do baú (o host acha o lugar livre mais perto).
-- O **baú do grupo** aparece no mapa perto do grupo. A votação Preciso/Quero/Passo continua abrindo sozinha no fim da luta;
-  depois dela, o inventário abre pela barra, pela tecla **I** ou chegando ao baú, e fecha com "Voltar ao mapa".
-- A **votação de descer/descansar/recuar** fica numa barra no pé da tela (e no rodapé do inventário, como antes).
-- Rede: o host é dono da fila de cada um (PlacementSync.Explore). Cada ação começa com um RPC que já traz o destino; toda
-  máquina anda a unidade até ele, na ordem de chegada, então todos terminam no mesmo lugar. Sem lockstep nesta parte.
+- Vencida a camada, o grupo **anda livre pelo mapa ao mesmo tempo**, no mesmo mapa contínuo. Sem timer, iniciativa nem Confirmar.
+- **Duas ações por jogador**: a que está acontecendo e a próxima. Um clique novo troca a próxima; o botão direito a limpa.
+- **1 ação = 1 segundo** (`ExploreRules.ActionSeconds`). Ação que custa **mais de 3 ações prende** o personagem: nada entra na
+  fila até ela acabar (`ExploreRules.LockAbove`).
+- Ações:
+  - **Andar**: um trecho de até o dobro da andada de combate (mínimo 4 casas); destino mais longe, segue sozinho se a fila
+    estiver vazia. Velocidade constante (anda; corre acima de `runFromTiles`).
+  - **Atacar**: a arma, como na batalha, numa célula; custa `attackTicks` ações.
+  - **Magia**: as da batalha, menos Muralha (precisa dos blocos) e Visão arcana (vê a fila inimiga); custa `ticksBase` ações e
+    a Mana/Stamina de sempre.
+  - Magias e ataques da exploração acertam o mapa (objetos, árvores, pedras) e quem conjura, nunca os outros jogadores.
+  - **Abrir o baú**: anda até o lado do baú e abre o inventário na aba do baú. 1 ação.
+  - **Mexer no inventário**: 1 ação parado; o inventário abre de lado e o mapa continua clicável.
+  - **Falar**: frases prontas sobre o personagem, para todos. 1 ação.
+  - **Interagir**: anda até o objeto e o examina (o nome aparece para todos). 1 ação. Interações mais ricas ficam para depois.
+  - **Descansar** ("8 horas"): 8 ações parado (prende), vida/Mana/Stamina cheias e a ficha de subir de nível, se houver pontos.
+    Uma vez por camada por personagem. A barra avisa "você pode subir de nível: descanse" quando há pontos. Quando houver
+    relógio de dia e noite, as horas passam em `ExploreRules.RestHours`.
+- O **descanso do grupo** (votação: cura todos, levanta os caídos e o tempo passa) virou **Acampar**, ao lado de Descer e Recuar.
+- O **baú do grupo** aparece no mapa. A votação Preciso/Quero/Passo continua abrindo sozinha no fim da luta.
+- Rede: o host é dono da fila de cada um (PlacementSync.Explore). Cada ação começa com um RPC que já traz destino, alvo e custo;
+  toda máquina executa a mesma ação, em ordem. Ao descer, cada unidade vai ao destino do último começo recebido.
 - Código: `ExploreRules.cs` (regras puras, testes em `ExploreRulesTests`), `RoundManager.Explore.cs`,
   `Net/PlacementSync.Explore.cs`, `BattleHUD.Explore.cs`.
-- A música não muda: o pós-batalha segue no estado `FimDeBatalha` que o fim da luta já liga.
+- A música não muda: a exploração segue no estado `FimDeBatalha`.
+- Em aberto: dar item só de perto, troca com os dois aceitando, emotes, marcar ponto no mapa, interações com o ambiente além de
+  examinar, e o mapa crescer durante a exploração (hoje cresce no começo de cada round e na descida).
