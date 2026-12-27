@@ -12,8 +12,10 @@ namespace PangeaSkirmish
     {
         public class ExploreView
         {
-            /// <summary>Linha de cima: camada vencida, hora do dia.</summary>
+            /// <summary>Linha de cima: camada vencida.</summary>
             public string Title;
+            /// <summary>Relógio do dia ("☀ 14:05 Dia"); o texto anda sozinho por <see cref="SetExploreClock"/>.</summary>
+            public string Clock;
             /// <summary>A fila: "1. Andar ▶ · 2. Abrir o baú".</summary>
             public string Queue;
             /// <summary>Como jogar (curto).</summary>
@@ -25,6 +27,7 @@ namespace PangeaSkirmish
         }
 
         private VisualElement _explorePanel;
+        private Label _exploreClock;
 
         public void ShowExplore(ExploreView v)
         {
@@ -39,6 +42,8 @@ namespace PangeaSkirmish
             _explorePanel.Clear();
 
             var top = new VisualElement(); top.AddToClassList("bh-explore-row");
+            _exploreClock = null;
+            if (!string.IsNullOrEmpty(v.Clock)) { _exploreClock = L2(v.Clock, "bh-explore-clock", true); top.Add(_exploreClock); }
             top.Add(L2(v.Title, "bh-explore-title", true));
             var btns = new VisualElement(); btns.AddToClassList("bh-explore-btns");
             foreach (var b in v.Buttons) btns.Add(InvBtn(b, "bh-inv-btn--small"));
@@ -63,6 +68,9 @@ namespace PangeaSkirmish
             // A ficha DESCANSO (janela de escolha) também fica por cima.
             if (_reactionMenu != null && _reactionMenu.style.display == DisplayStyle.Flex) _reactionMenu.BringToFront();
         }
+
+        /// <summary>Só troca o texto do relógio (todo minuto de jogo), sem redesenhar a barra.</summary>
+        public void SetExploreClock(string text) { if (_exploreClock != null) _exploreClock.text = text; }
 
         public void HideExplore() { if (_explorePanel != null) _explorePanel.style.display = DisplayStyle.None; }
 

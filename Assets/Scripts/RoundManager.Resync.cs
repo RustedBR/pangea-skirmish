@@ -86,7 +86,8 @@ namespace PangeaSkirmish
             var report = align();
             _round = s.battleRound; _globalTick = s.globalTick; CurrentGlobalTick = _globalTick;
             Layer = s.layer;
-            if (DayNight.Current != s.hour) DayNight.Set(s.hour);
+            if (s.clock >= 0f) DayNight.SetHour(s.clock);
+            else if (DayNight.Current != s.hour) DayNight.Set(s.hour);
             _reactSeq = _reactClosedSeq = s.reactSeq; _windowSeq = _windowClosedSeq = s.windowSeq;
             foreach (var u in _units) if (u != null) u.isPlayerCharacter = IsLocalUnit(u);
             _playerUnit = LocalPlanningUnit() ?? _playerUnit;

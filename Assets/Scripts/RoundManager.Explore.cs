@@ -469,10 +469,11 @@ namespace PangeaSkirmish
             RefreshExploreMarks(mine);
             if (ps == null || mine == null) { _hud.HideExplore(); return; }   // quem só assiste fica com o aviso de espera
 
-            int t = DayNight.Current;
+            _shownClock = DayNight.Label(DayNight.ShownHour);
             var v = new BattleHUD.ExploreView
             {
-                Title = $"Exploração · camada {Layer} vencida · {DayNight.Icon(t)} {DayNight.Name(t)}",
+                Clock = _shownClock,
+                Title = $"Exploração · camada {Layer} vencida",
             };
             int free = LevelPointsFree();
             bool rested = _exploreRested.Contains(UnitRegistry.GetId(mine));
@@ -546,10 +547,10 @@ namespace PangeaSkirmish
         {
             ps.DescentVotes.TryGetValue(id, out var myChoice);
             var pending = ps.DescentPending();
-            int t = DayNight.Current, next = (t + 1) % 3;
+            float restH = ExploreRules.RestHours, after = DayNight.Wrap(DayNight.Hour + restH);
             string status;
             if (myChoice == PlacementSync.DescentChoice.None)
-                status = $"Camada {Layer} vencida · {DayNight.Icon(t)} {DayNight.Name(t)}. Escolha o próximo passo do grupo.";
+                status = $"Camada {Layer} vencida · {DayNight.Label(DayNight.Hour)}. Escolha o próximo passo do grupo.";
             else
             {
                 var parts = new List<string>();
@@ -561,7 +562,14 @@ namespace PangeaSkirmish
             descent.Add(new BattleHUD.InvButton { Label = "Recuar", Cls = "bh-inv-btn--back", On = myChoice == PlacementSync.DescentChoice.Retreat, Act = () => Vote(PlacementSync.DescentChoice.Retreat) });
             // O descanso do GRUPO (cura todos, levanta os caídos e o tempo passa) virou "Acampar": o "Descansar" da barra é de cada um.
             if (!_restedThisLayer)
-                descent.Add(new BattleHUD.InvButton { Label = $"Acampar: todos ({DayNight.Name(next).ToLower()})", On = myChoice == PlacementSync.DescentChoice.Rest, Act = () => Vote(PlacementSync.DescentChoice.Rest) });
+                descent.Add(new BattleHUD.InvButton { Label = $"Acampar: todos ({restH:0} h, até {DayNight.Clock(after)})", On = myChoice == PlacementSync.DescentChoice.Rest, Act = () => Vote(PlacementSync.DescentChoice.Rest) });
+            // À noite a próxima camada tem feras mais fortes (orçamento × DayNight.BeastMult): o grupo decide sabendo disso.
+            int phase = DayNight.Current;
+            if (phase != DayNight.Day)
+            {
+                int extra = Mathf.RoundToInt((DayNight.BeastMult(phase) - 1f) * 100f);
+                status += $"\n<color=#9fb4ff>{DayNight.Icon(phase)} {DayNight.NameAt(DayNight.Hour)}: as feras da próxima camada vêm {extra}% mais fortes.</color>";
+            }
             descent.Add(new BattleHUD.InvButton { Label = $"Descer para a camada {Layer + 1}", Cls = "bh-inv-btn--go", On = myChoice == PlacementSync.DescentChoice.Descend, Act = () => Vote(PlacementSync.DescentChoice.Descend) });
             return status;
         }

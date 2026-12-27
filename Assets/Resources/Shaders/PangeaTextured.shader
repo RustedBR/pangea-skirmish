@@ -153,6 +153,7 @@ Shader "Pangea/Textured"
                 if (_MetalBody + _MetalArm > 0.001) c = Metal(c, i);
                 if (_WetBody > 0.001) c = Wet(c, i);
                 if (_BurnBody + _BurnArm + _BurnHeat > 0.001) c = Burn(c, i);
+                c = PgDayNight(c, i.positionWS, i.normalWS);
                 c += PgFireLight(i.positionWS, i.normalWS, plain);
                 return half4(c, 1);
             }

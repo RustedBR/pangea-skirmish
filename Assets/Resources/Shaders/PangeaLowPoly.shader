@@ -60,7 +60,7 @@ Shader "Pangea/LowPoly"
             half4 frag(Varyings i) : SV_Target
             {
                 half3 c = _BaseColor.rgb * _Tint.rgb * i.shade;
-                return half4(c + PgFireLight(i.positionWS, i.normalWS, c), 1);
+                return half4(PgDayNight(c, i.positionWS, i.normalWS) + PgFireLight(i.positionWS, i.normalWS, c), 1);
             }
             ENDHLSL
         }

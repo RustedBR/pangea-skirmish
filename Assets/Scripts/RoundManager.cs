@@ -116,6 +116,7 @@ namespace PangeaSkirmish
             Music(MusicState.ReacaoFim);
             _spellField.Clear();
             if (SpellField.Current == _spellField) SpellField.Current = null;
+            DayNight.ClearVisuals();   // o escuro da exploração não vai para o menu
             SlowMotion.Reset();   // sair da batalha no meio de uma câmera lenta (reação, câmera de ação) não pode levar a lentidão ao menu
         }
 
@@ -577,6 +578,7 @@ namespace PangeaSkirmish
         private void Update()
         {
             HandleInspectClick();
+            DayNightUpdate();   // relógio e visual do dia e noite (RoundManager.DayNight)
 
             if (_exploring) { ExploreUpdate(); return; }   // pós-batalha em tempo real (RoundManager.Explore)
             if (_phase != RoundPhase.Planning) return;
@@ -1715,7 +1717,7 @@ namespace PangeaSkirmish
             _restedThisLayer = true;
             _lootView = LootView.Closed;
             _invVisible = false; _hud.HideInventory();
-            _hud.Log($"<color=#227446>☾ Descanso.</color> Vida e Mana cheias, caídos de pé. Agora é {DayNight.Icon(DayNight.Current)} {DayNight.Name(DayNight.Current).ToLower()}.");
+            _hud.Log($"<color=#227446>☾ Descanso.</color> Vida e Mana cheias, caídos de pé. Passaram {ExploreRules.RestHours} horas: agora é {DayNight.Label(DayNight.Hour)}.");
             _hud.RefreshUnitInfo();
             RefreshExplore();   // sem o botão Descansar e com quem estava caído de pé
             ShowRestMenu();
@@ -1804,7 +1806,7 @@ namespace PangeaSkirmish
             _restedThisLayer = false;
             _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
             _hud.HideReactionMenu();
-            _hud.Log($"<color=#a4541a>▼ Camada {Layer}</color> — o Inferno está mais perto. {DayNight.Icon(DayNight.Current)} {DayNight.Name(DayNight.Current)}.");
+            _hud.Log($"<color=#a4541a>▼ Camada {Layer}</color> — o Inferno está mais perto. {DayNight.Label(DayNight.Hour)}.");
             StartCoroutine(StartRound());
         }
 

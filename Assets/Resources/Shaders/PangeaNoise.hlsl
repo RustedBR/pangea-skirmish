@@ -40,4 +40,21 @@ half3 PgFireLight(float3 ws, half3 n, half3 albedo)
     half a = saturate(1 - len / max(_PangeaFirePos.w, 0.001)); a *= a;
     return (albedo + 0.03) * _PangeaFireColor.rgb * a * saturate(dot(n, d / len) * 0.65 + 0.35);
 }
+// Dia e noite da exploração (2026-12-27). O cenário não usa a luz da cena, então o escuro é uma cor que multiplica a cor final,
+// e cada jogador leva uma luz quente em volta (tocha). Sem valores (menu, batalha): a = 0 e nada muda.
+half4 _PangeaNightTint;     // rgb = cor da hora; a = 1 liga
+float4 _PangeaTorch[4];     // mundo; w = raio (0 = apagada)
+half4 _PangeaTorchColor;    // rgb = cor; a = força (já pesada pelo escuro)
+half3 PgDayNight(half3 c, float3 ws, half3 n)
+{
+    half3 lit = lerp(c, c * _PangeaNightTint.rgb, _PangeaNightTint.a);
+    half glow = 0;
+    [unroll] for (int k = 0; k < 4; k++)
+    {
+        float3 d = _PangeaTorch[k].xyz - ws; float len = max(length(d), 0.001);
+        half a = saturate(1 - len / max(_PangeaTorch[k].w, 0.001)); a *= a;
+        glow += a * saturate(dot(n, d / len) * 0.5 + 0.5);
+    }
+    return lerp(lit, c * _PangeaTorchColor.rgb, saturate(glow) * saturate(_PangeaTorchColor.a));
+}
 #endif

@@ -277,8 +277,10 @@ namespace PangeaSkirmish
         public int reason;
         /// <summary>Número do round na placa e tick global: a imunidade a provocação e os efeitos são contados por eles.</summary>
         public int battleRound, globalTick;
-        /// <summary>Camada da descida e hora do dia.</summary>
+        /// <summary>Camada da descida e fase do dia (0 dia, 1 entardecer, 2 noite).</summary>
         public int layer = 1, hour;
+        /// <summary>Relógio do dia em horas (2026-12-27); −1 = estado antigo, sem relógio.</summary>
+        public float clock = -1f;
         /// <summary>Janelas de reação e de incremento já abertas: a próxima tem de ter o mesmo número em toda máquina, senão a escolha não vale aqui.</summary>
         public int reactSeq, windowSeq;
         /// <summary>A coleta de planos ainda está aberta, quantos segundos faltam e quem já enviou.</summary>
@@ -301,7 +303,7 @@ namespace PangeaSkirmish
 
         public static StateSnapshot Capture(IEnumerable<Unit> units, GridManager grid, SpellField field)
         {
-            var s = new StateSnapshot { nextWallId = SpellResolver.NextWallId, hour = DayNight.Current };
+            var s = new StateSnapshot { nextWallId = SpellResolver.NextWallId, hour = DayNight.Current, clock = DayNight.Hour };
             if (grid != null) { s.growths.AddRange(grid.Growths); s.terrainBlocks = Blocks(grid); }
             var walls = WallsHere(grid);
             foreach (var w in walls) s.walls.Add(w.Clone());
