@@ -83,8 +83,8 @@ descansar e upar, com informação para o jogador de que dá para upar quando de
   - **Falar**: frases prontas sobre o personagem, para todos. 1 ação.
   - **Interagir**: anda até o objeto e o examina (o nome aparece para todos). 1 ação. Interações mais ricas ficam para depois.
   - **Descansar** ("8 horas"): 8 ações parado (prende), vida/Mana/Stamina cheias e a ficha de subir de nível, se houver pontos.
-    Uma vez por camada por personagem. A barra avisa "você pode subir de nível: descanse" quando há pontos. Quando houver
-    relógio de dia e noite, as horas passam em `ExploreRules.RestHours`.
+    Uma vez por camada por personagem. A barra avisa "você pode subir de nível: descanse" quando há pontos. As 8 horas do
+    relógio passam quando todos os vivos tiverem descansado (sozinho, na hora); veja "Dia e noite na exploração".
 - O **descanso do grupo** (votação: cura todos, levanta os caídos e o tempo passa) virou **Acampar**, ao lado de Descer e Recuar.
 - O **baú do grupo** aparece no mapa. A votação Preciso/Quero/Passo continua abrindo sozinha no fim da luta.
 - Rede: o host é dono da fila de cada um (PlacementSync.Explore). Cada ação começa com um RPC que já traz destino, alvo e custo;
@@ -94,3 +94,28 @@ descansar e upar, com informação para o jogador de que dá para upar quando de
 - A música não muda: a exploração segue no estado `FimDeBatalha`.
 - Em aberto: dar item só de perto, troca com os dois aceitando, emotes, marcar ponto no mapa, interações com o ambiente além de
   examinar, e o mapa crescer durante a exploração (hoje cresce no começo de cada round e na descida).
+
+## Dia e noite na exploração (2026-12-27)
+
+Pedido do Marcus (por voz): "a gente pode ter um sistema de dia e noite. Que descansar, na verdade, você passa, em teoria,
+mais ou menos 8 horas"; "tem que lembrar que isso vai ser algo da Exploration primeiro".
+
+- **Relógio de 24 h** (`DayNight.Hour`) no lugar dos três passos. A partida começa às **10h** (`GameTuning.startHour`).
+- O relógio **só anda na exploração**, em tempo real: **24 minutos reais por dia** (`GameTuning.dayRealMinutes`), ou seja,
+  uma hora de jogo por minuto. Na batalha ele fica parado.
+- **Descanso = 8 horas** (`ExploreRules.RestHours`). **Acampar** (votação do grupo) passa as 8 h na hora. O **Descansar** de cada um
+  passa as 8 h quando todos os vivos já descansaram na camada (jogando sozinho, é na hora); o relógio é um só para o grupo.
+  Depois de um descanso, o relógio corre na tela até a hora nova em 3 s (`restFastForwardSeconds`).
+- Com o começo às 10h, cada descanso sem exploração no meio repete os três passos antigos: 10h dia → 18h entardecer → 2h noite → 10h.
+- **Fases** (para as feras e as telas): dia 7h–17h; entardecer 17h–20h; amanhecer 5h–7h (conta como entardecer); noite 20h–5h.
+  As feras da próxima camada continuam × 1,15 no entardecer e × 1,30 à noite; a barra avisa isso quando não é dia.
+- **Visual (só na exploração por enquanto):** o cenário e as unidades usam shaders sem luz de cena, então o escuro é uma cor que
+  multiplica a cor final (`_PangeaNightTint`, `PgDayNight` em PangeaNoise.hlsl), com tom quente no amanhecer e no entardecer e
+  azul-escuro à noite; o fundo da câmera e o sol (materiais Lit) acompanham. À noite cada jogador vivo leva uma **luz quente em
+  volta** (raio 4,5 casas, `torchRadiusTiles`), até quatro. Ao entrar ou sair da exploração o visual troca em 1,5 s; na batalha
+  o cenário fica como sempre foi.
+- Rede: o host é dono da hora. Ela vai no RPC de Acampar, de descer e do descanso de todos, e a cada 5 s na exploração
+  (`clockSyncSeconds`); as outras máquinas andam o relógio sozinhas entre um aviso e outro. A ressincronia leva o relógio
+  (`StateSnapshot.clock`).
+- Código: `DayNight.cs` (regras puras, testes em `DayNightTests`), `RoundManager.DayNight.cs`, `Net/PlacementSync.DayNight.cs`.
+- Para depois: dia e noite na batalha (visual e regras), efeitos da noite na própria exploração (visão, feras no mundo).

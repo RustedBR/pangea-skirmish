@@ -22,7 +22,7 @@ Shader "Pangea/Rock"
             half4 frag(Varyings i) : SV_Target
             {
                 half3 n = normalize(i.normalWS); half lit = saturate(dot(n, normalize(float3(-0.45, 1.0, -0.55)))), shade = lit > 0.66 ? 1.12 : lit > 0.34 ? 0.84 : lit > 0.10 ? 0.62 : 0.44;      // três tons por face, como a pedra do cenário
-                float g = PgFbm(i.uv1.xy * 3.1 + i.uv1.z * 2.3 + i.uv1.w * 7), grain = PgNoise(i.uv1.yz * 9 + i.uv1.xw * 4); half3 c = i.color.rgb * shade * (0.90 + 0.22 * step(0.52, g)) * (0.94 + 0.12 * grain);
+                float g = PgFbm(i.uv1.xy * 3.1 + i.uv1.z * 2.3 + i.uv1.w * 7), grain = PgNoise(i.uv1.yz * 9 + i.uv1.xw * 4); half3 c = i.color.rgb * shade * (0.90 + 0.22 * step(0.52, g)) * (0.94 + 0.12 * grain); c = PgDayNight(c, i.positionWS, n);   // escuro da noite antes do brilho da Mana
                 float e = min(i.uv0.x, min(i.uv0.y, i.uv0.z)), w = max(fwidth(e), 0.004); half edge = (1 - smoothstep(0.030, 0.030 + w * 1.5, e)) * saturate(1.25 - w * 6);      // só acende com Mana; pedra miúda na tela fica sem quina
                 half p = i.uv2.w; if (p > 0.001)
                 {   // Mana: as quinas e uma veia acendem

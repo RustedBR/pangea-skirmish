@@ -36,6 +36,7 @@ Shader "Pangea/Wall"
                 half3 c = i.color.rgb * shade * (0.88 + 0.24 * step(0.52, g)) * (0.93 + 0.14 * grain);
                 c = lerp(c, c * 1.45 + 0.045, i.color.a * (0.35 + 0.55 * lit));                                    // quinas claras
                 c = lerp(c, half3(0.17, 0.12, 0.075) * (0.7 + 0.6 * lit), 0.55 * (1 - smoothstep(0.02, 0.34, i.uv1.y + 0.16 * (g - 0.5))));   // terra no pé
+                c = PgDayNight(c, i.positionWS, n);   // escuro da noite (2026-12-27) antes da runa e da Mana, que brilham
                 if (i.uv1.x > 0.5) return half4(lerp(c * 0.42, lerp(_Mana.rgb, _ManaCore.rgb, 0.65) * 1.25, saturate(_Glow)), 1);            // runa: entalhe escuro que acende
                 // rachaduras: linhas contínuas no bloco inteiro; começam em manchas e se juntam conforme o dano
                 float2 w = (an.y > 0.7 ? p.xz : an.x > an.z ? p.zy : p.xy) * 0.62 + 3.7; float ridge = PgCells(w * 1.15 + 0.35 * PgNoise(w * 2.1), 0).y, spot = PgNoise(w * 0.8 + 9.1);

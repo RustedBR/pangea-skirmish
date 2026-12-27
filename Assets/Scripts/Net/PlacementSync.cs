@@ -536,18 +536,17 @@ namespace PangeaSkirmish
         // =========================================================================
         private const float LayerHealFraction = 0.30f, LayerManaFraction = 0.50f, LayerReviveFraction = 0.25f;
 
-        /// <summary>Hora do dia na descida (GDD-024): 0 dia, 1 entardecer, 2 noite. Só o host decide; vai no RPC.</summary>
-        private int _timeOfDay;
+        // Hora do dia (GDD-024): o relógio é DayNight.Hour, e o do host é o oficial; vai nos RPCs (PlacementSync.DayNight).
 
         /// <summary>Host: o grupo decidiu descer. Prepara as unidades, cria as feras e inicia a camada.
-        /// <paramref name="rest"/>: descansar antes (cura tudo, o tempo avança um passo).</summary>
+        /// <paramref name="rest"/>: descansar antes (cura tudo, o relógio avança as horas do descanso).</summary>
         public void HostDescend(int layer, bool rest = false)
         {
             if (!IsServer) return;
             ExploreReset();   // o pós-batalha acaba aqui: nenhuma ordem de andar chega no mapa novo
-            if (rest) _timeOfDay = (_timeOfDay + 1) % 3;
+            float clock = rest ? DayNight.Wrap(DayNight.Hour + ExploreRules.RestHours) : DayNight.Hour;
             // Cartas (GDD-021 §7) saíram em 2026-11-30 (Marcus): a recompensa é o baú por votação.
-            PrepareLayerClientRpc(layer, rest, _timeOfDay);
+            PrepareLayerClientRpc(layer, rest, clock);
 
             // Mapa contínuo (2026-12-27): ninguém escolhe lugar; o grupo segue de onde está e as feras entram quando o RPC acima rodar
             // aqui (ContinueLayer), para não serem apagadas pela limpeza das feras mortas que ele faz.
@@ -1015,14 +1014,13 @@ namespace PangeaSkirmish
         public void HostRest(int layer)
         {
             if (!IsServer) return;
-            _timeOfDay = (_timeOfDay + 1) % 3;
-            RestClientRpc(layer, _timeOfDay);
+            RestClientRpc(layer, DayNight.Wrap(DayNight.Hour + ExploreRules.RestHours));   // 2026-12-27: descansar passa ~8 h
         }
 
         [ClientRpc]
-        private void RestClientRpc(int layer, int timeOfDay)
+        private void RestClientRpc(int layer, float clock)
         {
-            DayNight.Set(timeOfDay);
+            DayNight.SetHourFastForward(clock);   // o relógio corre na tela até a hora nova
             foreach (var u in _allUnits)
                 if (u != null && !BeastAI.Controls(u)) u.RestoreForNextLayer(1f, 1f, 1f);
             if (_round != null) _round.OnRested(layer);
@@ -1069,9 +1067,9 @@ namespace PangeaSkirmish
         }
 
         [ClientRpc]
-        private void PrepareLayerClientRpc(int layer, bool rest, int timeOfDay)
+        private void PrepareLayerClientRpc(int layer, bool rest, float clock)
         {
-            DayNight.Set(timeOfDay);
+            DayNight.SetHour(clock);
             if (_round != null) _round.EnterLayerPlacement(layer);
             LoadLayerMap(layer);
             _layerPlaced.Clear();
@@ -1205,7 +1203,7 @@ namespace PangeaSkirmish
             if (!IsServer || _grid == null) return;
             int count = Mathf.Max(1, Mathf.Max(1, playerCount) + layer - 1); // camada 1: uma fera por jogador
             // GDD-024: as feras acompanham os pontos médios do grupo (níveis) e ficam mais fortes à noite.
-            int budget = Mathf.RoundToInt(GroupAveragePoints() * DayNight.BeastMult(_timeOfDay));
+            int budget = Mathf.RoundToInt(GroupAveragePoints() * DayNight.BeastMult(DayNight.Current));
             int spawned = 0;
 
             // Tamanhos (teste 2026-11-13): Pequena 1x1 fraca, Media 2x2 ~2x, Grande 4x4 ~4x + alcance.

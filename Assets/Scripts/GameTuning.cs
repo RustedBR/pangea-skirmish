@@ -547,6 +547,24 @@ namespace PangeaSkirmish
         public Color planChipWarnColor = new Color(0.69f, 0.478f, 0.188f);
         public float planChipSizePct = 3f;
 
+        // ═════════════════════════ DIA E NOITE (2026-12-27) ═════════════════════════
+
+        [Header("═══ DIA E NOITE (exploração) ═══")]
+        [Tooltip("Minutos reais para um dia inteiro de jogo passar na exploração. 24 = uma hora de jogo por minuto real. Na batalha o relógio fica parado.")]
+        public float dayRealMinutes = 24f;
+        [Tooltip("Hora em que toda partida começa (10 = 10h). Com as 8 h do descanso (ExploreRules.RestHours): 10h → 18h (entardecer) → 2h (noite) → 10h, como os três passos antigos.")]
+        public float startHour = 10f;
+        [Tooltip("Segundos que o relógio leva correndo na tela até a hora nova depois de um descanso.")]
+        public float restFastForwardSeconds = 3f;
+        [Tooltip("De quantos em quantos segundos o host manda a hora para os outros na exploração.")]
+        public float clockSyncSeconds = 5f;
+        [Tooltip("Raio da luz em volta de cada jogador à noite, em casas.")]
+        public float torchRadiusTiles = 4.5f;
+        [Tooltip("Força da luz dos jogadores na noite fechada (0 = sem luz, 1 = cor cheia da tocha).")]
+        [Range(0f, 1f)] public float torchStrength = 0.85f;
+        [Tooltip("Cor da luz em volta dos jogadores à noite.")]
+        public Color torchColor = new Color(1.0f, 0.80f, 0.55f);
+
         // ═════════════════════════ GRID & CENÁRIO ═════════════════════════
 
         [Header("═══ GRID & CENÁRIO ═══")]

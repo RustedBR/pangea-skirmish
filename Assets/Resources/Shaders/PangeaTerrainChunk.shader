@@ -132,7 +132,7 @@ Shader "Pangea/TerrainChunk"
                     float gridLine = 1 - smoothstep(_LineWidth, _LineWidth + aa, edge);
                     col = lerp(col, _LineColor.rgb, gridLine * _LineColor.a);
                 }
-                return half4(col + PgFireLight(i.positionWS, i.normalWS, col), 1);
+                return half4(PgDayNight(col, i.positionWS, i.normalWS) + PgFireLight(i.positionWS, i.normalWS, col), 1);
             }
             ENDHLSL
         }

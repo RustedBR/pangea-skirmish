@@ -1012,7 +1012,9 @@
 .bh-explore { position: absolute; left: 18%; right: 18%; bottom: 2%; padding: 10px 14px; flex-direction: column;
   background-color: rgba(27, 20, 8, 0.92); border-width: 1px; border-color: rgb(124, 98, 54); border-radius: 10px; }
 .bh-explore-row { flex-direction: row; justify-content: space-between; align-items: center; }
-.bh-explore-title { font-size: 16px; -unity-font-style: bold; color: rgb(201, 164, 92); white-space: normal; flex-shrink: 1; }
+.bh-explore-title { font-size: 16px; -unity-font-style: bold; color: rgb(201, 164, 92); white-space: normal; flex-shrink: 1; flex-grow: 1; }
+.bh-explore-clock { font-size: 16px; -unity-font-style: bold; color: rgb(246, 231, 194); margin-right: 10px; padding: 1px 8px;
+  border-radius: 6px; background-color: rgba(0, 0, 0, 0.35); flex-shrink: 0; }
 .bh-explore-btns { flex-direction: row; }
 .bh-explore-btns .bh-inv-btn { margin-left: 6px; padding: 0 10px; }
 .bh-explore-queue { font-size: 14px; color: rgb(246, 231, 194); margin: 6px 0 2px 0; white-space: normal; }

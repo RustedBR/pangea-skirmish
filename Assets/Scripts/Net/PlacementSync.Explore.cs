@@ -86,6 +86,7 @@ namespace PangeaSkirmish
         private void ClearHostExplore()
         {
             _hostQueues.Clear(); _hostReserved.Clear(); _hostSeq.Clear(); _hostFinal.Clear(); _hostCost.Clear(); _hostRested.Clear();
+            ClearHostRestClock();   // PlacementSync.DayNight
         }
 
         /// <summary>Host: a exploração acabou (desceu, recuou ou fim de jogo). Esquece o baú.</summary>
@@ -296,6 +297,7 @@ namespace PangeaSkirmish
             var q = HostQueue(unitId);
             bool arrived = !_hostFinal.TryGetValue(unitId, out bool f) || f;
             _hostCost.Remove(unitId);
+            if (q.Running.HasValue && q.Running.Value.Kind == ExploreKind.Rest && !u.IsDead) HostRestFinished(unitId);   // PlacementSync.DayNight
             if (!u.IsDead && q.Advance(arrived)) { HostStartNext(u, q); return; }
             q.Clear();
             _hostReserved[unitId] = u.anchor;
