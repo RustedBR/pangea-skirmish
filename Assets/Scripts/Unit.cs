@@ -2329,6 +2329,17 @@ namespace PangeaSkirmish
             StartIdleAnim();
         }
 
+        /// <summary>
+        /// Pós-batalha em tempo real (2026-12-27): anda pelo caminho <paramref name="route"/> até <paramref name="dest"/> em
+        /// <paramref name="seconds"/> segundos, sem o teto de tempo da fase de ação (lá uma andada longa fica acelerada).
+        /// </summary>
+        public IEnumerator ExploreWalk(Vector2Int dest, List<Vector2Int> route, float seconds)
+        {
+            StopIdleAnim();
+            yield return MoveSegment(dest, Mathf.Max(0.05f, seconds), null, route);
+            StartIdleAnim();
+        }
+
         // ------------------------------------------------------------------ ATAQUE
 
         /// <summary>Som do golpe conforme a arma (espada, machado, arco, cajado) ou a mordida da fera.</summary>
