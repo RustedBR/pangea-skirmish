@@ -50,8 +50,8 @@ public class WallRulesTests
     [Test]
     public void HighGround_CountsLevelSteps()
     {
-        Assert.AreEqual(2, HighGround.Steps(_grid, new Vector2Int(36, 10), 4, new Vector2Int(10, 10)), "mesa (9) sobre plano (3) = 2 patamares");
-        Assert.AreEqual(0, HighGround.Steps(_grid, new Vector2Int(5, 10), 4, new Vector2Int(36, 10)), "de baixo para cima não ganha");
+        Assert.AreEqual(2, HighGround.Levels(_grid, new Vector2Int(36, 10), 4, new Vector2Int(10, 10)), "mesa (9) sobre plano (3) = 2 patamares");
+        Assert.AreEqual(-2, HighGround.Levels(_grid, new Vector2Int(5, 10), 4, new Vector2Int(36, 10)), "de baixo para cima perde os mesmos 2");
     }
 
     [Test]
@@ -60,21 +60,23 @@ public class WallRulesTests
         var t = new SimTerrain(_grid);
         foreach (var from in new[] { new Vector2Int(36, 10), new Vector2Int(5, 10), new Vector2Int(18, 10), new Vector2Int(31, 4) })
             foreach (var to in new[] { new Vector2Int(10, 10), new Vector2Int(36, 30), new Vector2Int(21, 5) })
-                Assert.AreEqual(HighGround.Steps(_grid, from, 4, to), t.HighSteps(from, 4, to), $"{from}→{to}");
+            {
+                Assert.AreEqual(HighGround.Levels(_grid, from, 4, to), t.HighLevels(from, 4, to), $"{from}→{to}"); Assert.AreEqual(HighGround.AimLevels(_grid, from, 4, to), t.AimLevels(from, 4, to), $"mira {from}→{to}");
+                Assert.AreEqual(HighGround.Levels(_grid, from, 4, to, 4), t.HighLevels(from, 4, to, 4), $"corpo {from}→{to}"); Assert.AreEqual(HighGround.TopLevels(_grid, from, 4, to), t.TopLevels(from, 4, to), $"alto {from}→{to}");
+            }
         foreach (var a in new[] { new Vector2Int(18, 3), new Vector2Int(32, 8), new Vector2Int(5, 5) })
             Assert.AreEqual(_grid.AvgHeight(a, 4), t.AvgHeight(a, 4), $"altura média em {a}");
     }
 
     [Test]
-    public void RangedUnit_GetsExtraRangeFromHighGround_MeleeDoesNot()
+    public void RangedUnit_GetsRangeFromAbove_MeleeLosesItBothWays()
     {
-        var archer = Place("Arqueira", new Vector2Int(36, 10), Team.Enemy, "LongBow");
-        int baseRange = archer.EffectiveAttackRange;
-        Assert.Greater(baseRange, 1, "arco atira de longe");
-        Assert.AreEqual(baseRange + 2, archer.RangeTo(archer.anchor, new Vector2Int(10, 10)), "2 patamares acima");
+        Vector2Int high = new Vector2Int(36, 10), low = new Vector2Int(10, 10);
+        var archer = Place("Arqueira", high, Team.Enemy, "LongBow"); int bow = archer.EffectiveAttackRange;
+        Assert.IsTrue(archer.IsRanged); Assert.AreEqual(bow + 2, archer.RangeTo(high, low, 4), "2 patamares acima"); Assert.AreEqual(bow - 2, archer.RangeTo(low, high, 4), "2 patamares abaixo");
         var brute = Place("Fera", new Vector2Int(40, 20), Team.Enemy, "IronSword");
-        if (brute.EffectiveAttackRange <= 1)
-            Assert.AreEqual(brute.EffectiveAttackRange, brute.RangeTo(brute.anchor, new Vector2Int(10, 10)), "corpo a corpo não ganha");
+        Assert.IsFalse(brute.IsRanged, "pelo tipo da arma, não pelo número"); Assert.AreEqual(7, brute.EffectiveAttackRange, "espada de um corpo 4×4");
+        Assert.AreEqual(3, brute.RangeTo(high, low, 4), "de cima"); Assert.AreEqual(3, brute.RangeTo(low, high, 4), "de baixo"); Assert.AreEqual(7, brute.RangeTo(low, new Vector2Int(4, 10), 4), "no mesmo patamar nada muda");
     }
 
     [Test]

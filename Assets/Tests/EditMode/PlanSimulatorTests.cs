@@ -118,13 +118,15 @@ public class PlanSimulatorTests
     [Test]
     public void Dash_MovesToPlanEnd()
     {
-        var end = Start + new Vector2Int(6, 2);
+        var end = Start + new Vector2Int(6, 0);
+        _enemy.anchor = end + new Vector2Int(4, 0);   // é ele quem para o Dash uma casa antes da mira
         _me.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = 0 });
         _me.plannedSpells.Add(new PlannedSpell { SpellId = "Leap", TargetTile = end + Vector2Int.right, PlanEnd = end });
 
         var s = PlanSimulator.Run(_me, _all)[0];
         Assert.IsTrue(s.Moves);
         Assert.AreEqual(end, s.Pos);
+        Assert.IsNull(s.Warning, "parou onde o jogador viu ao mirar");
         Assert.IsNull(s.Cells);
     }
 }

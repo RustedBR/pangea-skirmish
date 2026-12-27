@@ -59,10 +59,10 @@ namespace PangeaSkirmish
             int atkCost = TickRules.Duration(self, ActionType.Attack, false);
             Approach(self, target, grid, blockers, int.MaxValue, reserveTicks: atkCost + 1);
             // Não chegou só andando: tenta o pulo (se ainda não pulou) e anda de novo, ainda guardando o golpe.
-            if (Gap(self.plannedAnchor, fp, target) > range && !leapt && LeapSavesTicks(self, Gap(self.plannedAnchor, fp, target) - range) && TryLeap(self, target, grid, blockers))
+            if (!InReach(self, self.plannedAnchor, target) && !leapt && LeapSavesTicks(self, Gap(self.plannedAnchor, fp, target) - range) && TryLeap(self, target, grid, blockers))
                 Approach(self, target, grid, blockers, int.MaxValue, reserveTicks: atkCost + 1);
 
-            if (Gap(self.plannedAnchor, fp, target) <= range)
+            if (InReach(self, self.plannedAnchor, target))
             {
                 // Vai chegar ao alcance neste round: Fúria se couber e golpeia ao menos uma vez.
                 if (self.furyReady <= 0f) TrySelfSpell(self, "Fury");
@@ -79,8 +79,38 @@ namespace PangeaSkirmish
             {
                 // Não alcança neste round: usa todo o tempo para chegar o mais perto possível.
                 Approach(self, target, grid, blockers, int.MaxValue, reserveTicks: 0);
+                while (TryWall(self, target, grid)) { }
             }
             return Finish(self);
+        }
+
+        /// <summary>
+        /// Alvo no alto e fora do alcance (2026-12-27): não há como pegá-lo, então derruba a Muralha, a crista ou o objeto em que ele está
+        /// (<see cref="GridManager.BreakAim"/>), sem gastar golpe no bloco que os anteriores já derrubam. Se todos caem, os golpes que sobram são nele, que desceu.
+        /// false = não cabe, ele não está no alto, dá para alcançá-lo de outro lugar ou nada do que o sustenta está ao alcance.
+        /// </summary>
+        internal static bool TryWall(Unit self, Unit target, GridManager grid)
+        {
+            if (!self.CanFit(ActionType.Attack) || InReach(self, self.plannedAnchor, target)) return false;
+            if (grid.WallAt(AttackShape.Center(target.anchor, target.stats.Footprint)) == null && !SoldierAI.Above(self, self.plannedAnchor, target, grid)) return false;
+            var done = new List<Vector2Int>(); foreach (var a in self.plannedAttacks) if (a.Mode == AttackMode.Tile) done.Add(a.TargetTile);
+            if (PerchAim(self, self.plannedAnchor, target, grid, done, out var best))
+                self.plannedAttacks.Add(new PlannedAttack { Mode = AttackMode.Tile, TargetTile = best });
+            else if (done.Count > 0 && Gap(self.plannedAnchor, self.stats.Footprint, target) <= self.EffectiveAttackRange)
+                self.plannedAttacks.Add(new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target, TargetTile = target.anchor });
+            else return false;
+            self.actionSequence.Add(new ScheduledAction { Type = ActionType.Attack, Index = self.plannedAttacks.Count - 1 });
+            self.RecomputeTickBudget();
+            return true;
+        }
+
+        /// <summary>A célula que esta unidade golpeia, de <paramref name="at"/>, para derrubar o que sustenta <paramref name="target"/>; <paramref name="done"/> = golpes em célula já planejados dali.</summary>
+        public static bool PerchAim(Unit self, Vector2Int at, Unit target, GridManager grid, List<Vector2Int> done, out Vector2Int aim)
+        {
+            int fp = self.stats.Footprint, per = Mathf.Max(1, Mathf.RoundToInt(self.stats.DamagePerTile)); var w = WeaponCatalog.Get(self.weaponId); var mid = AttackShape.Center(at, fp); var lost = new Dictionary<BlockId, int>();
+            List<Vector2Int> Shape(Vector2Int q) => AttackShape.Cells(w, mid, q, false);
+            if (done != null) foreach (var d in done) grid.CountBlocks(Shape(d), per, lost);
+            return grid.BreakAim(at, fp, target.anchor, target.stats.Footprint, self.EffectiveAttackRange + (self.IsRanged ? HighGround.MaxSteps : 0), q => self.AimRangeTo(at, q), Shape, id => lost.TryGetValue(id, out int n) ? n : 0, out aim);
         }
 
         internal static bool TrySelfSpell(Unit self, string id)
@@ -235,6 +265,9 @@ namespace PangeaSkirmish
         private static int Gap(Vector2Int from, int fp, Unit target) =>
             GridManager.FootprintGap(from, fp, target.anchor, target.stats.Footprint);
 
+        /// <summary>De <paramref name="from"/> a arma chega nele, com o terreno alto?</summary>
+        private static bool InReach(Unit self, Vector2Int from, Unit target) => Gap(from, self.stats.Footprint, target) <= self.RangeTo(from, target);
+
         /// <summary>Desempate fixo entre âncoras (x, depois y) — a ordem da lista nunca decide.</summary>
         internal static bool Before(Vector2Int a, Vector2Int b) => a.x < b.x || (a.x == b.x && a.y < b.y);
 
@@ -262,7 +295,7 @@ namespace PangeaSkirmish
         private static bool TryAttack(Unit self, Unit target)
         {
             if (!self.CanFit(ActionType.Attack)) return false;
-            if (Gap(self.plannedAnchor, self.stats.Footprint, target) > self.EffectiveAttackRange) return false;
+            if (!InReach(self, self.plannedAnchor, target)) return false;
             self.plannedAttacks.Add(new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = target, TargetTile = target.anchor });
             self.actionSequence.Add(new ScheduledAction { Type = ActionType.Attack, Index = self.plannedAttacks.Count - 1 });
             self.RecomputeTickBudget();
@@ -278,7 +311,7 @@ namespace PangeaSkirmish
             {
                 Vector2Int pos = self.plannedAnchor;
                 int here = Gap(pos, fp, target);
-                if (here <= self.EffectiveAttackRange) break;
+                if (here <= self.RangeTo(pos, target)) break;
                 Vector2Int best = pos; int bestGap = here;
                 if (TutorialHud.Active || TutorialSession.Active)   // lições roteirizadas: a investida de sempre
                     foreach (var a in grid.GetReachableAnchors(pos, self.EffectiveMoveStep, fp, blockers))

@@ -253,7 +253,7 @@ Quarto elemento na qualidade do dash. Três gestos, sete posturas, cinco corpos 
 
 - **Erguer** (1 de Mana, 3 ações): em linha (dois cliques), em anel (um clique; num corpo, fecha em volta e segue ele até a magia sair) ou em pilares (um clique por bloco). R troca o formato. Blocos de 4×4: três quartos de 3 + INT, de 3 a 15; +2 por nível de **Mais blocos**. Vida `20 + 4 × INT`, +50% por nível de Potência. O anel sempre fecha: com menos de 8 blocos, a vida total é dividida. Dura 2 rounds, +1 por nível de Duração. Altura de 8 a 10 níveis, a de um corpo em pé.
 - **Quem está no lugar:** aliado sobe junto, encaixado num bloco; inimigo sai para o lado e leva `2 + INT`. Sem lugar para o inimigo, o bloco não sobe. Objeto, vazio ou outra parede: o bloco é pulado.
-- **Em cima:** anda de bloco em bloco e desce para qualquer lado sem dano. Ninguém sobe andando, por Dash nem por Passo do vento. Ela não serve de escada para o alto das paredes do mapa.
+- **Em cima:** anda de bloco em bloco e desce para qualquer lado sem dano. Ninguém sobe andando nem por Dash; o Passo do vento cai em cima (seção 18). Ela não serve de escada para o alto das paredes do mapa.
 - **Usar de novo numa parede sua** (mesmo custo): **empurrar** (3 células para o lado escolhido; leva quem está em cima, arrasta e fere quem está na frente; para inteira antes do que não sai do lugar) ou **explodir** (`2 + INT` em cada inimigo encostado).
 - **Espinhos na parede:** inimigo encostado no fim do round, ou jogado contra ela, leva 1 por nível.
 - **IA:** a fera presa num anel bate no bloco mais fraco, ou sai com o Passo do vento se souber. Magia de área e cura também param na parede no simulador, como no jogo.
@@ -263,3 +263,46 @@ Quarto elemento na qualidade do dash. Três gestos, sete posturas, cinco corpos 
 - **Arquivos:** contas em `WallPlan.cs`; regra em `SpellResolver.Walls.cs`; terreno em `GridManager.Walls.cs`; mira em `PlanningController.Wall.cs`; simulador em `SimExecutor.Walls.cs`; testes em `WallTests.cs`.
 
 - **Estilo:** pedra facetada (`DashFx.Rocks.cs`, `PangeaRock.shader`) e areia em faixas (`PangeaEarth.hlsl`); gestos em `MagoBlender/scripts/terra.py` e `UrsoBlender/scripts/clips.py`; poses em `<Corpo>_Terra.asset`; sons em `Tools/make_action_sfx.py`.
+
+## 18. Magias de ar (2026-12-27)
+
+Quinto elemento na qualidade do dash. Três gestos, sete posturas, cinco corpos (21 por corpo) e o urso.
+
+| Magia | Mistura | O que acontece | Sai em | Acerta em | Clipe |
+|---|---|---|---|---|---|
+| Rajada | Ar | o vento entra em espiral na palma (ou na ponta da arma), tudo para um instante, estoura num anel e sai como broca, que agarra o alvo e o leva girando | 0,42 s | 0,56 s | `gust_` |
+| Rajada com Furacão | incremento | a broca atravessa o alvo e segue em linha | 0,42 s | 0,56 s | `gust_` |
+| Rajada com Puxar | incremento | o mesmo golpe, e a mão volta fechada arrastando o vento e o alvo | 0,42 s | 0,56 s | `pull_` |
+| Passo do vento | Ar + Mágico | agacha com o vento girando nos pés, dispara para o céu esticado como um risco, some, um risco cruza o céu e ele cai com uma onda de vento | 0,30 s | some em 0,44 s, pousa em 0,70 s | `step_` |
+| Pressa | incremento | laços de vento nos pés e caracóis atrás enquanto anda | ao cair | dura rounds | |
+
+**Escolhas do Marcus:** Rajada = palma de ar + furacão deitado. Passo do vento = Tactical Retreat (Divinity) + salto do céu. Vento = fitas brancas desenhadas com ponta em caracol, folhas e pétalas, penas de luz e o ar que treme, tudo junto. Regras no GDD-019 e no GDD-004 (terreno alto).
+
+- **O relógio do salto:** a regra muda o corpo de lugar quando ele some (`DashFx.SkyGone`); a batalha espera `SkyDown` para o tremor e para a Onda empurrar. A viagem no alto demora mais quando o destino é longe. `UnitModel3D.SkyPose` só mexe no modelo, nunca na posição da unidade.
+- **Batida:** `DashFx.Slam` no contato: estrela, poeira, folhas que caem da árvore.
+- **Arquivos do desenho:** `DashFx.AirSpells.cs`, `UnitModel3D.Air.cs`, `PangeaAir.hlsl` (fita, folha, pena e ar que treme, na mesma malha do `Pangea/Fire`); gestos em `MagoBlender/scripts/ar.py` e `UrsoBlender/scripts/clips.py`; poses em `<Corpo>_Ar.asset`; sons `sfx_wind_*` em `Tools/make_action_sfx.py`.
+- **Arquivos da regra:** `PushRule.cs` (empurrão com batida), `WindRule.cs` (pouso, Pressa e Onda), `GridManager.Tops.cs` (em cima das coisas), `Map/HighGround.cs` (patamares). Jogo, simulador da IA e prévia chamam as mesmas contas.
+- **Rede:** `NetProtocol.Version` 11.
+- **Velocidade do jogo:** `SlowMotion.cs` é a única porta para `Time.timeScale` na batalha. Pausa do golpe, câmera lenta da Explosão, da trombada, da reação e da esquiva pedem uma velocidade e depois a soltam; vale a mais lenta, e sem nenhuma é 1. Antes, duas delas juntas podiam prender o jogo a 25%.
+- **IA:** fera sem como alcançar quem está no alto bate no que o sustenta (Muralha, parede do mapa ou objeto), por `GridManager.BreakAim`.
+
+## 19. Visão arcana (2026-12-27)
+
+A última magia do elemento Mágico, na qualidade do dash. Um gesto, sete posturas, cinco corpos (7 por corpo) e o urso.
+
+| Momento | O que acontece | Quando | Clipe |
+|---|---|---|---|
+| Preparo | a cabeça baixa e a luz corre para a testa | 0,14 s | `sight_` |
+| Terceiro olho | os braços se abrem, o corpo flutua sobre uma roda de runas, o olho se abre na testa e o olho gigante de runas se abre atrás | 0,34 s | |
+| Pulso | um anel de luz varre o chão; a pupila gigante percorre o campo e pisca | 0,62 s | |
+| Volta | o corpo pousa; fica um olho pequeno sobre a cabeça, que olha para quem está apontado ou agindo | 1,20 s | |
+
+**Escolhas do Marcus:** terceiro olho + grande olho arcano. Fantasma que encena, um em cada parada, rastro de vultos e destaque ao apontar, tudo junto. Violeta com a borda na cor do time. No round, um fantasma um passo à frente. Todos veem o olho sobre a cabeça, inclusive o das feras.
+
+- **Leitura do plano:** `Planning/GhostSteps.cs` lê o rascunho (`PlanDraft`) no planejamento e a fila de verdade no round, com as contas da prévia do próprio jogador (`PlanSimulator.Single`): Pressa, Teleguiado, empurrões e Muralha do próprio plano contam para o que vem depois. No round, os corpos entram onde vão estar quando a andada deste tick acabar. Golpe ou magia que a regra não deixaria sair (alvo longe, parede no caminho) não pinta casas. Não guarda nem muda nada.
+- **Desenho no campo:** `PlanGhosts.cs`. O fantasma que encena é uma cópia do corpo com as armas (`UnitModel3D.MakeGhost`), que toca os mesmos clipes; os parados e os vultos são malhas prontas, sem esqueleto. Quem age sem sair do lugar não ganha fantasma parado: o corpo de verdade já está lá.
+- **Dúvida da fera:** enquanto o rascunho não está travado, o fantasma treme em fatias, mais quanto menor a confiança. Rascunho com as mesmas ações não refaz o desenho.
+- **Quem vê:** `RoundManager.Sight.cs`. Só aparece para quem tem a visão, com as mesmas opções da sala que já valiam para a barra de ticks, e até `visionMaxRows` planos (os mais perto). No round vale também a opção `visionRevealsAllQueues`. No celular e na batalha dos exércitos não há vultos e só o apontado encena.
+- **Sombreadores:** `Pangea/PlanGhost` (corpo + contorno por casca) e `PangeaArcane.hlsl` (olho, runas e fio, na malha do `Pangea/Fire`).
+- **Regra:** `SightRule.cs` (Visão compartilhada e Premonição), igual no jogo e no simulador.
+- **Arquivos do gesto:** `MagoBlender/scripts/magico.py`, `UrsoBlender/scripts/clips.py`; poses em `<Corpo>_Magico.asset`; sons `sfx_sight_*` em `Tools/make_action_sfx.py`.

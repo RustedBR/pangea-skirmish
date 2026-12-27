@@ -1016,7 +1016,7 @@ namespace PangeaSkirmish
             float bx = (p.x - p.y) * _halfW;
             float bz = -(p.x + p.y) * _halfH;
             // Mesmo deslocamento dos tiles (positionOffset): sem ele a unidade ficava para trás quando o mapa expandia.
-            return new Vector3(bx, h * _heightStep, bz) + positionOffset;
+            return new Vector3(bx, h * _heightStep + BodyLift(anchor, footprint), bz) + positionOffset;   // em cima de um objeto: o topo desenhado dele
         }
 
         /// <summary>Altura média das células do footprint (usada p/ unidades 3x3 ficarem empilhadas).</summary>

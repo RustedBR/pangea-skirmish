@@ -23,6 +23,7 @@ namespace PangeaSkirmish
         {
             if (_controlled == null) return;
             ClearPlanDrawing();
+            PlanSimulator.Settle(_controlled, _allUnits);   // onde o Dash e o Passo do vento param com a fila de agora: o resto do plano parte dali
             _controlled.RefreshSqueeze();   // o custo dos vãos precisa estar em dia antes de PlanSimulator ler
             _planSteps = PlanSimulator.Run(_controlled, _allUnits, CanWalk);
 
@@ -54,8 +55,8 @@ namespace PangeaSkirmish
             if (_active) DraftStream.NotifyLocalPlanChanged(_controlled);
         }
 
-        private bool CanWalk(Vector2Int from, Vector2Int to) =>
-            _grid.GetReachableAnchorDistances(from, _controlled.EffectiveMoveStep, _controlled.stats.Footprint,
+        private bool CanWalk(Vector2Int from, Vector2Int to, int step) =>
+            _grid.GetReachableAnchorDistances(from, step, _controlled.stats.Footprint,
                                               BlockerUnits(_controlled)).ContainsKey(to);
 
         private void DrawPlanGround(int lastMove)
@@ -73,12 +74,13 @@ namespace PangeaSkirmish
                     var fill = T.moveFillColor;
                     if (!final) fill.a *= 0.5f;
                     _overlay.AddFootprint(OverlayLayer.Plan, s.Pos, fp, fill, s.Warn ? T.planWarnColor : T.planMoveEdgeColor, !final);
+                    if (s.Pushes != null) { var air = ElementInfo.Color(s.Spell.PrimaryElement); air.a = 0.9f; foreach (var m in s.Pushes) DrawPush(OverlayLayer.Plan, m, air); }   // Onda do Passo do vento, como a Rajada
                     if (s.Gaps > 0 && fp >= 2)
                     {   // trecho espremido da andada, tracejado
-                        var route = s.Route ?? WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid);
-                        var sq = T.planSqueezeColor; var sqFill = sq; sqFill.a = 0.16f;
+                        var route = s.Route ?? WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid, _controlled.PlannedMoveStep(s.Index, s.At));
+                        var sq = T.planSqueezeColor; var sqFill = sq; sqFill.a = 0.16f; var tight = _grid.SqueezedOn(s.At, fp);
                         if (route != null)
-                            foreach (var c in route) if (_grid.SqueezedBody(c, fp, out var sb)) _overlay.AddFootprint(OverlayLayer.Plan, sb, fp - 1, sqFill, sq, true);
+                            foreach (var c in route) if (tight(c) && _grid.SqueezedBody(c, fp, out var sb)) _overlay.AddFootprint(OverlayLayer.Plan, sb, fp - 1, sqFill, sq, true);
                     }
                 }
                 else if (s.Cells == null) continue;
@@ -94,6 +96,7 @@ namespace PangeaSkirmish
                     fill.a = 0.35f; edge.a = 0.9f;
                     if (s.Warn) { fill = T.planShapeWarnColor; fill.a *= 0.75f; edge = T.planWarnColor; }   // âmbar tracejado, como o golpe com aviso
                     _overlay.AddCells(OverlayLayer.Plan, s.Cells.FindAll(c => IsAimableCell(c)), fill, edge, s.Warn);
+                    if (s.Pushes != null) foreach (var m in s.Pushes) DrawPush(OverlayLayer.Plan, m, edge);
                 }
             }
 
@@ -115,7 +118,7 @@ namespace PangeaSkirmish
             {
                 if (s.Moves)
                 {   // o caminho que o corpo vai fazer, com seta só nas paradas (2026-12-25)
-                    var way = s.Type == ActionType.Move ? s.Route ?? WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid) : null;
+                    var way = s.Type == ActionType.Move ? s.Route ?? WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid, _controlled.PlannedMoveStep(s.Index, s.At)) : null;
                     if (way != null) for (int i = 0; i < way.Count - 1; i++) path.Add(way[i]);
                     path.Add(s.Pos); stops.Add(path.Count - 1);
                 }

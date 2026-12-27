@@ -156,7 +156,7 @@ namespace PangeaSkirmish
                     continue;
                 }
                 if (!_plates.TryGetValue(u, out var p)) { p = Build(u); _plates[u] = p; }
-                if (u.IsDead) { p.root.style.display = DisplayStyle.None; continue; }
+                if (u.IsDead || (u.Model3D != null && u.Model3D.InSky)) { p.root.style.display = DisplayStyle.None; continue; }   // no alto do Passo do vento não há corpo na tela
 
                 Vector3 w = u.HeadWorld + Vector3.up * 0.15f;
                 Vector3 vp = cam.WorldToViewportPoint(w);
@@ -371,7 +371,7 @@ namespace PangeaSkirmish
             Color col = ThreatDanger;
             if (tick > 0) txt = $"ataca você na ação {tick}";
             else if (me.stats != null && u.stats != null
-                     && GridManager.FootprintGap(me.anchor, me.stats.Footprint, u.anchor, u.stats.Footprint) <= u.EffectiveAttackRange)
+                     && GridManager.FootprintGap(me.anchor, me.stats.Footprint, u.anchor, u.stats.Footprint) <= u.RangeTo(u.anchor, me))
             { txt = "alcança você"; col = ThreatNear; }
 
             if (txt == null) { p.threat.style.display = DisplayStyle.None; return; }

@@ -63,6 +63,7 @@ namespace PangeaSkirmish
                     self.actionSequence.Add(new ScheduledAction { Type = ActionType.Attack, Index = self.plannedAttacks.Count - 1 });
                 }
             }
+            else for (; ticks >= atkCost && IntentBuilder.TryWall(self, target, grid); ticks -= atkCost) { }   // ele está no alto: derruba a Muralha, a crista ou o objeto
             self.RecomputeTickBudget();
             return self.actionSequence.Count > 0;
         }
@@ -87,12 +88,17 @@ namespace PangeaSkirmish
 
         private static int Gap(Vector2Int a, int fp, Unit o) => GridManager.FootprintGap(a, fp, o.anchor, o.stats.Footprint);
 
-        private static bool Ranged(Unit u) => u.EffectiveAttackRange > 6;
-
         private static bool CanStrike(Unit self, Vector2Int at, Unit target, SimTerrain terrain)
         {
             int fp = self.stats.Footprint, g = Gap(at, fp, target);
-            return g <= self.EffectiveAttackRange && (g <= 1 || !terrain.ShotBlocked(at, fp, target.anchor, target.stats.Footprint));
+            return g <= self.RangeTo(at, target) && (g <= 1 || !terrain.ShotBlocked(at, fp, target.anchor, target.stats.Footprint));
+        }
+
+        /// <summary>O alvo está no alto de algo e a arma não o pega daqui nem de nenhum lugar do chão?</summary>
+        internal static bool Above(Unit self, Vector2Int at, Unit target, GridManager grid)
+        {
+            int fp = self.stats.Footprint, tfp = target.stats.Footprint; if (!grid.OnTop(target.anchor, tfp)) return false; var t = TerrainOf(grid);
+            return !CanStrike(self, at, target, t) && (t.Perched(target.anchor, tfp, fp, self.EffectiveAttackRange, self.IsRanged) || t.GoalDist(at, target.anchor, tfp, fp) >= SimTerrain.Unreachable);
         }
 
         /// <summary>Alvo: ações até alcançar, golpes para cair, quantos companheiros já vão nele; quem já era o alvo tem preferência.</summary>
@@ -106,7 +112,8 @@ namespace PangeaSkirmish
             for (int i = 0; i < foes.Count && i < Nearest; i++)
             {
                 var o = foes[i].u;
-                int far = CanStrike(self, self.anchor, o, terrain) ? 0 : Mathf.Max(1, Far(terrain, self.anchor, o.anchor, o.stats.Footprint, fp) - (range - 1));
+                int far = CanStrike(self, self.anchor, o, terrain) ? 0 : terrain.Perched(o.anchor, o.stats.Footprint, fp, range, self.IsRanged) ? SimTerrain.Unreachable   // no alto da crista, como na Muralha: só se não houver outro
+                        : Mathf.Max(1, Far(terrain, self.anchor, o.anchor, o.stats.Footprint, fp) - (range - 1));
                 int mates = 0;
                 foreach (var m in units) if (m != null && m != self && !m.IsDead && !m.IsHostileTo(self) && _target.TryGetValue(m, out var mt) && mt == o) mates++;
                 int score = (far + step - 1) / step * 12 + o.currentHP / 4 + mates * 4 + far / 4 - (_target.TryGetValue(self, out var old) && old == o ? 5 : 0);
@@ -210,7 +217,7 @@ namespace PangeaSkirmish
 
         private static Vector2Int Step(Unit self, Vector2Int pos, Unit target, int act, SimTerrain terrain)
         {
-            int fp = self.stats.Footprint, range = self.EffectiveAttackRange, tfp = target.stats.Footprint; bool ranged = Ranged(self);
+            int fp = self.stats.Footprint, range = self.EffectiveAttackRange, tfp = target.stats.Footprint; bool ranged = self.IsRanged;
             // Sem caminho largo até o alvo, vale atravessar os vãos.
             bool wide = WideField(terrain, target.anchor, tfp, fp)[pos.y * terrain.W + pos.x] >= 0;
             Vector2Int best = pos; int bestScore = Score(pos);
@@ -222,12 +229,13 @@ namespace PangeaSkirmish
             }
             return best;
 
-            // Menor = melhor. Lugar de onde já dá para golpear: o mais perto (corpo a corpo) ou o mais longe do inimigo (quem atira).
-            // Sem alcance ainda: o que falta por rota.
+            // Menor = melhor. Lugar de onde já dá para golpear: o mais perto (corpo a corpo) ou o mais longe do inimigo (quem atira), e o alto
+            // antes do baixo (o alcance é o que ESTE lugar dá). Sem alcance ainda: o que falta por rota.
             int Score(Vector2Int a)
             {
                 int walk = ReachSearch.Chebyshev(pos, a), g = GridManager.FootprintGap(a, fp, target.anchor, tfp);
-                if (g <= range && (g <= 1 || !terrain.ShotBlocked(a, fp, target.anchor, tfp))) return ranged ? (range - g) * 3 + walk : walk;
+                int st = terrain.HighLevels(a, fp, target.anchor, tfp);
+                if (g <= HighGround.Range(range, ranged, st) && (g <= 1 || !terrain.ShotBlocked(a, fp, target.anchor, tfp))) return ranged ? Mathf.Max(0, range - g) * 3 + walk - 4 * st : walk - 2 * st;
                 int d = wide ? WideField(terrain, target.anchor, tfp, fp)[a.y * terrain.W + a.x] : terrain.GoalDist(a, target.anchor, tfp, fp);
                 if (d < 0) d = SimTerrain.Unreachable;
                 return 1000 + (d >= SimTerrain.Unreachable ? 4000 + g : d) * 8 + (a == pos ? 0 : 1);

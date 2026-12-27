@@ -77,18 +77,19 @@ public class UnitBuffsTests
     [Test]
     public void TheAiSimulator_EndsBuffsLikeTheGame()
     {
-        _u.stoneSkinRounds = 1; _u.physBarrier = 5; _u.thornsDamage = 1; _u.magicShieldRounds = 2; _u.magicBarrier = 4; _u.soakedRounds = 1; _u.freshBuffs = Unit.RoundBuff.Soaked;
-        var s = new SimUnit { StoneSkinRounds = 1, PhysBarrier = 5, Thorns = 1, MagicShieldRounds = 2, MagicBarrier = 4, SoakRounds = 1, FreshBuffs = Unit.RoundBuff.Soaked };
+        _u.stoneSkinRounds = 1; _u.physBarrier = 5; _u.thornsDamage = 1; _u.magicShieldRounds = 2; _u.magicBarrier = 4; _u.soakedRounds = 1; _u.hasteRounds = 1; _u.hasteStep = 6; _u.freshBuffs = Unit.RoundBuff.Soaked;
+        var s = new SimUnit { StoneSkinRounds = 1, PhysBarrier = 5, Thorns = 1, MagicShieldRounds = 2, MagicBarrier = 4, SoakRounds = 1, HasteRounds = 1, HasteStep = 6, FreshBuffs = Unit.RoundBuff.Soaked };
         _u.EndRoundBuffs(); s.EndRoundBuffs();
         Assert.AreEqual((_u.stoneSkinRounds, _u.physBarrier, _u.thornsDamage, _u.magicShieldRounds, _u.magicBarrier, _u.soakedRounds), (s.StoneSkinRounds, s.PhysBarrier, s.Thorns, s.MagicShieldRounds, s.MagicBarrier, s.SoakRounds));
+        Assert.AreEqual((0, 0), (_u.hasteRounds, _u.hasteStep)); Assert.AreEqual((0, 0), (s.HasteRounds, s.HasteStep));
         Assert.AreEqual((0, 0, 0, 1, 4, 1), (_u.stoneSkinRounds, _u.physBarrier, _u.thornsDamage, _u.magicShieldRounds, _u.magicBarrier, _u.soakedRounds));
     }
 
     [Test]
     public void EveryIcon_Exists()
     {
-        _u.furyReady = 1f; _u.curveReady = true; _u.trueAimCrit = 1f; _u.perfectDodges = 1; _u.stoneSkinRounds = _u.magicShieldRounds = _u.flowRounds = _u.foresightRounds = _u.burningTicks = _u.soakedRounds = 2; _u.blockFlat = 3; _u.dodgeReactTiles = 1; _u.currentMana = 0;
-        UnitBuffs.Collect(_u, _list); Assert.GreaterOrEqual(_list.Count, 12);
+        _u.furyReady = 1f; _u.curveReady = true; _u.trueAimCrit = 1f; _u.perfectDodges = 1; _u.stoneSkinRounds = _u.magicShieldRounds = _u.flowRounds = _u.foresightRounds = _u.burningTicks = _u.soakedRounds = _u.hasteRounds = 2; _u.hasteStep = 3; _u.blockFlat = 3; _u.dodgeReactTiles = 1; _u.currentMana = 0;
+        UnitBuffs.Collect(_u, _list); Assert.GreaterOrEqual(_list.Count, 13); StringAssert.Contains("+3 casas", _list.Find(b => b.Name == "Pressa").Extra);
         foreach (var b in _list) Assert.IsNotNull(Resources.Load<Texture2D>("UI/Icons/" + b.Icon), b.Name + ": " + b.Icon);
         Assert.AreEqual(1f, UnitBuffs.Pulse(5f)); Assert.Greater(UnitBuffs.Pulse(0.3f), 1.4f);
     }

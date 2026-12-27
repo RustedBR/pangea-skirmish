@@ -448,6 +448,8 @@ namespace PangeaSkirmish
         public int WallAct, WallId, WallDir;
         /// <summary>Planejamento: onde quem conjura para, quando difere de TargetTile (Dash que empurra). Não vai pela rede.</summary>
         public Vector2Int? PlanEnd;
+        /// <summary>Planejamento: a parada que o jogador viu ao mirar (null = ainda é o PlanEnd). A fila muda, o PlanEnd acompanha, e o aviso compara com esta. Fica nesta máquina.</summary>
+        public Vector2Int? Seen;
         public SpellDef   Def => SpellBoosts.Apply(SpellCatalog.Get(SpellId), Boosts);
         /// <summary>Nome na fila e no histórico: a Muralha diz o formato ou o uso.</summary>
         public string     Name { get { var d = SpellCatalog.Get(SpellId); return d == null ? "Magia" : d.effect != SpellEffect.Barrier ? d.displayName : WallAct == (int)PangeaSkirmish.WallAct.Push ? "Empurrar a Muralha" : WallAct == (int)PangeaSkirmish.WallAct.Burst ? "Explodir a Muralha" : d.displayName + " em " + WallPlan.FormName(WallAct); } }
@@ -505,6 +507,13 @@ namespace PangeaSkirmish
         public int           LostTicks;   // ticks já feitos que a reação jogou fora (a ação recomeçou do zero)
         public int           PushedAtTick = -1; // tick global em que uma reação empurrou esta ação
         public int Remaining => Mathf.Max(0, Duration - Elapsed);
+        /// <summary>Cópia independente (a lista de blocos da Muralha também).</summary>
+        public QueuedAction Clone()
+        {
+            var c = (QueuedAction)MemberwiseClone();
+            if (Spell.Pieces != null) c.Spell.Pieces = new List<Vector2Int>(Spell.Pieces);
+            return c;
+        }
     }
 
     /// <summary>Duração das ações em ticks (GDD-014 §2). Determinístico (só stats + tuning).</summary>

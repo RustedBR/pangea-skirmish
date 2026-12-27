@@ -33,10 +33,24 @@ namespace PangeaSkirmish
             Equipment.ApplyTo(stats, Equipment.Of(this), tuning, _itemAttrBonus);
             currentHP = Mathf.Min(currentHP, stats.MaxHP); currentMana = Mathf.Min(currentMana, stats.MaxMana);
             // 2026-11-30: mãos trocadas no inventário aparecem no boneco.
+            RefreshHands();
+        }
+        private void RefreshHands()
+        {
             string hands = weaponId + "|" + offhandId;
             if (_model != null && _lastHands != null && hands != _lastHands) _model.RebuildEquipment(WeaponCatalog.Get(weaponId), offhandId);
             _lastHands = hands;
         }
+        /// <summary>Equipamento e atributos prontos do anfitrião (ressincronia): os números já vêm somados, então nada é recalculado aqui.</summary>
+        public void TakeGear(string right, string left, string head, string torso, string legs, AttributeStats ready, List<int> itemBonus)
+        {
+            weaponId = right ?? ""; offhandId = left ?? ""; headId = head ?? ""; torsoId = torso ?? ""; legsId = legs ?? "";
+            if (ready != null) { if (stats == null) stats = new AttributeStats(); JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(ready), stats); }
+            for (int i = 0; i < _itemAttrBonus.Length; i++) _itemAttrBonus[i] = itemBonus != null && i < itemBonus.Count ? itemBonus[i] : 0;
+            RefreshHands();
+        }
+        /// <summary>Quanto dos atributos veio dos itens: sem isto a próxima troca de item somaria duas vezes.</summary>
+        public List<int> ItemBonus => new List<int>(_itemAttrBonus);
         private string _lastHands;
 
         // ---- Campos de identidade MP (Fase 5 — preenchidos no SpawnUnitClientRpc) ----
@@ -96,15 +110,41 @@ namespace PangeaSkirmish
                 foreach (var q in queue)
                 {
                     if (q.Type == ActionType.Move) at = q.Dest;
-                    else if (q.Type == ActionType.Spell) { var d = SpellMoveDest(q.Spell); if (d.HasValue) at = d.Value; }
+                    else if (q.Type == ActionType.Spell) { var d = SpellMoveDest(q.Spell); if (d.HasValue) at = q.Spell.Def.effect == SpellEffect.Teleport ? WindRule.Aim(at, d.Value, SpellResolver.Reach(this, q.Spell.Def)) : d.Value; }
                 }
                 return at;
             }
         }
 
+        /// <summary>
+        /// O que a unidade trazia ao entrar neste planejamento. Dali em diante o dono mexe nela (tira a ação herdada, troca a postura, gira o golpe)
+        /// e só a máquina dele vê: o estado que vai pela rede e o plano de quem não confirmou a tempo saem daqui.
+        /// </summary>
+        public sealed class PlanStartState
+        {
+            public readonly List<QueuedAction> Queue = new List<QueuedAction>();
+            public Posture Posture; public ReactionKind Reaction; public bool Swing;
+        }
+        /// <summary>null fora do planejamento.</summary>
+        public PlanStartState PlanStart { get; private set; }
+        /// <summary>A fila que atravessou o round, inteira, também com o planejamento aberto.</summary>
+        public List<QueuedAction> CarriedQueue => PlanStart != null ? PlanStart.Queue : queue;
+        /// <summary>O round começou: o que foi planejado agora é de todos.</summary>
+        public void ClosePlanning() => PlanStart = null;
+        /// <summary>Volta ao começo deste planejamento: o plano que o anfitrião não recebeu não pode valer só nesta máquina.</summary>
+        public void RewindPlan()
+        {
+            var was = PlanStart; if (was == null || IsDead) return;
+            PlanStart = null; queue.Clear(); queue.AddRange(was.Queue); carriedTicks = 0;
+            plannedPosture = was.Posture; defaultReaction = was.Reaction; swingVertical = was.Swing;
+            BeginPlanning();
+        }
+
         /// <summary>Começo do planejamento: guarda quanto do round a fila antiga ocupa e zera o plano.</summary>
         public void BeginPlanning()
         {
+            PlanStart = new PlanStartState { Posture = plannedPosture, Reaction = defaultReaction, Swing = swingVertical };
+            foreach (var q in queue) PlanStart.Queue.Add(q.Clone());
             // 2026-11-30: o que veio do round anterior volta para o PLANO (editável: trocar, mover, remover),
             // nada fica travado. Só ficam na fila as marcas de custo (espera da reação, tempo perdido).
             // Feras e o aliado de treino seguem a fila como antes (a IA não replaneja o que está fazendo).
@@ -188,7 +228,8 @@ namespace PangeaSkirmish
                         a.Index = plannedAttacks.Count; plannedAttacks.Add(q.Attack);
                         break;
                     case ActionType.Spell:
-                        a.Index = plannedSpells.Count; plannedSpells.Add(q.Spell);
+                        var spell = q.Spell; spell.Seen = null;   // o que vale agora é onde ela ia parar no fim do round passado
+                        a.Index = plannedSpells.Count; plannedSpells.Add(spell);
                         var dst = SpellMoveDest(q.Spell); if (dst.HasValue) { plannedAnchor = dst.Value; plannedBonusAnchor = dst.Value; }
                         break;
                     case ActionType.Concentrate:
@@ -245,7 +286,7 @@ namespace PangeaSkirmish
                 if (a.Type == ActionType.Move)
                 {
                     var dest = a.Index >= 0 && a.Index < plannedPath.Count ? plannedPath[a.Index] : pos;
-                    if (!a.IsBonus && !(a.Carried && a.CarriedDuration > 0) && dest != pos) k = Mathf.Max(0, g.MoveGaps(pos, dest, fp, EffectiveMoveStep));
+                    if (!a.IsBonus && !(a.Carried && a.CarriedDuration > 0) && dest != pos) k = Mathf.Max(0, g.MoveGaps(pos, dest, fp, PlannedMoveStep(i, pos, seq)));
                     pos = dest;
                 }
                 else if (a.Type == ActionType.Spell && a.Index >= 0 && a.Index < plannedSpells.Count)
@@ -305,6 +346,9 @@ namespace PangeaSkirmish
         /// <summary>Andada termina neste tick (marcado pelo RoundManager antes das magias) e se uma
         /// Lasca de pedra a cancelou. Zerados a cada tick.</summary>
         [System.NonSerialized] public bool pendingMoveThisTick, moveCancelledThisTick;
+        /// <summary>Um Dash ou Passo do vento desta unidade termina NESTE tick e ainda não saiu: já deixou a fila, mas as andadas seguintes partem de onde ele cai,
+        /// então um empurrão antes dele não as desloca (<see cref="SpellResolver.ShiftQueuedMoves"/>). O RoundManager liga ao tirá-lo da fila e desliga ao resolver.</summary>
+        [System.NonSerialized] public bool pendingLeapThisTick;
 
         /// <summary>
         /// Destino da andada que esta unidade faz NESTE tick (o RoundManager grava junto de <see cref="pendingMoveThisTick"/>). O empurrão
@@ -657,7 +701,7 @@ namespace PangeaSkirmish
             currentMana = Mathf.Min(currentMana, stats.MaxMana);
             currentStamina = Mathf.Min(currentStamina, stats.MaxStamina);
         }
-        public void ResetReactionsForRound() => remainingReactions = 1;
+        public void ResetReactionsForRound() => remainingReactions = 1 + (foresightRounds > 0 ? foresightReactions : 0);
 
         public bool hasPlannedMove   => plannedMoveCount   > 0;
         public bool hasPlannedAttack => plannedAttackCount > 0;
@@ -694,7 +738,7 @@ namespace PangeaSkirmish
         /// escudo de "2 rounds" acabava antes. O round em que o efeito entra não conta; cada fim de round tira 1 (<see cref="EndRoundBuffs"/>).
         /// Queimando e lava seguem por ação: causam dano a cada uma.
         /// </summary>
-        [System.Flags] public enum RoundBuff { None = 0, Stone = 1, Magic = 2, Dodge = 4, Sight = 8, Soaked = 16, Flow = 32 }
+        [System.Flags] public enum RoundBuff { None = 0, Stone = 1, Magic = 2, Dodge = 4, Sight = 8, Soaked = 16, Flow = 32, Haste = 64 }
         /// <summary>Efeitos que entraram neste round: o fim dele não os gasta.</summary>
         [System.NonSerialized] public RoundBuff freshBuffs;
 
@@ -705,7 +749,7 @@ namespace PangeaSkirmish
         {
             bool stone = stoneSkinRounds > 0, magic = magicShieldRounds > 0, dodge = perfectRounds > 0; var f = freshBuffs;
             stoneSkinRounds = RoundsLeft(stoneSkinRounds, f, RoundBuff.Stone); magicShieldRounds = RoundsLeft(magicShieldRounds, f, RoundBuff.Magic); perfectRounds = RoundsLeft(perfectRounds, f, RoundBuff.Dodge);
-            foresightRounds = RoundsLeft(foresightRounds, f, RoundBuff.Sight); soakedRounds = RoundsLeft(soakedRounds, f, RoundBuff.Soaked); flowRounds = RoundsLeft(flowRounds, f, RoundBuff.Flow);
+            foresightRounds = RoundsLeft(foresightRounds, f, RoundBuff.Sight); if (foresightRounds == 0) foresightReactions = 0; soakedRounds = RoundsLeft(soakedRounds, f, RoundBuff.Soaked); flowRounds = RoundsLeft(flowRounds, f, RoundBuff.Flow); hasteRounds = RoundsLeft(hasteRounds, f, RoundBuff.Haste); if (hasteRounds == 0) hasteStep = 0;
             freshBuffs = RoundBuff.None;
             if (stone && stoneSkinRounds == 0) { thornsDamage = 0; physBarrier = 0; }
             if (magic && magicShieldRounds == 0) { shieldAbsorb = false; magicBarrier = 0; }
@@ -745,16 +789,29 @@ namespace PangeaSkirmish
         [System.NonSerialized] public int   physDamageTaken, magicDamageTaken;   // desde o último plano (IA das feras)        // Fluxo (Física + Água): +1 andada e Esquiva
         [System.NonSerialized] public int   burningTicks, burningDamage; // Queimando
         [System.NonSerialized] public int   soakedRounds;    // Encharcado: −1 tile de andada
+        [System.NonSerialized] public int   hasteRounds, hasteStep;    // Pressa (Passo do vento): +hasteStep casas de andada
         [System.NonSerialized] public int   foresightRounds; // Visão arcana
+        [System.NonSerialized] public int   foresightReactions; // Premonição (Visão arcana): reações a mais por round enquanto a visão durar
 
-        /// <summary>Andada com Lama (= 1) e Encharcado (−1). GDD-019 §3.</summary>
-        public int EffectiveMoveStep
+        /// <summary>Andada com Lama (= 1), Encharcado (−1), Fluxo (+1) e Pressa. GDD-019 §3.</summary>
+        public int EffectiveMoveStep => MoveStepWith(hasteRounds > 0 ? hasteStep : 0, anchor);
+        /// <summary>Quanto ele anda saindo de <paramref name="at"/> com esta Pressa.</summary>
+        public int WalkFrom(int haste, Vector2Int at) => MoveStepWith(haste, at);
+        private int MoveStepWith(int haste, Vector2Int at)
         {
-            get
-            {
-                if (SpellField.Current != null && SpellField.Current.InZone(this, SpellEffect.ZoneMud)) return 1;
-                return Mathf.Max(1, stats.MoveStep - (soakedRounds > 0 ? 1 : 0) + (flowRounds > 0 ? 1 : 0));
-            }
+            if (SpellField.Current != null && SpellField.Current.InZone(at, stats.Footprint, SpellEffect.ZoneMud)) return 1;
+            return Mathf.Max(1, stats.MoveStep - (soakedRounds > 0 ? 1 : 0) + (flowRounds > 0 ? 1 : 0) + haste);
+        }
+
+        /// <summary>
+        /// A andada contando a Pressa de um Passo do vento que já está na fila, antes da ação <paramref name="upTo"/> (−1 = depois de todas). Só o planejamento usa.
+        /// <paramref name="at"/>: de onde ela parte (null = onde o corpo está agora). A Lama vale nesse lugar: o Passo do vento pode tirar você dela, ou pôr.
+        /// </summary>
+        public int PlannedMoveStep(int upTo = -1, Vector2Int? at = null, List<ScheduledAction> seq = null)
+        {
+            seq = seq ?? actionSequence; int best = hasteRounds > 0 ? hasteStep : 0, n = upTo < 0 ? seq.Count : Mathf.Min(upTo, seq.Count);
+            for (int i = 0; i < n; i++) if (seq[i].Type == ActionType.Spell && seq[i].Index >= 0 && seq[i].Index < plannedSpells.Count) best = Mathf.Max(best, WindRule.HasteOf(plannedSpells[seq[i].Index].Def));
+            return MoveStepWith(best, at ?? anchor);
         }
 
         /// <summary>Texto curto dos estados de magia ativos, para a ficha da HUD.</summary>
@@ -768,7 +825,8 @@ namespace PangeaSkirmish
             if (stoneSkinRounds > 0) p.Add($"Pele de pedra {stoneSkinRounds}r (defesa física ×{stoneSkinMult:0.#})");
             if (burningTicks > 0) p.Add($"Queimando {burningTicks}t (−{burningDamage}/ação)");
             if (soakedRounds > 0) p.Add($"Encharcado {soakedRounds}r (−1 andada)");
-            if (foresightRounds > 0) p.Add($"Visão arcana {foresightRounds}r");
+            if (hasteRounds > 0) p.Add($"Pressa {hasteRounds}r (+{hasteStep} casas por andada)");
+            if (foresightRounds > 0) p.Add($"Visão arcana {foresightRounds}r" + (foresightReactions > 0 ? $" · +{foresightReactions} reação" : ""));
             if (foresightPlans > 0) p.Add(foresightPlans > 1 ? $"Visão arcana: vê o planejamento ({foresightPlans} rounds)" : "Visão arcana: vê o planejamento");
             if (dodgeReactTiles > 0) p.Add("Esquivando");
             if (blockFlat > 0) p.Add($"Bloqueando ({blockFlat})");
@@ -810,15 +868,18 @@ namespace PangeaSkirmish
             }
         }
 
-        /// <summary>
-        /// Alcance do golpe até uma célula: arma à distância (alcance &gt; 1) ganha +1 por patamar acima do alvo
-        /// (HighGround, 2026-12-19). Corpo a corpo não muda.
-        /// </summary>
-        public int RangeTo(Vector2Int fromAnchor, Vector2Int targetCell)
-        {
-            int r = EffectiveAttackRange;
-            return r > 1 ? r + HighGround.Steps(_grid, fromAnchor, stats.Footprint, targetCell) : r;
-        }
+        /// <summary>Arma à distância, pelo TIPO (não pelo número: a espada alcança 7). A mesma pergunta do golpe de oportunidade.</summary>
+        public bool IsRanged => !RoundManager.CanCounterWith(this);
+
+        /// <summary>Alcance do golpe até um corpo de tamanho <paramref name="fp"/> em <paramref name="at"/>, com o terreno alto (HighGround, 2026-12-27): os pés dos dois.</summary>
+        public int RangeTo(Vector2Int fromAnchor, Vector2Int at, int fp) =>
+            HighGround.Range(EffectiveAttackRange, IsRanged, HighGround.Levels(_grid, fromAnchor, stats.Footprint, at, fp));
+        public int RangeTo(Vector2Int fromAnchor, Unit t) => RangeTo(fromAnchor, t.anchor, t.stats.Footprint);
+        /// <summary>Alcance de uma mira em célula: chão, ou Muralha, crista e objeto do pé ao topo.</summary>
+        public int AimRangeTo(Vector2Int fromAnchor, Vector2Int cell) =>
+            HighGround.Range(EffectiveAttackRange, IsRanged, HighGround.AimLevels(_grid, fromAnchor, stats.Footprint, cell));
+        /// <summary>Alcance do golpe de oportunidade até um corpo parado em <paramref name="at"/>.</summary>
+        public int OpportunityRangeTo(Vector2Int at, int fp) => HighGround.Range(OpportunityRange, false, HighGround.Levels(_grid, anchor, stats.Footprint, at, fp));
 
         /// <summary>Chance de acerto com o embotamento aplicado.</summary>
         public float EffectiveHitChance =>
@@ -890,8 +951,11 @@ namespace PangeaSkirmish
                 return teamId != other.teamId;
             return ownerId != other.ownerId;
         }
-        /// <summary>Mesmo lado (cura em área, empurrão): o time; no todos contra todos, só a própria unidade.</summary>
-        public bool IsSameSide(Unit other) => other != null && (ArmyScenario.Running ? teamId == other.teamId : BattleScenario.Running ? other == this : team == other.team);
+        /// <summary>
+        /// Mesmo lado (Compartilhar, Dash): o contrário de <see cref="IsHostileTo"/>, e nunca o campo team. Em rede ele é só a cor na tela de cada um:
+        /// no todos contra todos, os outros dois jogadores pareciam do mesmo time para quem olhava, e o Dash de um no outro dava um resultado em cada máquina.
+        /// </summary>
+        public bool IsSameSide(Unit other) => other != null && (other == this || !IsHostileTo(other));
         public Vector2Int CenterCell => anchor;
 
         public Sprite CurrentSprite => _sr != null ? _sr.sprite : null;
@@ -1217,6 +1281,7 @@ namespace PangeaSkirmish
             if (IsDead) return l;
             if (burningTicks > 0) l.Add("burn");
             if (soakedRounds > 0) l.Add("soaked");
+            if (hasteRounds > 0) l.Add("boots");
             if (stoneSkinRounds > 0) l.Add("stone");
             if (furyReady > 0f) l.Add("fury");
             if (curveReady || trueAimCrit > 0f) l.Add("eye");
@@ -1387,7 +1452,8 @@ namespace PangeaSkirmish
             // Estados: agora são ícones; o texto fica só para leitura (testes, inspeção).
             _statusShown = IsDead ? "" : WorldStatusLine();
             // Com as placas da interface (UnitPlates), a barra no mundo só calcula, não aparece.
-            if (_barsRoot.gameObject.activeSelf == ScreenPlatesActive) _barsRoot.gameObject.SetActive(!ScreenPlatesActive);
+            bool shown = !ScreenPlatesActive && !(_model != null && _model.InSky);   // no meio do Passo do vento o corpo sumiu: a barra vai junto
+            if (_barsRoot.gameObject.activeSelf != shown) _barsRoot.gameObject.SetActive(shown);
         }
 
         private float _hpTrailShownTarget = -1f;   // última razão de vida vista pela barra
@@ -1398,6 +1464,7 @@ namespace PangeaSkirmish
             var p = new List<string>();
             if (burningTicks > 0) p.Add($"Queimando {burningTicks}");
             if (soakedRounds > 0) p.Add($"Encharcado {soakedRounds}");
+            if (hasteRounds > 0) p.Add($"Pressa {hasteRounds}");
             if (stoneSkinRounds > 0) p.Add($"Pele de pedra {stoneSkinRounds}");
             if (furyReady > 0f) p.Add("Fúria");
             if (trueAimCrit > 0f) p.Add("Olho certeiro");
@@ -1833,21 +1900,67 @@ namespace PangeaSkirmish
                 StartCoroutine(FlashHit());
                 if (_model != null) { if (IsDead) _model.PlayDeath(); else _model.PlayHit(); }
             }
-            if (IsDead)
-            {
-                // 2026-12-02 (log #74): a fila lógica continuava mostrando ataques de quem já tinha
-                // caído ("Fera Pequena 3 (morto) ... Atq→Tank"), porque a morte desligava o corpo mas
-                // não o plano. Morta não tem mais fila nem plano.
-                queue.Clear();
-                ResetPlan();
-                carriedTicks = 0;
-                StopIdleAnim();
-                ShowFrame("dead", 0);
-                if (_barsRoot != null) _barsRoot.gameObject.SetActive(false);
-                if (_activeMarker != null) _activeMarker.SetActive(false);
-                if (_targetMarker != null) _targetMarker.SetActive(false);
-                StartCoroutine(FadeOut());
-            }
+            if (IsDead) Fall();
+        }
+
+        /// <summary>A vida acabou: some a fila, o plano e o corpo.</summary>
+        private void Fall()
+        {
+            // 2026-12-02 (log #74): a fila lógica continuava mostrando ataques de quem já tinha
+            // caído ("Fera Pequena 3 (morto) ... Atq→Tank"), porque a morte desligava o corpo mas
+            // não o plano. Morta não tem mais fila nem plano.
+            queue.Clear();
+            PlanStart = null;
+            ResetPlan();
+            carriedTicks = 0;
+            StopIdleAnim();
+            ShowFrame("dead", 0);
+            if (_barsRoot != null) _barsRoot.gameObject.SetActive(false);
+            if (_activeMarker != null) _activeMarker.SetActive(false);
+            if (_targetMarker != null) _targetMarker.SetActive(false);
+            StartCoroutine(FadeOut());
+        }
+
+        /// <summary>De pé de novo: corpo, cor e placa voltam.</summary>
+        private void StandUp()
+        {
+            StopAllCoroutines();
+            gameObject.SetActive(true);
+            _flashCount = 0; _targetedNow = false; _flashing = false;
+            RefreshTint();
+            if (_barsRoot != null) _barsRoot.gameObject.SetActive(true);
+            if (_model != null) _model.Revive();
+            StartIdleAnim();
+        }
+
+        /// <summary>Depois de copiar a vida do anfitrião: o corpo acompanha, sem número de dano na tela.</summary>
+        public void SyncLife(bool wasDead)
+        {
+            if (IsDead == wasDead) return;
+            if (IsDead) { if (_model != null) _model.PlayDeath(); Fall(); }
+            else StandUp();
+        }
+
+        /// <summary>Corta no meio o que o corpo estava fazendo (a execução desta máquina foi cancelada). Só desenho; a regra vem do anfitrião.</summary>
+        public void StopAction()
+        {
+            if (IsDead) return;   // quem caiu termina de cair
+            StopAllCoroutines();
+            ++_moveToken; _bodyMoving = false; _holdWalkUntil = 0f; lastWalkTick = int.MinValue;
+            SetPushedVisual(false); SetSqueezeVisual(false);
+            _flashCount = 0; _flashing = false; RefreshTint();
+            if (_model != null) _model.StopActions();
+            StartIdleAnim();
+        }
+
+        /// <summary>Tira tudo o que é só do round em andamento ou do plano desta máquina, antes de receber o estado do anfitrião.</summary>
+        public void DropRoundState()
+        {
+            PlanStart = null; queue.Clear(); carriedTicks = 0; carriedStash.Clear(); enteredReach.Clear();
+            ResetPlan();
+            pendingMoveThisTick = moveCancelledThisTick = pendingLeapThisTick = false; pendingMoveDest = Vector2Int.zero;
+            counterInterrupted = false; perfectDodged = false; autoDodgeExtraTiles = 0; teleguiadoOrigin = null; hostPlanned = false;
+            initiativeRoll = -1; initiativeRank = -1; initiativeWaiting = false; initiativeRevealed = false; initiativeRevealTime = 0f;
         }
 
         /// <summary>
@@ -1989,10 +2102,12 @@ namespace PangeaSkirmish
         private bool _bodyMoving;
         /// <summary>O corpo está andando agora (a andada é dona da posição na tela).</summary>
         public bool BodyMoving => _bodyMoving;
+        private float _moveMarkLift;
         private void PaintBody(Vector2Int cell, int fp, bool force = false)
         {
-            if (cell == _moveMarkCell && !force) return;
-            _moveMarkCell = cell;
+            float lift = _grid != null ? _grid.BodyLift(cell, fp) : 0f;   // em cima de um objeto a marca fica no topo; se ele quebra, desce junto
+            if (cell == _moveMarkCell && lift == _moveMarkLift && !force) return;
+            _moveMarkCell = cell; _moveMarkLift = lift;
             ActionFx.ClearMarks(_moveMarks);
             if (IsDead || _grid == null || !gameObject.activeInHierarchy) return;
             var T = Tuning.Get();
@@ -2001,7 +2116,7 @@ namespace PangeaSkirmish
             // Espremido (2026-12-20): no mapa o corpo ocupa só o subcorpo N−1 (4×4 vira 3×3).
             var paint = cell; int paintFp = fp;
             if (_grid.SqueezedBody(cell, fp, out var sub)) { paint = sub; paintFp = fp - 1; }
-            _moveMarks.AddRange(ActionFx.HoldMarks(_grid, GridManager.FootprintCellsOf(paint, paintFp), new Color(c.r, c.g, c.b, 0.32f)));
+            _moveMarks.AddRange(ActionFx.HoldMarks(_grid, GridManager.FootprintCellsOf(paint, paintFp), new Color(c.r, c.g, c.b, 0.32f), lift));
         }
         private void ClearBodyPaint() { ActionFx.ClearMarks(_moveMarks); _moveMarkCell = new Vector2Int(int.MinValue, int.MinValue); }
 

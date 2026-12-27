@@ -13,6 +13,7 @@ namespace PangeaSkirmish
         public int Tiles;                 // tiles efetivos (EffectiveTiles) do alvo na forma
         public float PerTile;             // DamagePerTile × mult × poderoso × mira livre
         public int AimDmg, FuryDmg;       // +round(DEX×aimDexMultiplier), +round((STR+VIT)×Fúria)
+        public int High;                  // patamares até o alvo, com sinal (HighGround.Levels)
         public float HitChance, CritChance;
         public bool ForceHit;             // Hit Again
         public bool NoRemoval;            // Curva / Hit Again: nenhuma esquiva tira tiles
@@ -106,6 +107,10 @@ namespace PangeaSkirmish
             return u.IsDulled(c) ? Mathf.Max(1, r - c.DullRangePenalty) : Mathf.Max(1, r);
         }
 
+        /// <summary>SpellResolver.ReachTo: o alcance até um corpo, com o terreno alto.</summary>
+        public static int SpellReachTo(SimConsts c, SimUnit u, SimField f, SimTerrain t, SpellDef s, Vector2Int from, Vector2Int at, int fp) =>
+            SpellResolver.UsesHeight(s) && t != null ? HighGround.Range(SpellReach(c, u, f, s), true, t.HighLevels(from, u.Fp, at, fp)) : SpellReach(c, u, f, s);
+
         /// <summary>SpellResolver.DurationTicks (SpellResolver.cs:293).</summary>
         public static int DurationTicks(SimConsts c, SpellDef s) => s == null ? 0 : Mathf.Max(0, s.durationRounds) * c.TicksPerRound;
 
@@ -176,8 +181,8 @@ namespace PangeaSkirmish
         }
 
         /// <summary>AttackResolver.Preview (AttackResolver.cs:206), por alvo: dano sem sorte.</summary>
-        public static int PreviewDamage(SimConsts c, float perTile, bool freeAim, int tiles, int targetPhysDef) =>
-            Mathf.Max(c.MinDamageFloor, Mathf.RoundToInt(perTile * (freeAim ? c.FreeAimDamageMult : 1f) * tiles) - targetPhysDef);
+        public static int PreviewDamage(SimConsts c, float perTile, bool freeAim, int tiles, int targetPhysDef, int levels = 0) =>
+            Mathf.Max(c.MinDamageFloor, HighGround.Damage(Mathf.RoundToInt(perTile * (freeAim ? c.FreeAimDamageMult : 1f) * tiles), levels) - targetPhysDef);
 
         /// <summary>AttackResolver.PerfectDodgeTilesFor (AttackResolver.cs:256).</summary>
         public static int PerfectDodgeTiles(float agi, float dex, int tiles) =>
@@ -206,7 +211,7 @@ namespace PangeaSkirmish
         /// Valor esperado EXATO de um golpe físico num alvo (AttackResolver.Strike, AttackResolver.cs:388-470):
         /// crítico (Roll10000 &lt; crit), senão acerto (Roll10000 &lt; hit); tiles removidos NA ORDEM do código:
         /// Esquiva perfeita (AGI+DEX, sem sorteio) → reação Esquivar (fração da AGI) → esquiva natural pela AGI
-        /// (crítico não se esquiva); dano = round(perTile×restantes) + mira + Fúria; variância uniforme ±round(raw×var)
+        /// (crítico não se esquiva); dano = round(perTile×restantes) + mira + Fúria, com o terreno alto; variância uniforme ±round(raw×var)
         /// com redução física (RollGross, BattleTypes.cs:256); crítico ×critDamageMul; defesa fixa, Bloquear; piso;
         /// bloqueio total = 0; barreira física absorve antes da vida.
         /// </summary>
@@ -244,7 +249,7 @@ namespace PangeaSkirmish
                     if (w <= 0) continue;
                     int left = s.Tiles - Mathf.Min(br.T(b), s.Tiles);
                     if (left <= 0) { wEsc += w; continue; }
-                    int raw = Mathf.RoundToInt(s.PerTile * left) + s.AimDmg + s.FuryDmg;
+                    int raw = HighGround.Damage(Mathf.RoundToInt(s.PerTile * left) + s.AimDmg + s.FuryDmg, s.High);
                     int v = Mathf.RoundToInt(raw * s.Variance);
                     int nv = v > 0 ? 2 * v + 1 : 1;
                     double wv = w / nv;

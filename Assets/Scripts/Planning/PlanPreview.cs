@@ -11,8 +11,9 @@ namespace PangeaSkirmish
         public int Size;
         public string Name;
         public bool Hostile;
+        public uint Id;   // o mesmo desempate da regra (PushRule)
         public PlanBody(Vector2Int anchor, int size, string name, bool hostile)
-        { Anchor = anchor; Size = Mathf.Max(1, size); Name = name; Hostile = hostile; }
+        { Anchor = anchor; Size = Mathf.Max(1, size); Name = name; Hostile = hostile; Id = 0; }
     }
 
     public enum MovePreviewState { Ok, Here, TooFar, Blocked, Over }
@@ -83,6 +84,7 @@ namespace PangeaSkirmish
         public List<BodyHit> Harmed;  // gente do seu time que a zona também fere
         public bool Held;             // parede ou tronco no caminho segura a magia
         public List<BlockGuess> Blocks; // árvores, rochas e cristas que ela fere (ou cura)
+        public List<PushMove> Pushes; // Rajada: para onde vai cada um e em que bate (Who e Struck são índices em bodies)
         public string Label;
         /// <summary>Sem aviso: cor do elemento; senão âmbar.</summary>
         public bool Good;
@@ -207,7 +209,7 @@ namespace PangeaSkirmish
 
             // A conta é a DashRule (2026-12-20), a mesma do jogo: corpos, célula que o corpo não ocupa (inBounds) e degrau
             // acima de maxStepClimb (parede de terreno) param o Dash. Sem avgHeight a altura não conta (testes sem grade).
-            var trace = DashRule.Trace(cur, aim, fp, reach, new PreviewDashWorld(bodies, myIndex, inBounds, avgHeight, maxStepClimb));
+            var trace = DashEnd(cur, aim, fp, reach, bodies, myIndex, inBounds, avgHeight, maxStepClimb);
             var end = trace.End;
             p.BlockerIndex = trace.Blocker;
 
@@ -247,6 +249,11 @@ namespace PangeaSkirmish
             return p;
         }
 
+        /// <summary>Onde e por que o Dash para, pela DashRule, com os corpos da lista. Mirado além do alcance ele anda até onde dá, como na regra.</summary>
+        public static DashTrace DashEnd(Vector2Int cur, Vector2Int aim, int fp, int reach, IReadOnlyList<PlanBody> bodies, int myIndex,
+                                         Func<Vector2Int, bool> inBounds, Func<Vector2Int, int> avgHeight, int maxStepClimb) =>
+            DashRule.Trace(cur, aim, fp, reach, new PreviewDashWorld(bodies, myIndex, inBounds, avgHeight, maxStepClimb));
+
         /// <summary>O mundo do Dash na prévia: os corpos da lista (anchor atual) e callbacks do terreno.</summary>
         private sealed class PreviewDashWorld : IDashWorld
         {
@@ -273,12 +280,12 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
-        /// Prévia do Passo do vento: destino livre = é ali; ocupado = reaparece no livre mais perto dentro do
-        /// alcance (mesma busca em anéis do SpellResolver, SpellEffect.Teleport).
+        /// Prévia do Passo do vento: destino livre = é ali; ocupado = reaparece no livre mais perto dentro do alcance. A conta é a da regra
+        /// (<see cref="WindRule.Landing"/>); <paramref name="top"/> diz se o lugar é o alto de algo: mirando no chão, o chão vem antes.
         /// </summary>
         public static DashPreview Teleport(string spellName, Vector2Int cur, Vector2Int aim, int fp, int reach,
                                            IReadOnlyList<PlanBody> bodies, int myIndex,
-                                           Func<Vector2Int, bool> inBounds = null)
+                                           Func<Vector2Int, bool> inBounds = null, Func<Vector2Int, bool> top = null)
         {
             var p = new DashPreview { Aim = aim, End = aim, MaxSteps = reach, BlockerIndex = -1 };
             p.Steps = ReachSearch.Chebyshev(cur, aim);
@@ -312,20 +319,15 @@ namespace PangeaSkirmish
             }
 
             p.BlockerIndex = Occupant(aim);
-            for (int r = 1; r <= 24; r++)
-                for (int dy = -r; dy <= r; dy++)
-                    for (int dx = -r; dx <= r; dx++)
-                    {
-                        if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue;
-                        var c = aim + new Vector2Int(dx, dy);
-                        if (ReachSearch.Chebyshev(cur, c) > reach || !Free(c)) continue;
-                        p.State = DashPreviewState.Short;
-                        p.End = c;
-                        p.Label = p.BlockerIndex >= 0
-                            ? $"Em cima de {bodies[p.BlockerIndex].Name}: você reaparece no ponto livre mais perto"
-                            : "Não cabe aqui: você reaparece no ponto livre mais perto";
-                        return p;
-                    }
+            if (WindRule.Landing(cur, aim, reach, Free, a => top != null && top(a)) is Vector2Int land)
+            {
+                p.State = DashPreviewState.Short;
+                p.End = land;
+                p.Label = p.BlockerIndex >= 0
+                    ? $"Em cima de {bodies[p.BlockerIndex].Name}: você reaparece no ponto livre mais perto"
+                    : "Não cabe aqui: você reaparece no ponto livre mais perto";
+                return p;
+            }
 
             p.State = DashPreviewState.Blocked;
             p.Label = "Sem espaço para reaparecer";
@@ -339,10 +341,10 @@ namespace PangeaSkirmish
         /// forma real (AttackShape.Cells a partir do centro do corpo) e tiles em cada corpo (aliados contam para o aviso).
         /// <paramref name="selfIndex"/> é quem ataca em <paramref name="bodies"/> (−1 = fora da lista).
         /// Os tiles são os que valem no dano (AttackResolver.EffectiveTiles): <paramref name="shapeTiles"/> =
-        /// stats.ShapeTiles de quem ataca (0 = o da arma).
+        /// stats.ShapeTiles de quem ataca (0 = o da arma). <paramref name="caught"/>: a altura deixa a forma pegar o corpo i? (AttackResolver.Catches; null = todos)
         /// </summary>
         public static AttackPreview Attack(WeaponDef weapon, Vector2Int from, int fp, Vector2Int aim, bool vertical, bool clamped,
-                                           IReadOnlyList<PlanBody> bodies, int selfIndex, int shapeTiles = 0)
+                                           IReadOnlyList<PlanBody> bodies, int selfIndex, int shapeTiles = 0, Func<int, bool> caught = null)
         {
             var p = new AttackPreview
             {
@@ -356,7 +358,7 @@ namespace PangeaSkirmish
             {
                 if (i == selfIndex) continue;
                 int t = AttackShape.TilesOn(p.Cells, bodies[i].Anchor, bodies[i].Size);
-                if (t <= 0) continue;
+                if (t <= 0 || (caught != null && !caught(i))) continue;
                 t = AttackResolver.EffectiveTiles(shapeTiles, bodies[i].Size, t);
                 if (weapon != null && !weapon.splitAcrossShape) t = weapon.CountTiles(t);
                 var hit = new BodyHit(i, bodies[i].Name, t);
@@ -369,17 +371,18 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Golpe na unidade <paramref name="targetIndex"/>: mira no centro dela; fora do alcance (FootprintGap &gt; reach)
-        /// sai no alcance máximo na direção dela, como AttackResolver.ClampIfOutOfRange.
+        /// sai no alcance máximo na direção dela, como AttackResolver.ClampIfOutOfRange. <paramref name="reach"/> já inclui o terreno alto;
+        /// <paramref name="far"/> = onde o golpe cai quando ela está longe demais (null = a conta sem relevo).
         /// </summary>
         public static AttackPreview AttackUnit(WeaponDef weapon, Vector2Int from, int fp, int reach, bool vertical,
                                                IReadOnlyList<PlanBody> bodies, int selfIndex, int targetIndex,
-                                               int shapeTiles = 0)
+                                               int shapeTiles = 0, Vector2Int? far = null, Func<int, bool> caught = null)
         {
             var t = bodies[targetIndex];
             var center = AttackShape.Center(t.Anchor, t.Size);
             bool clamped = GridManager.FootprintGap(from, fp, t.Anchor, t.Size) > reach;
-            var aim = clamped ? AttackResolver.ClampAim(fp, reach, from, center) : center;
-            return Attack(weapon, from, fp, aim, vertical, clamped, bodies, selfIndex, shapeTiles);
+            var aim = clamped ? far ?? AttackResolver.ClampAim(fp, reach, from, center) : center;
+            return Attack(weapon, from, fp, aim, vertical, clamped, bodies, selfIndex, shapeTiles, i => (!clamped && i == targetIndex) || caught == null || caught(i));   // o alvo do clique, ao alcance, sempre conta
         }
 
         /// <summary>As 5 frases da spec (§2), com nomes e tiles.</summary>
@@ -417,17 +420,18 @@ namespace PangeaSkirmish
         /// <summary>
         /// Prévia de uma magia de alvo ou de área conjurada de <paramref name="from"/> (onde você estará no passo). Com
         /// <paramref name="locked"/> &gt;= 0 ela segue essa unidade; senão mira o corpo em <paramref name="tile"/>, como SpellResolver.AimCenter.
-        /// <paramref name="reach"/> já inclui o terreno alto; <paramref name="held"/> = uma parede no caminho segura a magia.
+        /// <paramref name="reach"/> já inclui o terreno alto; <paramref name="held"/> = uma parede no caminho segura a magia;
+        /// <paramref name="far"/> = onde ela cai se o alvo está longe demais (null = a conta sem relevo).
         /// </summary>
         public static SpellPreview Spell(SpellDef s, Vector2Int from, int fp, int reach, Vector2Int tile, int locked,
-                                         IReadOnlyList<PlanBody> bodies, int selfIndex, bool held = false)
+                                         IReadOnlyList<PlanBody> bodies, int selfIndex, bool held = false, Vector2Int? far = null)
         {
             var p = new SpellPreview { Cells = new List<Vector2Int>(), Hits = new List<BodyHit>(), Harmed = new List<BodyHit>(), Held = held };
             if (s == null) { p.Label = ""; return p; }
             bool onUnit = locked >= 0 && bodies != null && locked < bodies.Count;
             var center = onUnit ? AttackShape.Center(bodies[locked].Anchor, bodies[locked].Size) : tile + new Vector2Int(fp / 2, fp / 2);
             if (onUnit && locked != selfIndex) p.GapShort = OutOfRangeBy(GridManager.FootprintGap(from, fp, bodies[locked].Anchor, bodies[locked].Size), reach);
-            p.Aim = p.GapShort > 0 || (onUnit && s.area > 0) ? SpellResolver.ClampAim(from, fp, reach, center) : center;
+            p.Aim = p.GapShort > 0 || (onUnit && s.area > 0) ? far ?? SpellResolver.ClampAim(from, fp, reach, center) : center;
             Vector2Int at; int size;
             if (s.effect == SpellEffect.Heal && p.GapShort == 0) { int r = SpellResolver.AreaRadius(s); at = (onUnit ? bodies[locked].Anchor : tile) - new Vector2Int(r, r); size = (onUnit ? bodies[locked].Size : fp) + 2 * r; p.Aim = center; }   // SpellResolver.HealArea: o corpo e a área em volta dele
             else if (s.area > 0) { int r = SpellResolver.AreaRadius(s); at = p.Aim - new Vector2Int(r, r); size = 2 * r + 1; }
@@ -506,6 +510,50 @@ namespace PangeaSkirmish
             return (far != null ? $"{far}, mas ainda pega " : verb + " ") + who + extra;
         }
 
+        /// <summary>
+        /// A frase da Rajada: até onde o alvo vai, em que bate e quem mais o vento leva. Cada número é um dano a mais: o do alvo, e na lista do Furacão o que
+        /// cada um leva além dele. <paramref name="into"/>: em que ele bateu, com artigo; <paramref name="off"/>: de cima do que caiu (null = de nada);
+        /// <paramref name="spikes"/>: espinhos da Muralha, somados à batida.
+        /// </summary>
+        public static string PushLabel(SpellPreview p, IReadOnlyList<PlanBody> bodies, int main, Vector2Int from, int fp, bool pull, Func<PushMove, string> into, Func<PushMove, string> off, Func<PushMove, int> spikes)
+        {
+            string head = (p.GapShort > 0 ? $"Fora do alcance (faltam {p.GapShort}), mas ainda pega " : "Pega ") + bodies[main].Name; var tail = new List<string>(); int also = 0;
+            foreach (var m in p.Pushes)
+            {
+                int hurt = m.Crash + spikes(m); if (m.Who != main) { if (m.Struck == main) also += m.Crash; continue; }
+                string top = off(m), go = m.Cells == 0 ? null : top != null ? $"derruba d{top}" : $"{(pull ? "puxa" : "empurra")} {m.Cells} casa{(m.Cells == 1 ? "" : "s")}";
+                if (m.Crash > 0)
+                {
+                    string at = m.Struck < 0 ? $"bate contra {into(m)}: +{hurt} de dano" : bodies[m.Struck].Hostile ? $"bate em {bodies[m.Struck].Name}: +{hurt} nos dois" : $"bate em {bodies[m.Struck].Name}, do seu time: +{hurt} em {bodies[main].Name}";
+                    head += go == null ? $" e {at}" : $", {go} e {at}";
+                }
+                else if (go == null) head += m.Stop == PushStop.Edge ? ": já está na beira e não sai" : pull && GridManager.FootprintGap(m.To, m.Fp, from, fp) <= 1 ? ": já encosta em você" : " e não sai do lugar";
+                else head += $" e {go}" + (m.Stop == PushStop.Edge ? ": para na beira" : pull && top == null && GridManager.FootprintGap(m.To, m.Fp, from, fp) <= 1 ? ": encosta em você" : "") + (hurt > 0 ? $", +{hurt} dos espinhos" : "");
+            }
+            foreach (var m in p.Pushes)
+            {
+                if (m.Who == main) continue; int hurt = m.Crash + spikes(m); foreach (var o in p.Pushes) if (o.Who != main && o.Struck == m.Who) hurt += o.Crash;
+                tail.Add(bodies[m.Who].Name + (hurt > 0 ? $" (+{hurt})" : ""));
+            }
+            return head + (tail.Count > 0 ? $" · leva também {JoinE(tail)}" : "") + (also > 0 ? $" · {bodies[main].Name}: mais {also}" : "");
+        }
+
+        /// <summary>O fim da frase do Passo do vento com Onda: quem ela empurra e quantas casas. <paramref name="off"/> e <paramref name="spikes"/>: como em <see cref="PushLabel"/>.</summary>
+        public static string WaveLabel(List<PushMove> pushes, IReadOnlyList<PlanBody> bodies, Func<PushMove, string> off, Func<PushMove, int> spikes)
+        {
+            if (pushes == null) return "";
+            if (pushes.Count == 0) return " · a Onda não pega ninguém";
+            var far = new List<string>(); var down = new List<string>(); var stuck = new List<string>();
+            foreach (var m in pushes)
+            {
+                string who = bodies[m.Who].Name, hurt = spikes(m) is int d && d > 0 ? $" (+{d} dos espinhos)" : "";
+                if (m.Cells == 0) stuck.Add(who + hurt); else if (off(m) is string top) down.Add($"{who} d{top}{hurt}"); else far.Add($"{who} {m.Cells} casa{(m.Cells == 1 ? "" : "s")}{hurt}");
+            }
+            var parts = new List<string>(); if (far.Count > 0) parts.Add("empurra " + JoinE(far)); if (down.Count > 0) parts.Add("derruba " + JoinE(down));
+            if (stuck.Count > 0) parts.Add((parts.Count == 0 ? $"pega {JoinE(stuck)}, que" : JoinE(stuck)) + (stuck.Count == 1 ? " não sai do lugar" : " não saem do lugar"));
+            return " · a Onda " + string.Join("; ", parts);
+        }
+
         /// <summary>Etiqueta do alvo mais perto com uma magia armada.</summary>
         public static string SpellRangeLabel(int gap, int reach) => gap <= reach ? "No alcance" : $"Fora do alcance: a magia sai no ponto mais perto (faltam {OutOfRangeBy(gap, reach)})";
 
@@ -543,7 +591,7 @@ namespace PangeaSkirmish
             {
                 if (u == null || u.IsDead) continue;
                 if (u == me) myIndex = list.Count;
-                list.Add(new PlanBody(u.anchor, u.stats.Footprint, u.unitName, me != null && u != me && u.IsHostileTo(me)));
+                list.Add(new PlanBody(u.anchor, u.stats.Footprint, u.unitName, me != null && u != me && u.IsHostileTo(me)) { Id = UnitRegistry.GetId(u) });
             }
             return list;
         }

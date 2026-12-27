@@ -168,8 +168,8 @@ namespace PangeaSkirmish
         public int StoneSkinRounds, PhysBarrier, Thorns;
         public int MagicShieldRounds, MagicBarrier; public bool ShieldAbsorb;
         public int PerfectDodges, PerfectRounds, FlowDodgeBonus, FlowRounds;
-        public int BurnTicks, BurnDmg, SoakRounds;
-        public int ForesightRounds, ForesightPlans;
+        public int BurnTicks, BurnDmg, SoakRounds, HasteRounds, HasteStep;
+        public int ForesightRounds, ForesightPlans, ForesightReactions;
         public Unit.RoundBuff FreshBuffs;   // entraram neste round: o fim dele não os gasta
 
         /// <summary>Espelho de Unit.EndRoundBuffs.</summary>
@@ -177,7 +177,8 @@ namespace PangeaSkirmish
         {
             bool stone = StoneSkinRounds > 0, magic = MagicShieldRounds > 0, dodge = PerfectRounds > 0; var f = FreshBuffs;
             StoneSkinRounds = Unit.RoundsLeft(StoneSkinRounds, f, Unit.RoundBuff.Stone); MagicShieldRounds = Unit.RoundsLeft(MagicShieldRounds, f, Unit.RoundBuff.Magic); PerfectRounds = Unit.RoundsLeft(PerfectRounds, f, Unit.RoundBuff.Dodge);
-            ForesightRounds = Unit.RoundsLeft(ForesightRounds, f, Unit.RoundBuff.Sight); SoakRounds = Unit.RoundsLeft(SoakRounds, f, Unit.RoundBuff.Soaked); FlowRounds = Unit.RoundsLeft(FlowRounds, f, Unit.RoundBuff.Flow);
+            ForesightRounds = Unit.RoundsLeft(ForesightRounds, f, Unit.RoundBuff.Sight); if (ForesightRounds == 0) ForesightReactions = 0; SoakRounds = Unit.RoundsLeft(SoakRounds, f, Unit.RoundBuff.Soaked); FlowRounds = Unit.RoundsLeft(FlowRounds, f, Unit.RoundBuff.Flow);
+            HasteRounds = Unit.RoundsLeft(HasteRounds, f, Unit.RoundBuff.Haste); if (HasteRounds == 0) HasteStep = 0;
             FreshBuffs = Unit.RoundBuff.None;
             if (stone && StoneSkinRounds == 0) { Thorns = 0; PhysBarrier = 0; }
             if (magic && MagicShieldRounds == 0) { ShieldAbsorb = false; MagicBarrier = 0; }
@@ -186,6 +187,7 @@ namespace PangeaSkirmish
         // Reações/tick (RoundManager)
         public int DodgeReactTiles, BlockFlat;
         public bool CounterInterrupted, PendingMove, MoveCancelled;
+        public bool PendingLeap;          // Unit.pendingLeapThisTick
         /// <summary>Destino da andada que a unidade faz neste tick (Unit.pendingMoveDest): o empurrão o desloca.</summary>
         public Vector2Int PendingMoveDest;
         public int ProvokeImmuneTick;
@@ -220,10 +222,10 @@ namespace PangeaSkirmish
             StoneSkinRounds = o.StoneSkinRounds; PhysBarrier = o.PhysBarrier; Thorns = o.Thorns;
             MagicShieldRounds = o.MagicShieldRounds; MagicBarrier = o.MagicBarrier; ShieldAbsorb = o.ShieldAbsorb;
             PerfectDodges = o.PerfectDodges; PerfectRounds = o.PerfectRounds; FlowDodgeBonus = o.FlowDodgeBonus; FlowRounds = o.FlowRounds;
-            BurnTicks = o.BurnTicks; BurnDmg = o.BurnDmg; SoakRounds = o.SoakRounds;
-            ForesightRounds = o.ForesightRounds; ForesightPlans = o.ForesightPlans; FreshBuffs = o.FreshBuffs;
+            BurnTicks = o.BurnTicks; BurnDmg = o.BurnDmg; SoakRounds = o.SoakRounds; HasteRounds = o.HasteRounds; HasteStep = o.HasteStep;
+            ForesightRounds = o.ForesightRounds; ForesightPlans = o.ForesightPlans; ForesightReactions = o.ForesightReactions; FreshBuffs = o.FreshBuffs;
             DodgeReactTiles = o.DodgeReactTiles; BlockFlat = o.BlockFlat;
-            CounterInterrupted = o.CounterInterrupted; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled; PendingMoveDest = o.PendingMoveDest;
+            CounterInterrupted = o.CounterInterrupted; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled; PendingMoveDest = o.PendingMoveDest; PendingLeap = o.PendingLeap;
             ProvokeImmuneTick = o.ProvokeImmuneTick; AutoDodgeExtra = o.AutoDodgeExtra; PerfectDodged = o.PerfectDodged; PendingAutoDodgeFrom = o.PendingAutoDodgeFrom;
             OwnTicks = o.OwnTicks; Released = o.Released; InitRank = o.InitRank; ProvokedTick = o.ProvokedTick;
             HpStart = o.HpStart; AccTaken = o.AccTaken; AccDealt = o.AccDealt; AccHeal = o.AccHeal; AccAooTaken = o.AccAooTaken;
@@ -254,29 +256,24 @@ namespace PangeaSkirmish
             return IsDulled(c) ? Mathf.Max(1, r - c.DullRangePenalty) : r;
         }
 
-        /// <summary>Unit.RangeTo: arma à distância (&gt; 1) ganha +1 por patamar acima da célula alvo (HighGround).</summary>
-        public int RangeTo(SimConsts c, SimTerrain t, Vector2Int target)
-        {
-            int r = AttackRange(c);
-            return r > 1 && t != null ? r + t.HighSteps(Anchor, Fp, target) : r;
-        }
-
+        /// <summary>Unit.RangeTo: alcance da arma até um corpo, com o terreno alto (HighGround). Info.Melee é a mesma pergunta de Unit.IsRanged.</summary>
+        public int RangeTo(SimConsts c, SimTerrain t, SimUnit e) => RangeFrom(c, t, Anchor, e.Anchor, e.Fp);
         /// <summary>Unit.RangeTo, de uma posição projetada (busca da IA).</summary>
-        public int RangeFrom(SimConsts c, SimTerrain t, Vector2Int from, Vector2Int target)
-        {
-            int r = AttackRange(c);
-            return r > 1 && t != null ? r + t.HighSteps(from, Fp, target) : r;
-        }
+        public int RangeFrom(SimConsts c, SimTerrain t, Vector2Int from, Vector2Int at, int fp) => HighGround.Range(AttackRange(c), !Info.Melee, t != null ? t.HighLevels(from, Fp, at, fp) : 0);
+        /// <summary>Unit.AimRangeTo: mira em célula.</summary>
+        public int AimRangeFrom(SimConsts c, SimTerrain t, Vector2Int from, Vector2Int cell) => HighGround.Range(AttackRange(c), !Info.Melee, t != null ? t.AimLevels(from, Fp, cell) : 0);
+        /// <summary>Unit.OpportunityRangeTo.</summary>
+        public int OppRangeTo(SimConsts c, SimTerrain t, Vector2Int at, int fp) => HighGround.Range(OppRange(c), false, t != null ? t.HighLevels(Anchor, Fp, at, fp) : 0);
 
         /// <summary>Unit.EffectiveHitChance (Unit.cs:650): embotado −dullHitPenalty; no Vapor −10%.</summary>
         public float HitChance(SimConsts c, SimField f) =>
             Mathf.Clamp01(S.HitChance - (IsDulled(c) ? c.DullHitPenalty : 0f) - (f != null && f.InZone(Anchor, Fp, SpellEffect.ZoneSteam) ? 0.10f : 0f));
 
-        /// <summary>Unit.EffectiveMoveStep (Unit.cs:599): Lama = 1; Encharcado −1; Fluxo +1.</summary>
+        /// <summary>Unit.EffectiveMoveStep (Unit.cs:599): Lama = 1; Encharcado −1; Fluxo +1; Pressa +3 por nível.</summary>
         public int MoveStep(SimField f)
         {
             if (f != null && f.InZone(Anchor, Fp, SpellEffect.ZoneMud)) return 1;
-            return Mathf.Max(1, S.MoveStep - (SoakRounds > 0 ? 1 : 0) + (FlowRounds > 0 ? 1 : 0));
+            return Mathf.Max(1, S.MoveStep - (SoakRounds > 0 ? 1 : 0) + (FlowRounds > 0 ? 1 : 0) + (HasteRounds > 0 ? HasteStep : 0));
         }
 
         /// <summary>RoundManager.DodgeMoveTiles (RoundManager.cs:2764): (1 + AGI/x − peso + LightFeet + Correnteza) × 3.</summary>

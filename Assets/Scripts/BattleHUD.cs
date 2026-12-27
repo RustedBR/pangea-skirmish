@@ -634,7 +634,7 @@ namespace PangeaSkirmish
             if (compactPhone) combat.style.display = DisplayStyle.None;
             var w = WeaponCatalog.Get(u.weaponId);
             combat.Add(Chip("dmg", $"{s.PhysicalDamage}", s.SplitStrike ? $"Golpe cheio: {s.PhysicalDamage} (arma + atributo), repartido pelos {s.ShapeCells} tiles da forma ({AttackShape.Describe(w)}); cada unidade tocada recebe a parte que caiu nela." : $"Golpe num alvo inteiro: {s.PhysicalDamage} = atributo ×{s.AttrK} + {s.TileBonus} por tile que pega o alvo, contando de {s.TileFloor} a {(s.TileCap > 0 ? s.TileCap.ToString() : "∞")} tiles ({AttackShape.Describe(w)})."));
-            combat.Add(Chip("range", $"{u.EffectiveAttackRange}", "Alcance da arma em células (uma unidade ocupa 3)."));
+            combat.Add(Chip("range", $"{u.EffectiveAttackRange}", "Alcance da arma em células (uma unidade ocupa 3). Cada patamar de altura (3 níveis) tira 2 casas do corpo a corpo; tiro e magia ganham 1 de cima e perdem 1 de baixo. O dano também: +1 de cima, −1 de baixo."));
             combat.Add(Chip("hit", $"{u.EffectiveHitChance * 100:0}%", "Chance de acertar (DEX)."));
             combat.Add(Chip("dodge", $"{s.DodgeChance * 100:0}%", $"Chance de esquiva (AGI); a esquiva tira {AttackResolver.DodgeFrac(u) * 100:0}% dos tiles do golpe."));
             combat.Add(Chip("def", $"{s.PhysicalDefense}", $"Defesa física fixa por golpe (VIT × {F.armorPerVIT:0.##} + armadura). Bloquear soma {RoundManager.BlockAmount(u)}."));
@@ -704,6 +704,7 @@ namespace PangeaSkirmish
             void St(string icon, string name, string tip) => states.Add(Chip(icon, name, tip, "bh-ichip bh-ichip--state"));
             if (u.burningTicks > 0) St("burn", $"{u.burningTicks}t", $"Queimando: −{u.burningDamage} por ação.");
             if (u.soakedRounds > 0) St("soaked", $"{u.soakedRounds}r", "Encharcado: −1 tile de andada. Apaga Queimando.");
+            if (u.hasteRounds > 0) St("boots", $"{u.hasteRounds}r", $"Pressa: +{u.hasteStep} casas por andada.");
             if (u.stoneSkinRounds > 0) St("stone", $"{u.stoneSkinRounds}r", $"Pele de pedra: barreira de {u.physBarrier} contra dano físico.");
             if (u.furyReady > 0f) St("fury", "Fúria", $"Próximo golpe ×{u.furyReady:0.#}.");
             if (u.curveReady) St("eye", "Curva", "Próximo ataque à distância segue o alvo e contorna obstáculos.");
@@ -1256,7 +1257,7 @@ namespace PangeaSkirmish
                 var reach = new List<string>();
                 foreach (var o in _tlUnits)
                     if (o != null && !o.IsDead && !seen.Contains(o) && o.IsHostileTo(me)
-                        && GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint) <= o.EffectiveAttackRange)
+                        && GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint) <= o.RangeTo(o.anchor, me))
                         reach.Add(o.unitName);
                 if (reach.Count > 0) AddHint($"{string.Join(", ", reach)}: {(reach.Count == 1 ? "alcança" : "alcançam")} você de onde {(reach.Count == 1 ? "está" : "estão")}", danger);
             }
@@ -1604,6 +1605,10 @@ namespace PangeaSkirmish
         private readonly Dictionary<uint, VisualElement> _rowEls = new Dictionary<uint, VisualElement>();
         private int _lastRowCount = -1;
 
+        /// <summary>A unidade é deste jogador? (Visão arcana no campo)</summary>
+        public bool IsMine(Unit o) => IsMineRow(o);
+        /// <summary>O rascunho que chegou desta unidade. null = nada (ainda).</summary>
+        public PlanDraft DraftOf(Unit u) => u != null && _drafts.TryGetValue(UnitRegistry.GetId(u), out var d) ? d : null;
         private bool IsMineRow(Unit o) => _tlIsMine != null && o != null && _tlIsMine(o);
         private bool IsAllyRow(Unit o, RowCtx c) =>
             c.TB.tickBarShowAllies && o != null && !IsMineRow(o) && c.meRef != null && o != c.meRef && !o.IsHostileTo(c.meRef);
@@ -2249,7 +2254,7 @@ namespace PangeaSkirmish
         // ── Barra de ticks v2 (2026-11-30, protótipo aprovado): blocos só com ícone (o texto vai para o tooltip),
         // divisória por tick, a última casa marca onde a ação resolve, listras douradas no que passa para o
         // próximo round e listras vermelhas no tempo perdido.
-        private static string IconFor(ActionType t, SpellDef sp)
+        internal static string IconFor(ActionType t, SpellDef sp)
         {
             switch (t)
             {
@@ -2263,7 +2268,7 @@ namespace PangeaSkirmish
             }
         }
 
-        private static VisualElement IconImage(string name, float size)
+        internal static VisualElement IconImage(string name, float size)
         {
             var im = new VisualElement { pickingMode = PickingMode.Ignore };
             im.style.width = size; im.style.height = size; im.style.flexShrink = 0;
@@ -3022,6 +3027,14 @@ namespace PangeaSkirmish
             if (_endPanel != null) { _endPanel.style.display = DisplayStyle.Flex; _endPanel.BringToFront(); }
             if (_leaveButton != null) _leaveButton.style.display = DisplayStyle.None;   // a tela de fim já tem feedback e menu
             CloseLeaveConfirm();
+        }
+
+        /// <summary>A partida só tinha acabado nesta tela (ressincronia): volta ao jogo.</summary>
+        public void HideEndScreen()
+        {
+            if (_endPanel == null || _endPanel.style.display == DisplayStyle.None) return;
+            _endPanel.style.display = DisplayStyle.None;
+            if (_leaveButton != null && !SandboxLauncher.Active && !TutorialSession.Active && !MobileHUD.Active) _leaveButton.style.display = DisplayStyle.Flex;
         }
 
         // ── SAIR NO MEIO DA PARTIDA (2026-12-01) ──

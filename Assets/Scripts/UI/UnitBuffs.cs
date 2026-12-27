@@ -55,7 +55,8 @@ namespace PangeaSkirmish
             if (u.stoneSkinRounds > 0) Add("shield", "Escudo físico", Phys, rounds: u.stoneSkinRounds);
             if (u.magicShieldRounds > 0) Add("mdef", "Escudo mágico", Mag, rounds: u.magicShieldRounds);
             if (u.flowRounds > 0) Add("wind", "Fluxo", water, rounds: u.flowRounds);
-            if (u.foresightRounds > 0) Add("cast", "Visão arcana", magic, rounds: u.foresightRounds);
+            if (u.hasteRounds > 0) Add("boots", "Pressa", air, rounds: u.hasteRounds, extra: $"+{u.hasteStep} casas");
+            if (u.foresightRounds > 0) Add("cast", "Visão arcana", magic, rounds: u.foresightRounds, extra: u.foresightReactions > 0 ? $"+{u.foresightReactions} reação" : null);
             else if (u.foresightPlans > 0) Add("eye", "Visão arcana", magic, extra: "vê o planejamento");   // 2026-12-06
             if (u.burningTicks > 0) Add("burn", "Queimando", fire, ticks: u.burningTicks, extra: $"−{u.burningDamage} por ação");
             if (u.soakedRounds > 0) Add("soaked", "Encharcado", water, rounds: u.soakedRounds);

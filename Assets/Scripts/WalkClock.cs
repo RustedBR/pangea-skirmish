@@ -28,6 +28,7 @@ namespace PangeaSkirmish
         /// <summary>Espremer: segundos de cada célula do caminho (quem chama define); null = ritmo igual.</summary>
         public float[] SegTime;            // espremer: tempo acumulado (0..1) no fim de cada célula; null = ritmo igual
         internal bool Ended;
+        internal System.Func<Vector2Int, bool> Tight;   // espremido nesta casa? Depende de onde a andada partiu: quem desce de um alto nunca está
         /// <summary>Segundos desta andada (2026-12-25): cada um anda no próprio ritmo. 0 = o tempo todo do relógio.</summary>
         public float Dur;
         internal int Ms;                 // duração em milésimos inteiros: decide a ORDEM das casas (igual em toda máquina)
@@ -96,7 +97,7 @@ namespace PangeaSkirmish
             if (w.Pushed || w.AnchorOnly || w.U == null) return;
             var g = w.U.Grid; int fp = w.U.stats.Footprint;
             if (g == null || fp < 2 || !g.SqueezeOn) return;
-            int n = w.Cells.Count;
+            int n = w.Cells.Count; var tight = w.Tight = g.SqueezedOn(w.From, fp);
             if (w.SegTime != null && w.SegTime.Length == n)
             {   // tempos absolutos dados pela rodada (o tick extra gasto dentro do vão)
                 float tot = 0f; foreach (var x in w.SegTime) tot += x;
@@ -110,7 +111,7 @@ namespace PangeaSkirmish
             for (int i = 0; i < n; i++)
             {
                 var a = i == 0 ? w.From : w.Cells[i - 1];
-                bool sq = g.IsSqueezedAnchor(w.Cells[i], fp) || (i > 0 && g.IsSqueezedAnchor(a, fp));
+                bool sq = tight(w.Cells[i]) || (i > 0 && tight(a));
                 wt[i] = sq ? SqueezeSlow : 1f; any |= sq; sum += wt[i];
             }
             if (!any) return;
@@ -139,12 +140,11 @@ namespace PangeaSkirmish
         private static bool OnSqueezedStretch(Walker w, float q)
         {
             if (w.Pushed || w.U == null) return false;
-            var g = w.U.Grid; int fp = w.U.stats.Footprint;
-            if (g == null || fp < 2 || !g.SqueezeOn) return false;
+            if (w.Tight == null) return false;
             int n = w.Cells.Count;
             int i = Mathf.Min(n - 1, Mathf.FloorToInt(Mathf.Clamp01(q) * n));
             var a = i == 0 ? w.From : w.Cells[i - 1];
-            return g.IsSqueezedAnchor(w.Cells[i], fp) || (i > 0 && g.IsSqueezedAnchor(a, fp));
+            return w.Tight(w.Cells[i]) || (i > 0 && w.Tight(a));
         }
 
         /// <summary>

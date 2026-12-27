@@ -28,17 +28,37 @@ namespace PangeaSkirmish
         public bool Touches(Vector2Int a, int fp) => a.x <= X1 && a.x + fp - 1 >= X0 && a.y <= Y1 && a.y + fp - 1 >= Y0;
     }
 
+    public struct SimBlock { public BlockId Id; public int Hp, Lost; }
+
     /// <summary>Zonas vivas. Copiar com CopyFrom (sem alocar depois do primeiro uso).</summary>
     public sealed class SimField
     {
         public SimZone[] Zones = new SimZone[16];
         public int Count;
+        /// <summary>
+        /// Crista e objeto feridos por golpe em célula neste round simulado: a vida que tinham e o que perderam. O terreno em si não muda dentro do round (quem está
+        /// em cima continua em cima); isto serve para a nota da IA e para ninguém bater no que já caiu.
+        /// </summary>
+        public SimBlock[] Blocks = new SimBlock[4];
+        public int BlockCount;
+        /// <summary>Vida tirada de cristas e objetos, sem o que passou da vida deles.</summary>
+        public int TopCut() { int n = 0; for (int i = 0; i < BlockCount; i++) n += Mathf.Min(Blocks[i].Hp, Blocks[i].Lost); return n; }
+        public int Lost(BlockId id) { for (int i = 0; i < BlockCount; i++) if (Blocks[i].Id.Equals(id)) return Blocks[i].Lost; return 0; }
+        /// <summary>GridManager.HitCells num bloco do terreno. false = ele já tinha caído.</summary>
+        public bool HitBlock(BlockId id, int hp, int dmg)
+        {
+            int i = 0; while (i < BlockCount && !Blocks[i].Id.Equals(id)) i++;
+            if (i == BlockCount) { if (i == Blocks.Length) System.Array.Resize(ref Blocks, i * 2); Blocks[BlockCount++] = new SimBlock { Id = id, Hp = hp }; }
+            if (Blocks[i].Lost >= Blocks[i].Hp) return false; Blocks[i].Lost += dmg; return true;
+        }
 
         public void CopyFrom(SimField o)
         {
             if (Zones.Length < o.Count) Zones = new SimZone[o.Zones.Length];
             System.Array.Copy(o.Zones, Zones, o.Count);
             Count = o.Count;
+            if (Blocks.Length < o.BlockCount) Blocks = new SimBlock[o.Blocks.Length];
+            System.Array.Copy(o.Blocks, Blocks, o.BlockCount); BlockCount = o.BlockCount;
         }
 
         public void Add(in SimZone z)
@@ -103,6 +123,18 @@ namespace PangeaSkirmish
         {
             for (int i = 0; i < Count; i++) if (Zones[i].Kind == SpellEffect.Barrier && Zones[i].Touches(a, fp)) return true;
             return false;
+        }
+
+        /// <summary>Casas do corpo sobre Muralha erguida neste round simulado (as do terreno capturado já estão no SimTerrain).</summary>
+        public int FreshUnder(Vector2Int a, int fp)
+        {
+            int k = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                ref var z = ref Zones[i]; if (z.Kind != SpellEffect.Barrier || z.InTerrain || !z.Touches(a, fp)) continue;
+                k += (Mathf.Min(a.x + fp - 1, z.X1) - Mathf.Max(a.x, z.X0) + 1) * (Mathf.Min(a.y + fp - 1, z.Y1) - Mathf.Max(a.y, z.Y0) + 1);
+            }
+            return k;
         }
 
         /// <summary>GridManager.WallBars: de fora ninguém entra; quem está em cima anda e sai.</summary>
@@ -234,14 +266,23 @@ namespace PangeaSkirmish
             return n > 0 ? Mathf.RoundToInt((float)sum / n) : 0;
         }
 
-        /// <summary>HighGround.Steps: patamares de vantagem de quem está em <paramref name="fromA"/> sobre a célula alvo.</summary>
-        public int HighSteps(Vector2Int fromA, int fromFp, Vector2Int target)
-        {
-            if (_grid == null) return 0;
-            var c = AttackShape.Center(fromA, fromFp);
-            int dh = Height(c.x, c.y) - Height(target.x, target.y);
-            return dh > 0 ? dh / HighGround.LevelsPerStep : 0;
-        }
+
+        // ---- em cima das coisas e patamares (2026-12-27): as contas do GridManager e do HighGround; tabuleiro plano aceita tudo e é todo no mesmo nível
+        /// <summary>HighGround.Levels até uma célula, com sinal.</summary>
+        public int HighLevels(Vector2Int fromA, int fromFp, Vector2Int cell) => HighGround.Levels(_grid, fromA, fromFp, cell);
+        /// <summary>HighGround.Levels de corpo a corpo.</summary>
+        public int HighLevels(Vector2Int fromA, int fromFp, Vector2Int toA, int toFp) => HighGround.Levels(_grid, fromA, fromFp, toA, toFp);
+        public int AimLevels(Vector2Int fromA, int fromFp, Vector2Int cell) => HighGround.AimLevels(_grid, fromA, fromFp, cell);
+        public int TopLevels(Vector2Int fromA, int fromFp, Vector2Int cell) => HighGround.TopLevels(_grid, fromA, fromFp, cell);
+        public Vector2Int ClampAim(Vector2Int from, int fp, int reach, bool ranged, Vector2Int center) => HighGround.ClampAim(_grid, from, fp, reach, ranged, center);
+        public bool Stands(Vector2Int a, int fp) => InBounds(a, fp) || (_grid != null && _grid.PerchOf(a, fp) != null);
+        public bool OnTop(Vector2Int a, int fp) => _grid != null && _grid.OnTop(a, fp);
+        public bool LeavesTop(Vector2Int a, int fp) => _grid != null && _grid.LeavesTop(a, fp);
+        public bool LandFits(Vector2Int a, int fp) => _grid == null || _grid.LandFits(a, fp);
+        public bool TopBars(Vector2Int from, Vector2Int to, int fp) => _grid != null && _grid.TopBars(from, to, fp);
+        public int FeetLevel(Vector2Int a, int fp) => _grid == null ? 0 : _grid.FeetLevel(a, fp);
+        public int PushFit(Vector2Int start, Vector2Int cur, int code, Vector2Int next, int fp) => _grid == null ? SqueezeRule.FitFull : _grid.PushFit(start, cur, code, next, fp);
+        public PushStep PushStepAt(Vector2Int start, Vector2Int at, Vector2Int next, int fp) => _grid == null ? PushStep.Free : _grid.PushStepAt(start, at, next, fp);
 
         /// <summary>
         /// Caminho (âncoras: sem a origem, com o destino) de <paramref name="from"/> a <paramref name="to"/> pela
@@ -260,15 +301,22 @@ namespace PangeaSkirmish
             List<Vector2Int> path;
             // Espremer (2026-12-20): a rota da andada atravessa vãos (corpo N cabe como N−1); o destino é sempre um encaixe inteiro.
             // Muralha é bloqueio duro: a caixa N×N inteira não pode tocá-la.
+            Rules(from, fp, out var fit, out var step);
             if (bkey != 0UL)
-                path = ReachSearch.PathFit(from, to,
-                    a => { int f = MoveFit(a, fp); return f != 0 && !field.WallBars(from, a, fp) ? f : 0; }, (a, ca, b, cb) => StepFit(a, ca, b, cb, fp), limit);
+                path = ReachSearch.PathFit(from, to, a => { int f = fit(a); return f != 0 && !field.WallBars(from, a, fp) ? f : 0; }, step, limit);
             else
-                path = ReachSearch.PathFit(from, to, a => MoveFit(a, fp), (a, ca, b, cb) => StepFit(a, ca, b, cb, fp), limit);
+                path = ReachSearch.PathFit(from, to, fit, step, limit);
             var arr = path == null ? null : path.ToArray();
             if (_routes.Count > 20000) _routes.Clear();
             _routes[key] = arr;
             return arr;
+        }
+
+        /// <summary>GridManager.WalkRules: do chão, o caminho guardado de sempre; do alto de objeto ou crista (raro), sem guardar por lugar, porque a descida depende da partida.</summary>
+        private void Rules(Vector2Int from, int fp, out System.Func<Vector2Int, int> fit, out System.Func<Vector2Int, int, Vector2Int, int, bool> step)
+        {
+            if (LeavesTop(from, fp)) { _grid.WalkRules(from, fp, out fit, out step); return; }
+            fit = a => MoveFit(a, fp); step = (a, ca, b, cb) => StepFit(a, ca, b, cb, fp);
         }
 
         /// <summary>Passos que faltam por ROTA (BFS de andada: parede, prop, altura, rampa) para o corpo de <paramref name="fp"/> em
@@ -279,11 +327,65 @@ namespace PangeaSkirmish
             if (_grid == null) return Mathf.Max(0, SimRules.Gap(a, fp, goal, goalFp) - 1);
             if (a.x < 0 || a.y < 0 || a.x >= W || a.y >= H) return Unreachable;
             var f = GoalField(goal, goalFp, fp);
-            int v = f[a.y * W + a.x];
-            return v >= 0 ? v : Unreachable;
+            int v = f[a.y * W + a.x]; if (v >= 0) return v;
+            // No alto de um objeto ou crista (2026-12-27) o campo não chega: ele é feito do chão. Falta descer e andar o resto.
+            int best = Unreachable;
+            if (LeavesTop(a, fp)) foreach (var c in ReachableMove(a, fp + 2, fp)) { int w = f[c.y * W + c.x]; if (w >= 0) best = Mathf.Min(best, w + ReachSearch.Chebyshev(a, c)); }
+            return best;
+        }
+
+        private readonly Dictionary<long, bool> _perched = new Dictionary<long, bool>();
+        /// <summary>
+        /// Este corpo está no alto de uma crista ou objeto e uma arma de alcance <paramref name="range"/> não o pega de nenhum lugar do chão? (2026-12-27: no meio de uma
+        /// crista larga o vão é 2 e a garra, 3 patamares abaixo, fica com alcance 1.) Quem está embaixo bate no que o sustenta. A Muralha fica fora: até quem está
+        /// nela <see cref="GoalDist"/> já diz que não há caminho.
+        /// </summary>
+        public bool Perched(Vector2Int goal, int goalFp, int fp, int range, bool ranged)
+        {
+            if (!LeavesTop(goal, goalFp)) return false;
+            long key = ((long)(goal.x & 0xFFFF) << 40) | ((long)(goal.y & 0xFFFF) << 24) | ((long)(goalFp & 0xFF) << 16) | ((long)(fp & 0xFF) << 8) | (long)(range & 0x7F) << 1 | (ranged ? 1L : 0L);
+            if (_perched.TryGetValue(key, out bool hit)) return hit;
+            int far = range + (ranged ? HighGround.MaxSteps : 0); hit = true;
+            for (int x = goal.x - fp - far; x < goal.x + goalFp + far && hit; x++) for (int y = goal.y - fp - far; y < goal.y + goalFp + far && hit; y++)
+            {
+                var a = new Vector2Int(x, y); if (!InBounds(a, fp) || OnTop(a, fp)) continue; int g = SimRules.Gap(a, fp, goal, goalFp);
+                if (g <= HighGround.Range(range, ranged, HighLevels(a, fp, goal, goalFp)) && GoalDist(a, goal, goalFp, fp) < Unreachable && (g <= 1 || !ShotBlocked(a, fp, goal, goalFp))) hit = false;
+            }
+            if (_perched.Count > 4096) _perched.Clear(); _perched[key] = hit; return hit;
+        }
+
+        /// <summary>GridManager.HitCells em crista e objeto, no estado simulado. A Muralha é das zonas. true = feriu alguma coisa.</summary>
+        public bool HitBlocks(Vector2Int[] offs, Vector2Int aim, int perCell, SimField field)
+        {
+            if (_grid == null) return false; bool any = false;
+            for (int k = 0; k < offs.Length; k++) if (BlockAt(aim + offs[k], out var id)) { _grid.BlockInfo(aim + offs[k], out _, out int hp, out _); any |= field.HitBlock(id, hp, perCell); }
+            return any;
+        }
+        /// <summary>Crista ou objeto que cai com golpe nesta célula (sem contar Muralha).</summary>
+        public bool BlockAt(Vector2Int c, out BlockId id) { id = default; return _grid != null && _grid.TryBlockAt(c, out id) && id.Kind != BlockKind.Wall; }
+
+        private readonly Dictionary<ulong, Vector2Int?> _breaks = new Dictionary<ulong, Vector2Int?>();
+        /// <summary>
+        /// GridManager.BreakAim para uma fera simulada em <paramref name="at"/>, contra quem está no alto de crista ou objeto. <paramref name="done"/>: golpes em célula já
+        /// planejados dali; <paramref name="field"/>: o que o round simulado já feriu. Guardado por pergunta.
+        /// </summary>
+        public bool BreakAim(int who, Vector2Int at, SimUnit u, float damagePerTile, int range, Vector2Int foe, int foeFp, List<Vector2Int> done, SimField field, out Vector2Int aim)
+        {
+            aim = default; if (_grid == null || u.Info.Shape == null || !LeavesTop(foe, foeFp)) return false;
+            int per = Mathf.Max(1, Mathf.RoundToInt(damagePerTile)); ulong h = 14695981039346656037UL; void Mix(int v) { h = (h ^ (ulong)(uint)v) * 1099511628211UL; }
+            Mix(who); Mix(at.x); Mix(at.y); Mix(foe.x); Mix(foe.y); Mix(foeFp); Mix(per); Mix(range); if (done != null) foreach (var d in done) { Mix(d.x); Mix(d.y); }
+            if (field != null) for (int i = 0; i < field.BlockCount; i++) { var b = field.Blocks[i]; Mix((int)b.Id.Kind); Mix(b.Id.Gx); Mix(b.Id.Gy); Mix(b.Lost); }
+            if (_breaks.TryGetValue(h, out var known)) { aim = known ?? default; return known.HasValue; }
+            var mid = SimRules.Center(at, u.Fp); bool ranged = !u.Info.Melee; var lost = new Dictionary<BlockId, int>();
+            List<Vector2Int> Shape(Vector2Int q) { var l = new List<Vector2Int>(); foreach (var o in u.Info.Shape.For(mid, q, false)) l.Add(q + o); return l; }
+            if (done != null) foreach (var d in done) _grid.CountBlocks(Shape(d), per, lost);
+            bool ok = _grid.BreakAim(at, u.Fp, foe, foeFp, range + (ranged ? HighGround.MaxSteps : 0), q => HighGround.Range(range, ranged, AimLevels(at, u.Fp, q)), Shape, id => (lost.TryGetValue(id, out int n) ? n : 0) + (field != null ? field.Lost(id) : 0), out aim);
+            if (_breaks.Count > 20000) _breaks.Clear(); _breaks[h] = ok ? aim : (Vector2Int?)null; return ok;
         }
 
         public const int Unreachable = 999;
+        /// <summary>Até que vão do pé de uma crista ainda vale "chegar" em quem está no alto dela.</summary>
+        private const int RidgeGap = 7;
 
         private short[] GoalField(Vector2Int goal, int goalFp, int fp)
         {
@@ -295,12 +397,22 @@ namespace PangeaSkirmish
             if (_fieldQ.Length < n) _fieldQ = new Vector2Int[n];
             int qh = 0, qt = 0;
             // Fontes: âncoras em que o corpo cabe e fica colado no alvo (gap ≤ 1). Unidades não bloqueiam a andada no jogo.
-            for (int x = goal.x - fp - 1; x <= goal.x + goalFp; x++)
-            for (int y = goal.y - fp - 1; y <= goal.y + goalFp; y++)
+            // Alvo em cima de um objeto (2026-12-27): colado no objeto. Em cima de uma crista: também o chão mais perto dela, senão ninguém "chega".
+            var under = _grid.PerchOf(goal, goalFp); bool ridge = under == null && LeavesTop(goal, goalFp);
+            Vector2Int lo = under != null ? under.Anchor : goal, hi = under != null ? lo + under.Size : goal + new Vector2Int(goalFp, goalFp);
+            int GapTo(int x, int y) => Mathf.Max(Mathf.Max(0, Mathf.Max(x - hi.x + 1, lo.x - x - fp + 1)), Mathf.Max(y - hi.y + 1, lo.y - y - fp + 1));
+            int foot = 0;   // vão do chão mais perto da crista
+            if (ridge)
+                for (int g = 1; g <= RidgeGap && foot == 0; g++)
+                    for (int x = lo.x - fp - g + 1; x < hi.x + g && foot == 0; x++) for (int y = lo.y - fp - g + 1; y < hi.y + g && foot == 0; y++)
+                        if (x >= 0 && y >= 0 && x < W && y < H && GapTo(x, y) == g && InBounds(new Vector2Int(x, y), fp) && !OnTop(new Vector2Int(x, y), fp)) foot = g;
+            int near = Mathf.Max(1, foot);
+            for (int x = lo.x - fp - near; x <= hi.x + near - 1; x++)
+            for (int y = lo.y - fp - near; y <= hi.y + near - 1; y++)
             {
                 var a = new Vector2Int(x, y);
                 if (x < 0 || y < 0 || x >= W || y >= H || !InBounds(a, fp)) continue;
-                if (SimRules.Gap(a, fp, goal, goalFp) > 1) continue;
+                int g = GapTo(x, y); if (g > 1 && (g != foot || OnTop(a, fp))) continue;
                 d[y * W + x] = 0; _fieldQ[qt++] = a;
             }
             while (qh < qt)
@@ -361,7 +473,7 @@ namespace PangeaSkirmish
         public bool CanShiftWall(Vector2Int p, Vector2Int next, int wallId) => _grid == null || _grid.CanShiftWall(p, next, wallId);
 
         /// <summary>A célula que para o tiro entre os dois corpos (ShotLine.Blocked), ou null.</summary>
-        public Vector2Int? ShotStop(Vector2Int fromA, int fromFp, Vector2Int toA, int toFp) => _grid == null ? null : ShotLine.Blocked(_grid, fromA, fromFp, toA, toFp);
+        public Vector2Int? ShotStop(Vector2Int fromA, int fromFp, Vector2Int toA, int toFp, bool tile = false) => _grid == null ? null : ShotLine.Blocked(_grid, fromA, fromFp, toA, toFp, tile);
 
         /// <summary>GridManager.StepFit: passo entre dois corpos com códigos de encaixe (referências a até 2 células: passa pela do meio).</summary>
         public bool StepFit(Vector2Int from, int fromCode, Vector2Int to, int toCode, int fp)
@@ -425,13 +537,14 @@ namespace PangeaSkirmish
             {
                 gaps[from.y * W + from.x] = 0; dist[from.y * W + from.x] = 0; q[qt++] = from;
             }
+            Rules(from, fp, out var fit, out var step);
             while (qh < qt)
             {
                 var cur = q[qh++];
                 int ci = cur.y * W + cur.x;
                 int dc = dist[ci];
                 if (dc >= SqueezeRule.CostSearchSteps) continue;
-                int fc = MoveFit(cur, fp);
+                int fc = fit(cur);
                 bool sqCur = cur != from && SqueezeRule.IsSqueezed(fc);   // a partida conta como "não espremida" (SqueezeRule.CountGaps)
                 for (int dx = -1; dx <= 1; dx++)
                 for (int dy = -1; dy <= 1; dy++)
@@ -442,8 +555,8 @@ namespace PangeaSkirmish
                     int k = ny * W + nx;
                     if (dist[k] >= 0 && dist[k] != dc + 1) continue;
                     var nxt = new Vector2Int(nx, ny);
-                    int fn = MoveFit(nxt, fp);
-                    if (fn == 0 || !StepFit(cur, fc, nxt, fn, fp)) continue;
+                    int fn = fit(nxt);
+                    if (fn == 0 || !step(cur, fc, nxt, fn)) continue;
                     int g = gaps[ci] + (SqueezeRule.IsSqueezed(fn) && !sqCur ? 1 : 0);
                     if (dist[k] < 0) { dist[k] = (short)(dc + 1); gaps[k] = (short)g; q[qt++] = nxt; }
                     else if (g < gaps[k]) gaps[k] = (short)g;
@@ -457,11 +570,11 @@ namespace PangeaSkirmish
         /// <summary>Anchors onde o corpo PARA numa andada planejada, atravessando vãos (<see cref="Reachable"/> é estrito).</summary>
         public Vector2Int[] ReachableMove(Vector2Int from, int budget, int fp)
         {
-            if (!HasSqueeze(fp) && !(_grid != null && _grid.AnyWall)) return Reachable(from, budget, fp);
+            if (!HasSqueeze(fp) && !(_grid != null && _grid.AnyWall) && !LeavesTop(from, fp)) return Reachable(from, budget, fp);
             budget = Mathf.Clamp(budget, 0, 60);
             long key = ((long)(from.x & 0xFFFF) << 40) | ((long)(from.y & 0xFFFF) << 24) | ((long)(budget & 0xFF) << 16) | (long)(fp & 0xFFFF);
             if (_reachMove.TryGetValue(key, out var hit)) return hit;
-            var d = ReachSearch.DistancesFit(from, budget, a => MoveFit(a, fp), (a, ca, b, cb) => StepFit(a, ca, b, cb, fp));
+            Rules(from, fp, out var fit, out var step); var d = ReachSearch.DistancesFit(from, budget, fit, step);
             var res = new Vector2Int[d.Count];
             int i = 0;
             foreach (var kv in d) res[i++] = kv.Key;

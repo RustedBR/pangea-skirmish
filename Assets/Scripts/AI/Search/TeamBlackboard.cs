@@ -189,7 +189,7 @@ namespace PangeaSkirmish
                                 for (int j = 0; j < s.Count; j++)
                                 {
                                     var al = s.Units[j];
-                                    if (j == i || al.IsDead || al.Info.Team != u.Info.Team) continue;
+                                    if (j == i || al.IsDead || s.Shared.Hostile(j, i)) continue;
                                     if (SimRules.Gap(at, u.Fp, al.Anchor, al.Fp) <= share) { BuffCommitted[j] |= 1 << (int)d.effect; MarkBuff(i, j, d.effect); }
                                 }
                         }

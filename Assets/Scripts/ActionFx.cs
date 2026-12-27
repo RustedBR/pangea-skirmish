@@ -215,16 +215,30 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
+        /// Altura em que a marca de uma célula aparece: a do corpo que está ali em cima de um objeto, senão o chão (0). null = célula fechada sem
+        /// ninguém em cima, onde não há o que marcar. <paramref name="lift"/> maior que 0 (quem chama já sabe a altura) vale para todas.
+        /// </summary>
+        public static float? MarkLift(GridManager grid, Vector2Int c, float lift = 0f)
+        {
+            if (lift > 0f) return lift;
+            if (grid.PropAt(c.x, c.y) != null)
+                foreach (var u in UnitRegistry.Tracked)
+                    if (u != null && !u.IsDead && GridManager.InFootprint(u.anchor, u.stats.Footprint, c) && grid.BodyLift(u.anchor, u.stats.Footprint) is float up && up > 0f) return up;
+            return grid.IsAnchorInBounds(c, 1) ? 0f : (float?)null;
+        }
+
+        /// <summary>
         /// Acende células da grade na cor dada, pulsa e apaga em <paramref name="duration"/> s.
         /// É o "onde aconteceu" de um ataque ou magia enquanto a ação é executada.
         /// </summary>
-        public static void GroundFlash(GridManager grid, IEnumerable<Vector2Int> cells, Color color, float duration = 0.8f, float peakAlpha = 0.70f)
+        /// <param name="lift">Altura acima do chão de todas elas. 0 = cada célula na altura do corpo que está nela (<see cref="MarkLift"/>).</param>
+        public static void GroundFlash(GridManager grid, IEnumerable<Vector2Int> cells, Color color, float duration = 0.8f, float peakAlpha = 0.70f, float lift = 0f)
         {
             if (grid == null || cells == null || !Application.isPlaying) return;
             var quads = new List<SpriteRenderer>();
             foreach (var c in cells)
             {
-                if (!grid.IsAnchorInBounds(c, 1)) continue;
+                if (!(MarkLift(grid, c, lift) is float up)) continue;
                 var g = new GameObject("GroundMark");
                 g.transform.SetParent(Runner.transform, false);
                 var sr = g.AddComponent<SpriteRenderer>();
@@ -232,7 +246,7 @@ namespace PangeaSkirmish
                 sr.color = new Color(color.r, color.g, color.b, 0f);
                 g.transform.localScale = new Vector3(1f, World3D.GroundStretch, 1f);
                 g.transform.rotation = World3D.GroundRotation;
-                GridAnchored.AttachGround(g, c);
+                GridAnchored.AttachGround(g, c, up);
                 g.SetActive(true);
                 quads.Add(sr);
                 GroundMarks++;
@@ -240,21 +254,21 @@ namespace PangeaSkirmish
             if (quads.Count > 0) Runner.StartCoroutine(Runner.FlashQuads(quads, color, Mathf.Max(0.15f, duration), peakAlpha));
         }
 
-        /// <summary>Marcas fixas (sem fade) até <see cref="ClearMarks"/>: mira do Hit Again.</summary>
-        public static List<GameObject> HoldMarks(GridManager grid, IEnumerable<Vector2Int> cells, Color color)
+        /// <summary>Marcas fixas (sem fade) até <see cref="ClearMarks"/>: mira do Hit Again e o chão de cada corpo. <paramref name="lift"/>: como em <see cref="GroundFlash"/>.</summary>
+        public static List<GameObject> HoldMarks(GridManager grid, IEnumerable<Vector2Int> cells, Color color, float lift = 0f)
         {
             var list = new List<GameObject>();
             if (grid == null || cells == null || !Application.isPlaying) return list;
             foreach (var c in cells)
             {
-                if (!grid.IsAnchorInBounds(c, 1)) continue;
+                if (!(MarkLift(grid, c, lift) is float up)) continue;
                 var g = new GameObject("AimMark");
                 g.transform.SetParent(Runner.transform, false);
                 var sr = g.AddComponent<SpriteRenderer>();
                 sr.sprite = World3D.CellDiamondSprite(); sr.sortingOrder = 4960; sr.color = color;
                 g.transform.localScale = new Vector3(1f, World3D.GroundStretch, 1f);
                 g.transform.rotation = World3D.GroundRotation;
-                GridAnchored.AttachGround(g, c);
+                GridAnchored.AttachGround(g, c, up);
                 list.Add(g);
             }
             return list;
@@ -314,7 +328,8 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Marca onde uma magia cai: a área (ou o alvo) na cor do elemento, e a trilha até lá.</summary>
-        public static void MarkSpell(GridManager grid, Unit caster, PlannedSpell ps)
+        /// <param name="all">As unidades da batalha: o Passo do vento marca onde o corpo vai mesmo cair (null = todas as da cena).</param>
+        public static void MarkSpell(GridManager grid, Unit caster, PlannedSpell ps, List<Unit> all = null)
         {
             var s = ps.Def;
             if (grid == null || caster == null || s == null) return;
@@ -325,9 +340,10 @@ namespace PangeaSkirmish
             if (s.effect == SpellEffect.Barrier) return;                       // a própria Muralha já marca o chão
             // Mesmo centro e células da resolução (2026-11-14): alvo travado = onde ele está agora.
             bool moves = s.effect == SpellEffect.Leap || s.effect == SpellEffect.Teleport;
-            var center = moves ? ps.TargetTile + new Vector2Int(fp / 2, fp / 2) : SpellResolver.AimCenter(caster, ps);
+            var to = ps.TargetTile; if (s.effect == SpellEffect.Teleport) { if (!(SkyLanding(caster, ps, grid, all) is Vector2Int land)) return; to = land; }   // sem lugar não há salto
+            var center = moves ? to + new Vector2Int(fp / 2, fp / 2) : SpellResolver.AimCenter(caster, ps);
             var cells = new List<Vector2Int>();
-            if (moves) cells.AddRange(FootprintCells(ps.TargetTile, fp));
+            if (moves) cells.AddRange(FootprintCells(to, fp));
             else if (s.area <= 0)
             {
                 var aim = SpellResolver.VisualAim(caster, ps);
@@ -337,7 +353,7 @@ namespace PangeaSkirmish
             else cells.AddRange(SpellResolver.PreviewCells(caster, ps));
             // 2,4 s para magias (pedido 2026-11-13).
             float dur = Tuning.Get().spellMarkSeconds;
-            GroundFlash(grid, cells, col, dur, 0.75f);
+            GroundFlash(grid, cells, col, dur, 0.75f, s.effect == SpellEffect.Teleport ? grid.BodyLift(to, fp) : 0f);
 
             var from = caster.anchor + new Vector2Int(fp / 2, fp / 2);
             var trail = new List<Vector2Int>();
@@ -386,6 +402,7 @@ namespace PangeaSkirmish
             float cell = Vector3.Distance(grid.AnchorToWorldCenter(Vector2Int.zero, 1), grid.AnchorToWorldCenter(Vector2Int.right, 1)); int r = SpellResolver.AreaRadius(s);
             bool stopped = aim.footprint == 1 && SpellResolver.StopCell(caster, ps, grid).HasValue && !SpellResolver.Homes(caster, ps);
             feet = s.area > 0 && !stopped ? HitPoint(caster, grid, SpellResolver.AimCenter(caster, ps)) : aim.footprint == 1 ? HitPoint(caster, grid, aim.anchor) : grid.AnchorToWorldCenter(aim.anchor, aim.footprint);
+            if (foe != null && !foe.IsDead && aim.anchor == foe.anchor && aim.footprint == foe.stats.Footprint) feet.y = Mathf.Max(feet.y, grid.AnchorToWorldCenter(foe.anchor, foe.stats.Footprint).y);   // alvo em cima de um objeto: o efeito é no alto, não dentro dele
             float own = caster.Model3D != null ? caster.Model3D.ModelScale : 1f; mass = onBody && foe.Model3D != null ? foe.Model3D.ModelScale : own;
             reach = s.area > 0 ? (stopped ? 0.5f : r + 0.5f) * cell : 0f; grow = DashFx.FireGrow(r, s.BoostLevel(SpellBoost.Power), s.BoostLevel(SpellBoost.Range));
         }
@@ -407,9 +424,19 @@ namespace PangeaSkirmish
             var foot = grid.AnchorToWorldCenter(front, 1); at.y = foot.y; return Vector3.Lerp(foot, at, 0.35f);
         }
 
-        private static void PlayFire(Unit caster, PlannedSpell ps, GridManager grid, FireKind kind)
+        /// <summary>Onde o Passo do vento vai cair, pela conta da regra: o desenho sai antes dela, no mesmo instante, então dá o mesmo lugar.</summary>
+        private static Vector2Int? SkyLanding(Unit caster, PlannedSpell ps, GridManager grid, List<Unit> all) =>
+            SpellResolver.WindLanding(caster, ps, all ?? new List<Unit>(UnitRegistry.Tracked), grid);
+
+        private static void PlayFire(Unit caster, PlannedSpell ps, GridManager grid, FireKind kind, List<Unit> all)
         {
             FireSize(caster, ps, grid, out var feet, out float mass, out float reach, out float grow, out bool onBody); var foe = ps.TargetUnit; var model = caster.Model3D;
+            if (kind == FireKind.Step)
+            {   // o corpo cai no lugar de verdade, na altura do que houver embaixo; sem lugar, nada de salto (a regra só avisa)
+                if (!(SkyLanding(caster, ps, grid, all) is Vector2Int land)) return;
+                var step = grid.AnchorToWorldCenter(Vector2Int.right, 1) - grid.AnchorToWorldCenter(Vector2Int.zero, 1); step.y = 0f;
+                feet = grid.AnchorToWorldCenter(land, caster.stats.Footprint); onBody = false; grow = 1f; reach = WindRule.WaveOf(ps.Def) * step.magnitude;   // reach: quanto a Onda alarga a queda
+            }
             List<(System.Func<Vector3>, float)> folk = null;
             if (kind == FireKind.Cure)
             {   // Bálsamo: uma fita dupla para cada aliado que a regra vai curar
@@ -422,6 +449,16 @@ namespace PangeaSkirmish
                 foreach (var u in SpellResolver.ShardNeighbours(caster, ps.Def, foe, UnitRegistry.Tracked)) { var who = u; folk = folk ?? new List<(System.Func<Vector3>, float)>(); folk.Add((() => who != null ? who.transform.position : feet, who.Model3D != null ? who.Model3D.ModelScale : mass)); }
             }
             int extra = kind == FireKind.Wall ? ps.WallAct : kind == FireKind.Jet ? ps.Def.BoostLevel(SpellBoost.Element) : kind == FireKind.Tide && SpellResolver.WouldDrain(caster, ps, UnitRegistry.Tracked) ? 1 : kind == FireKind.Shard && folk != null ? 1 : 0;
+            if (kind == FireKind.Gust)
+            {   // Rajada: com Furacão a broca segue até o fim do trecho em que a regra leva gente (PushRule.Line)
+                extra = (ps.Def.BoostLevel(SpellBoosts.Hurricane) > 0 ? DashFx.GustThrough : 0) | (ps.Def.BoostLevel(SpellBoosts.Pull) > 0 ? DashFx.GustPull : 0);
+                if ((extra & DashFx.GustThrough) != 0)
+                {
+                    int own = caster.stats.Footprint, body = onBody ? foe.stats.Footprint : own; var at = onBody ? foe.anchor : ps.TargetTile;
+                    var run = grid.AnchorToWorldCenter(SpellResolver.DashCell(at, at + PushRule.Aim(caster.anchor, own, at, body), SpellResolver.PushTilesFor(ps.Def, caster.stats.INT) + body), body) - grid.AnchorToWorldCenter(at, body);
+                    run.y = 0f; reach = run.magnitude;
+                }
+            }
             if (kind == FireKind.Wall)
             {   // Muralha: um círculo por bloco que vai subir; usada de novo, a parede acende até a hora
                 feet = WallFx.Middle(caster, ps, feet); onBody = false; folk = WallFx.Marks(caster, ps); reach = SpellResolver.WallSize * Vector3.Distance(grid.AnchorToWorldCenter(Vector2Int.zero, 1), grid.AnchorToWorldCenter(Vector2Int.right, 1)); grow = 1f;
@@ -439,7 +476,8 @@ namespace PangeaSkirmish
         /// <summary>A curva começou: a câmera pode seguir a magia.</summary>
         public static bool FollowFire() { if (LastFire == null || LastFire.Landed || LastFire.Head == null) return false; CurvingSpell = LastFire.Head; return true; }
 
-        public static void PlaySpell(Unit caster, PlannedSpell ps, GridManager grid)
+        /// <param name="all">As unidades da batalha (ver <see cref="MarkSpell"/>).</param>
+        public static void PlaySpell(Unit caster, PlannedSpell ps, GridManager grid, List<Unit> all = null)
         {
             CurvingSpell = null; LastFire = null;
             var s = ps.Def;
@@ -460,7 +498,7 @@ namespace PangeaSkirmish
                 return;
             }
 
-            if (model != null && grid != null && UnitModel3D.TryFire(s, out var fire)) { PlayFire(caster, ps, grid, fire); return; }
+            if (model != null && grid != null && UnitModel3D.TryFire(s, out var fire)) { PlayFire(caster, ps, grid, fire, all); return; }
             if (model != null) model.PlayCastRelease(col);
             if (s.range < 0 || grid == null)        // sem alvo (Visão arcana): pulso no conjurador
             {

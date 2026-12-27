@@ -25,10 +25,10 @@ namespace PangeaSkirmish
         public int    destX, destY;      // destino da andada / Salto / Passo do vento
         public byte   tiles;             // tiles andados
         public byte   amount;            // Concentrar/Respirar
-        /// <summary>Bits: 1 Bonus, 2 Aimed, 4 Carried, 8 Power, 16 HasTargetTile.</summary>
+        /// <summary>Bits: 1 Bonus, 2 Aimed, 4 Carried, 8 Power, 16 HasTargetTile, 32 Vertical.</summary>
         public byte   flags;
 
-        public const byte FBonus = 1, FAimed = 2, FCarried = 4, FPower = 8, FHasTile = 16;
+        public const byte FBonus = 1, FAimed = 2, FCarried = 4, FPower = 8, FHasTile = 16, FVertical = 32;
     }
 
     [Serializable]
@@ -62,6 +62,7 @@ namespace PangeaSkirmish
                     if (b.Carried) f |= DraftBlockWire.FCarried;
                     if (b.Power) f |= DraftBlockWire.FPower;
                     if (b.HasTargetTile) f |= DraftBlockWire.FHasTile;
+                    if (b.Vertical) f |= DraftBlockWire.FVertical;
                     w.blocks.Add(new DraftBlockWire
                     {
                         id = b.Id, type = (byte)b.Type, ticks = (byte)Mathf.Clamp(b.Ticks, 0, 255),
@@ -93,7 +94,7 @@ namespace PangeaSkirmish
                         TargetTile = new Vector2Int(b.tileX, b.tileY), HasTargetTile = (b.flags & DraftBlockWire.FHasTile) != 0,
                         Dest = new Vector2Int(b.destX, b.destY), Tiles = b.tiles, Amount = b.amount,
                         Bonus = (b.flags & DraftBlockWire.FBonus) != 0, Aimed = (b.flags & DraftBlockWire.FAimed) != 0,
-                        Carried = (b.flags & DraftBlockWire.FCarried) != 0, Power = (b.flags & DraftBlockWire.FPower) != 0,
+                        Carried = (b.flags & DraftBlockWire.FCarried) != 0, Power = (b.flags & DraftBlockWire.FPower) != 0, Vertical = (b.flags & DraftBlockWire.FVertical) != 0,
                     });
                 }
             return d;

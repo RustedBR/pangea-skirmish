@@ -64,7 +64,7 @@ namespace PangeaSkirmish
         /// <summary>Stamina dos bônus (golpe poderoso/mirar) — o jogo cobra TUDO no começo do round, antes de qualquer
         /// ação (Unit.BuildQueueFromPlan/ProjectPlan; PlanMaterializer.Project). 2026-12-06.</summary>
         public int UpfrontSta;
-        private int _startSta;
+        private int _startSta, _haste;   // Pressa que o corpo já tem ou vai ter no fim do plano
         private PostureStats _p;
         private SimState _s;
         private readonly SimDashWorld _dash = new SimDashWorld();
@@ -79,7 +79,7 @@ namespace PangeaSkirmish
             UnitId = u.Info.Id;
             StartTicks = u.CarriedTicks;
             ProjAnchor = u.Anchor;
-            _p = u.Info.P[(int)p];
+            _p = u.Info.P[(int)p]; _haste = u.HasteRounds > 0 ? u.HasteStep : 0;
             for (int i = 0; i < u.QCount; i++)
             {
                 var q = u.Q[i];
@@ -88,7 +88,7 @@ namespace PangeaSkirmish
                 {
                     // Dash da fila que veio do round anterior: o corpo para onde a regra manda (parede, degrau), não no ponto mirado.
                     if (q.Def.effect == SpellEffect.Leap) ProjAnchor = LeapLanding(ProjAnchor, q.TargetTile, q.Def);
-                    else if (q.Def.effect == SpellEffect.Teleport) ProjAnchor = q.TargetTile;
+                    else if (q.Def.effect == SpellEffect.Teleport) { ProjAnchor = WindRule.Aim(ProjAnchor, q.TargetTile, SimRules.SpellReach(C, u, s.Field, q.Def)); _haste = Mathf.Max(_haste, WindRule.HasteOf(q.Def)); }
                 }
             }
             PostureValues(u, p, out ProjMana, out ProjSta, out _);
@@ -122,7 +122,7 @@ namespace PangeaSkirmish
         {
             var u = U;
             if (_s.Field.InZone(ProjAnchor, u.Fp, SpellEffect.ZoneMud)) return 1;
-            return Mathf.Max(1, _p.MoveStep - (u.SoakRounds > 0 ? 1 : 0) + (u.FlowRounds > 0 ? 1 : 0));
+            return Mathf.Max(1, _p.MoveStep - (u.SoakRounds > 0 ? 1 : 0) + (u.FlowRounds > 0 ? 1 : 0) + _haste);
         }
 
         /// <summary>Alcance do Dash com o passo de andada do fim do plano (SpellResolver.Reach, caso Leap).</summary>
@@ -215,9 +215,9 @@ namespace PangeaSkirmish
             if (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)
             {
                 var u = U;
-                int reach = def.effect == SpellEffect.Leap ? LeapReach(def) : ReachAtEnd(def);
-                if (SimRules.Gap(ProjAnchor, u.Fp, tile, u.Fp) > reach) return false;
-                if (!_s.Shared.Terrain.InBounds(tile, u.Fp)) return false;
+                // Passo do vento (2026-12-27): alcance pelo deslocamento do corpo, como na mira do jogador e na regra, e só onde ele cai inteiro.
+                if (def.effect == SpellEffect.Teleport ? ReachSearch.Chebyshev(ProjAnchor, tile) > ReachAtEnd(def) || !_s.Shared.Terrain.LandFits(tile, u.Fp)
+                                                       : SimRules.Gap(ProjAnchor, u.Fp, tile, u.Fp) > LeapReach(def) || !_s.Shared.Terrain.Stands(tile, u.Fp)) return false;
                 // Dash que não sai do lugar (parede, penhasco ou Muralha logo na frente) é ação jogada fora.
                 if (def.effect == SpellEffect.Leap && LeapLanding(ProjAnchor, tile, def) == ProjAnchor) return false;
             }
@@ -288,6 +288,7 @@ namespace PangeaSkirmish
             };
             ProjMana -= a.ManaCost;   // Stamina: refeita em Push
             if (def != null && (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)) ProjAnchor = dest;
+            _haste = Mathf.Max(_haste, WindRule.HasteOf(def));
             Push(ref a);
         }
 

@@ -78,7 +78,7 @@ namespace PangeaSkirmish
 
             // Estado vivo (HP/mana/anchor/dano): o Lockstep re-aplica snapshot direcionado.
             if (LockstepBattleSync.Instance != null)
-                LockstepBattleSync.Instance.SendStateSnapshotToClient(targetClientId);
+                LockstepBattleSync.Instance.HostAsked(targetClientId, SyncReason.Rejoin);
         }
 
         /// <summary>
@@ -297,7 +297,7 @@ namespace PangeaSkirmish
             if (inBattle)
             {
                 JoinRunningBattleClientRpc(RuntimeMultiplayerSession.BattleSeed, target);
-                LockstepBattleSync.Instance.SendStateSnapshotToClient(clientId);
+                LockstepBattleSync.Instance.HostAsked(clientId, SyncReason.Rejoin);   // agora, se o anfitrião está planejando; senão, no próximo planejamento
             }
         }
 
@@ -309,7 +309,17 @@ namespace PangeaSkirmish
             if (_battleJoined) return;
             _placementDone = true;
             Debug.Log("[PlacementSync] Entrando na batalha em andamento.");
-            OnBattleStart(seed);
+            OnBattleStart(seed, inProgress: true);
+        }
+
+        /// <summary>Cliente que recebeu o estado do anfitrião: o mapa da camada dele, o baú do grupo e, com ele planejando, nada de escolher lugar.</summary>
+        public void AlignWithHost(int layer, List<string> stash, bool planning)
+        {
+            LoadLayerMap(layer);
+            Stash.Clear(); if (stash != null) Stash.AddRange(stash);
+            if (!planning) return;
+            _choosingLayer = false; _placementDone = true;
+            _grid?.ClearHighlight();
         }
 
         /// <summary>Host: endereço da unidade para recriá-la num cliente que não a tem (resync).</summary>
@@ -1344,7 +1354,9 @@ namespace PangeaSkirmish
         // =========================================================================
         private bool _battleJoined;
 
-        private void OnBattleStart(int seed)
+        private void OnBattleStart(int seed) => OnBattleStart(seed, false);
+
+        private void OnBattleStart(int seed, bool inProgress)
         {
             if (_battleJoined) return;
             _battleJoined = true;
@@ -1374,7 +1386,7 @@ namespace PangeaSkirmish
             else
                 StartCoroutine(InitLockstepWhenReady());
 
-            _round.Begin();
+            if (inProgress) _round.JoinInProgress(); else _round.Begin();
 
             Debug.Log($"[PlacementSync] Batalha iniciada. Seed={seed}. Unidades={_allUnits.Count}");
         }

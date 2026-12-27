@@ -125,8 +125,8 @@ namespace PangeaSkirmish
     }
 
     /// <summary>
-    /// Menu do jogo (Esc), em qualquer partida desde 2026-12-24. No Sandbox: trocar mapa e personagem, sair da sala. Em rede: continuar ou
-    /// sair da partida — ela não para enquanto o menu está aberto.
+    /// Menu do jogo (Esc), em qualquer partida desde 2026-12-24. No Sandbox: trocar mapa e personagem, sair da sala. Em rede: continuar,
+    /// ressincronizar com o anfitrião (2026-12-27) ou sair da partida — ela não para enquanto o menu está aberto.
     /// </summary>
     public class SandboxController : MonoBehaviour
     {
@@ -162,7 +162,7 @@ namespace PangeaSkirmish
 
             _panel = new VisualElement();
             _panel.AddToClassList("pg-panel"); _panel.AddToClassList("kit-box");
-            _panel.style.width = Length.Percent(28); _panel.style.minWidth = 240;
+            _panel.style.width = Length.Percent(BattleHUD.Phone ? 46 : 28); _panel.style.minWidth = 240;   // no celular a letra é maior: "Ressincronizar com o anfitrião" não cabia
             _overlay.Add(_panel);
             root.Add(_overlay);
             ShowMain();
@@ -198,6 +198,8 @@ namespace PangeaSkirmish
             {
                 Header("MENU", "A partida continua enquanto este menu está aberto.\nF1, F2 e F3 mudam o que aparece na tela.");
                 Btn("Continuar", Toggle);
+                var sync = LockstepBattleSync.Instance;   // antes da batalha (posicionamento) não há o que ressincronizar
+                if (sync != null) Btn(sync.IsServer ? "Ressincronizar todos" : "Ressincronizar com o anfitrião", () => { SetOpen(false); sync.RequestResync(); });
                 Btn("Sair da partida", () => { SetOpen(false); Object.FindAnyObjectByType<BattleHUD>()?.AskLeave(); }, "pg-button--danger");
                 return;
             }

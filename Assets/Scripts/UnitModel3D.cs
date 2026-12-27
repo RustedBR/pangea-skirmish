@@ -503,6 +503,14 @@ namespace PangeaSkirmish
 
         public void PlayDeath() { if (_deathT < 0f) { _deathT = 0f; _prepT = _fireT = -1f; _deathClock = 0f; _victoryT = -1f; _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = _dashT = _pushT = -1f; } }
 
+        /// <summary>Para qualquer gesto no meio e volta à guarda (a execução desta máquina foi cancelada: ressincronia).</summary>
+        public void StopActions()
+        {
+            if (_deathT >= 0f) return;
+            _attackT = _hitT = _blockT = _dodgeT = _releaseT = _leapT = _flexT = _dashT = _pushT = _prepT = _fireT = _victoryT = -1f;
+            _castBlend = 0f; _pushed = false; _runGait = false; Squeezed = false; ShotOverride = null;
+        }
+
         /// <summary>Solta a magia: braços para a frente. A cor é a do elemento.</summary>
         public void PlayCastRelease(Color elementColor) { if (_deathT < 0f) { _releaseT = 0f; _castColor = elementColor; } }
 
@@ -1468,6 +1476,7 @@ namespace PangeaSkirmish
                 pitch += Mathf.Cos(leapT * Mathf.PI) * -18f;
             }
             _root.position = transform.position + leapOffset;
+            SkyPose(); FloatPose();   // depois do lugar e do relógio deste quadro: antes a linha de cima desfazia a subida
             if (_beast != null)
             {   // o clipe já faz tudo com o corpo
                 _model.localPosition = new Vector3(0f, -_groundOffset, 0f);
@@ -1564,7 +1573,7 @@ namespace PangeaSkirmish
             }
             DashEffects();
             PrepEffects(dt);
-            FireEffects(dt); WaterEffects(dt); EarthEffects(dt);
+            FireEffects(dt); WaterEffects(dt); EarthEffects(dt); AirEffects(dt); SightEffects(dt);
         }
         private float _prepW;
 

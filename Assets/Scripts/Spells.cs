@@ -172,7 +172,7 @@ namespace PangeaSkirmish
             E("StoneShard", "Lasca de pedra", Earth, 1, 1, 1, 0, SpellEffect.CancelMove, 1, 1f,
               desc: "~{amount} de dano de Terra. Se o alvo estiver andando, cancela o passo seguinte."),
             E("Gust",       "Rajada",         Air, 1, 1, 1, 0, SpellEffect.Push, 1, 1f, push: 1,
-              desc: "~{amount} de dano de Ar e empurra para longe: 1 tile (INT 0–7), 2 (INT 8–15) ou 3 (INT 16+)."),
+              desc: "~{amount} de dano de Ar e {gust}. Quem bate em árvore, parede, Muralha ou outro corpo leva 1 de dano por casa que faltava; contra outro inimigo, os dois levam."),
             E("ArcaneSight","Visão arcana",   Magic, 1, 1, -1, 0, SpellEffect.Foresight, dur: 1,
               desc: "Por {dur}, vê a fila inimiga 2 ações além do normal. Na próxima fase de planejamento, vê as feras pensando e os rascunhos dos outros jogadores enquanto montam o plano."),
 
@@ -198,7 +198,7 @@ namespace PangeaSkirmish
             E("Rampart",    "Muralha",             new[]{ SpellElement.Earth, SpellElement.Magic }, 1, 3, 3, 0, SpellEffect.Barrier, 1, 1f,   // 2026-12-04: alcance +2
               dur: 2, desc: "Ergue até {pieces} blocos 4×4 por {dur}, em linha, anel ou pilares. Ninguém passa e nada atravessa; cada bloco tem {wallhp} HP. Aliado sobe junto; inimigo é empurrado e leva {wallcrush}. Use de novo numa parede sua para empurrar 3 células ou explodir ({wallcrush} em quem está encostado)."),
             E("WindStep",   "Passo do vento",      new[]{ SpellElement.Air,   SpellElement.Magic }, 1, 2, 1, 0, SpellEffect.Teleport,
-              desc: "Teleporta você para um tile livre a até {reach} células. Não provoca oportunidade ao chegar."),
+              desc: "Você some e cai do céu a até {reach} células: no chão, no alto de paredes e Muralhas, ou em cima de pedregulho, toco e outros objetos onde couber inteiro. Corpo pequeno cabe também nas árvores. Não provoca oportunidade ao chegar."),
         };
 
         public static SpellDef[] All()
@@ -235,20 +235,29 @@ namespace PangeaSkirmish
     /// o nível de cada um ocupa 2 bits em PlannedSpell.Boosts (0 a 3). <see cref="Element"/> é o incremento
     /// próprio da combinação (Lâmina em brasa na Fúria, Espinhos na Pele de pedra…), ver SpellBoosts.ElementOf.
     /// </summary>
-    public enum SpellBoost { Power = 0, Effect = 1, Range = 2, Area = 3, Quick = 4, Share = 5, Echo = 6, Impact = 7, Pierce = 8, Element = 9, Pieces = 10 }
+    public enum SpellBoost { Power = 0, Effect = 1, Range = 2, Area = 3, Quick = 4, Share = 5, Echo = 6, Impact = 7, Pierce = 8, Element = 9, Pieces = 10, Element2 = 11, Element3 = 12 }
 
-    /// <summary>Incremento próprio de uma combinação (um por magia, no máximo).</summary>
+    /// <summary>Incremento próprio de uma combinação (até três por magia, ver SpellBoosts.Own).</summary>
     public class ElementBoost
     {
         public string id, name, desc;
         public int cost, max;
         public SpellElement element;
+        /// <summary>Ícone em UI/Icons; nulo = o do elemento.</summary>
+        public string icon;
     }
 
     public static class SpellBoosts
     {
         public static readonly SpellBoost[] All = { SpellBoost.Power, SpellBoost.Effect, SpellBoost.Range, SpellBoost.Area, SpellBoost.Quick,
-                                                     SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce, SpellBoost.Pieces, SpellBoost.Element };
+                                                     SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce, SpellBoost.Pieces, SpellBoost.Element, SpellBoost.Element2, SpellBoost.Element3 };
+        /// <summary>Os lugares dos incrementos próprios, na ordem da lista de cada magia.</summary>
+        public static readonly SpellBoost[] Own = { SpellBoost.Element, SpellBoost.Element2, SpellBoost.Element3 };
+        /// <summary>Rajada.</summary>
+        public const SpellBoost Hurricane = SpellBoost.Element, Pull = SpellBoost.Element2, StrongWind = SpellBoost.Element3;
+        /// <summary>Passo do vento.</summary>
+        public const SpellBoost Haste = SpellBoost.Element, Wave = SpellBoost.Element2;
+        public const SpellBoost SharedSight = SpellBoost.Element, Premonition = SpellBoost.Element2;
         /// <summary>Os gerais (sem o da combinação).</summary>
         public static readonly SpellBoost[] General = { SpellBoost.Power, SpellBoost.Effect, SpellBoost.Range, SpellBoost.Area, SpellBoost.Quick,
                                                          SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce, SpellBoost.Pieces };
@@ -270,28 +279,41 @@ namespace PangeaSkirmish
         public const float PiercePart = 0.25f;          // por nível
 
         // ---- incrementos da combinação ----
-        public static readonly Dictionary<string, ElementBoost> ByElement = new Dictionary<string, ElementBoost>
+        public static readonly Dictionary<string, ElementBoost[]> ByElement = new Dictionary<string, ElementBoost[]>
         {
-            ["Fury"]        = new ElementBoost { id = "Brasa",     name = "Lâmina em brasa", desc = "cada golpe da Fúria aplica Queimando",     cost = 2, max = 1, element = SpellElement.Fire },
-            ["StoneSkin"]   = new ElementBoost { id = "Espinhos",  name = "Espinhos",        desc = "quem bate leva 1 de dano por nível",       cost = 2, max = 2, element = SpellElement.Earth },
-            ["Curve"]       = new ElementBoost { id = "Ricochete", name = "Ricochete",       desc = "metade do golpe pula para outro a 2 células", cost = 2, max = 1, element = SpellElement.Air },
-            ["MagicShield"] = new ElementBoost { id = "Absorver",  name = "Absorver",        desc = "metade do dano mágico segurado vira Mana", cost = 2, max = 1, element = SpellElement.Magic },
-            ["Flow"]        = new ElementBoost { id = "Correnteza",name = "Correnteza",      desc = "+1 tile de Esquiva por nível",             cost = 1, max = 2, element = SpellElement.Water },
-            ["Explosion"]   = new ElementBoost { id = "Rastro",    name = "Rastro de fogo",  desc = "deixa lava no centro por 1 round",         cost = 2, max = 1, element = SpellElement.Fire },
-            ["WaterJet"]    = new ElementBoost { id = "Onda",      name = "Onda",            desc = "empurra +1 tile por nível",                cost = 1, max = 2, element = SpellElement.Water },
-            ["StoneShard"]  = new ElementBoost { id = "Estilhacos",name = "Estilhaços",      desc = "as lascas saltam para cada inimigo colado no alvo: metade do dano",   cost = 2, max = 1, element = SpellElement.Earth },
-            ["Rampart"]     = new ElementBoost { id = "EspinhosParede", name = "Espinhos na parede", desc = "inimigo encostado leva 1 por nível no fim do round", cost = 2, max = 2, element = SpellElement.Earth },
+            ["Fury"]        = new[] { new ElementBoost { id = "Brasa",     name = "Lâmina em brasa", desc = "cada golpe da Fúria aplica Queimando",     cost = 2, max = 1, element = SpellElement.Fire } },
+            ["StoneSkin"]   = new[] { new ElementBoost { id = "Espinhos",  name = "Espinhos",        desc = "quem bate leva 1 de dano por nível",       cost = 2, max = 2, element = SpellElement.Earth } },
+            ["Curve"]       = new[] { new ElementBoost { id = "Ricochete", name = "Ricochete",       desc = "metade do golpe pula para outro a 2 células", cost = 2, max = 1, element = SpellElement.Air } },
+            ["MagicShield"] = new[] { new ElementBoost { id = "Absorver",  name = "Absorver",        desc = "metade do dano mágico segurado vira Mana", cost = 2, max = 1, element = SpellElement.Magic } },
+            ["Flow"]        = new[] { new ElementBoost { id = "Correnteza",name = "Correnteza",      desc = "+1 tile de Esquiva por nível",             cost = 1, max = 2, element = SpellElement.Water } },
+            ["Explosion"]   = new[] { new ElementBoost { id = "Rastro",    name = "Rastro de fogo",  desc = "deixa lava no centro por 1 round",         cost = 2, max = 1, element = SpellElement.Fire } },
+            ["WaterJet"]    = new[] { new ElementBoost { id = "Onda",      name = "Onda",            desc = "empurra +1 tile por nível",                cost = 1, max = 2, element = SpellElement.Water } },
+            ["StoneShard"]  = new[] { new ElementBoost { id = "Estilhacos",name = "Estilhaços",      desc = "as lascas saltam para cada inimigo colado no alvo: metade do dano",   cost = 2, max = 1, element = SpellElement.Earth } },
+            ["Rampart"]     = new[] { new ElementBoost { id = "EspinhosParede", name = "Espinhos na parede", desc = "inimigo encostado leva 1 por nível no fim do round", cost = 2, max = 2, element = SpellElement.Earth } },
+            ["Gust"]        = new[] {
+                new ElementBoost { id = "Furacao",    name = "Furacão",     desc = "segue em linha e leva também quem está atrás",   cost = 2, max = 1, element = SpellElement.Air },
+                new ElementBoost { id = "Puxar",      name = "Puxar",       desc = "traz em vez de empurrar, até encostar em você",  cost = 1, max = 1, element = SpellElement.Air, icon = "arrow_l" },
+                new ElementBoost { id = "VentoForte", name = "Vento forte", desc = "+2 casas por nível",                             cost = 1, max = 2, element = SpellElement.Air, icon = "move" } },
+            ["WindStep"]    = new[] {
+                new ElementBoost { id = "Pressa",     name = "Pressa",      desc = "+3 casas de andada por nível até o fim do próximo round", cost = 1, max = 2, element = SpellElement.Air, icon = "boots" },
+                new ElementBoost { id = "OndaVento",  name = "Onda",        desc = "a queda empurra 2 casas por nível cada inimigo encostado", cost = 1, max = 2, element = SpellElement.Air } },
+            ["ArcaneSight"] = new[] {
+                new ElementBoost { id = "VisaoCompartilhada", name = "Visão compartilhada", desc = "aliados a até 6 casas por nível também veem", cost = 1, max = 2, element = SpellElement.Magic, icon = "boost_share" },
+                new ElementBoost { id = "Premonicao", name = "Premonição", desc = "+1 reação por round enquanto a visão durar", cost = 1, max = 1, element = SpellElement.Magic, icon = "dodge" } },
         };
 
-        public static ElementBoost ElementOf(SpellDef s) =>
-            s != null && s.id != null && ByElement.TryGetValue(s.id, out var e) ? e : null;
+        public static ElementBoost ElementOf(SpellDef s, SpellBoost b = SpellBoost.Element)
+        {
+            int i = System.Array.IndexOf(Own, b);
+            return i >= 0 && s != null && s.id != null && ByElement.TryGetValue(s.id, out var l) && i < l.Length ? l[i] : null;
+        }
 
         /// <summary>Custo de UM nível do incremento (Stamina nas Físicas, Mana nas outras).</summary>
         public static int Cost(SpellDef s, SpellBoost b) => b switch
         {
             SpellBoost.Power => 2, SpellBoost.Effect => 1, SpellBoost.Range => 1, SpellBoost.Area => 2, SpellBoost.Quick => 2,
             SpellBoost.Share => 2, SpellBoost.Echo => 2, SpellBoost.Impact => 1, SpellBoost.Pierce => 1, SpellBoost.Pieces => 1,
-            SpellBoost.Element => ElementOf(s)?.cost ?? 0, _ => 0
+            SpellBoost.Element or SpellBoost.Element2 or SpellBoost.Element3 => ElementOf(s, b)?.cost ?? 0, _ => 0
         };
 
         /// <summary>Nível máximo (0 = não vale nesta magia).</summary>
@@ -312,7 +334,7 @@ namespace PangeaSkirmish
                 case SpellBoost.Impact: return s.effect == SpellEffect.Leap ? 2 : 0;   // Dash: dano no impacto contra o bloqueador
                 case SpellBoost.Pierce: return !s.IsPhysical && s.effect == SpellEffect.Damage ? 2 : 0;
                 case SpellBoost.Pieces: return s.effect == SpellEffect.Barrier ? 2 : 0;
-                case SpellBoost.Element: return ElementOf(s)?.max ?? 0;
+                case SpellBoost.Element: case SpellBoost.Element2: case SpellBoost.Element3: return ElementOf(s, b)?.max ?? 0;
             }
             return 0;
         }
@@ -350,7 +372,7 @@ namespace PangeaSkirmish
             SpellBoost.Power => "boost_power", SpellBoost.Effect => "boost_effect", SpellBoost.Range => "boost_range",
             SpellBoost.Area => "boost_area", SpellBoost.Quick => "boost_quick", SpellBoost.Share => "boost_share",
             SpellBoost.Echo => "boost_echo", SpellBoost.Impact => "boost_impact", SpellBoost.Pierce => "boost_pierce", SpellBoost.Pieces => "stone",
-            SpellBoost.Element => ElementOf(s)?.element switch
+            SpellBoost.Element or SpellBoost.Element2 or SpellBoost.Element3 => ElementOf(s, b)?.icon ?? ElementOf(s, b)?.element switch
             {
                 SpellElement.Fire => "burn", SpellElement.Water => "soaked", SpellElement.Earth => "stone",
                 SpellElement.Air => "wind", SpellElement.Magic => "mdef", _ => "star"
@@ -363,7 +385,7 @@ namespace PangeaSkirmish
             SpellBoost.Power => "Potência", SpellBoost.Effect => "Duração", SpellBoost.Range => "Alcance",
             SpellBoost.Area => "Área", SpellBoost.Quick => "Rápida", SpellBoost.Share => "Compartilhar",
             SpellBoost.Echo => "Eco", SpellBoost.Impact => "Impacto", SpellBoost.Pierce => "Perfurante", SpellBoost.Pieces => "Mais blocos",
-            SpellBoost.Element => ElementOf(s)?.name ?? "", _ => ""
+            SpellBoost.Element or SpellBoost.Element2 or SpellBoost.Element3 => ElementOf(s, b)?.name ?? "", _ => ""
         };
 
         /// <summary>Descrição curta, por nível (cabe numa linha).</summary>
@@ -379,7 +401,7 @@ namespace PangeaSkirmish
             SpellBoost.Impact => "dano no impacto do Dash (STR+AGI) no inimigo que bloqueia",
             SpellBoost.Pieces => "+2 blocos por nível",
             SpellBoost.Pierce => $"ignora +{Mathf.RoundToInt(PiercePart * 100)}% da defesa por nível",
-            SpellBoost.Element => ElementOf(s)?.desc ?? "",
+            SpellBoost.Element or SpellBoost.Element2 or SpellBoost.Element3 => ElementOf(s, b)?.desc ?? "",
             _ => ""
         };
 

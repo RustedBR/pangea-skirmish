@@ -41,6 +41,29 @@ public class StrikeTogetherTests
         var solo = Cast(At(0, 30)); solo.Alone = true; Assert.IsTrue(RoundManager.Clash(solo, Cast(At(90, 30))));
     }
 
+    /// <summary>A Explosão em quem esquiva (2026-12-27): a câmera lenta dela e a da esquiva correm juntas, com as rotinas de verdade. Acabe quem acabar primeiro, o jogo volta a 1.</summary>
+    [Test]
+    public void ExplosionAndDodge_SlowTogether_AlwaysEndAtFullSpeed([Values(false, true)] bool dodgeEndsLast)
+    {
+        var go = new GameObject("rm"); go.SetActive(false); _gos.Add(go); var rm = go.AddComponent<RoundManager>(); var u = At(0, 0); SlowMotion.Reset();
+        try
+        {
+            ((List<(Unit, Vector2Int)>)typeof(RoundManager).GetField("_pendingDodges", F).GetValue(rm)).Add((u, u.anchor));
+            var slow = (IEnumerator)typeof(RoundManager).GetMethod("SlowTail", F).Invoke(rm, new object[] { RoundManager.TackleSlowSeconds, RoundManager.TackleSlowScale }); var dodge = (IEnumerator)typeof(RoundManager).GetMethod("PlayPendingDodges", F).Invoke(rm, new object[] { null });
+            void Finish(IEnumerator e) { int left = 200000; while (e.MoveNext()) Assert.Greater(--left, 0, "não terminou"); }
+            slow.MoveNext(); Assert.AreEqual(RoundManager.TackleSlowScale, Time.timeScale, 1e-3f, "a câmera lenta da Explosão continua"); dodge.MoveNext(); Assert.AreEqual(RoundManager.TackleSlowScale, Time.timeScale, 1e-3f, "vale a mais lenta");
+            Finish(dodgeEndsLast ? slow : dodge); Assert.Less(Time.timeScale, 0.99f, "a outra ainda está de pé"); Finish(dodgeEndsLast ? dodge : slow); Assert.AreEqual(1f, Time.timeScale); Assert.AreEqual(0, SlowMotion.Active);
+        }
+        finally { SlowMotion.Reset(); }
+    }
+
+    [Test]
+    public void SlowMotion_TheSlowestWins_AndResetDropsWhoWasLeft()
+    {
+        SlowMotion.Reset(); var a = SlowMotion.Begin(0.3f); var b = SlowMotion.Begin(0.05f); Assert.AreEqual(0.05f, Time.timeScale, 1e-4f); SlowMotion.End(b); SlowMotion.End(b); Assert.AreEqual(0.3f, Time.timeScale, 1e-4f, "soltar duas vezes não solta a do outro");
+        SlowMotion.Set(a, 0.6f); Assert.AreEqual(0.6f, Time.timeScale, 1e-4f); SlowMotion.End(null); SlowMotion.Reset(); Assert.AreEqual(1f, Time.timeScale); SlowMotion.Set(a, 0.1f); SlowMotion.End(a); Assert.AreEqual(1f, Time.timeScale, "rotina velha, depois do Reset, não mexe mais no tempo");
+    }
+
     [Test]
     public void TwoStrikesAtOnce_KeepTheirOwnState()
     {

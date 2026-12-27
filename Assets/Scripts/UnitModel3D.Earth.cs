@@ -25,7 +25,7 @@ namespace PangeaSkirmish
             if (!(Application.isPlaying || DashFxInEditor)) return; float size = _scale > 0f ? _scale : 1f; var u = _unit;
             if (_trip >= 0f && (_trip -= dt) < 0f && _deathT < 0f && !u.IsDead && _attackT < 0f && _fireT < 0f && _moveSpeed < 0.2f) PlayHit();
             bool on = !u.IsDead && _deathT < 0f && u.thornsDamage > 0 && u.stoneSkinRounds > 0; _thornLevel = Mathf.MoveTowards(_thornLevel, on ? 0.85f + 0.15f * Mathf.Min(2, u.thornsDamage) : 0f, dt * 4f);
-            if (_thornLevel > 0.01f) DashFx.Runner.KeepThorns(this, ThornBones(), size, _thornLevel);
+            if (_thornLevel > 0.01f) DashFx.Runner.KeepThorns(this, ThornBones(), size, OnBody(_thornLevel));
         }
 
         /// <summary>Ombros, braços e costas: onde as pontas nascem.</summary>

@@ -4,7 +4,7 @@ using UnityEngine;
 namespace PangeaSkirmish
 {
     /// <summary>Camadas do desenho no chão, de baixo para cima.</summary>
-    public enum OverlayLayer { Zone, Blocked, Targets, Plan, Preview, Highlight }
+    public enum OverlayLayer { Zone, Blocked, Targets, Vision, Plan, Preview, Highlight }
 
     /// <summary>
     /// Desenho no chão do planejamento (redesenho 2026-12-13): uma malha por camada, com um quad por célula no
@@ -22,6 +22,7 @@ namespace PangeaSkirmish
             public List<Vector2Int> Cells;
             public Color Fill, Edge;
             public bool Dashed;
+            public float Lift;   // altura acima do chão (em cima de objeto)
         }
 
         private class Layer
@@ -200,16 +201,16 @@ namespace PangeaSkirmish
             RebuildLayer(l);
         }
 
-        /// <summary>Acrescenta à camada a pegada de um corpo N×N.</summary>
+        /// <summary>Acrescenta à camada a pegada de um corpo N×N; em cima de um objeto, na altura do topo dele.</summary>
         public void AddFootprint(OverlayLayer layer, Vector2Int anchor, int fp, Color fill, Color edge, bool dashed = false)
-            => AddCells(layer, GridManager.FootprintCellsOf(anchor, fp), fill, edge, dashed);
+            => AddCells(layer, GridManager.FootprintCellsOf(anchor, fp), fill, edge, dashed, _grid != null ? _grid.BodyLift(anchor, fp) : 0f);
 
-        /// <summary>Acrescenta à camada um conjunto de células com o próprio contorno (alpha 0 = sem contorno).</summary>
-        public void AddCells(OverlayLayer layer, IEnumerable<Vector2Int> cells, Color fill, Color edge, bool dashed = false)
+        /// <summary>Acrescenta à camada um conjunto de células com o próprio contorno (alpha 0 = sem contorno). <paramref name="lift"/>: altura acima do chão, em mundo.</summary>
+        public void AddCells(OverlayLayer layer, IEnumerable<Vector2Int> cells, Color fill, Color edge, bool dashed = false, float lift = 0f)
         {
             if (!EnsureBuilt()) return;
             var l = _layers[(int)layer];
-            l.Shapes.Add(new Shape { Cells = new List<Vector2Int>(cells), Fill = fill, Edge = edge, Dashed = dashed });
+            l.Shapes.Add(new Shape { Cells = new List<Vector2Int>(cells), Fill = fill, Edge = edge, Dashed = dashed, Lift = lift });
             RebuildLayer(l);
         }
 
@@ -227,7 +228,7 @@ namespace PangeaSkirmish
         {
             if (!EnsureBuilt()) return;
             for (int i = 0; i < _layers.Length; i++)
-                if ((OverlayLayer)i != OverlayLayer.Blocked) Clear((OverlayLayer)i);   // obstáculos: o Clear(Zone) já os refaz
+                if ((OverlayLayer)i != OverlayLayer.Blocked && (OverlayLayer)i != OverlayLayer.Vision) Clear((OverlayLayer)i);   // obstáculos: o Clear(Zone) já os refaz; a visão é do PlanGhosts, que a limpa
             RefreshBlocked();
         }
 
@@ -258,7 +259,7 @@ namespace PangeaSkirmish
 
             foreach (var s in layer.Shapes)
             {
-                Color32 fill = ToVertex(s.Fill), edge = ToVertex(s.Edge);
+                Color32 fill = ToVertex(s.Fill), edge = ToVertex(s.Edge); _lift = Vector3.up * s.Lift;
                 foreach (var c in s.Cells)
                 {
                     if (!_grid.IsCellDrawn(c)) continue;
@@ -313,9 +314,10 @@ namespace PangeaSkirmish
             _tris.Add(i); _tris.Add(i + 2); _tris.Add(i + 3);
         }
 
+        private Vector3 _lift;   // da forma que está sendo refeita
         private void AddVertex(Vector2Int cell, Vector2 logical, Color32 color, Vector2 flag, bool alongX)
         {
-            _verts.Add(_grid.CellTopCorner(cell, logical.x, logical.y));
+            _verts.Add(_grid.CellTopCorner(cell, logical.x, logical.y) + _lift);
             _colors.Add(color);
             _uv0.Add(new Vector2(alongX ? logical.x : logical.y, 0f));
             _uv1.Add(flag);

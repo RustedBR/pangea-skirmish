@@ -20,7 +20,7 @@ Pangea Skirmish features a **6-element magic system** where spells interact with
 | Magic | INT + WIS | Purple | Self-shield (absorbs damage) |
 | Fire | INT + VIT | Orange | Tile: Burns units standing on it |
 | Water | VIT + INT | Blue | Tile: Creates water terrain |
-| Air | AGI + INT | Light Blue | Sem tile (efeito de terreno Vento removido, 2026-12-12); Projectile: Rajada empurra por INT (1 com INT 0-7, 2 com 8-15, 3 com 16+). A Explosão é Fogo+Ar (GDD-019 §3.2) e empurra força 3 |
+| Air | AGI + INT | Light Blue | Sem tile (efeito de terreno Vento removido, 2026-12-12); Projectile: Rajada empurra por INT (2 com INT 0-7, 4 com 8-15, 6 com 16+). A Explosão é Fogo+Ar (GDD-019 §3.2) e empurra força 3 |
 | Earth | VIT + STR | Brown | Tile: Raises terrain elevation |
 
 ### Spell Types
@@ -106,7 +106,7 @@ The player chooses how much mana to inject into a spell via a stepper UI:
 
 #### Air (Projectile)
 - **Tile**: removido (2026-12-12). `TileEffectKind` só tem Fire, Water e ManaOrb; Air não cria tile.
-- **Rajada**: dano + empurrão por INT: 1 célula com INT 0-7, 2 com INT 8-15, 3 com INT 16+ (2026-12-12)
+- **Rajada**: dano + empurrão por INT: 2 células com INT 0-7, 4 com INT 8-15, 6 com INT 16+, com batida (2026-12-27, GDD-019)
 - **Explosão** (Fogo+Ar, ver GDD-019): empurra força 3 (3 células) para fora do centro (2026-12-12)
 
 #### Earth (Tile)

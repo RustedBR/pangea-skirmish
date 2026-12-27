@@ -10,7 +10,7 @@ namespace PangeaSkirmish
     /// </summary>
     public sealed partial class DashFx
     {
-        private enum Fk { Flame, Ball, Smoke, Glow, Circle, Lava, Ribbon, Drop, Scorch, Shell, Spear, Spark, Stream, Splash, Pool, Mud, Bubble, Whip, Cross, Gale, Dune, Crack, Dust }
+        internal enum Fk { Flame, Ball, Smoke, Glow, Circle, Lava, Ribbon, Drop, Scorch, Shell, Spear, Spark, Stream, Splash, Pool, Mud, Bubble, Whip, Cross, Gale, Dune, Crack, Dust, Wind, Leaf, Feather, Warp, Eye, Thread, Runes }
         /// <summary>Do fundo para a frente: chão, fumaça, bolas de fogo, labaredas, luz e faíscas.</summary>
         private enum Fl { Floor, Back, Mid, Front, Light }
 
@@ -35,7 +35,7 @@ namespace PangeaSkirmish
         private float _fireClock; private bool _fireShown;
 
         private int BitCount { get { int n = 0; foreach (var l in _bits) n += l.Count; return n; } }
-        private int FireCount => BitCount + _casts.Count + _embers.Count + _zones.Count + _blades.Count + _damps.Count + _rocks.Count + _pins.Count + _thorns.Count;
+        private int FireCount => BitCount + _casts.Count + _embers.Count + _zones.Count + _blades.Count + _damps.Count + _rocks.Count + _pins.Count + _thorns.Count + AirCount + _eyes.Count + _threads.Count;
         /// <summary>Peças de fogo na tela agora (testes).</summary>
         public int FireBits => BitCount;
 
@@ -172,7 +172,7 @@ namespace PangeaSkirmish
                 for (int i = 0; i < list.Count; i++) if (list[i].Wait <= 0f) DrawBit(list[i], fwd);
                 if (l == (int)Fl.Mid) StepCasts(dt, fwd);      // esfera, gota, lança e fitas: na frente das bolas de fogo, atrás das labaredas
             }
-            StepPins(dt); StepThorns(dt); StepRocks(dt); StepLamp(dt);
+            StepPins(dt); StepThorns(dt); StepAir(dt, fwd); StepEyes(dt, fwd); StepRocks(dt); StepLamp(dt);
             _fireMesh.Clear(); if (_fv.Count == 0) return;
             _fireMesh.indexFormat = _fv.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
             _fireMesh.SetVertices(_fv); _fireMesh.SetColors(_fc); _fireMesh.SetUVs(0, _f0); _fireMesh.SetUVs(1, _f1); _fireMesh.SetUVs(2, _f2); _fireMesh.SetTriangles(_ft, 0); _fireMesh.RecalculateBounds();

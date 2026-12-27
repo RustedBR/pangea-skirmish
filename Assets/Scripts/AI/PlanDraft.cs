@@ -41,6 +41,8 @@ namespace PangeaSkirmish
         /// <summary>Tile mirado (ataque livre / magia em tile / centro de área). Válido se HasTargetTile.</summary>
         public Vector2Int TargetTile;
         public bool HasTargetTile;
+        /// <summary>Ataque girado (tecla R).</summary>
+        public bool Vertical;
         /// <summary>Andada: destino (também Salto/Passo do vento: destino da magia).</summary>
         public Vector2Int Dest;
         /// <summary>Andada: tiles andados (Chebyshev desde a parada anterior), como o BlockText da HUD.</summary>
@@ -167,7 +169,7 @@ namespace PangeaSkirmish
                     var b = Blocks[i];
                     Mix(b.Id); Mix((int)b.Type); Mix(b.Ticks); Mix(b.Boosts); Mix((int)b.TargetUnitId);
                     Mix(b.TargetTile.x); Mix(b.TargetTile.y); Mix(b.Dest.x); Mix(b.Dest.y); Mix(b.Tiles); Mix(b.Amount);
-                    Mix((b.Bonus ? 1 : 0) | (b.Aimed ? 2 : 0) | (b.Power ? 4 : 0) | (b.Carried ? 8 : 0) | (b.HasTargetTile ? 16 : 0));
+                    Mix((b.Bonus ? 1 : 0) | (b.Aimed ? 2 : 0) | (b.Power ? 4 : 0) | (b.Carried ? 8 : 0) | (b.HasTargetTile ? 16 : 0) | (b.Vertical ? 32 : 0));
                     if (b.SpellId != null) for (int k = 0; k < b.SpellId.Length; k++) Mix(b.SpellId[k]);
                     if (b.WallAct != 0 || b.Pieces != null) { Mix(b.WallAct); Mix(b.WallId); Mix(b.WallDir); if (b.Pieces != null) foreach (var c in b.Pieces) { Mix(c.x); Mix(c.y); } }
                 }
@@ -216,7 +218,7 @@ namespace PangeaSkirmish
                         b.Power = a.IsBonus;
                         if (a.Index >= 0 && a.Index < u.plannedAttacks.Count)
                         {
-                            var pa = u.plannedAttacks[a.Index];
+                            var pa = u.plannedAttacks[a.Index]; b.Vertical = pa.Vertical;
                             if (pa.Mode == AttackMode.Unit && pa.TargetUnit != null) b.TargetUnitId = UnitRegistry.GetId(pa.TargetUnit);
                             if (pa.Mode == AttackMode.Tile) { b.TargetTile = pa.TargetTile; b.HasTargetTile = true; }
                         }

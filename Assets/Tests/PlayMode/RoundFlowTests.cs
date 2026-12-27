@@ -82,6 +82,16 @@ public class RoundFlowTests
         Assert.Less(Vector3.Distance(_b.Grid.AnchorToWorldCenter(foe.anchor, foe.stats.Footprint), foe.transform.position), 0.05f);
     }
 
+    /// <summary>Explosão em quem tem Esquiva perfeita (2026-12-27): a câmera lenta dela e a da esquiva correm juntas, e o resto do round volta à velocidade normal (ficava a 25%).</summary>
+    [UnityTest]
+    public IEnumerator ExplosionOnADodger_KeepsTheSlowMotion_ThenTheRoundRunsAtFullSpeed()
+    {
+        var me = _b.Add("Maga", Team.Player, new Vector2Int(6, 10), "ArcaneStaff", 0); var foe = _b.Add("Ágil", Team.Enemy, new Vector2Int(14, 10), "IronSword", 1, agi: 10); foe.stats.VIT = 60; foe.currentHP = foe.stats.MaxHP; foe.perfectDodges = 1; foe.perfectRounds = 2; foe.remainingReactions = 0;
+        yield return null; yield return null; Battlefield.Begin(me); Battlefield.Begin(foe); Battlefield.Cast(me, "Explosion", foe); Battlefield.Wait(me, 2); var speed = new System.Collections.Generic.List<float>(); var eye = new GameObject("olho").AddComponent<AirFlowEye>(); eye.Late = () => speed.Add(Time.timeScale);
+        yield return _b.Step(); Object.Destroy(eye.gameObject); Assert.AreEqual(0, foe.perfectDodges, "a Explosão pegou e ele esquivou"); Assert.AreNotEqual(new Vector2Int(14, 10), foe.anchor); Assert.IsTrue(speed.Exists(x => x < RoundManager.TackleSlowScale + 0.02f && x > 0.06f), "a câmera lenta da Explosão continua");
+        int slow = speed.FindLastIndex(x => x < 0.99f); Assert.Less(slow, speed.Count - 10, "o round acabou ainda em câmera lenta"); Assert.AreEqual(1f, Time.timeScale); Assert.AreEqual(0, SlowMotion.Active);
+    }
+
     [UnityTest]
     public IEnumerator ActionCrossingTheRound_StillLetsTheUnitPlan()
     {

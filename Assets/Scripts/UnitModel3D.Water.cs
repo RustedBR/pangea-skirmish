@@ -38,7 +38,7 @@ namespace PangeaSkirmish
             if (!(Application.isPlaying || DashFxInEditor)) return;
             float size = _scale > 0f ? _scale : 1f; var u = _unit; bool wet = !u.IsDead && _deathT < 0f && u.soakedRounds > 0; _wet = Mathf.MoveTowards(_wet, wet ? 1f : 0f, dt * (wet ? 4.5f : 1.2f));
             int left = u.IsDead ? 0 : u.burningTicks; if (_burnLeft > 1 && left == 0 && !u.IsDead) DashFx.Runner.Douse(_root.position + Vector3.up * size * 0.55f, size); _burnLeft = left;   // apagado antes da hora: foi a água ou o Bálsamo
-            if (_wet > 0.01f) DashFx.Runner.KeepWet(this, BurnBones(), WetLegs(), _root.position, size, _wet);
+            if (_wet > 0.01f) DashFx.Runner.KeepWet(this, BurnBones(), WetLegs(), _root.position, size, OnBody(_wet));
             if (_wet <= 0f && !_wetOn) return; _wetClock += dt; PaintWet(_wet > 0f);
         }
 

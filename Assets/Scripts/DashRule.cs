@@ -89,8 +89,8 @@ namespace PangeaSkirmish
     }
 
     /// <summary>
-    /// O mundo do jogo: unidades vivas, GridManager e Muralhas (SpellField). Mesma conta que o SpellResolver.FreeFor
-    /// usava (IsAnchorInBounds + corpos + Muralha).
+    /// O mundo do jogo: unidades vivas, GridManager e Muralhas (SpellField). Cabe no lugar (chão ou o topo em que já se está),
+    /// sem corpos e sem entrar na Muralha.
     /// </summary>
     public sealed class GameDashWorld : IDashWorld
     {
@@ -120,8 +120,8 @@ namespace PangeaSkirmish
 
         public bool CellFree(Vector2Int anchor, int fp)
         {
-            if (_grid != null && !_grid.IsAnchorInBounds(anchor, fp)) return false;
-            return _grid == null || _mover == null || !_grid.WallBars(_from ?? _mover.anchor, anchor, fp);   // em cima da Muralha dá para deslizar; de fora ninguém entra
+            if (_grid != null && !_grid.Stands(anchor, fp)) return false;
+            return _grid == null || _mover == null || !_grid.TopBars(_from ?? _mover.anchor, anchor, fp);   // em cima da Muralha ou de um tronco dá para deslizar; de fora ninguém entra
         }
 
         public int AvgHeight(Vector2Int anchor, int fp) => _grid != null ? _grid.AvgHeight(anchor, fp) : 0;

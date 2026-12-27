@@ -263,6 +263,7 @@ namespace PangeaSkirmish
         private void ServerOnClientDisconnected(ulong clientId)
         {
             _protocolOk.Remove(clientId);
+            LockstepBattleSync.Instance?.HostClientGone(clientId);   // o round não espera o hash de quem caiu
             // Recusado por versão: nunca jogou — sai sem vaga, votação nem eliminação.
             if (_protocolRejected.Remove(clientId)) { RemoveSlot(clientId); _spectators.Remove(clientId); return; }
             if (_takenOver.Remove(clientId)) { MpDiag.Log("RoomManager", $"Id antigo {clientId} solto após reassumir."); return; }
@@ -782,6 +783,9 @@ namespace PangeaSkirmish
             // Gerar seed determinístico e iniciar batalha
             int seed = UnityEngine.Random.Range(int.MinValue, int.MaxValue);
             RuntimeMultiplayerSession.BattleSeed = seed;
+            // A fase nunca saía de "posicionamento": quem caía e voltava não era posto na batalha nem recebia o estado (PlacementSync.HostSyncClient),
+            // e a votação de quem caiu não abria.
+            _phase.Value = RoomPhase.Battle;
             StartBattleClientRpc(seed);
         }
 

@@ -315,7 +315,8 @@ public class AiLockstepTests
             yield return WaitFor(() => SceneManager.GetActiveScene().name == "Battle" && Object.FindFirstObjectByType<GridManager>() != null, 15f, "cena de batalha");
             var ps = PlacementSync.Instance;
             yield return WaitFor(() => Field<List<Vector2Int>>(ps, "_myZoneHighlights").Count > 0, 5f, "zona de posicionamento");
-            ps.PlaceUnitServerRpc(4, 12);
+            // O mapa sai de uma planta sorteada pela sala: tenta as células da entrada até uma servir (a (4,12) fixa era do mapa antigo).
+            foreach (var c in Field<List<Vector2Int>>(ps, "_myZoneHighlights").ToList()) { if (UnitRegistry.AllUnits.Any()) break; ps.PlaceUnitServerRpc(c.x, c.y); }
             yield return WaitFor(() => UnitRegistry.AllUnits.Count(u => u != null) >= 2, 8f, "jogador e fera");
             var rm = Object.FindFirstObjectByType<RoundManager>();
             yield return WaitFor(() => rm.Phase == RoundPhase.Planning && LockstepBattleSync.Instance != null, 15f, "planejamento do 1º round");

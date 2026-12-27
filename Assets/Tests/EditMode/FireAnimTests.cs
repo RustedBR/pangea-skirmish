@@ -44,12 +44,12 @@ public class FireAnimTests
 
     /// <summary>O arquivo compacto bate com o FBX, também entre um quadro e outro. Se falhar: menu Pangea/Animações/Empacotar as magias.</summary>
     [Test]
-    public void PackedPoses_MatchTheOriginalClips([ValueSource(nameof(Bodies))] string body, [Values("Fogo", "Agua", "Terra")] string element)
+    public void PackedPoses_MatchTheOriginalClips([ValueSource(nameof(Bodies))] string body, [Values("Fogo", "Agua", "Terra", "Ar", "Magico")] string element)
     {
         string name = body.Replace("Fbx", ""); var go = Object.Instantiate(Resources.Load<GameObject>("Models/Base/" + body));
         try
         {
-            var set = go.GetComponentInChildren<WeaponClips>(); var bank = element == "Fogo" ? set.Fire : element == "Agua" ? set.Water : set.Earth; int many = element == "Fogo" ? 35 : element == "Agua" ? 28 : 21; var root = go.GetComponentInChildren<Animator>().transform; var bones = bank.Bind(root); CollectionAssert.DoesNotContain(bones, null);
+            var set = go.GetComponentInChildren<WeaponClips>(); var bank = element == "Fogo" ? set.Fire : element == "Agua" ? set.Water : element == "Terra" ? set.Earth : element == "Ar" ? set.Air : set.Arcane; int many = element == "Fogo" ? 35 : element == "Agua" ? 28 : element == "Magico" ? 7 : 21; var root = go.GetComponentInChildren<Animator>().transform; var bones = bank.Bind(root); CollectionAssert.DoesNotContain(bones, null);
             var clips = AssetDatabase.LoadAllAssetsAtPath($"Assets/Art/Characters/{name}/{name}_{element}.fbx").OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")).ToArray(); Assert.AreEqual(many, clips.Length); Assert.AreEqual(many, bank.Clips.Length);
             var at = new Vector3[bones.Length]; var rot = new Quaternion[bones.Length]; float far = 0f, turn = 0f, height = go.GetComponentsInChildren<Renderer>().Max(r => r.bounds.max.y); string worst = "", spun = "";
             foreach (var c in clips)
@@ -73,7 +73,7 @@ public class FireAnimTests
     [TestCase("Ember", FireKind.Snap)] [TestCase("Explosion", FireKind.Burst)] [TestCase("Steam", FireKind.Boil)] [TestCase("Magma", FireKind.Magma)] [TestCase("ArcaneFlame", FireKind.Lance)]
     public void EachFireSpell_HasItsOwnKind(string id, FireKind kind) { Assert.IsTrue(UnitModel3D.TryFire(SpellCatalog.Get(id), out var k)); Assert.AreEqual(kind, k); }
 
-    [TestCase("Fury")] [TestCase("Leap")] [TestCase("WindStep")] [TestCase("Gust")] [TestCase("ArcaneSight")]
+    [TestCase("Fury")] [TestCase("Leap")]
     public void OtherSpells_AreNotFire(string id) => Assert.IsFalse(UnitModel3D.TryFire(SpellCatalog.Get(id), out _));
 
     [TestCase("IronSword", "WoodenShield", "shield")] [TestCase("IronSword", "", "sword")] [TestCase("IronSword", "IronSword", "dual")] [TestCase("WoodenStaff", "", "staff")]
@@ -90,7 +90,8 @@ public class FireAnimTests
         var m = Model(body, body == "ArqueiraFbx" ? "LongBow" : "IronAxe"); UnitModel3D.DashFxInEditor = true; DashFx.Light = light; Run(m, 0.1f);
         var c = m.PlayFire(kind, () => _u.transform.position + Vector3.right * 2.2f * m.ModelScale, m.ModelScale, kind == FireKind.Snap || kind == FireKind.Lance ? 0f : 1.7f); float t = 0f; while (!c.Landed && t < 2f) { Run(m, 0.02f); t += 0.02f; }
         if (!light) Assert.AreEqual(DashFx.FireContact(kind), t, 0.05f, "o dano cai no instante do estouro"); else Assert.Less(t, 0.70f);
-        bool earth = kind >= FireKind.Shard; Assert.Greater(DashFx.Runner.FireBits + (earth ? DashFx.Runner.RockCount : 0), light || kind == FireKind.Wall ? 0 : 20);   // a Muralha é desenhada pelos blocos da regra (WallTests) Run(m, 5f); Assert.IsFalse(m.CastingFire); Assert.AreEqual(0, DashFx.Runner.Alive); Assert.AreEqual(0, DashFx.Runner.RockCount); Assert.LessOrEqual(DashFx.Runner.transform.childCount, earth ? 2 : 1, "só a malha do fogo (e a das pedras, na Terra)");
+        bool earth = kind >= FireKind.Shard; if (kind != FireKind.Wall) Assert.Greater(DashFx.Runner.Alive + (earth ? DashFx.Runner.RockCount : 0), light ? 0 : 20);   // a Muralha é desenhada pelos blocos da regra (WallTests)
+        Run(m, 5f); Assert.IsFalse(m.CastingFire); Assert.AreEqual(0, DashFx.Runner.Alive); Assert.AreEqual(0, DashFx.Runner.RockCount); Assert.LessOrEqual(DashFx.Runner.transform.childCount, earth ? 2 : 1, "só a malha do fogo (e a das pedras, na Terra)");
     }
 
     [Test]

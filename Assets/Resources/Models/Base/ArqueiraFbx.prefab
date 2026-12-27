@@ -305,6 +305,8 @@ MonoBehaviour:
   Fire: {fileID: 11400000, guid: bdc239abf41cc608f98c1c9da5850137, type: 2}
   Water: {fileID: 11400000, guid: 68f5447976b3869a79149fe0b98cd2b8, type: 2}
   Earth: {fileID: 11400000, guid: 86168cb31292ee9e7a4a705b2472e652, type: 2}
+  Air: {fileID: 11400000, guid: 6f19de7319760f5ee939d0db4d588a59, type: 2}
+  Arcane: {fileID: 11400000, guid: 308a96aae534f14149fdbb2134d6705b, type: 2}
   WalkStride: 1
   RunStride: 1.6
   SqueezeStride: 0.333

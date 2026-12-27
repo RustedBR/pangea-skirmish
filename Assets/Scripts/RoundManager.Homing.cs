@@ -63,20 +63,19 @@ namespace PangeaSkirmish
         /// <summary>Espera o impacto; quando a flecha sai, desacelera e a câmera vai com ela.</summary>
         private IEnumerator WatchHoming(Unit u, Unit target, float swingAt, float impactAt)
         {
-            float prev = Time.timeScale; bool slow = false;
+            SlowMotion.Hold slow = null;
             while (Time.time - swingAt < impactAt)
             {
-                if (!slow && !_together && _homingArrow != null)
+                if (slow == null && !_together && _homingArrow != null)
                 {
-                    slow = true;
                     BattleFeedback.Status(u, "Teleguiado!", ElementInfo.Color(SpellElement.Air));
                     ZoomOn(_homingArrow);
-                    Time.timeScale = SlowFor(impactAt - (Time.time - swingAt), prev);
+                    slow = SlowMotion.Begin(SlowFor(impactAt - (Time.time - swingAt), 1f));
                 }
                 yield return null;
             }
-            if (!slow) yield break;
-            Time.timeScale = prev;
+            if (slow == null) yield break;
+            SlowMotion.End(slow);
             _homingArrow = null;
             yield return ActionCam(u, target, true, wait: false);
         }
@@ -86,11 +85,11 @@ namespace PangeaSkirmish
         {
             var spell = ActionFx.CurvingSpell; if (spell == null) yield break;
             BattleFeedback.Status(u, "Teleguiado!", ElementInfo.Color(SpellElement.Air));
-            float prev = Time.timeScale, end = Time.time + ActionFx.CurveSpellSeconds;
-            if (!_together) { ZoomOn(spell); Time.timeScale = SlowFor(ActionFx.CurveSpellSeconds, prev); }
+            float end = Time.time + ActionFx.CurveSpellSeconds; SlowMotion.Hold slow = null;
+            if (!_together) { ZoomOn(spell); slow = SlowMotion.Begin(SlowFor(ActionFx.CurveSpellSeconds, 1f)); }
             while (Time.time < end && (cast == null || !cast.Landed)) yield return null;
+            SlowMotion.End(slow);
             if (_together) yield break;
-            Time.timeScale = prev;
             yield return ActionCam(u, target, true, wait: false);
         }
 
@@ -104,10 +103,10 @@ namespace PangeaSkirmish
             BattleFeedback.Status(u, "Teleguiado!", glow);
             var arrow = ActionFx.Homing(model, from, turn, via, () => to, seconds, glow, sc);
             if (arrow == null) yield break;
-            float prev = Time.timeScale, end = Time.time + seconds;
-            if (!_together) { ZoomOn(arrow); Time.timeScale = SlowFor(seconds, prev); }
+            float end = Time.time + seconds; SlowMotion.Hold slow = null;
+            if (!_together) { ZoomOn(arrow); slow = SlowMotion.Begin(SlowFor(seconds, 1f)); }
             while (Time.time < end) yield return null;
-            if (!_together) Time.timeScale = prev;
+            SlowMotion.End(slow);
         }
 
         private void ZoomOn(Transform arrow)

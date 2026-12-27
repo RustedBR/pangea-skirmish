@@ -204,7 +204,7 @@ namespace PangeaSkirmish
             {
                 var e = s.Units[i];
                 if (e.IsDead || !s.Shared.Hostile(selfIdx, i) || !e.Info.Melee) continue;
-                if (SimRules.Gap(a, fp, e.Anchor, e.Fp) <= e.AttackRange(s.Consts)) return true;
+                if (SimRules.Gap(a, fp, e.Anchor, e.Fp) <= e.RangeFrom(s.Consts, s.Shared.Terrain, e.Anchor, a, fp)) return true;
             }
             return false;
         }
