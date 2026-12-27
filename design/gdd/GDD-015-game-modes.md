@@ -151,10 +151,19 @@ A primeira partida Coop jogada (sozinho, 1 contra 2) terminou com o jogador mort
 | Modo do jogo | Equivalente no PF2e | O que é |
 |--------------|---------------------|---------|
 | **Batalha** | Encounter | O combate por ticks que já existe. Já está como o Marcus quer. |
-| **Exploração** | Exploration | O pós-batalha socializado: o grupo anda livre pelo mundo infinito (mapa gerado em chunks), sai para um lado do mapa e faz ações de exploração. Quais ações existem ainda está **a definir**. |
+| **Exploração** | Exploration | O pós-batalha socializado: o grupo anda livre pelo mundo infinito (mapa gerado em chunks), sai para um lado do mapa e faz ações de exploração (seção 11.2). |
 | **Cidade** | Downtime | Para onde o grupo vai quando **recua**. |
 
-### 11.2 A cidade como hub de jogadores
+### 11.2 Ações na exploração
+
+- Cada jogador tem **2 ações** na fila.
+- Dá para usar **magias e ataques** como numa batalha normal.
+- Uma ação que custa **mais de 3 ações** prende o personagem nela por mais tempo.
+- **Só na exploração:** mexer no inventário, falar, abrir o baú e interagir com o ambiente.
+- Também dá para **descansar** e **subir de nível** na exploração. O jogo avisa quando o jogador já pode upar ao descansar.
+- **Ideia em aberto (não decidida):** um ciclo de dia e noite no jogo todo, inclusive na batalha, em que descansar passa cerca de 8 horas.
+
+### 11.3 A cidade como hub de jogadores
 
 - **Hoje:** o dinheiro só pode ser gasto no próprio menu.
 - **No futuro:** o menu **vira a própria cidade**, um **hub de jogadores** no multiplayer.
