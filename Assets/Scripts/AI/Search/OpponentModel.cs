@@ -164,7 +164,7 @@ namespace PangeaSkirmish
                         var tile = b.HasTargetTile ? b.TargetTile : (tgt >= 0 ? s.Units[tgt].Anchor : p.ProjAnchor);
                         var def = SpellCatalog.Get(b.SpellId);
                         if (def != null && (def.effect == SpellEffect.Leap || def.effect == SpellEffect.Teleport)) tile = b.Dest;
-                        if (p.CanAddSpell(b.SpellId, b.Boosts, tgt, tile)) p.AddSpell(b.SpellId, b.Boosts, tgt, tile);
+                        if (p.CanAddSpell(b.SpellId, b.Boosts, tgt, tile)) p.AddSpell(b.SpellId, b.Boosts, tgt, tile, b.Pieces, b.WallAct, b.WallId, b.WallDir);
                         break;
                     }
                     case ActionType.Concentrate: if (p.CanAddConcentrate()) p.AddConcentrate(); break;

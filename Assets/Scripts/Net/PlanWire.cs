@@ -30,6 +30,7 @@ namespace PangeaSkirmish
         public int    targetTileX;
         public int    targetTileY;
         public List<int> pieces = new List<int>();   // Muralha: x,y,x,y...
+        public int wallAct, wallId, wallDir;         // Muralha: formato ou uso, parede e lado
     }
 
     [Serializable]
@@ -130,6 +131,7 @@ namespace PangeaSkirmish
                     targetTileX  = sp.TargetTile.x,
                     targetTileY  = sp.TargetTile.y,
                     pieces       = RoundPlansWire.PackPieces(sp.Pieces),
+                    wallAct = sp.WallAct, wallId = sp.WallId, wallDir = sp.WallDir,
                 });
             }
 
@@ -203,6 +205,7 @@ namespace PangeaSkirmish
                         TargetUnit = sw.targetUnitId != 0 ? UnitRegistry.Get(sw.targetUnitId) : null,
                         TargetTile = new Vector2Int(sw.targetTileX, sw.targetTileY),
                         Pieces     = RoundPlansWire.UnpackPieces(sw.pieces),
+                        WallAct = sw.wallAct, WallId = sw.wallId, WallDir = sw.wallDir,
                     });
 
             u.actionSequence.Clear();

@@ -11,12 +11,13 @@ namespace PangeaSkirmish
         private SimState _s;
         private int _self;
         private bool _bodies;
+        private Vector2Int _from;
 
         /// <summary>Aponta o mundo para um estado. <paramref name="withBodies"/>: no round simulado os corpos barram; no
         /// planejamento não se sabe onde eles vão estar, então só terreno e Muralha contam.</summary>
-        public SimDashWorld Set(SimState s, int self, bool withBodies)
+        public SimDashWorld Set(SimState s, int self, bool withBodies, Vector2Int? from = null)
         {
-            _s = s; _self = self; _bodies = withBodies;
+            _s = s; _self = self; _bodies = withBodies; _from = from ?? s.Units[self].Anchor;
             return this;
         }
 
@@ -35,7 +36,7 @@ namespace PangeaSkirmish
         }
 
         public bool CellFree(Vector2Int anchor, int fp) =>
-            _s.Shared.Terrain.InBounds(anchor, fp) && !_s.Field.BarrierOverlaps(anchor, fp);
+            _s.Shared.Terrain.InBounds(anchor, fp) && !_s.Shared.Terrain.WallBars(_from, anchor, fp) && !_s.Field.WallBars(_from, anchor, fp);
 
         public int AvgHeight(Vector2Int anchor, int fp) => _s.Shared.Terrain.AvgHeight(anchor, fp);
     }
@@ -47,7 +48,7 @@ namespace PangeaSkirmish
 
         /// <summary>Onde o Dash mirado em <paramref name="aim"/> para, só com terreno e Muralha (sem corpos).</summary>
         public static DashTrace Plan(SimDashWorld w, SimState s, int self, Vector2Int from, Vector2Int aim, int fp, int reach)
-            => DashRule.Trace(from, aim, fp, reach, w.Set(s, self, false));
+            => DashRule.Trace(from, aim, fp, reach, w.Set(s, self, false, from));
 
         /// <summary>
         /// Onde a unidade <paramref name="self"/> fica depois de uma ação da fila que veio do round anterior, partindo de

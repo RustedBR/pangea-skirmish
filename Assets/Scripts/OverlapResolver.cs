@@ -104,7 +104,7 @@ namespace PangeaSkirmish
             foreach (var u in list) bodies.Add(new Body(u.anchor, u.stats.Footprint));
 
             var t = Tuning.Get();
-            var result = Separate(bodies, (i, a) => grid.IsAnchorInBounds(a, bodies[i].Size), t != null ? t.overlapPushMaxPasses : 32);
+            var result = Separate(bodies, (i, a) => grid.IsAnchorInBounds(a, bodies[i].Size) && !grid.WallBars(list[i].anchor, a, bodies[i].Size), t != null ? t.overlapPushMaxPasses : 32);
 
             int pushed = 0;
             for (int i = 0; i < list.Count; i++)

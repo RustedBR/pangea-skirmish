@@ -139,11 +139,11 @@ namespace PangeaSkirmish
             _hud.OnSpellCast = OnSpellCast;
             _hud.OnPostureSet = SetPosture;
             _hud.OnTouchPlace = Place;
-            _hud.OnTouchCancel = CancelPending;
-            _hud.OnPhoneDisarm = () => { if (_active) SetMode(PlanMode.Idle); };
+            _hud.OnTouchCancel = () => { CancelPending(); if (AimingWall && WallPending) ShowWallInHand(); };
+            _hud.OnPhoneDisarm = () => { if (!_active) return; FlushPendingWall(); SetMode(PlanMode.Idle); };
             _hud.OnPlanStepHover = i => _barHover = i;
             _hud.OnPlanStepMove = (from, to) => { if (_active && _controlled != null) SwapAction(from, to); };
-            _hud.OnSwingToggle = () => { if (_active && _mode == PlanMode.AttackUnitPicking) { ToggleSwing(); RefreshDock(); } };
+            _hud.OnSwingToggle = () => { if (_active && _mode == PlanMode.AttackUnitPicking) { ToggleSwing(); RefreshDock(); } else if (_active && AimingWall) NextWallMode(); };
             _hud.SetSpellMenuUnit(_controlled);
             _hud.SetActionBarItems(BuildActionBar());
             SyncButtonStates();
@@ -156,7 +156,7 @@ namespace PangeaSkirmish
             FlushPendingWall();   // confirmar sem Esc não perde a Muralha que estava sendo montada (2026-11-30)
             ArmedForTouch = false;
             _hasPending = false; _placeRequested = false;
-            if (_hud != null) _hud.SetTouchBar(false, false, false);
+            if (_hud != null) _hud.SetTouchBar(null, false);
             ClearProjection();
             _active = false;
             _mode   = PlanMode.Idle;
@@ -185,6 +185,7 @@ namespace PangeaSkirmish
                 return;
             }
 
+            FlushPendingWall();   // blocos na mão ocupam ações: entram na fila antes da conta
             if (_controlled.CanFit(ActionType.Move))
             {
                 EnterMovePicking();
@@ -205,6 +206,7 @@ namespace PangeaSkirmish
                 return;
             }
 
+            FlushPendingWall();
             if (_controlled.CanFit(ActionType.Attack))
             {
                 EnterAttackUnitPicking();
@@ -776,8 +778,12 @@ namespace PangeaSkirmish
         /// <summary>De onde a andada armada parte: o fim do plano, ou antes do bloco cujo destino está sendo trocado.</summary>
         private Vector2Int MoveOrigin => _retargetIdx >= 0 ? PositionBefore(_retargetIdx) : _controlled.plannedAnchor;
 
+        /// <summary>O campo previsto depois das Muralhas da fila (até o passo que está sendo trocado, se for o caso); null sem nenhuma.</summary>
+        private System.IDisposable Ahead() => PlanSimulator.Ahead(_controlled, _retargetIdx);
+
         private void RefreshMoveZone()
         {
+            using var ahead = Ahead();
             int fp = _controlled.stats.Footprint;
             _reachDist = _grid.GetReachableAnchorDistances(MoveOrigin, _controlled.EffectiveMoveStep,
                              fp, BlockerUnits(_controlled));
@@ -820,6 +826,7 @@ namespace PangeaSkirmish
         /// <summary>Faixa de ataque (células miráveis) e pegada de cada inimigo, a partir da posição planejada.</summary>
         private void RefreshAttackAim()
         {
+            using var ahead = Ahead();
             var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint;
             int reach = _controlled.EffectiveAttackRange;
             // Terreno alto (2026-12-19): a faixa cresce +1 por patamar acima de cada célula (arma à distância).
@@ -1042,6 +1049,7 @@ namespace PangeaSkirmish
         private void OnUndoClick()
         {
             if (!_active || _controlled == null) return;
+            if (AimingWall && WallPending) { if (_wallPick != 0) _wallPick = 0; else _wallPieces.RemoveAt(_wallPieces.Count - 1); ClearPreview(); RefreshDock(); return; }   // desfaz o último bloco, não a fila
             if (_controlled.actionSequence.Count == 0) return;
 
             var last = _controlled.actionSequence[_controlled.actionSequence.Count - 1];
@@ -1100,6 +1108,7 @@ namespace PangeaSkirmish
             BackHandledFrame = Time.frameCount;
             if (_mode == PlanMode.SpellTilePicking)
             {
+                if (_wallPick != 0) { _wallPick = 0; ClearPreview(); RefreshDock(); return; }   // empurrar: Esc só desfaz a escolha da parede
                 if (_wallPieces.Count > 0) { FinishWall(); return; }   // Muralha: Esc fecha com os blocos já escolhidos
                 _pendingSpell = null; ClearPreview();
             }
@@ -1119,11 +1128,13 @@ namespace PangeaSkirmish
 
             // R gira o golpe 90° (2026-11-30): horizontal ↔ vertical; vale para os próximos ataques planejados.
             if (kb.rKey.wasPressedThisFrame && (_mode == PlanMode.Idle || _mode == PlanMode.AttackUnitPicking)) { ToggleSwing(); RefreshDock(); }
-            if (kb.backspaceKey.wasPressedThisFrame && _controlled.actionSequence.Count > 0 && TutorialHud.AllowsRound("undo"))
+            else if (kb.rKey.wasPressedThisFrame && AimingWall) NextWallMode();   // Muralha: formato, ou empurrar por explodir
+            if (kb.backspaceKey.wasPressedThisFrame && (_controlled.actionSequence.Count > 0 || (AimingWall && WallPending)) && TutorialHud.AllowsRound("undo"))
             { OnUndoClick(); return true; }
             if (!kb.enterKey.wasPressedThisFrame && !kb.numpadEnterKey.wasPressedThisFrame && !kb.spaceKey.wasPressedThisFrame)
                 return false;
-            // Confirmar: desarma (a Muralha em montagem entra no plano) e fecha o round.
+            if (AimingWall && _wallPieces.Count > 0) { FinishWall(); return true; }   // com blocos na mão, Enter só termina a parede; o próximo confirma o round
+            // Confirmar: desarma e fecha o round.
             FlushPendingWall();
             _pendingSpell = null;
             if (_mode != PlanMode.Idle) SetMode(PlanMode.Idle);
@@ -1204,6 +1215,7 @@ namespace PangeaSkirmish
 
         private void EnterSpellTilePicking(SpellDef s)
         {
+            ResetWallAim();
             SetMode(PlanMode.SpellTilePicking);
             RefreshSpellZone();
         }
@@ -1211,11 +1223,18 @@ namespace PangeaSkirmish
         /// <summary>Recalcula os alvos da magia armada a partir da posição planejada e repinta a área.</summary>
         private void RefreshSpellZone()
         {
-            var s = _pendingSpell;
+            using var ahead = Ahead(); var s = _pendingSpell;
             var from = _controlled.plannedAnchor;
             _attackable.Clear();
             int fp = _controlled.stats.Footprint;
             int reach = SpellResolver.Reach(_controlled, s);
+            if (s.effect == SpellEffect.Barrier)
+            {   // Muralha: o cursor é o meio de um bloco 4×4, sem bônus de terreno alto (a regra não usa)
+                _spellObjects.Clear(); int w = SpellResolver.WallSize;
+                for (int x = from.x - reach - w; x <= from.x + fp + reach; x++) for (int y = from.y - reach - w; y <= from.y + fp + reach; y++)
+                { var p = new Vector2Int(x, y); if (GridManager.FootprintGap(from, fp, p, w) <= reach) _attackable.Add(p); }
+                ShowSpellZone(s, from, fp); return;
+            }
             int budget = reach + fp + 4;   // folga para o bônus de terreno alto
             for (int dx = -budget; dx <= budget; dx++)
             for (int dy = -budget; dy <= budget; dy++)
@@ -1246,7 +1265,7 @@ namespace PangeaSkirmish
                 var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
                 bool dash = s.effect == SpellEffect.Leap;
                 System.Func<Vector2Int, bool> inB = a => _grid.IsAnchorInBounds(a, fp);
-                System.Func<Vector2Int, bool> dashFree = a => inB(a) && !BarrierAt(a, fp);
+                System.Func<Vector2Int, bool> dashFree = a => inB(a) && !_grid.WallBars(from, a, fp);
                 var heightAt = (System.Func<Vector2Int, int>)(a => _grid.AvgHeight(a, fp));
                 int climb = Tuning.Get().maxStepClimb;
                 for (int dx = -reach; dx <= reach; dx++)
@@ -1256,7 +1275,7 @@ namespace PangeaSkirmish
                     var a = new Vector2Int(from.x + dx, from.y + dy);
                     if (!inB(a)) continue;
                     var pv = dash ? PlanPreview.Dash(from, a, fp, reach, bodies, me, dashFree, heightAt, climb)
-                                  : PlanPreview.Teleport(s.displayName, from, a, fp, reach, bodies, me, inB);
+                                  : PlanPreview.Teleport(s.displayName, from, a, fp, reach, bodies, me, dashFree);
                     if (pv.State == DashPreviewState.Ok || (dash && pv.State == DashPreviewState.Shove && pv.End == a)) _attackable.Add(a);
                 }
                 _grid.ClearHighlight();
@@ -1266,93 +1285,11 @@ namespace PangeaSkirmish
             else ShowSpellZone(s, from, fp);
         }
 
-        // Muralha (2026-12-05): parede em LINHA de blocos 3×3. 1º clique = começo, 2º clique = fim (a linha segue o eixo mais
-        // longo, no máximo WallPieces blocos); com o mouse parado no fim a prévia mostra a parede. Esc com só o começo = 1 bloco.
-        private readonly List<Vector2Int> _wallPieces = new List<Vector2Int>();
-        private Vector2Int? _wallStart, _wallHoverEnd;
-
-        /// <summary>Blocos da linha de <paramref name="a"/> até <paramref name="b"/>, só os ao alcance e dentro do mapa.</summary>
-        private List<Vector2Int> WallLine(Vector2Int a, Vector2Int b)
-        {
-            var list = new List<Vector2Int>();
-            int dx = b.x - a.x, dy = b.y - a.y, w = SpellResolver.WallSize;
-            bool alongX = Mathf.Abs(dx) >= Mathf.Abs(dy);
-            int n = (alongX ? Mathf.Abs(dx) : Mathf.Abs(dy)) / w + 1;
-            n = Mathf.Min(n, SpellResolver.WallPieces(_controlled, SpellResolver.WallPower(_pendingSpell)));
-            var step = alongX ? new Vector2Int(dx < 0 ? -w : w, 0) : new Vector2Int(0, dy < 0 ? -w : w);
-            int fp = _controlled.stats.Footprint, reach = SpellResolver.Reach(_controlled, _pendingSpell);
-            for (int i = 0; i < n; i++)
-            {
-                var p = a + step * i;
-                if (!_grid.IsAnchorInBounds(p, w)) continue;
-                if (GridManager.FootprintGap(_controlled.plannedAnchor, fp, p, w) > reach) continue;
-                list.Add(p);
-            }
-            return list;
-        }
-
-        private void ShowWallMarks(List<Vector2Int> pieces)
-        {
-            _overlay.Clear(OverlayLayer.Preview);
-            if (pieces.Count == 0) return;
-            SpellColors(_pendingSpell, out _, out var edge); var fill = edge; fill.a = 0.45f;
-            _overlay.AddCells(OverlayLayer.Preview, SpellResolver.CellsOfPieces(pieces), fill, edge);
-            Marks?.ShowTag(pieces[pieces.Count - 1], SpellResolver.WallSize, $"{_pendingSpell.displayName}: {pieces.Count} de {SpellResolver.WallPieces(_controlled, SpellResolver.WallPower(_pendingSpell))} blocos", PlanFieldMarks.TagKind.Ok);
-        }
-
-        private void AddWallPiece(Vector2Int cell)
-        {
-            var s = _pendingSpell; if (s == null) return;
-            int fp = _controlled.stats.Footprint, reach = SpellResolver.Reach(_controlled, s);
-            if (GridManager.FootprintGap(_controlled.plannedAnchor, fp, cell, SpellResolver.WallSize) > reach)
-            { _hud.ShowPlanNote($"{s.displayName}: fora de alcance ({reach} células)."); return; }
-            int max = SpellResolver.WallPieces(_controlled, SpellResolver.WallPower(s));
-            if (!_wallStart.HasValue)
-            {
-                _wallStart = cell; _wallPieces.Clear(); _wallPieces.Add(cell);
-                ShowWallMarks(_wallPieces);
-                _hud.ShowPlanNote($"{s.displayName}: clique onde a parede termina (até {max} blocos 3×3, reta). Esc = só 1 bloco.");
-                return;
-            }
-            var line = WallLine(_wallStart.Value, cell);
-            if (line.Count == 0) line.Add(_wallStart.Value);
-            _wallPieces.Clear(); _wallPieces.AddRange(line);
-            _hud.ShowPlanNote($"{s.displayName}: parede de {line.Count} bloco(s).");
-            FinishWall();
-        }
-
-        private bool _finishingWall;
-        private void FlushPendingWall()
-        {
-            if (_finishingWall || _wallPieces.Count == 0 || _pendingSpell == null) return;
-            FinishWall();
-        }
-
-        private void FinishWall()
-        {
-            if (_finishingWall) return;
-            _finishingWall = true;
-            try { FinishWallCore(); } finally { _finishingWall = false; }
-        }
-
-        private void FinishWallCore()
-        {
-            var s = _pendingSpell;
-            ClearPreview();
-            if (s != null && _wallPieces.Count > 0)
-            {
-                AppendSpell(s, null, _wallPieces[0], new List<Vector2Int>(_wallPieces));   // Pieces antes do RedrawPlan
-            }
-            _wallPieces.Clear(); _wallStart = null; _wallHoverEnd = null;
-            _pendingSpell = null;
-            SetMode(PlanMode.Idle);
-        }
-
         private void CommitSpellTile(Vector2Int anchor, Unit aimedUnit = null)
         {
             var s = _pendingSpell;
             if (s == null) return;
-            if (s.effect == SpellEffect.Barrier) { AddWallPiece(anchor); return; }
+            if (s.effect == SpellEffect.Barrier) return;   // a Muralha tem mira própria (PlanningController.Wall)
             Unit target = aimedUnit;
             if (target == null)
             {
@@ -1375,13 +1312,14 @@ namespace PangeaSkirmish
         }
 
         private void AppendSpell(SpellDef s, Unit target, Vector2Int tile, List<Vector2Int> pieces = null,
-                                 Vector2Int? planEnd = null)
+                                 Vector2Int? planEnd = null, int wallAct = 0, int wallId = 0, int wallDir = 0)
         {
-            _controlled.plannedSpells.Add(new PlannedSpell { SpellId = s.id, Boosts = s.boosts, TargetUnit = target, TargetTile = tile, Pieces = pieces, PlanEnd = planEnd });
+            var ps = new PlannedSpell { SpellId = s.id, Boosts = s.boosts, TargetUnit = target, TargetTile = tile, Pieces = pieces, PlanEnd = planEnd, WallAct = wallAct, WallId = wallId, WallDir = wallDir };
+            _controlled.plannedSpells.Add(ps);
             _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = _controlled.plannedSpells.Count - 1 });
             _controlled.RecomputePlannedAnchor();   // Salto/Passo do vento: o resto do plano parte do destino
             _controlled.RecomputeTickBudget(); _hud.UpdateAPDisplay(_controlled);
-            _hud.LogAction($"✦ {_controlled.unitName} planejou <b>{s.displayName}</b> [{s.MontageText()}]{(target != null ? " em " + target.unitName : "")}", _controlled);
+            _hud.LogAction($"✦ {_controlled.unitName} planejou <b>{ps.Name}</b> [{s.MontageText()}]{(target != null ? " em " + target.unitName : "")}", _controlled);
             SyncButtonStates();
             RedrawPlan();
         }
@@ -1390,6 +1328,7 @@ namespace PangeaSkirmish
 
         private Vector2Int PositionBefore(int seqIdx)
         {
+            if (PlanSimulator.HasWall(_controlled, seqIdx)) return PlanSimulator.EndOf(_controlled, seqIdx);
             var pos = _controlled.PlanStartAnchor;
             for (int i = 0; i < seqIdx && i < _controlled.actionSequence.Count; i++)
             {
@@ -1452,7 +1391,7 @@ namespace PangeaSkirmish
                 case 12: RemoveAction(idx); break;
                 case 13:
                     if (!TutorialHud.Allows("move")) break;
-                    _retargetIdx = idx;
+                    FlushPendingWall(); _retargetIdx = idx;
                     EnterMovePicking();
                     _hud.ShowPlanNote("Clique no tile do novo destino (Esc cancela)");
                     break;
@@ -1546,6 +1485,7 @@ namespace PangeaSkirmish
             if (HandlePlanKeys()) return;
             UpdateStepHover();
             UpdateTouchAim();
+            using var ahead = Ahead();   // com Muralha na fila, as miras leem o campo como ele vai estar
 
             // Sem nada armado o clique no campo só avisa; hover em inimigo revela o alcance dele.
             if (_mode == PlanMode.Idle) { UpdateEnemyRangeHover(); WarnIdleClick(); }
@@ -1560,28 +1500,7 @@ namespace PangeaSkirmish
             }
             else if (_mode == PlanMode.SpellTilePicking && _pendingSpell != null && _pendingSpell.effect == SpellEffect.Barrier)
             {
-                // Muralha (2026-11-30): o bloco 2×2 nasce na célula sob o mouse. A mira normal centraliza pelo corpo
-                // de quem conjura, e com um corpo grande o bloco saía tiles acima/à esquerda do cursor.
-                var cell = AimCell();
-                bool ok = cell.HasValue && _grid.IsAnchorInBounds(cell.Value, SpellResolver.WallSize) &&
-                          GridManager.FootprintGap(_controlled.plannedAnchor, _controlled.stats.Footprint, cell.Value, SpellResolver.WallSize)
-                              <= SpellResolver.Reach(_controlled, _pendingSpell);
-                if (ok)
-                {
-                    if (_wallStart.HasValue)
-                    {
-                        // Prévia da parede até o cursor (refeita só quando a célula muda).
-                        if (_wallHoverEnd != cell.Value) { _wallHoverEnd = cell.Value; ShowWallMarks(WallLine(_wallStart.Value, cell.Value)); }
-                    }
-                    else ShowWallMarks(new List<Vector2Int> { cell.Value });
-                    if (AimClicked) { AddWallPiece(cell.Value); CancelPending(); }
-                }
-                else
-                {
-                    if (!_wallStart.HasValue) ShowOutOfSpellReach(cell, SpellResolver.WallSize);
-                    if (AimClicked)
-                        _hud.ShowPlanNote($"{_pendingSpell.displayName}: fora de alcance ({SpellResolver.Reach(_controlled, _pendingSpell)} células a partir de onde você vai estar). Esc termina.");
-                }
+                UpdateWallAim();
             }
             else if (_mode == PlanMode.SpellTilePicking && MovesCaster(_pendingSpell))
             {
@@ -1629,7 +1548,7 @@ namespace PangeaSkirmish
             int fp = _controlled.stats.Footprint;
             var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me);
             var p = PlanPreview.Move(from, to, fp, _controlled.EffectiveMoveStep, _reachDist, bodies, me,
-                        (i, a) => _grid.IsAnchorInBounds(a, i >= 0 && i < bodies.Count ? bodies[i].Size : fp),
+                        (i, a) => { int n = i >= 0 && i < bodies.Count ? bodies[i].Size : fp; return _grid.IsAnchorInBounds(a, n) && !(i >= 0 && i < bodies.Count && i != me && _grid.WallBars(bodies[i].Anchor, a, n)); },
                         Tuning.Get().overlapPushMaxPasses, a => _grid.IsAnchorInBounds(a, fp));
 
             var T = Tuning.Get();
@@ -1643,6 +1562,7 @@ namespace PangeaSkirmish
             { _previewFrom = from; _previewTo = to; _previewUntil = Time.unscaledTime + 0.5f; _previewRoute = p.CanCommit ? WalkRoute.Preview(_controlled, from, to, _allUnits, _grid) : null; }
             string squeezeNote = p.CanCommit && _previewRoute != null && _previewRoute.Count > p.Dist && !_previewRoute.Exists(a => _grid.IsSqueezedAnchor(a, fp)) ? " · contorna" : "";
             var route = _previewRoute;
+            if (p.CanCommit && _grid.WallUnder(from, fp) > 0 && _grid.WallUnder(to, fp) == 0) squeezeNote = " · desce da Muralha";
             if (p.CanCommit && fp >= 2 && _grid.SqueezeOn)
             {
                 int gaps = route != null ? SqueezeRule.CountGaps(route, a => _grid.IsSqueezedAnchor(a, fp)) : 0;
@@ -1681,18 +1601,6 @@ namespace PangeaSkirmish
             return AimAnchor();
         }
 
-        /// <summary>Corpo em cima de alguma Muralha viva (SpellField)?</summary>
-        private static bool BarrierAt(Vector2Int anchor, int fp)
-        {
-            var field = SpellField.Current;
-            if (field == null) return false;
-            foreach (var z in field.Zones)
-                if (z.Kind == SpellEffect.Barrier)
-                    foreach (var c in z.Cells)
-                        if (GridManager.FootprintsOverlap(anchor, fp, c, 1)) return true;
-            return false;
-        }
-
         private void UpdateMoveSpellPreview()
         {
             if (AimOverUI()) { ClearPreview(); return; }
@@ -1708,9 +1616,9 @@ namespace PangeaSkirmish
             System.Func<Vector2Int, bool> inBounds = a => _grid.IsAnchorInBounds(a, fp);
             // O Dash para onde o jogo para (DashRule, 2026-12-20): corpo, Muralha e degrau maior que maxStepClimb
             // (parede de terreno). O Passo do vento atravessa e só usa inBounds.
-            System.Func<Vector2Int, bool> dashFree = a => inBounds(a) && !BarrierAt(a, fp);
+            System.Func<Vector2Int, bool> dashFree = a => inBounds(a) && !_grid.WallBars(from, a, fp);
             var p = dash ? PlanPreview.Dash(from, aim, fp, reach, bodies, me, dashFree, a => _grid.AvgHeight(a, fp), Tuning.Get().maxStepClimb)
-                         : PlanPreview.Teleport(s.displayName, from, aim, fp, reach, bodies, me, inBounds);
+                         : PlanPreview.Teleport(s.displayName, from, aim, fp, reach, bodies, me, dashFree);
 
             var T = Tuning.Get();
             bool warn = p.State == DashPreviewState.Short || p.State == DashPreviewState.Shove;
@@ -1767,6 +1675,9 @@ namespace PangeaSkirmish
 
         // ------------------------------------------------------------------ SYNC UI
 
+        /// <summary>O que R troca com a ação armada (giro do golpe, formato da Muralha), ou null.</summary>
+        private string TurnText() => _mode == PlanMode.AttackUnitPicking ? (_controlled != null && _controlled.swingVertical ? "Golpe vertical · girar (R)" : "Golpe horizontal · girar (R)") : AimingWall ? WallModeText() : null;
+
         /// <summary>Linha de status e chips da doca, conforme o que está armado.</summary>
         private void RefreshDock()
         {
@@ -1784,7 +1695,7 @@ namespace PangeaSkirmish
                     text = $"Atacar armado (passo {step}): clique no inimigo ou num tile da faixa vermelha.";
                     break;
                 case PlanMode.SpellTilePicking:
-                    text = $"{_pendingSpell?.displayName ?? "Magia"} armada (passo {step}): clique no alvo.";
+                    text = AimingWall ? WallStatus(step) : $"{_pendingSpell?.displayName ?? "Magia"} armada (passo {step}): clique no alvo.";
                     break;
                 case PlanMode.QuickStepPicking:
                     text = "Passo rápido: clique no destino.";
@@ -1796,9 +1707,9 @@ namespace PangeaSkirmish
                          : "Passe o mouse num bloco para ver o passo no campo; arraste para mudar a ordem. Enter confirma.";
                     break;
             }
-            if (TouchAim && _mode != PlanMode.Idle) text = text.Replace("clique", "toque") + " ✓ põe na fila.";
+            if (TouchAim && _mode != PlanMode.Idle) text = text.Replace("clique", "toque") + (AimingWall && _wallForm != WallAct.Ring && !_overOwnWall && _wallPick == 0 ? " ✓ põe o bloco." : " ✓ põe na fila.");
             _hud.SetPlanStatus(text, warn);
-            _hud.SetDockChips(_mode == PlanMode.AttackUnitPicking, _controlled.swingVertical, _mode != PlanMode.Idle);
+            _hud.SetDockChips(TurnText(), _mode == PlanMode.Idle ? null : AimingWall && _wallPick != 0 ? "Esc volta" : AimingWall && _wallPieces.Count > 0 ? "Esc termina" : "Esc cancela");
         }
 
         private void SyncButtonStates()

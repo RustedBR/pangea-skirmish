@@ -127,6 +127,7 @@ namespace PangeaSkirmish
             switch (s.effect)
             {
                 case SpellEffect.Heal: return amt > 0 ? $"Cura {amt}" : "—";
+                case SpellEffect.Barrier: return $"empurra e explode: {SpellResolver.WallCrush(u)}";
                 case SpellEffect.DrainMana: return amt > 0 ? $"Drena {amt} Mana" : "Drena Mana";
                 case SpellEffect.ZoneLava: return s.tickDamage > 0 ? $"{s.tickDamage} por ação" : (amt > 0 ? $"{amt} por ação" : "—");
                 case SpellEffect.PrepFury: return $"+(STR+VIT) × Potência no próximo golpe";
@@ -1775,21 +1776,21 @@ namespace PangeaSkirmish
                     }
                     SpellDef planSpell = (_planSeq[i] == ActionType.Spell && _planSched != null && i < _planSched.Count)
                                        ? TickRules.SpellOf(planUnit, _planSched[i]) : null;
-                    Unit planTarget = null;
+                    Unit planTarget = null; string planName = null;
                     if (_planSched != null && i < _planSched.Count)
                     {
                         int ix = _planSched[i].Index;
                         if (_planSeq[i] == ActionType.Attack && ix >= 0 && ix < planUnit.plannedAttacks.Count) planTarget = planUnit.plannedAttacks[ix].TargetUnit;
-                        else if (_planSeq[i] == ActionType.Spell && ix >= 0 && ix < planUnit.plannedSpells.Count) planTarget = planUnit.plannedSpells[ix].TargetUnit;
+                        else if (_planSeq[i] == ActionType.Spell && ix >= 0 && ix < planUnit.plannedSpells.Count) { planTarget = planUnit.plannedSpells[ix].TargetUnit; planName = planUnit.plannedSpells[ix].Name; }
                     }
-                    string planText = planSpell != null ? SpellBlockText(planUnit, planSpell, planTarget) : BlockText(planUnit, _planSeq[i], bonus, aimed, tiles, planTarget);
+                    string planText = planSpell != null ? SpellBlockText(planUnit, planSpell, planTarget, planName) : BlockText(planUnit, _planSeq[i], bonus, aimed, tiles, planTarget);
                     int dd = Mathf.Min(d, cols - used);
                     string warning = _planWarnings != null && i < _planWarnings.Count ? _planWarnings[i] : null;
                     var seg = MakeSegment(dd, warning != null ? Tuning.Get().planChipWarnColor : SegColor(_planSeq[i], bonus, planSpell), "", true);
                     bool carriedIn = _planSched != null && i < _planSched.Count && _planSched[i].Carried;
                     Iconize(seg, dd, (carriedIn ? "↷ Veio do round anterior. Toque para trocar, mover ou remover.\n" : "") + $"{idx + 1}. {planText} ({d} {(d == 1 ? "ação" : "ações")})",
                             IconFor(_planSeq[i], planSpell), bonus, _planSeq[i] == ActionType.Attack || _planSeq[i] == ActionType.Spell,
-                            PlanCaption(_planSeq[i], bonus, tiles, planSpell, planTarget));
+                            PlanCaption(_planSeq[i], bonus, tiles, planSpell, planTarget, planName));
                     if (_planBlocked != null && i < _planBlocked.Count && _planBlocked[i])
                         seg.Q<Label>(className: "bh-seg-name")?.AddToClassList("bh-seg-name--blocked");
                     if (carriedIn)
@@ -1895,7 +1896,7 @@ namespace PangeaSkirmish
                     bool threat = false;
                     foreach (var th in threats) if (th.by == u && q.Type == ActionType.Attack && q.Attack.TargetUnit == th.target) threat = true;
                     SpellDef qSpell = q.Type == ActionType.Spell ? q.Spell.Def : null;
-                    string label = qSpell != null ? SpellBlockText(u, qSpell, q.Spell.TargetUnit)
+                    string label = qSpell != null ? SpellBlockText(u, qSpell, q.Spell.TargetUnit, q.Spell.Name)
                                  : BlockText(u, q.Type, q.IsBonus, q.IsAimed, 0, q.Type == ActionType.Attack ? q.Attack.TargetUnit : null);
                     if (threat && !mine) label = "⚠ " + label;
                     if (flagCross && fromPrev) label = "↷ " + label;   // veio do round anterior
@@ -2210,9 +2211,9 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Nome curto que vai dentro do bloco do plano.</summary>
-        private static string PlanCaption(ActionType t, bool bonus, int tiles, SpellDef spell, Unit target)
+        private static string PlanCaption(ActionType t, bool bonus, int tiles, SpellDef spell, Unit target, string name = null)
         {
-            if (t == ActionType.Spell) return spell != null ? spell.displayName + (target != null ? " · " + target.unitName : "") : "Magia";
+            if (t == ActionType.Spell) return spell != null ? (name ?? spell.displayName) + (target != null ? " · " + target.unitName : "") : "Magia";
             switch (t)
             {
                 case ActionType.Move:        return bonus ? "Passo rápido" : tiles > 0 ? $"Andar {tiles}" : "Andar";
@@ -2239,10 +2240,10 @@ namespace PangeaSkirmish
         /// <summary>Glifo das magias na HUD. A fonte desenha ✦ como "+" (confunde com "+ 3 livres"); ◈ existe no mesmo bloco de ◆/◎.</summary>
         public const string SpellGlyph = "◈";
 
-        private static string SpellBlockText(Unit u, SpellDef s, Unit target = null)
+        private static string SpellBlockText(Unit u, SpellDef s, Unit target = null, string name = null)
         {
             if (s == null) return SpellGlyph + " Magia";
-            return $"{SpellGlyph} {s.displayName}{(target != null ? " em " + target.unitName : "")}";
+            return $"{SpellGlyph} {name ?? s.displayName}{(target != null ? " em " + target.unitName : "")}";
         }
 
         // ── Barra de ticks v2 (2026-11-30, protótipo aprovado): blocos só com ícone (o texto vai para o tooltip),

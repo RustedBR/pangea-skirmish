@@ -41,17 +41,17 @@ public class SpellFixesTests
         SpellResolver.WallBlocks.Clear();
         var mage = _b.Add("Maga", Team.Player, new Vector2Int(10, 10), "ArcaneStaff", 0, intel: 8);
         var field = new SpellField();
-        var p1 = new Vector2Int(22, 10); var p2 = new Vector2Int(25, 10);   // corpo médio ocupa 10..18; vão de 3
+        var p1 = new Vector2Int(22, 10); var p2 = new Vector2Int(26, 10);
         int h0 = _b.Grid.GetHeight(p1.x, p1.y);
         var ps = new PlannedSpell { SpellId = "Rampart", TargetTile = p1, Pieces = new System.Collections.Generic.List<Vector2Int> { p1, p2 } };
         SpellResolver.Resolve(mage, ps, _b.Units, _b.Grid, field);
-        Assert.AreEqual(2, SpellResolver.WallBlocks.Count, "dois blocos 3×3 em linha");
+        Assert.AreEqual(2, SpellResolver.WallBlocks.Count, "dois blocos 4×4 em linha");
         Assert.AreEqual(h0 + SpellResolver.WallHeight(mage), _b.Grid.GetHeight(p1.x + 1, p1.y + 1), "o bloco subiu");
-        Assert.IsNotNull(field.BarrierOnLine(new Vector2Int(14, 11), new Vector2Int(30, 11)), "a parede bloqueia tiros");
+        Assert.IsNotNull(ShotLine.Blocked(_b.Grid, new Vector2Int(22, 3), 4, new Vector2Int(22, 18), 4), "a parede bloqueia tiros");
 
         // Quebra: dano em células do bloco até desmoronar devolve o terreno.
         var cells = new System.Collections.Generic.HashSet<Vector2Int>(SpellResolver.CellsOfPieces(new System.Collections.Generic.List<Vector2Int> { p1 }));
-        SpellResolver.DamageWallsInCells(field, cells, 9999, mage);
+        _b.Grid.HitCells(cells, 9999);
         Assert.AreEqual(1, SpellResolver.WallBlocks.Count, "um bloco desmoronou");
         Assert.AreEqual(h0, _b.Grid.GetHeight(p1.x + 1, p1.y + 1), "terreno devolvido");
         SpellResolver.WallBlocks.Clear();
@@ -86,14 +86,14 @@ public class SpellFixesTests
         var p1 = new Vector2Int(22, 10);
         int boosts = SpellBoosts.WithLevel(0, SpellBoost.Power, 2);
         var ps = new PlannedSpell { SpellId = "Rampart", Boosts = boosts, TargetTile = p1, Pieces = new System.Collections.Generic.List<Vector2Int> { p1 } };
-        Assert.AreEqual(2, SpellResolver.WallPower(ps.Def), "Potência chega na definição");
+        Assert.AreEqual(2, ps.Def.BoostLevel(SpellBoost.Power), "Potência chega na definição");
         var field = new SpellField();
         SpellResolver.Resolve(mage, ps, _b.Units, _b.Grid, field);
-        Assert.AreEqual(SpellResolver.WallHp(mage, 2), SpellResolver.WallBlocks[0].hp);
-        Assert.Greater(SpellResolver.WallHp(mage, 2), SpellResolver.WallHp(mage, 0));
-        Assert.Greater(SpellResolver.WallHeight(mage, 2), SpellResolver.WallHeight(mage, 0));
-        Assert.Greater(SpellResolver.WallPieces(mage, 2), SpellResolver.WallPieces(mage, 0));
-        Assert.GreaterOrEqual(SpellResolver.WallHeight(mage), 5, "altura mínima lê como parede");
+        var plain = SpellCatalog.Get("Rampart");
+        Assert.AreEqual(SpellResolver.WallHp(mage, ps.Def), SpellResolver.WallBlocks[0].hp);
+        Assert.AreEqual(SpellResolver.WallHp(mage, plain) * 2, SpellResolver.WallHp(mage, ps.Def), "+50% de vida por nível");
+        Assert.AreEqual(SpellResolver.WallPieces(mage, plain), SpellResolver.WallPieces(mage, ps.Def), "Potência é só vida");
+        Assert.GreaterOrEqual(SpellResolver.WallHeight(mage), 8, "altura mínima lê como parede");
         SpellResolver.WallBlocks.Clear();
         yield return null;
     }

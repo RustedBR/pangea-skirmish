@@ -1,4 +1,4 @@
-// Efeitos das magias de fogo e de água (2026-12-26; a água está em PangeaWater.hlsl): labareda, bola de fogo, fumaça, clarão, círculo mágico, lava, rastro, gota, fuligem,
+// Efeitos das magias de fogo e de água (2026-12-26; a água está em PangeaWater.hlsl e a terra em PangeaEarth.hlsl): labareda, bola de fogo, fumaça, clarão, círculo mágico, lava, rastro, gota, fuligem,
 // casca da explosão, lança e faísca, todos num sombreador só e numa malha só (DashFx.Fire.cs). O desenho sai de ruído, sem textura.
 // uv0 = (x, y de -1 a 1; tipo; semente)  uv1 = (vida 0..1; segundos; calor; proporção)  uv2 = (cor do miolo; extra). Cor do vértice = borda, já em linear.
 // Mistura pré-multiplicada: alfa 0 = soma luz; alfa 1 = cobre.
@@ -23,6 +23,7 @@ Shader "Pangea/Fire"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "PangeaNoise.hlsl"
             #include "PangeaWater.hlsl"
+            #include "PangeaEarth.hlsl"
 
             struct Attributes { float4 positionOS : POSITION; float4 color : COLOR; float4 uv0 : TEXCOORD0; float4 uv1 : TEXCOORD1; float4 uv2 : TEXCOORD2; };
             struct Varyings { float4 positionCS : SV_POSITION; float4 color : COLOR; float4 uv0 : TEXCOORD0; float4 uv1 : TEXCOORD1; float4 uv2 : TEXCOORD2; };
@@ -178,6 +179,10 @@ Shader "Pangea/Fire"
                 if (kind == 16) return PwBubble(p, seed, k, t, o, c, a);
                 if (kind == 17) return PwWhip(p, seed, k, t, heat, asp, o, c, a);
                 if (kind == 18) return PwCross(p, k, o, c, a);
+                if (kind == 19) return PeGale(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 20) return PeDune(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 21) return PeCrack(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 22) return PeDust(p, seed, k, t, o, c, a);
                 float v = 1 - length(p); half3 hot = lerp(c, half3(1, 1, 1), 0.6 * heat); half4 s = Over(lerp(o, hot, smoothstep(0.18, 0.62, v)), Cut(v) * a); return s;      // faísca
             }
             ENDHLSL

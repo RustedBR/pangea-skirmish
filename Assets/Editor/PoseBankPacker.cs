@@ -10,9 +10,9 @@ namespace PangeaSkirmish.EditorTools
     {
         public static readonly string[] Bodies = { "Aventureiro", "Mago", "Guerreiro", "Tanque", "Arqueira" };
         /// <summary>Um arquivo por elemento: o nome no FBX e o campo em <see cref="WeaponClips"/>.</summary>
-        public static readonly string[] Elements = { "Fogo", "Agua" };
-        public static PoseBank BankOf(WeaponClips c, string element) => element == "Fogo" ? c.Fire : c.Water;
-        private static void SetBank(WeaponClips c, string element, PoseBank b) { if (element == "Fogo") c.Fire = b; else c.Water = b; }
+        public static readonly string[] Elements = { "Fogo", "Agua", "Terra" };
+        public static PoseBank BankOf(WeaponClips c, string element) => element == "Fogo" ? c.Fire : element == "Agua" ? c.Water : c.Earth;
+        private static void SetBank(WeaponClips c, string element, PoseBank b) { if (element == "Fogo") c.Fire = b; else if (element == "Agua") c.Water = b; else c.Earth = b; }
         public static string Source(string body, string element = "Fogo") => $"Assets/Art/Characters/{body}/{body}_{element}.fbx";
         public static string Target(string body, string element = "Fogo") => $"Assets/Art/Characters/{body}/{body}_{element}.asset";
         public static AnimationClip[] ClipsOf(string body, string element = "Fogo") => AssetDatabase.LoadAllAssetsAtPath(Source(body, element)).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")).OrderBy(c => c.name, System.StringComparer.Ordinal).ToArray();

@@ -679,9 +679,9 @@ namespace PangeaSkirmish
         // =========================================================================
         private IEnumerator SendStateSnapshot()
         {
-            var snapshot = new StateSnapshot { roundNum = _currentRound };
+            var snapshot = new StateSnapshot { roundNum = _currentRound, nextWallId = SpellResolver.NextWallId, growths = _round != null && _round.Grid != null ? new List<int>(_round.Grid.Growths) : new List<int>() };
             foreach (var wb in SpellResolver.WallBlocks)
-                snapshot.walls.Add(new SpellResolver.WallBlockData { x = wb.x, y = wb.y, hp = SpellResolver.HpOf(wb), height = wb.height, baseHeights = new List<int>(wb.baseHeights) });
+                snapshot.walls.Add(wb.Clone());
             FillTerrainBlocks(snapshot);
             var sorted = new List<Unit>(_units);
             sorted.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
@@ -719,9 +719,9 @@ namespace PangeaSkirmish
         /// voltou só precisa alinhar), em vez do AdvanceRoundClientRpc do resync de DESYNC.</summary>
         public void SendStateSnapshotToClient(ulong targetClientId)
         {
-            var snapshot = new StateSnapshot { roundNum = _currentRound };
+            var snapshot = new StateSnapshot { roundNum = _currentRound, nextWallId = SpellResolver.NextWallId, growths = _round != null && _round.Grid != null ? new List<int>(_round.Grid.Growths) : new List<int>() };
             foreach (var wb in SpellResolver.WallBlocks)
-                snapshot.walls.Add(new SpellResolver.WallBlockData { x = wb.x, y = wb.y, hp = SpellResolver.HpOf(wb), height = wb.height, baseHeights = new List<int>(wb.baseHeights) });
+                snapshot.walls.Add(wb.Clone());
             FillTerrainBlocks(snapshot);
             var sorted = new List<Unit>(_units);
             sorted.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
@@ -805,6 +805,7 @@ namespace PangeaSkirmish
         private void ApplyTerrain(StateSnapshot snapshot)
         {
             var grid = _round != null ? _round.Grid : null;
+            if (!MapExpansion.Replay(grid, snapshot.growths)) Debug.LogWarning("[Lockstep] snapshot: o mapa daqui cresceu diferente do host");
             if (grid != null && snapshot.terrainBlocks != null)
             {
                 int changed = grid.ApplyBlockStates(snapshot.terrainBlocks.ConvertAll(t => new KeyValuePair<BlockId, int>(new BlockId((BlockKind)t.kind, t.gx, t.gy), t.hp)));
@@ -814,18 +815,20 @@ namespace PangeaSkirmish
             if (grid == null || snapshot.walls == null) return;
             var field = SpellField.Current;
             int raised = 0, broken = 0;
-            foreach (var mine in new List<SpellResolver.WallBlockData>(SpellResolver.WallBlocks))
-            {
-                var host = snapshot.walls.Find(w => w.x == mine.x && w.y == mine.y);
-                if (host == null) { if (mine.zone != null && field != null) { mine.zone.Hp = 0; field.Remove(mine.zone); } else SpellResolver.BreakBlock(grid, mine); broken++; }
-                else if (mine.zone != null) mine.zone.Hp = host.hp;
-            }
+            SpellResolver.NextWallId = snapshot.nextWallId;
+            var gone = SpellResolver.WallBlocks.FindAll(m => !snapshot.walls.Exists(w => w.x == m.x && w.y == m.y)); broken = gone.Count;
+            SpellResolver.DropWalls(grid, field, gone, WallEnd.Silent);
+            var fresh = new List<SpellResolver.WallBlockData>();
             foreach (var host in snapshot.walls)
             {
-                if (SpellResolver.WallBlocks.Exists(w => w.x == host.x && w.y == host.y)) continue;
-                SpellResolver.RaiseBlock(grid, field, host, null);
-                raised++;
+                var mine = SpellResolver.WallBlocks.Find(w => w.x == host.x && w.y == host.y);
+                if (mine == null) { fresh.Add(host); continue; }
+                mine.hp = host.hp; mine.hpMax = host.hpMax; mine.wallId = host.wallId; mine.caster = host.caster; mine.roundsLeft = host.roundsLeft; mine.spikes = host.spikes;
+                if (mine.zone != null) mine.zone.Hp = host.hp;
             }
+            raised = fresh.Count; SpellResolver.RaiseWalls(grid, field, fresh, null);   // o dono é religado depois das unidades
+            int Order(SpellResolver.WallBlockData b) => snapshot.walls.FindIndex(w => w.x == b.x && w.y == b.y);
+            SpellResolver.WallBlocks.Sort((a, b) => Order(a).CompareTo(Order(b)));   // a mesma ordem do host
             if (raised + broken > 0) Debug.Log($"[Lockstep] snapshot: Muralha — {raised} bloco(s) erguido(s), {broken} desmoronado(s)");
         }
 
@@ -858,6 +861,7 @@ namespace PangeaSkirmish
                 }
                 e.ApplyTo(unit);
             }
+            foreach (var b in SpellResolver.WallBlocks) if (b.zone != null && b.caster != 0) b.zone.Caster = UnitRegistry.Get(b.caster);   // dono da Muralha: a unidade pode ter sido recriada agora
             if (_units != null)
                 foreach (var u in new List<Unit>(_units))
                 {
@@ -1285,6 +1289,10 @@ namespace PangeaSkirmish
         public int roundNum;
         /// <summary>Muralhas vivas (posição, Hp, alturas originais): sem isso quem reconecta volta com o mapa original.</summary>
         public List<SpellResolver.WallBlockData> walls = new List<SpellResolver.WallBlockData>();
+        /// <summary>Número da última parede erguida (SpellResolver.NextWallId).</summary>
+        public int nextWallId;
+        /// <summary>Como o mapa cresceu (GridManager.Growths): quem reconecta parte do mapa inicial.</summary>
+        public List<int> growths = new List<int>();
         /// <summary>Blocos de terreno feridos/destruídos (árvores e cristas), em ordem total de id global.</summary>
         public List<TerrainBlockEntry> terrainBlocks = new List<TerrainBlockEntry>();
     }

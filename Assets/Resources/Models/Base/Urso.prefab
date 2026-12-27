@@ -190,6 +190,8 @@ MonoBehaviour:
   - {fileID: 7511727419390434357, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
   - {fileID: 3697035533061398696, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
   - {fileID: 6200578666267062213, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
+  - {fileID: -9133233609331988678, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
+  - {fileID: -8978783406463360554, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
   - {fileID: -9165874271108281182, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
   - {fileID: 8944713881643366394, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
   - {fileID: -2016731786209830194, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
@@ -198,6 +200,7 @@ MonoBehaviour:
   - {fileID: 1827454242072857792, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
   - {fileID: 3586935288109632757, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
   - {fileID: -3419257869308726280, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
+  - {fileID: -6046634515822575293, guid: 07e6deafe5083f4e49d94422bbc9a5f2, type: 3}
   ScaleMul: 1
   WalkStride: 0.28
   RunStride: 0.667

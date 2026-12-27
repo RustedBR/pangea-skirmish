@@ -657,6 +657,7 @@ namespace PangeaSkirmish
 
             LoadRelief(map);
             LoadProps(map);   // antes da colisão: ela lê o bloqueio dos props
+            RestoreWalls();   // o mapa novo traz o chão de baixo da Muralha
 
             // Parte A: sincronizar camada de colisão/ocupação com o terreno
             Collision.SyncFrom(this); // GDD-028: garante a camada de colisão mesmo sem Awake (EditMode)
@@ -1110,6 +1111,7 @@ namespace PangeaSkirmish
         {
             worldPoint = Vector3.zero;
             if (cam == null) return false;
+            if (_dream != null) { var d = _dream; d.Pause(); _dream = null; try { return ScreenToGround(cam, screen, out worldPoint); } finally { _dream = d; d.Resume(); } }   // o clique é no campo de agora
 
             // Fix (2026-07-31): enquanto o tabuleiro gira visualmente, o que está
             // desenhado não bate com a posição lógica (o rig está rotacionado, mas
@@ -1341,7 +1343,7 @@ namespace PangeaSkirmish
                     if (ix < 0 || iy < 0 || ix >= side || iy >= side) continue;
                     if (dist[ix, iy] >= 0) continue;
                     if (!IsAnchorInBounds(nxt, selfFootprint)) continue;
-                    if (!CanStepBetween(cur, nxt)) continue;
+                    if (!CanStepBetween(cur, nxt) || WallBars(cur, nxt, selfFootprint)) continue;
                     dist[ix, iy] = dcur + 1;
                     queue.Enqueue(nxt);
                 }
@@ -1395,7 +1397,7 @@ namespace PangeaSkirmish
         /// respeitando corpo, parede, altura e rampas (a mesma BFS da prévia de Andar). null = inalcançável.
         /// </summary>
         public List<Vector2Int> GetRoute(Vector2Int from, Vector2Int to, int selfFootprint, int maxSteps = 0) =>
-            ReachSearch.Path(from, to, a => IsAnchorInBounds(a, selfFootprint), CanStepBetween, maxSteps);
+            ReachSearch.Path(from, to, a => IsAnchorInBounds(a, selfFootprint), (a, b) => CanStepBetween(a, b) && !WallBars(a, b, selfFootprint), maxSteps);
 
         // Regra (b): pode-se mover de 'from' para 'to' (vizinho adjacente)?
         // Bloqueia se a diferença de altura > maxStepClimb, A MENOS QUE haja

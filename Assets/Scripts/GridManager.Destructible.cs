@@ -5,7 +5,7 @@ using UnityEngine;
 namespace PangeaSkirmish
 {
     /// <summary>O que é um bloco destrutível (2026-12-20, Marcus: props e paredes de crista caem com dano).</summary>
-    public enum BlockKind : byte { Prop = 1, Ridge = 2 }
+    public enum BlockKind : byte { Prop = 1, Ridge = 2, Wall = 3 }
 
     /// <summary>
     /// Identidade de um bloco em coordenada GLOBAL (célula local + GenOrigin): não muda quando o mapa cresce para a esquerda/baixo.
@@ -61,8 +61,8 @@ namespace PangeaSkirmish
         public void LoadNewMap(MapData map)
         {
             SpellField.Current?.Clear();
-            SpellResolver.WallBlocks.Clear();
-            _hp.Clear(); _burn.Clear();
+            SpellResolver.WallBlocks.Clear(); SpellResolver.NextWallId = 0;
+            _hp.Clear(); _burn.Clear(); _heat.Clear(); Growths.Clear();
             positionOffset = Vector3.zero;
             sourceMap = map;
             RebuildFromMap(map);
@@ -89,6 +89,7 @@ namespace PangeaSkirmish
         /// <summary>O prop da célula pode ser destruído?</summary>
         public bool IsDestructible(Vector2Int cell)
         {
+            if (WallAt(cell) != null) return true;
             if (PropAt(cell.x, cell.y) == null) return IsRidgeCell(cell.x, cell.y) && !IsDeadRidge(cell) && !RidgeBlockTouchesBorder(RidgeBlockOf(cell));
             var p = PropAt(cell.x, cell.y); var d = p != null ? PropCatalog.Get(p.id) : null;
             return d != null && d.hp > 0;
@@ -100,8 +101,9 @@ namespace PangeaSkirmish
         /// </summary>
         public DestructResult Hit(Vector2Int cell, int dmg, SpellElement[] elements = null)
         {
+            if (WallAt(cell) is SpellResolver.WallBlockData wall) return HitWall(wall, cell, dmg, elements);
             var p = PropAt(cell.x, cell.y); var d = p != null ? PropCatalog.Get(p.id) : null;
-            if (d == null && IsRidgeCell(cell.x, cell.y)) return HitRidge(cell, BlockElements.Signed(dmg, elements, RidgeWeak, RidgeHeals));
+            if (d == null && IsRidgeCell(cell.x, cell.y)) return HitRidge(cell, StoneSigned(RidgeBlockOf(cell), dmg, elements, true));
             if (d == null || d.hp <= 0) return new DestructResult();
             var id = PropBlockId(p);
             if (BlockElements.Has(elements, SpellElement.Water)) SetBurn(id, p, 0);
@@ -142,7 +144,7 @@ namespace PangeaSkirmish
         /// <summary>Fim de round: cada objeto em chamas perde <see cref="BlockElements.BurnDamage"/>, em ordem total de BlockId.</summary>
         public List<DestructResult> BurnTick()
         {
-            var res = new List<DestructResult>();
+            var res = new List<DestructResult>(); _heat.Clear();
             if (_burn.Count == 0) return res;
             var ids = new List<BlockId>(_burn.Keys); ids.Sort();
             foreach (var id in ids)
@@ -199,6 +201,7 @@ namespace PangeaSkirmish
         /// <summary>Bloco destrutível que cobre a célula (prop vivo com HP ou crista de pé fora da borda).</summary>
         public bool TryBlockAt(Vector2Int c, out BlockId id)
         {
+            if (WallAt(c) is SpellResolver.WallBlockData wall) { id = WallBlockId(wall); return true; }
             var p = PropAt(c.x, c.y);
             if (p != null) { var d = PropCatalog.Get(p.id); id = PropBlockId(p); return d != null && d.hp > 0; }
             if (IsRidgeCell(c.x, c.y) && !IsDeadRidge(c) && !RidgeBlockTouchesBorder(RidgeBlockOf(c))) { id = RidgeBlockOf(c); return true; }
@@ -213,6 +216,7 @@ namespace PangeaSkirmish
         {
             label = null; hp = hpMax = 0;
             if (!TryBlockAt(c, out var id)) return false;
+            if (id.Kind == BlockKind.Wall) { var w = WallById(id); label = "a Muralha"; hp = w.hp; hpMax = w.hpMax; return true; }
             if (id.Kind == BlockKind.Ridge) { label = "a crista"; hpMax = RidgeHp; }
             else
             {
@@ -254,6 +258,7 @@ namespace PangeaSkirmish
         public List<Vector2Int> BlockCells(BlockId id)
         {
             if (id.Kind == BlockKind.Ridge) return RidgeBlockCells(id);
+            if (id.Kind == BlockKind.Wall) return new List<Vector2Int>(SpellResolver.BlockCells(id.Gx - GenOrigin.x, id.Gy - GenOrigin.y));
             var l = new List<Vector2Int>(); var p = PropById(id); if (p == null) return l;
             var s = p.Size;
             for (int dx = 0; dx < s.x; dx++) for (int dy = 0; dy < s.y; dy++) l.Add(new Vector2Int(p.x + dx, p.y + dy));
@@ -270,8 +275,9 @@ namespace PangeaSkirmish
             {
                 if (!BlockInfo(at[id], out string the, out int hp, out int max)) continue;
                 var d = id.Kind == BlockKind.Prop ? PropCatalog.Get(PropById(id).id) : null;
-                var g = new BlockGuess { Label = d != null ? d.Label : "Crista", TheLabel = the, FellVerb = d != null ? d.fellVerb : "derruba", Hp = hp, Max = max };
-                g.Damage = d != null ? BlockElements.Signed(dmg, elements, d.weak, d.heals) : BlockElements.Signed(dmg, elements, RidgeWeak, RidgeHeals);
+                var g = new BlockGuess { Label = d != null ? d.Label : id.Kind == BlockKind.Wall ? "Muralha" : "Crista", TheLabel = the, FellVerb = d != null ? d.fellVerb : "derruba", Hp = hp, Max = max };
+                int hot = id.Kind == BlockKind.Wall ? WallById(id).heat : 0;   // a marca de quente ou molhada anda com o bloco
+                g.Damage = d != null ? BlockElements.Signed(dmg, elements, d.weak, d.heals) : id.Kind == BlockKind.Wall ? BlockElements.Stone(dmg, elements, ref hot) : StoneSigned(id, dmg, elements, false);
                 g.Burns = d != null && d.burns && !g.Falls && BlockElements.Has(elements, SpellElement.Fire);
                 res.Add(g);
             }
@@ -327,14 +333,15 @@ namespace PangeaSkirmish
                 hash = (hash ^ (ulong)(uint)kv.Value) * prime;
                 hash = (hash ^ (ulong)(uint)BurnRoundsLeft(kv.Key)) * prime;   // quem queima já foi ferido: está na lista
             }
-            return hash;
+            var hot = new List<BlockId>(_heat.Keys); hot.Sort(); foreach (var id in hot) hash = ((hash ^ (ulong)(uint)id.Gx) * prime ^ (ulong)(uint)(id.Gy * 4 + _heat[id])) * prime;
+            return MixWallHash(hash, prime);
         }
 
         /// <summary>Texto de log de um dano a bloco.</summary>
         public static string Describe(DestructResult r, string by)
         {
-            var d = r.Name == "crista" ? null : PropCatalog.Get(r.Name);
-            string what = r.Name == "crista" ? "a crista" : d != null ? d.TheLabel : "o " + r.Name;
+            var d = r.Name == "crista" || r.Name == "muralha" ? null : PropCatalog.Get(r.Name);
+            string what = r.Name == "crista" ? "a crista" : r.Name == "muralha" ? "a Muralha" : d != null ? d.TheLabel : "o " + r.Name;
             if (r.Cured) return r.Healed > 0 ? $"{by} fortalece {what} (+{r.Healed}, {r.HpLeft}/{r.HpMax})" : $"{by} não fere {what}: o elemento fortalece";
             return r.Destroyed ? $"{by} {(d != null ? d.fellVerb : "derruba")} {what}" : $"{by} racha {what} ({r.HpLeft}/{r.HpMax}){(r.Burning ? " · em chamas" : "")}";
         }
@@ -343,7 +350,12 @@ namespace PangeaSkirmish
 
         /// <summary>Vida de um bloco de crista (fixa: não muda quando a expansão completa um bloco na costura).</summary>
         public const int RidgeHp = 20;
-        private static readonly SpellElement[] RidgeWeak = { SpellElement.Water, SpellElement.Earth }, RidgeHeals = { SpellElement.Fire };
+        /// <summary>Cristas quentes (1) ou molhadas (2) neste round, para o choque térmico. Entra no hash; zera no fim do round.</summary>
+        private readonly Dictionary<BlockId, int> _heat = new Dictionary<BlockId, int>();
+        private int StoneSigned(BlockId id, int dmg, SpellElement[] elements, bool keep)
+        {
+            _heat.TryGetValue(id, out int h); int s = BlockElements.Stone(dmg, elements, ref h); if (keep) { if (h == 0) _heat.Remove(id); else _heat[id] = h; } return s;
+        }
         public const int RidgeBlockSize = 3;
 
         private bool[,] _ridgeCells;   // identidade: a célula nasceu como crista (IMUTÁVEL; a altura real fica em _heights)
@@ -445,7 +457,7 @@ namespace PangeaSkirmish
         public int ChunkRebuilds { get; private set; }
 
         /// <summary>Unidades vivas cujo corpo cobre uma célula alterada: acompanham o chão; corpo inválido vai para a âncora livre mais perto.</summary>
-        private void RelocateUnitsOn(List<Vector2Int> cells)
+        private void RelocateUnitsOn(List<Vector2Int> cells, bool notOnRidge = false)
         {
             var hit = new List<Unit>();
             foreach (var u in UnitRegistry.Tracked)
@@ -461,7 +473,8 @@ namespace PangeaSkirmish
                 int fp = u.stats.Footprint;
                 if (!IsAnchorInBounds(u.anchor, fp))
                 {
-                    var to = NearestFreeAnchor(u.anchor, fp);
+                    bool Empty(Vector2Int a) { foreach (var o in UnitRegistry.Tracked) if (o != null && o != u && !o.IsDead && (o.Grid == null || o.Grid == this) && FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) return false; return true; }
+                    var to = NearestFreeAnchor(u.anchor, fp, notOnRidge, Empty);
                     var before = u.anchor;
                     u.TeleportTo(to);
                     SpellResolver.ShiftQueuedMoves(u, before, this);

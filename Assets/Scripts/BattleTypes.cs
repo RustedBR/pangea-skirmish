@@ -442,11 +442,15 @@ namespace PangeaSkirmish
         public Vector2Int TargetTile;
         /// <summary>Incrementos escolhidos ao planejar (flags de SpellBoost, GDD-023).</summary>
         public int        Boosts;
-        /// <summary>Muralha (2026-11-29): âncoras dos blocos 2×2 de terreno planejados (null nas outras magias).</summary>
+        /// <summary>Muralha: cantos dos blocos 4×4 planejados, em linha ou pilares (null nas outras magias; o anel sai de TargetTile).</summary>
         public List<Vector2Int> Pieces;
+        /// <summary>Muralha: o que ela faz (WallAct; 0 = linha) e, ao usar de novo, qual parede e para que lado (WallPlan.Dirs).</summary>
+        public int WallAct, WallId, WallDir;
         /// <summary>Planejamento: onde quem conjura para, quando difere de TargetTile (Dash que empurra). Não vai pela rede.</summary>
         public Vector2Int? PlanEnd;
         public SpellDef   Def => SpellBoosts.Apply(SpellCatalog.Get(SpellId), Boosts);
+        /// <summary>Nome na fila e no histórico: a Muralha diz o formato ou o uso.</summary>
+        public string     Name { get { var d = SpellCatalog.Get(SpellId); return d == null ? "Magia" : d.effect != SpellEffect.Barrier ? d.displayName : WallAct == (int)PangeaSkirmish.WallAct.Push ? "Empurrar a Muralha" : WallAct == (int)PangeaSkirmish.WallAct.Burst ? "Explodir a Muralha" : d.displayName + " em " + WallPlan.FormName(WallAct); } }
     }
 
     /// <summary>

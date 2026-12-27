@@ -20,9 +20,9 @@ namespace PangeaSkirmish
         /// Mostra [↻ Golpe] [✓ Pôr] [× Cancelar] logo acima da doca. O ↻ só com Atacar armado; ✓ e × só com
         /// prévia na tela. Chamado todo frame do planejamento, por isso só escreve quando muda.
         /// </summary>
-        public void SetTouchBar(bool swing, bool vertical, bool pending)
+        public void SetTouchBar(string turn, bool pending)
         {
-            bool visible = swing || pending;
+            bool swing = turn != null, visible = swing || pending;
             if (_touchBar == null)
             {
                 if (!visible || Root == null) return;
@@ -30,8 +30,7 @@ namespace PangeaSkirmish
             }
             Show(_touchBar, visible);
             if (!visible) return;
-            string text = vertical ? "↻ Golpe vertical" : "↻ Golpe horizontal";
-            if (_touchSwing.text != text) _touchSwing.text = text;
+            if (swing && _touchSwing.text != turn) _touchSwing.text = turn;
             Show(_touchSwing, swing);
             Show(_touchPlace, pending);
             Show(_touchCancel, pending);

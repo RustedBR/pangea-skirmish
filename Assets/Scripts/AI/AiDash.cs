@@ -162,7 +162,7 @@ namespace PangeaSkirmish
                     }
                     break;
                 case DashUse.Walk:
-                    bool Stands(Vector2Int a) => (grid == null || grid.IsAnchorInBounds(a, fp)) && !Walled(field, a, fp);
+                    bool Stands(Vector2Int a) => grid == null || (grid.IsAnchorInBounds(a, fp) && !grid.WallBars(u.anchor, a, fp));
                     var way = WalkRoute.Closest(u.anchor, foe.anchor, u.anchor, step, step, Stands, a => !Taken(units, u, a, fp), (a, b) => grid == null || grid.CanStepBetween(a, b),
                                                 a => Far(grid, a, fp, k));
                     if (way == null) { u.queue.RemoveAt(0); return DashUse.Skip; }
@@ -182,15 +182,6 @@ namespace PangeaSkirmish
         private static bool Taken(List<Unit> units, Unit self, Vector2Int a, int fp)
         {
             foreach (var o in units) if (o != null && o != self && !o.IsDead && GridManager.FootprintsOverlap(o.anchor, o.stats.Footprint, a, fp)) return true;
-            return false;
-        }
-
-        private static bool Walled(SpellField field, Vector2Int a, int fp)
-        {
-            if (field == null) return false;
-            foreach (var z in field.Zones)
-                if (z.Kind == SpellEffect.Barrier)
-                    foreach (var c in z.Cells) if (GridManager.FootprintsOverlap(a, fp, c, 1)) return true;
             return false;
         }
     }

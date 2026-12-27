@@ -86,7 +86,8 @@ namespace PangeaSkirmish
                         else if (b.Type == ActionType.Spell)
                         {
                             var def = SpellBoosts.Apply(SpellCatalog.Get(b.SpellId), b.Boosts);
-                            total += SpellHit(enemy, me, mine, def, atMe, b.HasTargetTile ? b.TargetTile : (Vector2Int?)null);
+                            if (def != null && def.effect == SpellEffect.Barrier) total += WallHit(enemy, me, b.WallAct, b.WallId);
+                            else total += SpellHit(enemy, me, mine, def, atMe, b.HasTargetTile ? b.TargetTile : (Vector2Int?)null);
                         }
                     }
                     continue;
@@ -104,6 +105,7 @@ namespace PangeaSkirmish
                         if (q.Attack.TargetUnit == me) total += WeaponHit(enemy, me, mine, null);
                         else if (q.Attack.TargetUnit == null) total += WeaponHit(enemy, me, mine, q.Attack.TargetTile);
                     }
+                    else if (q.Type == ActionType.Spell && q.Spell.Def != null && q.Spell.Def.effect == SpellEffect.Barrier) total += WallHit(enemy, me, q.Spell.WallAct, q.Spell.WallId);
                     else if (q.Type == ActionType.Spell)
                         total += SpellHit(enemy, me, mine, q.Spell.Def, q.Spell.TargetUnit == me, q.Spell.TargetTile);
                 }
@@ -121,6 +123,10 @@ namespace PangeaSkirmish
             }
             return 0;
         }
+
+        /// <summary>Muralha: erguer e empurrar não miram em ninguém; explodir fere quem está encostado na parede.</summary>
+        private static int WallHit(Unit enemy, Unit me, int act, int wallId) =>
+            act == (int)WallAct.Burst && SpellResolver.BurstTargets(enemy, SpellResolver.CellsAt(SpellResolver.WallsOf(me.Grid, wallId)), new[] { me }).Count > 0 ? SpellResolver.WallCrush(enemy) : 0;
 
         private static int SpellHit(Unit enemy, Unit me, AttributeStats mine, SpellDef def, bool atMe, Vector2Int? tile)
         {

@@ -24,13 +24,6 @@ namespace PangeaSkirmish
                 if (u.Grid != null && u.Grid != grid) continue;
                 grid.Collision.Occupy(u.anchor, u.stats.Footprint, u);
             }
-            // Muralhas (Barreira) também são ocupantes reais — bloqueiam passagem e projéteis.
-            var field = SpellField.Current;
-            if (field != null)
-                foreach (var z in field.Zones)
-                    if (z.Kind == SpellEffect.Barrier)
-                        foreach (var c in z.Cells)
-                            grid.Collision.Occupy(c, 1, z);
         }
 
         /// <summary>True se um anchor de footprint está livre para mover (exceto a própria unidade).</summary>

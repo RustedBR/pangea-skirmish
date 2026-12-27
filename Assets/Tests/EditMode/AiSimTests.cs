@@ -299,8 +299,7 @@ public class AiSimTests
         caster.currentHP = caster.stats.MaxHP - 8; ally.currentHP = ally.stats.MaxHP - 8;
         var s = SimState.Capture(new List<Unit> { caster, ally }, null, 1, 1);
         var balm = SpellCatalog.Get("Balm");
-        var center = SimRules.Center(ally.anchor, ally.stats.Footprint);
-        Assume.That(SimRules.Gap(caster.anchor, caster.stats.Footprint, center, 1), Is.LessThanOrEqualTo(SimRules.AreaRadius(s.Consts, balm)));
+        Assert.AreEqual(1, SimRules.Gap(caster.anchor, caster.stats.Footprint, ally.anchor, ally.stats.Footprint), "encostados"); Assert.AreEqual(1, SimRules.AreaRadius(s.Consts, balm));
         var pc = new SimPlan().Begin(s, 0, s.Units[0].Posture); pc.AddSpell("Balm", 0, 1, ally.anchor);
         var run = SimExecutor.Start(s, new[] { pc, WaitPlan(s, 2, 1) }, OpponentPolicySet.Default(s));
         run.RunToEnd();

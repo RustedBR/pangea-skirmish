@@ -141,12 +141,12 @@ public class SpellObjectTests
     public void Ridge_IsHitOnTheFirstBlock_NeverTheOneBehind()
     {
         RidgeMap(); var me = Put("maga", new Vector2Int(8, 9), Team.Player); Vector2Int near = new Vector2Int(17, 11), far = new Vector2Int(19, 11);
-        var p = Aim(me, At("StoneShard", near)); Assert.IsTrue(p.Good, p.Label); Assert.AreEqual("Racha a crista (20/20): tira 9", p.Label); Assert.AreEqual(9, p.Cells.Count);
-        Assert.AreEqual(15, SpellResolver.AimCenter(me, At("StoneShard", near)).x, "a face de cá");
-        Assert.IsTrue(Aim(me, At("StoneShard", far)).Held, "a crista da frente segura");
-        Cast(me, At("StoneShard", far)); Assert.AreEqual(20, Hp(far)); Assert.AreEqual(11, Hp(near));
-        Cast(me, At("StoneShard", near)); Cast(me, At("StoneShard", near)); Assert.IsFalse(_grid.TryBlockAt(near, out _), "abriu passagem");
-        Assert.IsFalse(Aim(me, At("StoneShard", far)).Held); Cast(me, At("StoneShard", far)); Assert.AreEqual(11, Hp(far), "agora chega na de trás");
+        var p = Aim(me, At("Gust", near)); Assert.IsTrue(p.Good, p.Label); Assert.AreEqual("Racha a crista (20/20): tira 9", p.Label); Assert.AreEqual(9, p.Cells.Count);
+        Assert.AreEqual(15, SpellResolver.AimCenter(me, At("Gust", near)).x, "a face de cá");
+        Assert.IsTrue(Aim(me, At("Gust", far)).Held, "a crista da frente segura");
+        Cast(me, At("Gust", far)); Assert.AreEqual(20, Hp(far)); Assert.AreEqual(11, Hp(near));
+        Cast(me, At("Gust", near)); Cast(me, At("Gust", near)); Assert.IsFalse(_grid.TryBlockAt(near, out _), "abriu passagem");
+        Assert.IsFalse(Aim(me, At("Gust", far)).Held); Cast(me, At("Gust", far)); Assert.AreEqual(11, Hp(far), "agora chega na de trás");
     }
 
     [Test]
@@ -160,8 +160,8 @@ public class SpellObjectTests
     public void Label_CountsEqualBlocksOnce()
     {
         RidgeMap(); var me = Put("maga", new Vector2Int(8, 9), Team.Player); var cell = new Vector2Int(15, 11);   // a área 3×3 pega duas cristas
-        var fire = Aim(me, At("Explosion", cell)); Assert.AreEqual(2, fire.Blocks.Count); Assert.IsFalse(fire.Good); Assert.AreEqual("Não fere a crista: esse elemento fortalece", fire.Label);
-        StringAssert.EndsWith(" · Crista (2): tira 9", Aim(me, At("Magma", cell)).Label);
+        var air = Aim(me, At("Explosion", cell)); Assert.AreEqual(2, air.Blocks.Count); Assert.IsTrue(air.Good); Assert.AreEqual("Crista (2): tira 9", air.Label);
+        StringAssert.EndsWith(" · Crista (2): não fere", Aim(me, At("Magma", cell)).Label);   // Terra conserta a parede
     }
 
     [Test]

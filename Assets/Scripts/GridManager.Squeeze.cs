@@ -34,7 +34,7 @@ namespace PangeaSkirmish
         public int SqueezeOffset(Vector2Int a, int n)
         {
             if (n < 2 || a.x < 0 || a.y < 0 || a.x + n > width || a.y + n > height) return -1;
-            if (IsAnchorInBounds(a, n)) return -1;
+            if (IsAnchorInBounds(a, n) || WallUnder(a, n) > 0) return -1;   // ninguém se espreme contra a Muralha
             for (int i = 0; i < SqueezeRule.Offsets.Length; i++)
             {
                 var o = SqueezeRule.Offsets[i];
@@ -68,6 +68,7 @@ namespace PangeaSkirmish
         public int MoveFit(Vector2Int a, int n)
         {
             if (IsAnchorInBounds(a, n)) return SqueezeRule.FitFull;
+            if (AnyWall && WallUnder(a, n) > 0) return DropFit(a, n) ? SqueezeRule.FitDrop : SqueezeRule.FitNo;
             if (n < 2 || !SqueezeOn) return SqueezeRule.FitNo;
             int i = SqueezeOffset(a, n);
             return i < 0 ? SqueezeRule.FitNo : 2 + i;
@@ -76,12 +77,39 @@ namespace PangeaSkirmish
         public bool SqueezeOn => Tuning.Get().squeezeEnabled;
 
         /// <summary>Passo entre dois corpos (códigos de encaixe): as células de referência podem ficar a 2 de distância, então checa por etapas.</summary>
-        public bool StepFit(Vector2Int from, int fromCode, Vector2Int to, int toCode)
+        public bool StepFit(Vector2Int from, int fromCode, Vector2Int to, int toCode, int n)
         {
+            if (AnyWall)
+            {   // Muralha: ninguém sobe; quem está em cima anda, e desce para qualquer lado sem dano.
+                int wf = WallUnder(from, n), wt = WallUnder(to, n);
+                if (wf == 0 && wt > 0) return false;
+                if (wf > 0)
+                {
+                    if (SqueezeRule.IsSqueezed(toCode) || OnRidge(to, n)) return false;
+                    if (wt == n * n && WallHolding(from, n) is int id && id != 0 && WallHolding(to, n) == id) return true;   // de bloco em bloco da mesma parede
+                    if (HeightSum(to, n) <= HeightSum(from, n)) return true;
+                    if (fromCode == SqueezeRule.FitDrop || toCode == SqueezeRule.FitDrop) return false;   // no meio da descida não volta
+                }
+            }
             var rf = SqueezeRule.RefCell(from, fromCode); var rt = SqueezeRule.RefCell(to, toCode);
             if (ReachSearch.Chebyshev(rf, rt) <= 1) return rf == rt || CanStepBetween(rf, rt);
             var mid = new Vector2Int(rf.x + System.Math.Sign(rt.x - rf.x), rf.y + System.Math.Sign(rt.y - rf.y));
             return CanStepBetween(rf, mid) && CanStepBetween(mid, rt);
+        }
+
+        /// <summary>Meio corpo na beira da Muralha: chão livre em todas as células, e todo degrau alto tem a parede de um dos lados (penhasco comum não vale).</summary>
+        private bool DropFit(Vector2Int a, int n)
+        {
+            if (a.x < 0 || a.y < 0 || a.x + n > width || a.y + n > height) return false;
+            for (int dx = 0; dx < n; dx++)
+                for (int dy = 0; dy < n; dy++)
+                {
+                    int x = a.x + dx, y = a.y + dy; if (IsVoid(x, y) || (_collision != null && !_collision.IsWalkable(x, y))) return false;
+                    bool w = WallAt(x, y) != null;
+                    if (dx + 1 < n && !w && WallAt(x + 1, y) == null && Mathf.Abs(_heights[x + 1, y] - _heights[x, y]) > MaxStepClimb) return false;
+                    if (dy + 1 < n && !w && WallAt(x, y + 1) == null && Mathf.Abs(_heights[x, y + 1] - _heights[x, y]) > MaxStepClimb) return false;
+                }
+            return true;
         }
 
         public bool IsSqueezedAnchor(Vector2Int a, int n) => SqueezeRule.IsSqueezed(MoveFit(a, n));
@@ -89,8 +117,8 @@ namespace PangeaSkirmish
         /// <summary>Rota da andada planejada, atravessando vãos. Sem espremer ligado (ou corpo 1×1) é igual a <see cref="GetRoute"/>.</summary>
         public List<Vector2Int> GetMoveRoute(Vector2Int from, Vector2Int to, int n, int maxSteps = 0)
         {
-            if (n < 2 || !SqueezeOn) return GetRoute(from, to, n, maxSteps);
-            return ReachSearch.PathFit(from, to, a => MoveFit(a, n), StepFit, maxSteps);
+            if ((n < 2 || !SqueezeOn) && !AnyWall) return GetRoute(from, to, n, maxSteps);
+            return ReachSearch.PathFit(from, to, a => MoveFit(a, n), (a, ca, b, cb) => StepFit(a, ca, b, cb, n), maxSteps);
         }
 
         /// <summary>Vãos da andada de from até to (−1 = sem rota). 0 para corpo 1×1 ou espremer desligado.</summary>
@@ -107,8 +135,8 @@ namespace PangeaSkirmish
         /// <summary>Anchors alcançáveis (onde o corpo PODE parar) com os passos até cada um, atravessando vãos.</summary>
         public Dictionary<Vector2Int, int> GetMoveDistances(Vector2Int from, int budget, int n)
         {
-            if (n < 2 || !SqueezeOn) return ReachSearch.Distances(from, budget, a => IsAnchorInBounds(a, n), CanStepBetween);
-            return ReachSearch.DistancesFit(from, budget, a => MoveFit(a, n), StepFit);
+            if ((n < 2 || !SqueezeOn) && !AnyWall) return ReachSearch.Distances(from, budget, a => IsAnchorInBounds(a, n), CanStepBetween);
+            return ReachSearch.DistancesFit(from, budget, a => MoveFit(a, n), (a, ca, b, cb) => StepFit(a, ca, b, cb, n));
         }
     }
 }

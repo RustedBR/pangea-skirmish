@@ -19,6 +19,7 @@ namespace PangeaSkirmish
 
         /// <summary>"× Sair" com uma ação armada: desarma.</summary>
         public System.Action OnPhoneDisarm;
+        private bool _dockEnds;   // Muralha com blocos na mão: o botão termina a parede em vez de sair
 
         private void UpdatePhoneLayout()
         {
@@ -29,7 +30,7 @@ namespace PangeaSkirmish
             bool planning = DockPlanning;
             if (_sheetOpen && (!planning || _dockArmed || PointerInput.TapThisFrame && !IsPointerOverUI())) SetSheet(false);
             Show(_phoneActions, planning && TutorialHud.ActionBar);
-            string text = _dockArmed ? "× Sair" : _sheetOpen ? "Ações ▾" : "Ações ▴";
+            string text = _dockArmed && _dockEnds ? "✓ Terminar" : _dockArmed ? "× Sair" : _sheetOpen ? "Ações ▾" : "Ações ▴";
             if (_phoneActions.text != text) _phoneActions.text = text;
             _phoneActions.EnableInClassList("bh-phone-actions--armed", _dockArmed);
             // A ficha da unidade controlada some: o cartão compacto já mostra o que importa.

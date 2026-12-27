@@ -68,10 +68,28 @@ public class WaterAnimTests
         {
             Unit Put(string n, Vector2Int at, Team team, int hp) { var u = New(n); u.team = team; u.Init(grid, at, Color.white, CharacterSpriteCatalog.Default); u.currentHP = hp; return u; }
             var me = Put("eu", new Vector2Int(10, 10), Team.Player, 5); var near = Put("perto", new Vector2Int(18, 10), Team.Player, 5); var foe = Put("fera", new Vector2Int(18, 14), Team.Enemy, 5); var far = Put("longe", new Vector2Int(30, 30), Team.Player, 5); var all = new List<Unit> { me, near, foe, far };
-            var ps = new PlannedSpell { SpellId = "Balm", TargetUnit = near, TargetTile = near.anchor }; var c = SpellResolver.AimCenter(me, ps); int r = SpellResolver.AreaRadius(ps.Def); var wrapped = all.Where(u => SpellResolver.Heals(me, u, c, r)).ToList();
+            var ps = new PlannedSpell { SpellId = "Balm", TargetUnit = near, TargetTile = near.anchor }; var wrapped = all.Where(u => SpellResolver.Heals(me, u, ps)).ToList();
             SpellResolver.Resolve(me, ps, all, grid, null); CollectionAssert.AreEquivalent(all.Where(u => u.currentHP > 5).ToList(), wrapped); CollectionAssert.AreEqual(new[] { near }, wrapped);
         }
         finally { Object.DestroyImmediate(grid.gameObject); var rig = GameObject.Find("GridRig"); if (rig != null) Object.DestroyImmediate(rig); }
+    }
+
+    /// <summary>Marcus, 2026-12-26: a cura é distribuída por sub-tiles, como o dano, e sai do corpo mirado; antes ela não passava do próprio alvo.</summary>
+    [Test]
+    public void Balm_HealsByTiles_TheTargetWhole_AndWhoTouchesItInPart([Values(0, 1)] int area)
+    {
+        var map = MapData.CreateEmpty(40, 40); var grid = new GameObject("g").AddComponent<GridManager>(); grid.sourceMap = map; grid.width = 40; grid.height = 40; grid.Build();
+        try
+        {
+            uint id = 1; Unit Put(string n, Vector2Int at, Team team) { var u = New(n); u.team = team; u.stats = new UnitStatBlock { STR = 5, VIT = 20, DEX = 5, AGI = 5, INT = 15, WIS = 5, Footprint = 4 }.ToAttributeStats(); u.Init(grid, at, Color.white, CharacterSpriteCatalog.Default); u.ownerId = BeastAI.OwnerId; u.currentHP = 5; u.currentMana = u.stats.MaxMana; UnitRegistry.Register(id++, u); return u; }
+            var me = Put("eu", new Vector2Int(10, 10), Team.Enemy); var target = Put("alvo", new Vector2Int(14, 10), Team.Enemy); var corner = Put("quina", new Vector2Int(18, 14), Team.Enemy); var half = Put("lado", new Vector2Int(14, 6), Team.Enemy); var foe = Put("fera", new Vector2Int(18, 10), Team.Player); var far = Put("longe", new Vector2Int(28, 10), Team.Enemy); var all = new List<Unit> { me, target, corner, half, foe, far };
+            var ps = new PlannedSpell { SpellId = "Balm", Boosts = SpellBoosts.WithLevel(0, SpellBoost.Area, area), TargetUnit = target, TargetTile = target.anchor }; int whole = SpellResolver.Amount(me, ps.Def); Assert.AreEqual(16, whole); int Got(Unit u) => u.currentHP - 5;
+            var label = PlanSimulator.SpellAim(ps.Def, me, me.anchor, target.anchor, 1, PlanPreview.Bodies(all, me, out int i), i, false); Assert.IsTrue(label.Good); StringAssert.Contains(area == 0 ? "lado (4 de 16)" : "lado (8 de 16)", label.Label); StringAssert.Contains("alvo", label.Label); StringAssert.DoesNotContain("fera", label.Label);
+            var s = SimState.Capture(all.Where(u => u != foe).ToList(), grid, 1, 1); var plan = new SimPlan().Begin(s, 0, s.Units[0].Posture); Assert.IsTrue(plan.CanAddSpell("Balm", ps.Boosts, 1, target.anchor), "cabe na Mana"); plan.AddSpell("Balm", ps.Boosts, 1, target.anchor); var o = new SimOutcome(); SimExecutor.RunRound(s, new[] { plan }, null, o, 1); foreach (var u in all) u.burningTicks = 2;
+            string log = string.Join("\n", SpellResolver.Resolve(me, ps, all, grid, null)); Assert.AreEqual(16, Got(target), log); Assert.AreEqual(area == 0 ? 4 : 8, Got(me), "quem conjura encostado também"); Assert.AreEqual(area == 0 ? 4 : 8, Got(half)); Assert.AreEqual(area == 0 ? 1 : 4, Got(corner), "só a quina"); Assert.AreEqual(0, Got(foe)); Assert.AreEqual(0, Got(far)); Assert.AreEqual(0, half.burningTicks); Assert.AreEqual(2, far.burningTicks);
+            for (int k = 0; k < 4; k++) Assert.AreEqual(Got(all[k]) * 100, o.Heal[k], all[k].unitName + " no simulador"); foreach (var u in all) u.currentHP = 5; SpellResolver.Resolve(me, new PlannedSpell { SpellId = "Balm", TargetUnit = me, TargetTile = me.anchor }, all, grid, null); Assert.AreEqual(16, Got(me), "em si"); Assert.AreEqual(4, Got(target));
+        }
+        finally { UnitRegistry.Clear(); Object.DestroyImmediate(grid.gameObject); var rig = GameObject.Find("GridRig"); if (rig != null) Object.DestroyImmediate(rig); }
     }
 
     [Test]
@@ -84,10 +102,10 @@ public class WaterAnimTests
     [Test]
     public void MudStays_WhileTheZoneLives_LikeLavaAndSteam()
     {
-        foreach (var kind in new[] { SpellEffect.ZoneMud, SpellEffect.ZoneLava, SpellEffect.ZoneSteam, SpellEffect.ZoneSandstorm })
+        foreach (var kind in new[] { SpellEffect.ZoneMud, SpellEffect.ZoneLava, SpellEffect.ZoneSteam, SpellEffect.ZoneSandstorm, SpellEffect.Barrier })
         {
-            var grid = new GameObject("g").AddComponent<GridManager>(); var z = new SpellZone { Kind = kind, Name = "z" }; z.Cells.Add(Vector2Int.zero); Assert.AreEqual(kind != SpellEffect.ZoneSandstorm, FireZone.Attach(z, grid), kind.ToString());
-            Assert.AreEqual(kind != SpellEffect.ZoneSandstorm ? 1 : 0, z.Visuals.Count); foreach (var v in z.Visuals) Object.DestroyImmediate(v); Object.DestroyImmediate(grid.gameObject);
+            var grid = new GameObject("g").AddComponent<GridManager>(); var z = new SpellZone { Kind = kind, Name = "z" }; z.Cells.Add(Vector2Int.zero); Assert.AreEqual(kind != SpellEffect.Barrier, FireZone.Attach(z, grid), kind.ToString());
+            Assert.AreEqual(kind != SpellEffect.Barrier ? 1 : 0, z.Visuals.Count); foreach (var v in z.Visuals) Object.DestroyImmediate(v); Object.DestroyImmediate(grid.gameObject);
         }
         var key = new object(); var inside = new List<(Vector3, float)> { (Vector3.zero, 5f) };
         for (float t = 0f; t < 6f; t += 0.02f) { DashFx.Runner.KeepZone(key, Vector3.zero, Vector3.right * 1.7f, Vector3.forward * 1.7f, 5f, false, true, inside); DashFx.Runner.Step(0.02f, null); if (t > 1f) Assert.Greater(DashFx.Runner.Alive, 0, "a lama não some antes da zona"); }

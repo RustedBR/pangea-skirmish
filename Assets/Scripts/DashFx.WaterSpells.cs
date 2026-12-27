@@ -84,7 +84,7 @@ namespace PangeaSkirmish
                 }
                 Glim(b, s * 1.4f, 0.35f, Sea.Outer); if (!Light) for (c.Next -= dt; c.Next <= 0f; c.Next += 0.010f) { var p = Vector3.Lerp(a, b, Rnd(0f, 1f)); Dribble(p, (dir * 1.4f + Ball3() * 0.7f) * s, Sea, s * Rnd(0.005f, 0.011f), Rnd(0.16f, 0.34f), s * 3.2f); }
             }
-            if (t >= touch && c.Step == 2) { c.Step = 3; c.PathAge = 0f; if (c.Extra <= 0) { c.Landed = true; Drench(c.At, dir, c.Mass * g); } else { Say("sfx_water_gather"); Crown(chest, dir, c.Mass * 0.7f, 5); } }
+            if (t >= touch && c.Step == 2) { c.Step = 3; c.PathAge = 0f; if (c.Extra <= 0) { c.Landed = true; Drench(c.At, dir, c.Mass * g, c.Mass); } else { Say("sfx_water_gather"); Crown(chest, dir, c.Mass * 0.7f, 5); } }
             if (c.Step == 3 && rear <= 0f && !Light)
             {   // enquanto o jato dura, a água abre em leque no ponto da batida
                 for (c.PathAge -= dt; c.PathAge <= 0f; c.PathAge += 0.045f)
@@ -99,7 +99,7 @@ namespace PangeaSkirmish
                 Sheet(p - fwd * 1.1f, _right * r * 1.7f, _up * r * 1.7f, Fk.Glow, 0f, 0f, 0.3f, 1f, Sea.Outer, Sea.Core, 0.35f + 0.4f * k); Sheet(p - fwd * 1.2f, _right * r, _up * r, Fk.Drop, c.Seed + 2f, 0f, 0f, 1f, Sea.Outer, Sea.Core, 0.88f); Glim(p, m * 1.8f, 0.5f * k, Sea.Outer);
                 for (int i = 0; i < 3; i++) { _way.Clear(); for (int j = 0; j <= 14; j++) { float u = j / 14f, an = u * 3.4f + t * 17f + i * 2.094f; var d = (_right * Mathf.Cos(an) + _up * Mathf.Sin(an) * Mathf.Cos(i * 1.1f) - fwd * Mathf.Sin(an) * Mathf.Sin(i * 1.1f)) * r * 1.12f; _way.Add(p + d); } Flow(m * 0.028f, 0.05f, 1f, Bright, 0.95f, c.Seed + i, fwd, 1.5f, 0.1f); }
             }
-            if (c.Extra > 0 && c.Step == 3 && t >= hit) { c.Step = 4; c.Landed = true; Billow(c.At, dir, c.Mass * g, c.Extra); }
+            if (c.Extra > 0 && c.Step == 3 && t >= hit) { c.Step = 4; c.Landed = true; Billow(c.At, dir, c.Mass * g, c.Extra, c.Mass); }
             return t < end + 0.14f || t < hit + 0.05f;
         }
 
@@ -110,9 +110,9 @@ namespace PangeaSkirmish
         }
 
         /// <summary>O jato bateu: estouro de respingos, gotas e a poça nos pés.</summary>
-        public void Drench(Vector3 feet, Vector3 dir, float s)
+        public void Drench(Vector3 feet, Vector3 dir, float s, float body)
         {
-            Say("sfx_splash"); Vector3 chest = feet + Vector3.up * s * 0.50f; Lamp(chest - Vector3.forward * s * 0.4f, s * 2.4f, 0.8f, 0.30f, new Color(0.35f, 0.70f, 1f)); Crown(chest, dir, s, Light ? 4 : 12);
+            Say("sfx_splash"); Vector3 chest = feet + Vector3.up * body * 0.50f; Lamp(chest - Vector3.forward * s * 0.4f, s * 2.4f, 0.8f, 0.30f, new Color(0.35f, 0.70f, 1f)); Crown(chest, dir, s, Light ? 4 : 12);
             _puffs.Add(new Puff { Pos = chest, R0 = s * 0.10f, R1 = s * 0.36f, Life = 0.10f, Alpha = 0.95f, Color = Foam, Seed = Rnd(0f, 6.28f), Star = true }); Pool(feet, Sea, s * 0.16f, s * 0.56f, 2.0f, 0.75f, 0.7f, 0.10f);
             for (int i = 0; i < (Light ? 6 : 34); i++) { var d = Ball3() + dir * 0.45f + Vector3.up * 0.4f; Dribble(chest, d * s * Rnd(0.8f, 2.3f), i % 3 == 0 ? Bright : Sea, s * Rnd(0.008f, 0.020f), Rnd(0.35f, 0.80f), s * 5.6f, Rnd(0f, 0.03f)); }
             if (Light) return; Ground(feet, s, 0.12f, 0.95f, 0.06f, 0.40f, 0.10f, Shallow, 0.8f, 0.05f); Halo(chest, Bright, s * 0.7f, s * 1.0f, 0.18f, 0.55f, 0.6f);
@@ -121,9 +121,9 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Onda: a bola presa no peito estoura e joga o alvo para trás.</summary>
-        public void Billow(Vector3 feet, Vector3 dir, float s, int level)
+        public void Billow(Vector3 feet, Vector3 dir, float s, int level, float body)
         {
-            Say("sfx_water_burst"); float z = 1f + 0.18f * level; Vector3 chest = feet + Vector3.up * s * 0.50f; dir.y = 0f; dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward; Lamp(chest - Vector3.forward * s * 0.4f, s * 3.2f * z, 1.1f, 0.40f, new Color(0.40f, 0.75f, 1f));
+            Say("sfx_water_burst"); float z = 1f + 0.18f * level; Vector3 chest = feet + Vector3.up * body * 0.50f; dir.y = 0f; dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward; Lamp(chest - Vector3.forward * s * 0.4f, s * 3.2f * z, 1.1f, 0.40f, new Color(0.40f, 0.75f, 1f));
             Crown(chest, dir, s * 1.75f * z, Light ? 6 : 16); Crown(chest + Vector3.up * s * 0.05f, dir, s * 1.1f * z, Light ? 0 : 9); var sh = Put(Fk.Shell, Fl.Light, chest, Bright, s * 0.32f, s * 1.10f * z, 0.24f); sh.Near = 2.5f; sh.Alpha = 0.9f; sh.FadeIn = 0f;
             _puffs.Add(new Puff { Pos = chest, R0 = s * 0.20f, R1 = s * 0.66f * z, Life = 0.12f, Alpha = 1f, Color = Foam, Seed = Rnd(0f, 6.28f), Star = true }); Pool(feet + dir * s * 0.15f, Sea, s * 0.25f, s * 0.82f * z, 1.9f, 0.85f, 0.7f); Ground(feet, s * z, 0.15f, 1.45f, 0.10f, 0.42f, 0f, Foam, 0.9f, 0.06f);
             for (int i = 0; i < (Light ? 8 : 60); i++) { var d = Ball3() + dir * 0.9f + Vector3.up * 0.35f; Dribble(chest, d * s * Rnd(1.2f, 3.4f) * z, i % 3 == 0 ? Bright : Sea, s * Rnd(0.009f, 0.024f), Rnd(0.35f, 0.90f), s * 5.8f); }
@@ -259,7 +259,7 @@ namespace PangeaSkirmish
         private const int Whips = 5;
         private bool StepTide(Cast c, float dt, Vector3 fwd)
         {
-            const float Back = 0.92f, Home = 1.20f; float s = c.Size, t = c.T, go = FireLaunch(FireKind.Tide), hit = FireContact(FireKind.Tide), g = c.Grow; Vector3 hand = c.Hand(); if (t < hit + 0.1f) c.At = c.Feet(); Vector3 chest = c.At + Vector3.up * c.Mass * 0.48f;
+            float s = c.Size, t = c.T, go = FireLaunch(FireKind.Tide), hit = FireContact(FireKind.Tide), g = c.Grow, Back = c.Extra > 0 ? 0.92f : hit + 0.14f, Home = c.Extra > 0 ? 1.20f : hit + 0.42f; Vector3 hand = c.Hand(); if (t < hit + 0.1f) c.At = c.Feet(); Vector3 chest = c.At + Vector3.up * c.Mass * 0.48f;
             if (t < go)
             {   // a Mana de quem conjura se junta na ponta e a onda se arma atrás dela
                 float k = Ease01(t / go); if (c.Step == 0 && t > 0.03f) { c.Step = 1; Say("sfx_tide_gather"); } var rod = c.Rod != null ? c.Rod() : (hand, hand);
@@ -292,7 +292,7 @@ namespace PangeaSkirmish
                 if (!Light && c.Turn.x <= 0f) { c.Turn.x = 0.045f; Lap(new Vector3(p.x, c.At.y, p.z), Mana, h * 0.75f, h * 0.95f, flip * -0.35f, 0.26f, 0f, 0.9f); } c.Turn.x -= dt; Glim(p + Vector3.up * h, s * 2.2f, 0.8f * crest, Mana.Outer); c.Lead(p + Vector3.up * h);
                 if (!Light) for (c.Next -= dt; c.Next <= 0f; c.Next += 0.008f) { Dribble(p + _up * h * Rnd(0.2f, 1.7f) + _right * flip * h * Rnd(-0.4f, 0.4f), (Vector3.up * Rnd(0.2f, 1f) + Ball3() * 0.5f - (c.At - a).normalized * 0.6f) * s, Mana, s * Rnd(0.006f, 0.014f), Rnd(0.25f, 0.5f), s * 2.5f); }
             }
-            if (c.Step == 2 && t >= hit) { c.Step = 3; c.Landed = true; Seize(c.At, c.Mass); c.PathAge = 0f; }
+            if (c.Step == 2 && t >= hit) { c.Landed = true; c.PathAge = 0f; if (c.Extra <= 0) { c.Step = 5; Lap(c.At, Mana, s * 0.42f, s * 0.30f, 0f, 0.40f, 0f, 0.9f); } else { c.Step = 3; Seize(c.At, c.Mass); } }   // sem ninguém para drenar: a onda chega, se desfaz e não volta com Mana
             if (c.Step == 3)
             {   // enquanto suga: o corpo solta luz e a mão de quem conjura brilha
                 float m = c.Mass, on = 1f - Ease01((t - Back) / 0.2f); Sheet(chest - fwd * 1.2f, _right * m * 0.42f, _up * m * 0.55f, Fk.Glow, 0f, 0f, 0.25f, 1f, Mana.Outer, Mana.Core, (0.30f + 0.12f * Mathf.Sin(t * 26f)) * on); float got = Ease01((t - hit - 0.12f) / 0.4f);

@@ -148,7 +148,7 @@ namespace PangeaSkirmish
                     int x = c.x + dx, y = c.y + dy;
                     if (x < 0 || y < 0 || x >= t.W || y >= t.H || d[y * t.W + x] >= 0) continue;
                     var a = new Vector2Int(x, y);
-                    if (!t.InBounds(a, fp) || !t.CanStep(a, c)) continue;
+                    if (!t.InBounds(a, fp) || !t.CanStep(a, c) || t.WallBars(a, c, fp)) continue;
                     d[y * t.W + x] = (short)(dc + 1); _queue[tail++] = a;
                 }
             }
@@ -194,7 +194,7 @@ namespace PangeaSkirmish
                     for (int dy = -1; dy <= 1; dy++)
                     {
                         var a = new Vector2Int(c.x + dx, c.y + dy);
-                        if (_seen.Contains(a) || !t.InBounds(a, fp) || !t.CanStep(c, a)) continue;
+                        if (_seen.Contains(a) || !t.InBounds(a, fp) || !t.CanStep(c, a) || t.WallBars(c, a, fp)) continue;
                         bool hits = false;
                         foreach (var (at, ofp) in _taken)
                         {

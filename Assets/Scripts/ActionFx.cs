@@ -390,6 +390,14 @@ namespace PangeaSkirmish
             reach = s.area > 0 ? (stopped ? 0.5f : r + 0.5f) * cell : 0f; grow = DashFx.FireGrow(r, s.BoostLevel(SpellBoost.Power), s.BoostLevel(SpellBoost.Range));
         }
 
+        /// <summary>O tiro se perdeu na tempestade: a areia o engole no primeiro ponto em que ele a cruza. Só desenho, depois de a regra decidir.</summary>
+        public static void SandMiss(Unit from, Unit to, SpellField field)
+        {
+            if (!Application.isPlaying || from == null || to == null || field == null || from.Grid == null) return;
+            foreach (var c in SpellField.LineCells(from.anchor, to.anchor, includeEnds: true))
+                foreach (var z in field.Zones) if (z.Kind == SpellEffect.ZoneSandstorm && z.Contains(c)) { float s = from.Model3D != null ? from.Model3D.ModelScale : 1f; DashFx.Runner.Swallow(from.Grid.AnchorToWorldCenter(c, 1) + Vector3.up * s * 0.45f, s); return; }
+        }
+
         /// <summary>Onde o efeito bate: na parede de terreno é no pé dela, do lado de quem conjura (2026-12-26); o centro da célula fica no topo. Só desenho.</summary>
         private static Vector3 HitPoint(Unit caster, GridManager grid, Vector2Int cell)
         {
@@ -405,10 +413,21 @@ namespace PangeaSkirmish
             List<(System.Func<Vector3>, float)> folk = null;
             if (kind == FireKind.Cure)
             {   // Bálsamo: uma fita dupla para cada aliado que a regra vai curar
-                folk = new List<(System.Func<Vector3>, float)>(); var c = SpellResolver.AimCenter(caster, ps); int r = SpellResolver.AreaRadius(ps.Def);
-                foreach (var u in UnitRegistry.Tracked) if (SpellResolver.Heals(caster, u, c, r)) { var who = u; folk.Add((() => who != null ? who.transform.position : feet, who.Model3D != null ? who.Model3D.ModelScale : mass)); }
+                folk = new List<(System.Func<Vector3>, float)>(); SpellResolver.HealArea(caster, ps, out _, out int side); reach = side * 0.5f * Vector3.Distance(grid.AnchorToWorldCenter(Vector2Int.zero, 1), grid.AnchorToWorldCenter(Vector2Int.right, 1));
+                bool held = ps.TargetUnit != caster && SpellResolver.StopCell(caster, ps, grid).HasValue;   // parada no caminho: a regra não cura ninguém
+                if (!held) foreach (var u in UnitRegistry.Tracked) if (SpellResolver.Heals(caster, u, ps)) { var who = u; folk.Add((() => who != null ? who.transform.position : feet, who.Model3D != null ? who.Model3D.ModelScale : mass)); }
             }
-            LastFire = model.PlayFire(kind, () => onBody && foe != null ? foe.transform.position : feet, mass, reach, grow, kind == FireKind.Jet ? ps.Def.BoostLevel(SpellBoost.Element) : 0, folk); Spawned++; LastModel = kind.ToString();
+            if (kind == FireKind.Shard && foe != null)
+            {   // Estilhaços: as lascas saltam exatamente para quem a regra vai ferir
+                foreach (var u in SpellResolver.ShardNeighbours(caster, ps.Def, foe, UnitRegistry.Tracked)) { var who = u; folk = folk ?? new List<(System.Func<Vector3>, float)>(); folk.Add((() => who != null ? who.transform.position : feet, who.Model3D != null ? who.Model3D.ModelScale : mass)); }
+            }
+            int extra = kind == FireKind.Wall ? ps.WallAct : kind == FireKind.Jet ? ps.Def.BoostLevel(SpellBoost.Element) : kind == FireKind.Tide && SpellResolver.WouldDrain(caster, ps, UnitRegistry.Tracked) ? 1 : kind == FireKind.Shard && folk != null ? 1 : 0;
+            if (kind == FireKind.Wall)
+            {   // Muralha: um círculo por bloco que vai subir; usada de novo, a parede acende até a hora
+                feet = WallFx.Middle(caster, ps, feet); onBody = false; folk = WallFx.Marks(caster, ps); reach = SpellResolver.WallSize * Vector3.Distance(grid.AnchorToWorldCenter(Vector2Int.zero, 1), grid.AnchorToWorldCenter(Vector2Int.right, 1)); grow = 1f;
+                if (WallPlan.Reuses(ps.WallAct)) WallFx.Charge(ps.WallId);
+            }
+            LastFire = model.PlayFire(kind, () => onBody && foe != null ? foe.transform.position : feet, mass, reach, grow, extra, folk); Spawned++; LastModel = kind.ToString();
             if (LastFire == null || !SpellResolver.Homes(caster, ps)) return;
             // Teleguiado: o vento vai junto e, com cobertura no caminho, a magia faz a curva (mesma conta da flecha)
             var up = Vector3.up * 0.45f * mass; Vector3 from = model.SpellWorld, turn = from, via = from; int fp = caster.stats.Footprint;

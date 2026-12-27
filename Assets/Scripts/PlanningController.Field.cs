@@ -35,7 +35,7 @@ namespace PangeaSkirmish
             }
 
             int lastMove = -1;
-            foreach (var s in _planSteps) if (s.Moves) lastMove = s.Index;
+            foreach (var s in _planSteps) if (s.Moves || s.Pos != s.At) lastMove = s.Index;   // a própria Muralha também leva você
             DrawPlanGround(lastMove);
             DrawPlanMarks();
             DrawFinalGhost(lastMove);
@@ -75,7 +75,7 @@ namespace PangeaSkirmish
                     _overlay.AddFootprint(OverlayLayer.Plan, s.Pos, fp, fill, s.Warn ? T.planWarnColor : T.planMoveEdgeColor, !final);
                     if (s.Gaps > 0 && fp >= 2)
                     {   // trecho espremido da andada, tracejado
-                        var route = WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid);
+                        var route = s.Route ?? WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid);
                         var sq = T.planSqueezeColor; var sqFill = sq; sqFill.a = 0.16f;
                         if (route != null)
                             foreach (var c in route) if (_grid.SqueezedBody(c, fp, out var sb)) _overlay.AddFootprint(OverlayLayer.Plan, sb, fp - 1, sqFill, sq, true);
@@ -115,10 +115,11 @@ namespace PangeaSkirmish
             {
                 if (s.Moves)
                 {   // o caminho que o corpo vai fazer, com seta só nas paradas (2026-12-25)
-                    var way = s.Type == ActionType.Move ? WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid) : null;
+                    var way = s.Type == ActionType.Move ? s.Route ?? WalkRoute.Preview(_controlled, s.At, s.Pos, _allUnits, _grid) : null;
                     if (way != null) for (int i = 0; i < way.Count - 1; i++) path.Add(way[i]);
                     path.Add(s.Pos); stops.Add(path.Count - 1);
                 }
+                else if (s.Pos != s.At) { path.Add(s.Pos); stops.Add(path.Count - 1); }   // levado pela própria Muralha
                 chips.Add(new PlanFieldMarks.Chip
                 {
                     Anchor = s.HasAim ? s.Aim : s.Pos,

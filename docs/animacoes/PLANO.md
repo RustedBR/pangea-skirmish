@@ -228,6 +228,38 @@ Terceiro elemento na qualidade do dash. Quatro gestos, sete posturas, cinco corp
 
 - **Estilo:** água desenhada, em faixas de azul com espuma branca. A Maré mental usa a cor de Mana do Escudo mágico, a pedido do Marcus.
 - **Tamanho:** cresce com Área, Potência e, desde agora, Alcance (`DashFx.FireGrow`, também no fogo). Alvo longe: o voo leva até o dobro do tempo (`Farness`), para a magia ser vista atravessando o campo; até 2,4 corpos de distância nada muda.
+- **Bálsamo por sub-tiles** (2026-12-26, pedido do Marcus): a área sai do corpo mirado, não do centro dele, e cada um é curado pela parte das casas cobertas, como no dano (`SpellResolver.HealArea` e `HealShare`). O alvo recebe a cura inteira; um aliado encostado de lado, 4 de 16 casas; cada nível de Área cobre mais uma fileira. A etiqueta da mira diz a parte: "Cura Ana e Beto (4 de 16)".
 - **Lama no campo:** `FireZone` desenha lava, fumaça e lama pelo tempo exato da zona.
 - **Encharcado:** pele molhada (`_WetBody`), pingos, pocinha nos pés, respingo no passo e fitas de água nas pernas. Água ou Bálsamo em quem está queimando soltam vapor.
 - **Arquivos:** `DashFx.WaterSpells.cs`, `UnitModel3D.Water.cs`, `PangeaWater.hlsl` (dentro do `PangeaFire.shader`); gestos em `MagoBlender/scripts/agua.py` e `UrsoBlender/scripts/clips.py`; poses em `<Corpo>_Agua.asset` (`WeaponClips.Water`), pelo menu Pangea/Animações/Empacotar as magias.
+
+## 17. Magias de terra (2026-12-26, piloto aprovado)
+
+Quarto elemento na qualidade do dash. Três gestos, sete posturas, cinco corpos (21 por corpo) e o urso, no mesmo sistema das outras.
+
+| Magia | Mistura | O que acontece | Sai em | Acerta em | Clipe |
+|---|---|---|---|---|---|
+| Lasca de pedra | Terra | lascas se arrancam do chão, giram na mão e saem em três rajadas; depois fincam em volta dos pés (passo cortado) | 0,34 s | 0,70 s | `shard_` |
+| Lasca com Estilhaços | incremento | as lascas batem no alvo e saltam para cada inimigo colado nele | 0,34 s | 0,70 s | `shard_` |
+| Tempestade de areia | Terra + Ar | areia gira sobre a mão, é jogada em arco e abre uma roda alta e densa que fica no campo | 0,42 s | 0,80 s | `sand_` |
+| Muralha | Terra + Mágico | círculos de Mana no chão, blocos sobem um a um e pedras de Mana se encaixam nas frestas | 0,40 s | 0,52 s | `wall_` |
+| Espinhos (Pele de pedra) | incremento | pontas de metal nos ombros e braços; saltam uma vez na direção de quem bateu | no golpe | no golpe | `block` |
+
+**Regras decididas pelo Marcus:** Estilhaços ferem metade do dano (arredondado para cima) em quem está encostado, e só o alvo perde o passo. Espinhos valem em todo golpe corpo a corpo que acerta, mesmo se a barreira segurar tudo. A Tempestade faz errar 50% de tudo que é tiro ou magia de alvo único. Alcance dá +2 células por nível, como o texto.
+
+**Parede do mapa e Muralha têm a mesma fraqueza:** Ar tira o triplo, Terra conserta, e Fogo seguido de Água (ou o contrário) no mesmo round racha a pedra: o segundo tira o triplo (`BlockElements.Stone`).
+
+### A Muralha
+
+- **Erguer** (1 de Mana, 3 ações): em linha (dois cliques), em anel (um clique; num corpo, fecha em volta e segue ele até a magia sair) ou em pilares (um clique por bloco). R troca o formato. Blocos de 4×4: três quartos de 3 + INT, de 3 a 15; +2 por nível de **Mais blocos**. Vida `20 + 4 × INT`, +50% por nível de Potência. O anel sempre fecha: com menos de 8 blocos, a vida total é dividida. Dura 2 rounds, +1 por nível de Duração. Altura de 8 a 10 níveis, a de um corpo em pé.
+- **Quem está no lugar:** aliado sobe junto, encaixado num bloco; inimigo sai para o lado e leva `2 + INT`. Sem lugar para o inimigo, o bloco não sobe. Objeto, vazio ou outra parede: o bloco é pulado.
+- **Em cima:** anda de bloco em bloco e desce para qualquer lado sem dano. Ninguém sobe andando, por Dash nem por Passo do vento. Ela não serve de escada para o alto das paredes do mapa.
+- **Usar de novo numa parede sua** (mesmo custo): **empurrar** (3 células para o lado escolhido; leva quem está em cima, arrasta e fere quem está na frente; para inteira antes do que não sai do lugar) ou **explodir** (`2 + INT` em cada inimigo encostado).
+- **Espinhos na parede:** inimigo encostado no fim do round, ou jogado contra ela, leva 1 por nível.
+- **IA:** a fera presa num anel bate no bloco mais fraco, ou sai com o Passo do vento se souber. Magia de área e cura também param na parede no simulador, como no jogo.
+- **Planejamento:** com uma Muralha na fila, as miras leem o campo como ele vai estar (`GridManager.WallDream`, `PlanSimulator.Ahead`): dá para explodir a parede e andar pelo buraco no mesmo round.
+- **Rede:** `NetProtocol.Version` 10. A parede entra no plano, no hash e no snapshot; quem reconecta depois de o mapa crescer refaz as mesmas faixas (`MapExpansion.Replay`).
+- **Desenho:** o terreno embaixo não muda na tela. Cada bloco é uma malha própria (`DashFx.Walls.cs`, `PangeaWall.shader`): racha com o dano, desliza, afunda no fim do tempo ou estoura. A regra muda na hora e avisa o desenho por `WallFx`; nada volta de lá.
+- **Arquivos:** contas em `WallPlan.cs`; regra em `SpellResolver.Walls.cs`; terreno em `GridManager.Walls.cs`; mira em `PlanningController.Wall.cs`; simulador em `SimExecutor.Walls.cs`; testes em `WallTests.cs`.
+
+- **Estilo:** pedra facetada (`DashFx.Rocks.cs`, `PangeaRock.shader`) e areia em faixas (`PangeaEarth.hlsl`); gestos em `MagoBlender/scripts/terra.py` e `UrsoBlender/scripts/clips.py`; poses em `<Corpo>_Terra.asset`; sons em `Tools/make_action_sfx.py`.

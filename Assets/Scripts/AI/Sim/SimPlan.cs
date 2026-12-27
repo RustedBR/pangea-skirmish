@@ -24,7 +24,7 @@ namespace PangeaSkirmish
         public Vector2Int TargetTile;     // Tile: célula mirada; Spell: tile alvo
         public bool Vertical;
         // Spell
-        public string SpellId; public int Boosts; public SpellDef Def; public List<Vector2Int> Pieces;
+        public string SpellId; public int Boosts; public SpellDef Def; public List<Vector2Int> Pieces; public int WallAct, WallId, WallDir;
         // Wait
         public int WaitTicks;
         // projeção
@@ -233,7 +233,7 @@ namespace PangeaSkirmish
         public int ReachAtEnd(SpellDef s)
         {
             if (s.range <= 0) return s.range;
-            int r = Mathf.RoundToInt(s.range * C.SpellRangeMult + _p.INT * C.SpellRangePerINT) + U.Info.SpellRangeBonus;
+            int r = Mathf.RoundToInt(s.range * C.SpellRangeMult + _p.INT * C.SpellRangePerINT) + U.Info.SpellRangeBonus + s.rangeCells;
             bool dull = _p.MaxMana > 0 && ProjMana < Mathf.CeilToInt(_p.MaxMana * C.DullManaFraction);
             return dull ? Mathf.Max(1, r - C.DullRangePenalty) : Mathf.Max(1, r);
         }
@@ -274,7 +274,7 @@ namespace PangeaSkirmish
             Push(ref a);   // Stamina refeita em Push (bônus cobrado no começo do round)
         }
 
-        public void AddSpell(string spellId, int boosts, int targetIdx, Vector2Int tile, List<Vector2Int> pieces = null)
+        public void AddSpell(string spellId, int boosts, int targetIdx, Vector2Int tile, List<Vector2Int> pieces = null, int wallAct = 0, int wallId = 0, int wallDir = 0)
         {
             var def = SpellBoosts.Apply(SpellCatalog.Get(spellId), boosts);
             // Dest = onde o corpo para: Dash pela DashRule (pode parar antes do ponto mirado); Passo do vento no ponto.
@@ -282,7 +282,7 @@ namespace PangeaSkirmish
             var a = new SimAction
             {
                 Type = ActionType.Spell, SpellId = spellId, Boosts = boosts, Def = def, TargetIdx = targetIdx,
-                TargetId = targetIdx >= 0 ? _s.Units[targetIdx].Info.Id : 0, TargetTile = tile, Pieces = pieces, Dest = dest,
+                TargetId = targetIdx >= 0 ? _s.Units[targetIdx].Info.Id : 0, TargetTile = tile, Pieces = pieces, Dest = dest, WallAct = wallAct, WallId = wallId, WallDir = wallDir,
                 ManaCost = def != null ? def.ManaPart : 0, StaCost = def != null ? def.StaminaPart : 0,
                 Ticks = SimRules.ActionTicks(C, U.Info, _p, ActionType.Spell, false, def),
             };
@@ -330,7 +330,7 @@ namespace PangeaSkirmish
             {
                 case ActionType.Move: AddMove(a.Dest); break;
                 case ActionType.Attack: AddAttack(a.Mode, a.TargetIdx, a.TargetTile, a.Vertical, a.Bonus, a.Aimed); break;
-                case ActionType.Spell: AddSpell(a.SpellId, a.Boosts, a.TargetIdx, a.TargetTile, a.Pieces); break;
+                case ActionType.Spell: AddSpell(a.SpellId, a.Boosts, a.TargetIdx, a.TargetTile, a.Pieces, a.WallAct, a.WallId, a.WallDir); break;
                 case ActionType.Concentrate: AddConcentrate(); break;
                 case ActionType.Breathe: AddBreathe(); break;
                 default: AddWait(a.WaitTicks > 0 ? a.WaitTicks : a.Ticks); break;
@@ -367,6 +367,7 @@ namespace PangeaSkirmish
                     Mix(a.Boosts); Mix(a.WaitTicks);
                     if (a.SpellId != null) for (int k = 0; k < a.SpellId.Length; k++) Mix(a.SpellId[k]);
                     if (a.Pieces != null) for (int k = 0; k < a.Pieces.Count; k++) { Mix(a.Pieces[k].x); Mix(a.Pieces[k].y); }
+                    if (a.WallAct != 0 || a.WallId != 0) { Mix(a.WallAct); Mix(a.WallId); Mix(a.WallDir); }
                 }
                 StableHash = (int)h;
                 return StableHash;

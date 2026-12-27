@@ -22,6 +22,8 @@ namespace PangeaSkirmish
         /// <summary>Âncora final da ordem esperada (a de maior peso).</summary>
         public Vector2Int[] EndAnchor = new Vector2Int[0];
         private int _bestW = -1;
+        /// <summary>Vida somada das Muralhas no fim (média das ordens): a fera presa mede por aqui se está abrindo caminho.</summary>
+        public long WallHp;
 
         public void Reset(int n)
         {
@@ -40,14 +42,14 @@ namespace PangeaSkirmish
                 System.Array.Clear(InterruptRisk, 0, n); System.Array.Clear(AooTaken, 0, n); System.Array.Clear(Reactions, 0, n); System.Array.Clear(Delays, 0, n);
                 System.Array.Clear(EndX, 0, n); System.Array.Clear(EndY, 0, n);
             }
-            Count = n; TotalWeight = 0; Orders = 0; _bestW = -1;
+            Count = n; TotalWeight = 0; Orders = 0; _bestW = -1; WallHp = 0;
         }
 
         /// <summary>Soma o fim de uma simulação com peso <paramref name="w"/> (‰).</summary>
         public void AddWeighted(SimState end, int w)
         {
             Orders++;
-            TotalWeight += w;
+            TotalWeight += w; WallHp += (long)end.Field.BarrierHp() * w;
             for (int i = 0; i < Count && i < end.Count; i++)
             {
                 var u = end.Units[i];
@@ -71,7 +73,7 @@ namespace PangeaSkirmish
         public void Finish()
         {
             if (TotalWeight <= 0) return;
-            long W = TotalWeight;
+            long W = TotalWeight; WallHp /= W;
             for (int i = 0; i < Count; i++)
             {
                 HpStart[i] /= W; HpEnd[i] /= W; DmgTaken[i] /= W; DmgDealt[i] /= W; Heal[i] /= W; DmgFromBeasts[i] /= W; DmgFromOpp[i] /= W;

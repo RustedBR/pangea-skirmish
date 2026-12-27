@@ -34,6 +34,7 @@ namespace PangeaSkirmish
         public int PAbsorbAll;            // ‰ de Last.AbsorbedAll (bloqueio/barreira seguraram tudo)
         public int PAbsBlock;             // ‰ de Last.BlockedBy (só o Bloquear segurou tudo; a barreira não conta: RoundManager.cs:2598)
         public int PEscape;               // ‰ de Last.Missed (errou ou esquivou todos os tiles)
+        public int PStruck;               // ‰ de o golpe acertar com dano antes da barreira (Espinhos)
         public int PNonMiss;              // ‰ de o golpe não errar (gasta a carga de Esquiva perfeita)
         public long ExpBarrierCenti;      // barreira física consumida esperada
         public long ExpFixUsedCenti;      // defesa fixa consumida esperada (2ª arma usa o resto)
@@ -101,7 +102,7 @@ namespace PangeaSkirmish
         {
             if (s.effect == SpellEffect.Leap) return Mathf.Max(1, Mathf.RoundToInt(u.MoveStep(f) * s.multiplier));
             if (s.range <= 0) return s.range;
-            int r = Mathf.RoundToInt(s.range * c.SpellRangeMult + u.S.INT * c.SpellRangePerINT) + u.Info.SpellRangeBonus;
+            int r = Mathf.RoundToInt(s.range * c.SpellRangeMult + u.S.INT * c.SpellRangePerINT) + u.Info.SpellRangeBonus + s.rangeCells;
             return u.IsDulled(c) ? Mathf.Max(1, r - c.DullRangePenalty) : Mathf.Max(1, r);
         }
 
@@ -111,10 +112,10 @@ namespace PangeaSkirmish
         /// <summary>SpellResolver.TickDamage (SpellResolver.cs:298).</summary>
         public static int TickDamage(SimConsts c, SpellDef s) => Mathf.RoundToInt(s.tickDamage * c.SpellTickDamageMult * c.SpellValueMult);
 
-        /// <summary>SpellResolver.WallPieces/WallHp/WallCrush (SpellResolver.cs:338-344).</summary>
-        public static int WallPieces(float intel, int power) => Mathf.Clamp(3 + Mathf.FloorToInt(intel) + 2 * power, 4, 20);
-        public static int WallHp(float intel, int power) => Mathf.RoundToInt((20 + 4 * Mathf.FloorToInt(intel)) * (1f + 0.5f * power));
-        public static int WallCrush(float intel, int power) => Mathf.RoundToInt((2 + Mathf.FloorToInt(intel)) * (1f + 0.5f * power));
+        /// <summary>Os números da Muralha são os do jogo (SpellResolver.WallPiecesFor/WallHpFor/WallCrushFor).</summary>
+        public static int WallPieces(float intel, SpellDef s) => SpellResolver.WallPiecesFor(Mathf.FloorToInt(intel), s.BoostLevel(SpellBoost.Pieces));
+        public static int WallHp(float intel, SpellDef s) => SpellResolver.WallHpFor(Mathf.FloorToInt(intel), s.BoostLevel(SpellBoost.Power));
+        public static int WallCrush(float intel) => SpellResolver.WallCrushFor(Mathf.FloorToInt(intel));
 
         /// <summary>Precisa do golpe de oportunidade ao começar (RoundManager.cs:722): toda magia NÃO física.</summary>
         public static bool ProvokesOnCast(SpellDef s) => s == null || !s.IsPhysical;
@@ -218,7 +219,7 @@ namespace PangeaSkirmish
             long pMiss = (10000 - pCrit) * (10000 - P10k(s.HitChance));
             if (s.ForceHit) { pHit += pMiss; pMiss = 0; }
             const double Den = 1e12;   // res(1e8) × esquiva(1e4)
-            double sumD = 0, sumD2 = 0, wDmg = 0, wAbs = 0, wAbsB = 0, wEsc = pMiss * 1e4, wBar = 0, wFix = 0, wBlk = 0;
+            double sumD = 0, sumD2 = 0, wDmg = 0, wAbs = 0, wAbsB = 0, wEsc = pMiss * 1e4, wBar = 0, wFix = 0, wBlk = 0, wStruck = 0;
             int frac10k = P10k(s.DodgeFrac);
             for (int r = 0; r < 2; r++)
             {
@@ -262,6 +263,7 @@ namespace PangeaSkirmish
                         if (before == 0) rolled = 0;
                         if (gross == 0 && before > 0 && (useBlock > 0 || s.BlockFlatOn)) rolled = 0;
                         int bar = 0;
+                        if (rolled > 0) wStruck += wv;
                         if (rolled > 0 && s.Barrier > 0) { bar = Mathf.Min(rolled, s.Barrier); rolled -= bar; if (rolled == 0) abs = true; }
                         sumD += wv * rolled; sumD2 += wv * (double)rolled * rolled;
                         if (rolled > 0) wDmg += wv;
@@ -275,6 +277,7 @@ namespace PangeaSkirmish
             double var = sumD2 / Den - mean * mean;
             o.VarCenti2 = var > 0 ? var * 10000.0 : 0;
             o.PDamage = (int)System.Math.Round(wDmg / Den * 1000.0);
+            o.PStruck = (int)System.Math.Round(wStruck / Den * 1000.0);
             o.PAbsorbAll = (int)System.Math.Round(wAbs / Den * 1000.0);
             o.PAbsBlock = (int)System.Math.Round(wAbsB / Den * 1000.0);
             o.ExpBlockUsedCenti = (long)System.Math.Round(wBlk / Den * 100.0);

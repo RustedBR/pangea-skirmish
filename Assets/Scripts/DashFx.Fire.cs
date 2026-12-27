@@ -10,14 +10,14 @@ namespace PangeaSkirmish
     /// </summary>
     public sealed partial class DashFx
     {
-        private enum Fk { Flame, Ball, Smoke, Glow, Circle, Lava, Ribbon, Drop, Scorch, Shell, Spear, Spark, Stream, Splash, Pool, Mud, Bubble, Whip, Cross }
+        private enum Fk { Flame, Ball, Smoke, Glow, Circle, Lava, Ribbon, Drop, Scorch, Shell, Spear, Spark, Stream, Splash, Pool, Mud, Bubble, Whip, Cross, Gale, Dune, Crack, Dust }
         /// <summary>Do fundo para a frente: chão, fumaça, bolas de fogo, labaredas, luz e faíscas.</summary>
         private enum Fl { Floor, Back, Mid, Front, Light }
 
         private sealed class Bit
         {
             public Fk Kind; public Fl Layer; public Vector3 Pos, Vel, Off; public Transform Body;
-            public float W0, W1, H0, H1, Age, Life = 0.4f, Wait, Seed, Drag, Fall, Turn, Spin, Heat = 1f, Alpha = 1f, Near = 0.3f, Asp = 1f, FadeIn = 0.06f, Stretch;
+            public float W0, W1, H0, H1, Age, Life = 0.4f, Wait, Seed, Drag, Fall, Turn, Spin, Heat = 1f, Alpha = 1f, Near = 0.3f, Asp = 1f, FadeIn = 0.06f, Stretch, Opens;
             public Color Outer, Core; public bool Flat, Foot;   // Foot: a posição é a base (labareda)
         }
 
@@ -35,7 +35,7 @@ namespace PangeaSkirmish
         private float _fireClock; private bool _fireShown;
 
         private int BitCount { get { int n = 0; foreach (var l in _bits) n += l.Count; return n; } }
-        private int FireCount => BitCount + _casts.Count + _embers.Count + _zones.Count + _blades.Count + _damps.Count;
+        private int FireCount => BitCount + _casts.Count + _embers.Count + _zones.Count + _blades.Count + _damps.Count + _rocks.Count + _pins.Count + _thorns.Count;
         /// <summary>Peças de fogo na tela agora (testes).</summary>
         public int FireBits => BitCount;
 
@@ -138,7 +138,7 @@ namespace PangeaSkirmish
             if (b.Kind == Fk.Flame) h *= 1f - 0.45f * Ease01((k - 0.45f) / 0.55f);   // baixa enquanto apaga
             if (b.Kind == Fk.Glow) a *= (1f - k) * (1f - k);
             if (b.Kind == Fk.Smoke) a *= 1f - k * k;
-            if (b.Flat) { Sheet(at, Vector3.right * w, Vector3.forward * w, b.Kind, b.Seed, k, b.Heat, b.Asp, b.Outer, b.Core, a); return; }
+            if (b.Flat) { Sheet(at, Vector3.right * w, Vector3.forward * w, b.Kind, b.Seed, k, b.Opens > 0f ? b.Heat * Mathf.Clamp01(b.Age / b.Opens) : b.Heat, b.Asp, b.Outer, b.Core, a); return; }
             Vector3 x = _right, y = _up;
             if (b.Kind == Fk.Spark)
             {
@@ -154,7 +154,7 @@ namespace PangeaSkirmish
         private void StepFire(float dt, Vector3 fwd)
         {
             bool any = FireCount > 0 || _lampLife > 0f;
-            if (!any) { if (_fireShown) { _fireShown = false; _fireMesh.Clear(); StepLamp(dt); } return; }
+            if (!any) { if (_fireShown) { _fireShown = false; _fireMesh.Clear(); StepRocks(dt); StepLamp(dt); } return; }
             BuildFire(); _fireShown = true; _fireClock += dt; _fv.Clear(); _fc.Clear(); _f0.Clear(); _f1.Clear(); _f2.Clear(); _ft.Clear();
             StepZones(dt, fwd);                     // a poça fica embaixo de tudo
             StepDamps(dt, fwd); StepEmbers(dt); StepBlades(dt, fwd);
@@ -172,7 +172,7 @@ namespace PangeaSkirmish
                 for (int i = 0; i < list.Count; i++) if (list[i].Wait <= 0f) DrawBit(list[i], fwd);
                 if (l == (int)Fl.Mid) StepCasts(dt, fwd);      // esfera, gota, lança e fitas: na frente das bolas de fogo, atrás das labaredas
             }
-            StepLamp(dt);
+            StepPins(dt); StepThorns(dt); StepRocks(dt); StepLamp(dt);
             _fireMesh.Clear(); if (_fv.Count == 0) return;
             _fireMesh.indexFormat = _fv.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
             _fireMesh.SetVertices(_fv); _fireMesh.SetColors(_fc); _fireMesh.SetUVs(0, _f0); _fireMesh.SetUVs(1, _f1); _fireMesh.SetUVs(2, _f2); _fireMesh.SetTriangles(_ft, 0); _fireMesh.RecalculateBounds();
@@ -180,7 +180,7 @@ namespace PangeaSkirmish
 
         private void DropFire()
         {
-            foreach (var c in _casts) c.End(); _casts.Clear(); Kill(_fireMesh); Kill(_fireMaterial); Kill(_fistMaterial);
+            foreach (var c in _casts) c.End(); _casts.Clear(); Kill(_fireMesh); Kill(_fireMaterial); Kill(_fistMaterial); Kill(_rockMesh); Kill(_rockMaterial); _rocks.Clear(); DropWallsFx();
             Shader.SetGlobalVector(FirePosId, Vector4.zero); Shader.SetGlobalColor(FireColorId, Color.clear);
         }
 

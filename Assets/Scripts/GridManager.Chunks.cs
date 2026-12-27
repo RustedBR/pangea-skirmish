@@ -133,7 +133,7 @@ namespace PangeaSkirmish
                     side = Color.Lerp(ExpansionFadeColor, side, fade);
                     sideDark = Color.Lerp(ExpansionFadeColor, sideDark, fade);
                 }
-                float topY = TopYOf(x, y);
+                float topY = SkinYOf(x, y);
                 bool ramp = IsRamp(x, y);
                 // Rampa: cada canto do topo na média das células que o dividem (o vizinho rampa usa o mesmo canto: sem degrau).
                 float y00 = ramp ? CornerY(x, y, topY) : topY, y10 = ramp ? CornerY(x + 1, y, topY) : topY;
@@ -169,6 +169,9 @@ namespace PangeaSkirmish
             mesh.RecalculateBounds();
         }
 
+        /// <summary>Altura do chão desenhado: embaixo da Muralha o terreno fica como era, e o bloco tem malha própria (DashFx.Walls).</summary>
+        private float SkinYOf(int x, int y) => GroundHeight(x, y) * _heightStep - World3D.BlockSink - ExpansionRiseFrom * (1f - ExpansionVisibleProgress(x, y));
+
         /// <summary>Altura do topo da célula no mundo, já com a subida da animação de expansão (0 fora dela).</summary>
         private float TopYOf(int x, int y)
         {
@@ -184,7 +187,7 @@ namespace PangeaSkirmish
             if (nx >= 0 && ny >= 0 && nx < width && ny < height && IsExpansionHidden(nx, ny)) return;
             float bottom = (nx < 0 || ny < 0 || nx >= width || ny >= height || _voidCells[nx, ny])
                 ? baseY
-                : TopYOf(nx, ny);   // com a subida da animação de expansão, a parede de costura acompanha a faixa
+                : SkinYOf(nx, ny);   // com a subida da animação de expansão, a parede de costura acompanha a faixa
             if (bottom >= topY - 1e-4f) return;
 
             // Aresta compartilhada com o vizinho, em coordenada lógica de canto.
@@ -224,7 +227,7 @@ namespace PangeaSkirmish
                 for (int cy = j - 1; cy <= j; cy++)
                 {
                     if (cx < 0 || cy < 0 || cx >= width || cy >= height || _voidCells[cx, cy]) continue;
-                    float ty = TopYOf(cx, cy);
+                    float ty = SkinYOf(cx, cy);
                     if (Mathf.Abs(ty - refY) > lim) continue;
                     sum += ty; n++;
                 }
@@ -235,7 +238,7 @@ namespace PangeaSkirmish
         private float TopAtCorner(int cx, int cy, int i, int j, float baseY)
         {
             if (cx < 0 || cy < 0 || cx >= width || cy >= height || _voidCells[cx, cy] || IsExpansionHidden(cx, cy)) return baseY;
-            return IsRamp(cx, cy) ? CornerY(i, j, TopYOf(cx, cy)) : TopYOf(cx, cy);
+            return IsRamp(cx, cy) ? CornerY(i, j, SkinYOf(cx, cy)) : SkinYOf(cx, cy);
         }
 
         /// <summary>

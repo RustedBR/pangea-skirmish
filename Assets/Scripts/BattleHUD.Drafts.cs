@@ -495,7 +495,7 @@ namespace PangeaSkirmish
         private static string DraftBlockText(Unit u, PlanDraft d, DraftBlock b, SpellDef sp, Unit target, int ticks)
         {
             var sb = new StringBuilder();
-            string main = b.Type == ActionType.Spell ? SpellBlockText(u, sp, target) : BlockText(u, b.Type, b.Bonus, b.Aimed, b.Tiles, target);
+            string main = b.Type == ActionType.Spell ? SpellBlockText(u, sp, target, new PlannedSpell { SpellId = b.SpellId, WallAct = b.WallAct }.Name) : BlockText(u, b.Type, b.Bonus, b.Aimed, b.Tiles, target);
             if (target == null && b.HasTargetTile && (b.Type == ActionType.Attack || b.Type == ActionType.Spell))
                 main += $" no tile ({b.TargetTile.x}, {b.TargetTile.y})";
             sb.Append(main).Append($" ({ticks} {(ticks == 1 ? "ação" : "ações")})");

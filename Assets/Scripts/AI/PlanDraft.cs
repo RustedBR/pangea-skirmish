@@ -34,6 +34,8 @@ namespace PangeaSkirmish
         public string SpellId;
         /// <summary>Incrementos empacotados (SpellBoosts.Level/WithLevel); 0 = nenhum.</summary>
         public int Boosts;
+        /// <summary>Muralha: formato ou uso, parede, lado e blocos (PlannedSpell).</summary>
+        public int WallAct, WallId, WallDir; public System.Collections.Generic.List<Vector2Int> Pieces;
         /// <summary>UnitRegistry id do alvo (ataque/magia em unidade); 0 = sem alvo de unidade.</summary>
         public uint TargetUnitId;
         /// <summary>Tile mirado (ataque livre / magia em tile / centro de área). Válido se HasTargetTile.</summary>
@@ -77,7 +79,7 @@ namespace PangeaSkirmish
             {
                 case ActionType.Move:   return "m" + Dest.x + "," + Dest.y;
                 case ActionType.Attack: return TargetUnitId != 0 ? "u" + TargetUnitId : HasTargetTile ? "t" + TargetTile.x + "," + TargetTile.y : "a";
-                case ActionType.Spell:  return (SpellId ?? "?") + "|" + (TargetUnitId != 0 ? "u" + TargetUnitId : HasTargetTile ? "t" + TargetTile.x + "," + TargetTile.y : "-");
+                case ActionType.Spell:  return (SpellId ?? "?") + (WallAct != 0 ? "#" + WallAct + "." + WallId + "." + WallDir : "") + "|" + (TargetUnitId != 0 ? "u" + TargetUnitId : HasTargetTile ? "t" + TargetTile.x + "," + TargetTile.y : "-");
                 default:                return "";
             }
         }
@@ -167,6 +169,7 @@ namespace PangeaSkirmish
                     Mix(b.TargetTile.x); Mix(b.TargetTile.y); Mix(b.Dest.x); Mix(b.Dest.y); Mix(b.Tiles); Mix(b.Amount);
                     Mix((b.Bonus ? 1 : 0) | (b.Aimed ? 2 : 0) | (b.Power ? 4 : 0) | (b.Carried ? 8 : 0) | (b.HasTargetTile ? 16 : 0));
                     if (b.SpellId != null) for (int k = 0; k < b.SpellId.Length; k++) Mix(b.SpellId[k]);
+                    if (b.WallAct != 0 || b.Pieces != null) { Mix(b.WallAct); Mix(b.WallId); Mix(b.WallDir); if (b.Pieces != null) foreach (var c in b.Pieces) { Mix(c.x); Mix(c.y); } }
                 }
                 return (int)h;
             }
@@ -223,7 +226,7 @@ namespace PangeaSkirmish
                         {
                             var ps = u.plannedSpells[a.Index];
                             b.SpellId = ps.SpellId;
-                            b.Boosts = ps.Boosts;
+                            b.Boosts = ps.Boosts; b.WallAct = ps.WallAct; b.WallId = ps.WallId; b.WallDir = ps.WallDir; b.Pieces = ps.Pieces;
                             b.Power = SpellBoosts.Level(ps.Boosts, SpellBoost.Power) > 0;
                             if (ps.TargetUnit != null) b.TargetUnitId = UnitRegistry.GetId(ps.TargetUnit);
                             else { b.TargetTile = ps.TargetTile; b.HasTargetTile = true; }

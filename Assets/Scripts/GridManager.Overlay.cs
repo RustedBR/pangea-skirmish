@@ -29,7 +29,7 @@ namespace PangeaSkirmish
         {
             if (!IsCellDrawn(c) || IsVoid(c.x, c.y)) return false;
             if (IsPropBlocked(c.x, c.y)) return true;
-            if (IsRidgeCell(c.x, c.y) && GetHeight(c.x, c.y) >= ForestGenerator.WallRise) return true;
+            if (IsRidgeCell(c.x, c.y) && GetHeight(c.x, c.y) >= ForestGenerator.WallRise && WallAt(c) == null) return true;
             string o = GetObjectName(c.x, c.y);
             return !string.IsNullOrEmpty(o) && IsObjectWall(o);
         }

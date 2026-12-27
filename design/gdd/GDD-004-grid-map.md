@@ -26,7 +26,7 @@ Pangea Skirmish uses an **isometric 2D grid** with per-cell elevation, a footpri
 |-------|------|--------|-------|
 | 0 | Grama | 0 | Default terrain |
 | 4 | Terra | 0 | — |
-| 8 | Pedra | 0 | Não é levantada por magia: a Muralha (Terra + Mágico) ergue blocos 3×3 próprios (`SpellResolver.RaiseBlock`). *(2026-12-12)* |
+| 8 | Pedra | 0 | Não é levantada por magia: a Muralha (Terra + Mágico) ergue blocos 4×4 próprios (`SpellResolver.Walls.cs`). *(2026-12-12)* |
 | 12 | Areia | 0 | — |
 | 16 | Água | 0 | *(não implementado: nenhuma magia cria Água hoje; 2026-12-12)* |
 | 20 | Grama escura | 0 | — |
