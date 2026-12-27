@@ -151,6 +151,15 @@ namespace PangeaSkirmish
             var T = Tuning.Get();
             var st = PlannedStats(u, posture, out int mana, out int sta, out _);
             int cap = T.maxQueueTicks;
+            // 0) o que veio do round anterior paga e recebe antes (mesma conta de SimPlan.Begin)
+            int carryCost = 0, carryGain = 0;
+            if (u.carriedTicks > 0) foreach (var q in u.queue)
+            {
+                if (q.IsLost || q.IsReaction) continue;
+                if (q.Type == ActionType.Spell && !q.Paid && q.Spell.Def is SpellDef cd) { mana = Mathf.Max(0, mana - cd.ManaPart); carryCost += cd.StaminaPart; }
+                else if (q.Type == ActionType.Concentrate) mana = Mathf.Min(st.MaxMana, mana + st.ConcentrateMana);
+                else if (q.Type == ActionType.Breathe) carryGain += Mathf.Max(0, T.breatheStamina);
+            }
             // 1) ticks
             int keep = 0, t = u.carriedTicks;
             for (int i = 0; i < steps.Count; i++)
@@ -166,12 +175,13 @@ namespace PangeaSkirmish
                 for (int i = 0; i < keep; i++) upfront += Upfront(steps[i], T);
                 int m = mana, s = sta - upfront;
                 int legal = keep;
-                if (s < 0)
+                if (s < 0 || (upfront > 0 && s < carryCost))
                 {
                     // corta do fim até caber
-                    while (legal > 0 && s < 0) { legal--; s += Upfront(steps[legal], T); }
+                    int up = upfront; while (legal > 0 && (s < 0 || (up > 0 && s < carryCost))) { legal--; int x = Upfront(steps[legal], T); s += x; up -= x; }
                     why = why ?? "Stamina dos bônus";
                 }
+                s = Mathf.Min(st.MaxStamina, Mathf.Max(0, s - carryCost) + carryGain);
                 for (int i = 0; i < legal; i++)
                 {
                     var x = steps[i];
@@ -287,7 +297,7 @@ namespace PangeaSkirmish
             if (idx >= 0)
             {
                 var u = s.Units[idx];
-                d.StartTick = u.CarriedTicks;
+                if (!d.AddCarried(UnitRegistry.Get(p.UnitId))) d.StartTick = u.CarriedTicks;
                 prev = p.StartAnchor;   // depois da fila carregada (andada, Dash cortado pela regra, Passo do vento)
             }
             for (int i = 0; i < p.Count; i++)
@@ -341,7 +351,7 @@ namespace PangeaSkirmish
             d.UnitId = w.unitId;
             d.Posture = (Posture)w.posture;
             d.DefaultReaction = (ReactionKind)w.defaultReaction;
-            d.StartTick = beast != null ? Mathf.Max(0, beast.carriedTicks) : 0;
+            if (!d.AddCarried(beast)) d.StartTick = beast != null ? Mathf.Max(0, beast.carriedTicks) : 0;
             float dex = beast != null ? PlanDraft.PlannedDex(beast, d.Posture) : 1f;
             Vector2Int prev = beast != null ? beast.PlanStartAnchor : Vector2Int.zero;
             var T = Tuning.Get();

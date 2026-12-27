@@ -11,12 +11,12 @@ namespace PangeaSkirmish
         private sealed class CardBar
         {
             public VisualElement Now, End;   // fatia clara = agora; cheia = fim do plano
-            public Label Text;
+            public VisualElement Line, Arrow; public Label Text, After;   // "Mana 6" [seta] "2 / 11"
         }
 
         private VisualElement _unitCard, _cardFace;
         private Label _cardInitial, _cardName;
-        private Button _cardPosture;
+        private Button _cardPosture; private Label _cardPostureText; private VisualElement _cardPostureMore;
         /// <summary>Jogador escolheu uma postura na lista do cartão.</summary>
         public Action<Posture> OnPostureSet;
         private CardBar _cardHp, _cardMana, _cardStamina;
@@ -36,6 +36,8 @@ namespace PangeaSkirmish
             _cardName    = _unitCard.Q<Label>("uc-name");
             _cardPosture = _unitCard.Q<Button>("unit-card-posture");
             _cardPosture.clicked += TogglePostureMenu;
+// Texto e ícone como peças: um botão com algo dentro não mede mais o texto dele.
+            _cardPosture.text = ""; _cardPosture.style.flexDirection = FlexDirection.Row; _cardPosture.style.alignItems = Align.Center; _cardPostureText = CardPiece(); _cardPostureMore = CardIcon("chev_down"); _cardPostureMore.style.marginRight = 0; _cardPosture.Add(_cardPostureText); _cardPosture.Add(_cardPostureMore);
             var bars = _unitCard.Q<VisualElement>("uc-bars");
             bars.Clear();
             _cardHp      = AddCardBar(bars, "uc-hp", new Color(0.24f, 0.56f, 0.29f));
@@ -58,21 +60,30 @@ namespace PangeaSkirmish
                 bg.Add(f);
                 return f;
             }
-            var bar = new CardBar { Now = Fill(0.40f), End = Fill(1f), Text = new Label { pickingMode = PickingMode.Ignore } };
-            bar.Text.AddToClassList("bh-uc-text");
-            bg.Add(bar.Text);
+            var bar = new CardBar { Now = Fill(0.40f), End = Fill(1f), Line = new VisualElement { pickingMode = PickingMode.Ignore }, Text = CardPiece(), Arrow = CardIcon("arrow_r"), After = CardPiece() };
+            bar.Line.AddToClassList("bh-uc-text"); bar.Line.style.flexDirection = FlexDirection.Row; bar.Line.style.alignItems = Align.Center;
+            bar.Line.Add(bar.Text); bar.Line.Add(bar.Arrow); bar.Line.Add(bar.After); bg.Add(bar.Line);
             parent.Add(bg);
             return bar;
         }
 
-        private static void SetCardBar(CardBar bar, string label, int now, int end, int max)
+        private static void SetCardBar(CardBar bar, string label, int now, int end, int max, string extra = "")
         {
             float Pct(int v) => max > 0 ? Mathf.Clamp01(v / (float)max) * 100f : 0f;
             // A fatia que o plano ainda não gastou (ou já vai ganhar) aparece clara atrás da cheia.
             bar.Now.style.width = Length.Percent(Pct(Mathf.Max(now, end)));
             bar.End.style.width = Length.Percent(Pct(Mathf.Min(now, end)));
-            bar.Text.text = now == end ? $"{label}  {now} / {max}" : $"{label}  {now} → {end} / {max}";
+            bool moves = now != end; SetCardText(bar.Text, moves ? $"{label}  {now}" : $"{label}  {now} / {max}{extra}"); SetCardText(bar.After, moves ? $"{end} / {max}{extra}" : "");
+            bar.Arrow.style.display = moves ? DisplayStyle.Flex : DisplayStyle.None; if (moves) FitCardIcon(bar.Arrow, bar.Line);
         }
+
+        // O cartão se refaz a cada 0,15 s. Com o símbolo escrito no texto, a seta comum aparecia até o TextIcons trocá-la pelo desenho, e as duas ficavam piscando
+        // (vídeo do Marcus, 2026-12-27). Aqui o desenho é um ícone à parte, na altura da letra, e o texto só muda quando o número muda.
+        private static void SetCardText(TextElement t, string s) { if (t.text != s) t.text = s; }
+        private static Label CardPiece() { var l = new Label { pickingMode = PickingMode.Ignore }; l.style.marginLeft = l.style.marginRight = l.style.marginTop = l.style.marginBottom = 0; l.style.paddingLeft = l.style.paddingRight = l.style.paddingTop = l.style.paddingBottom = 0; return l; }
+        private static VisualElement CardIcon(string name) { var im = IconImage(name, 16f); im.style.marginLeft = im.style.marginRight = 5f; return im; }
+        /// <summary>Ícone do tamanho da letra de quem o carrega (muda com a tela e com o tamanho da HUD).</summary>
+        private static void FitCardIcon(VisualElement icon, VisualElement text) { float f = text.resolvedStyle.fontSize; if (f > 1f && Mathf.Abs(icon.resolvedStyle.width - f) > 0.5f) icon.style.width = icon.style.height = f; }
 
         private void TogglePostureMenu()
         {
@@ -139,13 +150,12 @@ namespace PangeaSkirmish
 
             bool planning = DockPlanning && !u.IsDead;
             var posture = planning ? u.plannedPosture : u.posture;
-            _cardPosture.text = planning ? $"Postura: {PostureRules.Name(posture)}  ▾" : $"Postura: {PostureRules.Name(posture)}";
+            SetCardText(_cardPostureText, $"Postura: {PostureRules.Name(posture)}"); _cardPostureMore.style.display = planning ? DisplayStyle.Flex : DisplayStyle.None; if (planning) FitCardIcon(_cardPostureMore, _cardPosture);
             _cardPosture.SetEnabled(planning);
             var end = planning ? u.ProjectCard() : (hp: u.currentHP, mana: u.currentMana, stamina: u.currentStamina);
             // Planejando, a Vida também desconta os golpes inimigos que você já conhece (estimativa).
             int threat = planning ? EnemyIntel.ExpectedDamage(u, _tlUnits, u.HasPlanningVision && Tuning.Get().visionShowsPlanning) : 0;
-            SetCardBar(_cardHp, "Vida", u.currentHP, Mathf.Max(0, end.hp - threat), planning ? u.PlanMaxHP : u.stats.MaxHP);
-            if (threat > 0) _cardHp.Text.text += $"  (golpes −{threat})";
+            SetCardBar(_cardHp, "Vida", u.currentHP, Mathf.Max(0, end.hp - threat), planning ? u.PlanMaxHP : u.stats.MaxHP, threat > 0 ? $"  (golpes -{threat})" : "");
             SetCardBar(_cardMana, "Mana", u.currentMana, end.mana, planning ? u.PlanMaxMana : u.stats.MaxMana);
             SetCardBar(_cardStamina, "Stamina", u.currentStamina, end.stamina, planning ? u.PlanMaxStamina : u.stats.MaxStamina);
             RefreshCardBuffs(u);

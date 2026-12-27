@@ -225,6 +225,7 @@ namespace PangeaSkirmish
                 int gGoal = goal >= 0 ? SimRules.Gap(a, u.Fp, s.Units[goal].Anchor, s.Units[goal].Fp) : 0;
                 int gRoute = goal >= 0 ? RouteGap(a, u.Fp, s.Units[goal]) : 0;   // por onde se anda (parede entre os dois não some com a distância)
                 int nearGap; NearestHostile(self, a, u.Fp, out nearGap);
+                if (nearGap <= 0) continue;   // em cima de um inimigo: o round corta a andada antes, e o resto do plano partiria de um lugar em que ela não está (2026-12-27)
                 bool inMelee = OpponentModel.InHostileMeleeReach(s, self, a, u.Fp);
                 // Terreno alto (2026-12-27): patamares com sinal até o alvo; o alcance já é o que esta casa dá.
                 int hs = goal >= 0 ? s.Shared.Terrain.HighLevels(a, u.Fp, s.Units[goal].Anchor, s.Units[goal].Fp) : 0;

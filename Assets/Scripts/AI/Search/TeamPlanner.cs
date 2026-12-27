@@ -60,7 +60,7 @@ namespace PangeaSkirmish
             {
                 var u = s.Units[i];
                 if (u.IsDead || !u.Info.IsSmart) continue;
-                if (u.QCount > 0 || u.CarriedTicks >= s.Consts.MaxQueueTicks) continue;   // IsSmartPlanned: livre e com espaço
+                if ((u.QCount > 0 && u.CarriedTicks <= 0) || u.CarriedTicks >= s.Consts.MaxQueueTicks) continue;   // IsSmartPlanned: com espaço depois do que veio do round anterior
                 Beasts.Add(i);
             }
             int n = Beasts.Count;
@@ -319,7 +319,7 @@ namespace PangeaSkirmish
                 var g = BeastSearch.Greedy(_s, Beasts[k], _cfg, bb);
                 g.ComputeHash();
                 if (!PlanConflicts(bb, Beasts[k], g, u)) { Plans[k] = g; Versions[k]++; }
-                else { var w = new SimPlan().Begin(_s, Beasts[k], g.Posture); w.AddWait(1); w.ComputeHash(); Plans[k] = w; Versions[k]++; }
+                else { var w = new SimPlan().Begin(_s, Beasts[k], g.Posture); BeastSearch.TopUp(_s, Beasts[k], w, bb); w.ComputeHash(); Plans[k] = w; Versions[k]++; }   // o lugar que ela queria é de outra: chega até onde dá
             }
             SyncTeam();
         }
@@ -358,7 +358,7 @@ namespace PangeaSkirmish
                 var u = _s.Units[i];
                 var p = Plans[k] ?? BeastSearch.Greedy(_s, i, _cfg, null);
                 p = p.CopyTo(new SimPlan());
-                p = ApplyMistake(k, p);
+                p = ApplyMistake(k, p); BeastSearch.TopUp(_s, i, p, Board);   // busca cortada pelo prazo: ninguém fica parado
                 if (p.Posture == Posture.Neutral && _cfg.Tier < 3) p.Posture = BeastSearch.RolePostures(u)[0];
                 ChooseReaction(i, p);
                 p.ComputeHash();
@@ -384,7 +384,8 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Erro proposital (tier baixo): com chance aiMistakePermille, troca pelo 2º/3º plano (dentro da folga de nota e
-        /// com morte própria abaixo do teto) ou desperdiça um Concentrar (vira Esperar). Nunca tira a postura.
+        /// com morte própria abaixo do teto). Nunca tira a postura nem deixa a fera parada: trocar uma ação por Esperar saiu
+        /// do jogo (2026-12-27, Marcus: "não deveria existir"). O sorteio segue de 0 a 2 para a chance dos outros erros não subir.
         /// </summary>
         private SimPlan ApplyMistake(int k, SimPlan p)
         {
@@ -412,54 +413,13 @@ namespace PangeaSkirmish
                 if (pick > 0)
                 {
                     var q = alts[pick].Plan.CopyTo(new SimPlan());
+                    // Completa antes de aprovar: o risco conferido é o do plano que vai rodar.
+                    if (q.Idle) { BeastSearch.TopUp(_s, Beasts[k], q, Board); q.ComputeHash(); _search.Begin(Beasts[k], null, 1); _search.Evaluate(q, _team, k, false, out int death); SyncTeam(); if (death > deathCap) return p; }
                     q.Note = "erro: alternativa";
                     return q;
                 }
             }
-            // pula um Concentrar (gestão de recurso ruim): vira Esperar do mesmo tamanho. 2026-12-06: o plano é refeito
-            // pelas regras (CanAdd*): só cai o que ficou sem recurso (ex.: a magia paga por aquele Mana), não a cauda
-            // inteira; e o erro só vale se a morte própria ficar abaixo do teto.
-            for (int a = 0; a < p.Count; a++)
-                if (p.Actions[a].Type == ActionType.Concentrate)
-                {
-                    var q = RebuildSkipping(p, a);
-                    if (q == null) break;
-                    _search.Begin(Beasts[k], null, 1);
-                    _search.Evaluate(q, _team, k, false, out int death);
-                    SyncTeam();
-                    if (death > deathCap) break;
-                    q.Note = "erro: não concentrou";
-                    return q;
-                }
             return p;
-        }
-
-        /// <summary>Refaz <paramref name="p"/> trocando a ação <paramref name="skip"/> por Esperar e largando só as ações que ficaram ilegais.</summary>
-        private SimPlan RebuildSkipping(SimPlan p, int skip)
-        {
-            var q = new SimPlan().Begin(_s, p.UnitIdx, p.Posture);
-            q.UnitId = p.UnitId;
-            for (int i = 0; i < p.Count; i++)
-            {
-                var x = p.Actions[i];
-                if (i == skip)
-                {
-                    if (q.CanAddWait()) q.AddWait(Mathf.Max(1, x.Ticks));
-                    continue;
-                }
-                switch (x.Type)
-                {
-                    case ActionType.Move: if (q.CanAddMove(x.Dest)) q.AddMove(x.Dest); break;
-                    case ActionType.Attack: if (q.CanAddAttack(x.Mode, x.TargetIdx, x.Bonus, x.Aimed)) q.AddAttack(x.Mode, x.TargetIdx, x.TargetTile, x.Vertical, x.Bonus, x.Aimed); break;
-                    case ActionType.Spell: if (q.CanAddSpell(x.SpellId, x.Boosts, x.TargetIdx, x.TargetTile)) q.AddSpell(x.SpellId, x.Boosts, x.TargetIdx, x.TargetTile, x.Pieces); break;
-                    case ActionType.Concentrate: if (q.CanAddConcentrate()) q.AddConcentrate(); break;
-                    case ActionType.Breathe: if (q.CanAddBreathe()) q.AddBreathe(); break;
-                    default: if (q.CanAddWait()) q.AddWait(x.WaitTicks > 0 ? x.WaitTicks : Mathf.Max(1, x.Ticks)); break;
-                }
-            }
-            if (q.Count == 0 || !q.ProjOk) return null;
-            q.ComputeHash();
-            return q;
         }
 
         private static uint FirstTarget(SimPlan p)

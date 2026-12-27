@@ -89,7 +89,7 @@ Bob : [andar][andar][andar][ atacar ][...]
 
 - **Andar = 1 waypoint**, que pode ter até `MoveBudget` tiles. Não é 1 tile por tick. Assim o movimento por AGI continua como estava.
 - **PA → ticks.** `remainingAP` passou a significar ticks livres e é recalculado a partir do plano (`Unit.RecomputeTickBudget`).
-- **Fila comprometida:** `Unit.queue` (`QueuedAction`) guarda destino e ataque por valor, então a fila carrega de um ponto de decisão para o outro. Unidades ocupadas não recebem `ResetPlan`, e o `PlanWire.ApplyToUnit` as ignora.
+- **Fila comprometida:** `Unit.queue` (`QueuedAction`) guarda destino e ataque por valor, então a fila carrega de um ponto de decisão para o outro. Quem traz uma ação do round anterior planeja o que sobra do round, e o plano novo entra depois dela na fila. *(2026-12-27: vale também para as feras com IA; antes elas só terminavam a ação e ficavam paradas. Nenhuma fera deixa ação sem uso: o que sobra vira golpe, aproximação, Concentrar ou Respirar, e o erro proposital da IA fraca escolhe um plano pior, nunca esperar.)*
 - **"Round" do código = ponto de decisão.** Status, efeitos de tile e reações renovam a cada `ticksPerRound` (4) ticks globais.
 - **Reação:** a defesa é a postura por atributo (AGI ≥ VIT → Esquiva, senão Bloqueio). A escolha manual da postura fica para depois. O custo continua em **PAB** (Stamina ainda não existe) e soma `reactionTickCost` à fila.
 - **Linha do tempo:** por enquanto é uma linha no log a cada ponto de decisão. A barra visual no HUD fica pendente.

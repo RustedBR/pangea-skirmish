@@ -40,6 +40,49 @@ public class SightFlowTests
         hero.foresightPlans = 0; yield return new WaitForSecondsRealtime(0.6f); Assert.AreEqual(0, Plans); Assert.IsNull(GameObject.Find("FantasmaParado")); Assert.IsNull(GameObject.Find("FantasmaDoPlano"));
     }
 
+    private PlanningController Plan(Unit hero)
+    {
+        var p = new GameObject("Planner").AddComponent<PlanningController>(); p.Setup(_b.Grid, _b.Cam, _b.Units); p.SetHUD(_b.Hud); p.Begin(hero); _b.Hud.SetActionBarVisible(true, hero); _b.Hud.ClearDraftPlans(); _b.Hud.TimelinePlanning = true; _b.Hud.UpdateTimeline(8, _b.Units, u => u == hero); Phase(RoundPhase.Planning); return p;
+    }
+    private string BarText() => string.Join("|", UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Label>(_b.Hud.GetComponent<UnityEngine.UIElements.UIDocument>().rootVisualElement).ToList().Where(l => l.panel != null && l.worldBound.width > 0f).Select(l => l.text));
+
+    /// <summary>Partida do Marcus (2026-12-27): no round em que a fera termina uma magia do round anterior ela não manda rascunho, e a visão não mostrava nada.</summary>
+    [UnityTest]
+    public IEnumerator Planning_ABusyBeast_ShowsWhatItWillFinish()
+    {
+        yield return Build(); var (hero, foe) = Two(); foe.ownerId = BeastAI.OwnerId; foe.aiTier = 1; yield return Frames(2); foe.queue.Add(new QueuedAction { Type = ActionType.Spell, Spell = new PlannedSpell { SpellId = "MagicShield", TargetTile = foe.anchor }, Duration = 2, Elapsed = 1 }); var p = Plan(hero);
+        yield return Frames(8); Assert.AreEqual(0, Plans, "sem a visão, nada"); hero.foresightPlans = 1; _b.Hud.UpdateTimeline(8, _b.Units, u => u == hero); yield return Frames(8);
+        Assert.AreEqual(1, Plans, "o que ela já começou"); Assert.IsNotNull(GameObject.Find("FantasmaDoPlano"), "encenando em cima dela"); Assert.IsTrue(PlanGhosts.I.Labels().Any(l => l.text.Contains("Escudo mágico")));
+        // Chega o rascunho dela: a ação de antes na frente (↷) e as novas depois, na barra e no campo.
+        foe.BeginPlanning(); foe.plannedPath.Add(foe.anchor - new Vector2Int(6, 0)); var d = new PlanDraft { UnitId = UnitRegistry.GetId(foe), RoundNum = 1, Rev = 1, Source = DraftSource.AiThinking, Locked = true, ConfidencePct = 100 }; d.AddCarried(foe); d.Blocks.Add(new DraftBlock { Type = ActionType.Move, Ticks = 1, Dest = foe.anchor - new Vector2Int(6, 0), Tiles = 6 }); d.Blocks.Add(new DraftBlock { Type = ActionType.Attack, Ticks = 2, TargetUnitId = UnitRegistry.GetId(hero) }); d.AssignIds(); _b.Hud.SetDraftPlan(foe, d);
+        yield return Frames(8); var said = PlanGhosts.I.Labels().Select(l => l.text).ToList(); Assert.IsTrue(said.Contains("1 · Escudo mágico") && said.Contains("2 · Andar 6") && said.Contains("3-4 · Atacar"), string.Join(" | ", said)); StringAssert.DoesNotContain("|?|", BarText()); _b.Hud.ClearDraftPlans();
+        foe.queue.Clear(); yield return Frames(8); Assert.AreEqual(0, Plans); Object.Destroy(p.gameObject);
+    }
+
+    /// <summary>Ocupada, ela termina o que trouxe e segue com o plano do host no mesmo round; sem plano, só termina.</summary>
+    [UnityTest]
+    public IEnumerator Round_ABusyBeast_FinishesAndThenFollowsTheNewPlan()
+    {
+        foreach (bool planned in new[] { true, false })
+        {
+            yield return Build(); var (hero, foe) = Two(); foe.ownerId = BeastAI.OwnerId; foe.teamId = BeastAI.TeamId; foe.aiTier = 1; yield return Frames(2); foe.queue.Add(new QueuedAction { Type = ActionType.Spell, Spell = new PlannedSpell { SpellId = "MagicShield", TargetTile = foe.anchor }, Duration = 2, Elapsed = 1, Paid = true }); Battlefield.Begin(hero); Battlefield.Begin(foe); Battlefield.Wait(hero, 4);
+            var from = foe.anchor; int step = foe.stats.MoveStep; var s = SimState.Capture(_b.Units, _b.Grid, 1, 5); var p = new SimPlan().Begin(s, 1, foe.posture); Assert.AreEqual(1, p.StartTicks); var to = from - new Vector2Int(step, 0); Assert.IsTrue(p.CanAddMove(to)); p.AddMove(to); p.AddConcentrate(); p.ComputeHash();
+            if (planned) { var w = PlanMaterializer.ToWire(p, foe); LockstepBattleSync.ApplyEnvelope(new RoundPlansWire { roundNum = 1, plans = new List<UnitPlanWire> { w } }, out int ai); Assert.AreEqual(1, ai); Assert.IsTrue(foe.hostPlanned); }
+            foe.currentMana = 1; yield return _b.Step(); Assert.Greater(foe.magicBarrier, 0, "o escudo saiu"); Assert.AreEqual(planned ? to : from, foe.anchor); if (planned) Assert.Greater(foe.currentMana, 1, "e concentrou depois de andar");
+            Battlefield.Clean(); yield return null;
+        }
+    }
+
+    /// <summary>O cartão se refaz a cada 0,15 s; o símbolo cru aparecia por uns quadros antes de virar desenho, e ficava piscando (vídeo do Marcus, 2026-12-27).</summary>
+    [UnityTest]
+    public IEnumerator Hud_NeverShowsARawSymbol_WhileTheCardRefreshes()
+    {
+        yield return Build(); var (hero, foe) = Two(); yield return Frames(2); var p = Plan(hero); hero.plannedSpells.Add(new PlannedSpell { SpellId = "Ember", TargetUnit = foe, TargetTile = foe.anchor }); hero.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = 0 }); hero.RecomputeTickBudget(); yield return Frames(12);
+        var root = _b.Hud.GetComponent<UnityEngine.UIElements.UIDocument>().rootVisualElement; var card = UnityEngine.UIElements.UQueryExtensions.Q(root, "unit-card"); var raw = new HashSet<string>(); int seen = 0, arrows = 0;
+        var eye = new GameObject("olho").AddComponent<AirFlowEye>(); eye.Late = () => { foreach (var t in UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.TextElement>(card).ToList()) { if (string.IsNullOrEmpty(t.text)) continue; if (t.text != TextIcons.Apply(t.text)) raw.Add(t.text); } var mana = UnityEngine.UIElements.UQueryExtensions.Q(card, "uc-mana"); var said = string.Join(" ", UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Label>(mana).ToList().Select(l => l.text)); if (said.StartsWith($"Mana  {hero.currentMana}") && said.Contains($"{hero.currentMana - 1} / ")) arrows++; if (arrows > 0) seen++; };
+        yield return new WaitForSecondsRealtime(1.2f); Object.Destroy(eye.gameObject); Assert.Greater(seen, 20); Assert.AreEqual(seen, arrows, "a Mana mostra agora e depois em todo quadro"); Assert.IsEmpty(raw, string.Join(" | ", raw)); Object.Destroy(p.gameObject);
+    }
+
     [UnityTest]
     public IEnumerator Round_TheGhostIsOneActionAhead_AndTheResultIsTheSame()
     {

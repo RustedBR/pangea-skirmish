@@ -34,10 +34,10 @@ namespace PangeaSkirmish
             uint id = UnitRegistry.GetId(enemy), meId = UnitRegistry.GetId(me);
             if (seeAll && id != 0 && meId != 0 && DraftStream.Drafts.TryGetValue(id, out var draft) && draft != null)
             {
-                int end = enemy.carriedTicks;
+                int end = draft.StartTick;   // o que veio do round anterior já está nos blocos
                 foreach (var b in draft.Blocks)
                 {
-                    if (!b.Carried) end += b.Ticks;
+                    end += b.Ticks;
                     if (b.Type == ActionType.Attack && b.TargetUnitId == meId) return end;
                 }
                 return 0;
@@ -72,10 +72,10 @@ namespace PangeaSkirmish
                 uint id = UnitRegistry.GetId(enemy);
                 if (seeAll && id != 0 && DraftStream.Drafts.TryGetValue(id, out var draft) && draft != null)
                 {
-                    int end = enemy.carriedTicks;
+                    int end = draft.StartTick;   // o que veio do round anterior já está nos blocos
                     foreach (var b in draft.Blocks)
                     {
-                        if (!b.Carried) end += b.Ticks;
+                        end += b.Ticks;
                         if (end > cap) break;
                         bool atMe = meId != 0 && b.TargetUnitId == meId;
                         if (b.Type == ActionType.Attack)

@@ -33,12 +33,13 @@ namespace PangeaSkirmish
         public static bool Controls(Unit u) => u != null && u.ownerId == OwnerId;
 
         /// <summary>
-        /// Predicado ÚNICO (2026-12-06) da IA esperta: fera da IA, com tier &gt; 0, viva, livre e com espaço no round.
+        /// Predicado ÚNICO (2026-12-06) da IA esperta: fera da IA, com tier &gt; 0, viva e com espaço no round. Ocupada com o que veio do round anterior também planeja: o plano
+        /// novo entra depois da fila, como o de um jogador (2026-12-27, Marcus: ela ficava parada o resto do round).
         /// Usado no host (AppendBeastPlans) e em toda máquina (marcar hostPlanned, pular BeastAI.Plan no ActionRoutine).
         /// Determinístico: só estado replicado.
         /// </summary>
         public static bool IsSmartPlanned(Unit u) =>
-            Controls(u) && u.aiTier > 0 && !u.IsDead && !u.IsBusy && u.CanPlanThisRound;
+            Controls(u) && u.aiTier > 0 && !u.IsDead && (!u.IsBusy || u.carriedTicks > 0) && u.CanPlanThisRound;
 
         /// <summary>
         /// Preenche o plano de uma fera livre: Investir contra o hostil mais próximo, com fila

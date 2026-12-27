@@ -128,12 +128,13 @@ public class AiDashTests
         Assert.IsFalse(AiDash.StrikeFits(3, 1, false, 2), "não cabe no round");
     }
 
-    /// <summary>Garra (2 ações) no lugar do Dash (1): o que não cabe no round sai da fila, senão a fera começa o round seguinte ocupada e não planeja.</summary>
+    /// <summary>Garra (2 ações) no lugar do Dash (1): o que nem começaria no round sai da fila.</summary>
     [Test]
     public void SlowStrike_DropsWhatNoLongerFits()
     {
         int[] q = { 2, 1, 1, 1 };
         Assert.AreEqual(3, AiDash.KeepInRound(4, 4, i => q[i])); Assert.AreEqual(4, AiDash.KeepInRound(4, 5, i => q[i])); Assert.AreEqual(1, AiDash.KeepInRound(4, 1, i => q[i]), "o golpe sempre fica");
+        int[] crosses = { 2, 1, 2 }; Assert.AreEqual(3, AiDash.KeepInRound(3, 4, i => crosses[i]), "a última começa no round e termina no seguinte: ela fica, e a fera não acaba parada");
 
         var beast = Make("Fera", V(20, 20), 1, true); Make("Heroi", V(14, 20), 2, false); beast.stats.AttackTicks = 2;
         QueuedAction Do(ActionType t, int ticks) => new QueuedAction { Type = t, Duration = ticks, Dest = V(20, 20) };

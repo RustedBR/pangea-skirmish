@@ -25,14 +25,14 @@ namespace PangeaSkirmish
             if (plan || act) foreach (var u in _units) if (u != null && !u.IsDead && _hud.IsMine(u) && (plan ? u.HasPlanningVision && Tuning.Get().visionShowsPlanning : u.foresightRounds > 0 && Tuning.Get().visionRevealsAllQueues)) { viewer = u; break; }   // as mesmas opções da sala que valem para a barra de ticks
             if (viewer == null) { if (_sightSeen.Count > 0) { _sightSeen.Clear(); if (PlanGhosts.Any) PlanGhosts.I.Clear(); } return; }
             var g = PlanGhosts.I; g.Viewer = viewer; g.Attach(_hud.FieldMarksHost, _cam); _sightNow.Clear();
-            foreach (var u in _units) if (u != null && !u.IsDead && !_hud.IsMine(u) && u.Model3D != null && (!plan || _hud.DraftOf(u) != null)) _sightNow.Add(u);
+            foreach (var u in _units) if (u != null && !u.IsDead && !_hud.IsMine(u) && u.Model3D != null && (!plan || _hud.DraftOf(u) != null || GhostSteps.Head(u, out _, out _) != null)) _sightNow.Add(u);
             int max = Mathf.Max(1, Tuning.Get().visionMaxRows); if (_sightNow.Count > max) { _sightNow.Sort((a, b) => Near(viewer, a).CompareTo(Near(viewer, b))); _sightNow.RemoveRange(max, _sightNow.Count - max); }
             foreach (var u in _units) if (u != null && _sightSeen.ContainsKey(u) && !_sightNow.Contains(u)) { _sightSeen.Remove(u); g.Hide(u); }
             foreach (var u in _sightNow)
             {
-                var d = plan ? _hud.DraftOf(u) : null; bool first = !_sightSeen.TryGetValue(u, out var seen); int key = plan ? unchecked(d.RoundNum * 7919 + d.Rev * 2 + (d.Locked ? 1 : 0)) : NextKey(u);
-                if (!first && (seen.key == key || (plan && !d.Locked && Time.unscaledTime - seen.at < SightEvery))) continue; _sightSeen[u] = (key, Time.unscaledTime);
-                if (plan) g.Show(u, d, _units); else g.ShowNext(u, _units); break;   // um plano por quadro: montar as cópias custa
+                var d = plan ? _hud.DraftOf(u) : null; bool first = !_sightSeen.TryGetValue(u, out var seen); int key = !plan ? NextKey(u) : d != null ? unchecked(d.RoundNum * 7919 + d.Rev * 2 + (d.Locked ? 1 : 0)) : GhostSteps.QueueKey(u);
+                if (!first && (seen.key == key || (plan && d != null && !d.Locked && Time.unscaledTime - seen.at < SightEvery))) continue; _sightSeen[u] = (key, Time.unscaledTime);
+                if (!plan) g.ShowNext(u, _units); else if (d != null) g.Show(u, d, _units); else g.ShowQueue(u, _units); break;   // um plano por quadro: montar as cópias custa
             }
         }
         private static int Near(Unit a, Unit b) => GridManager.FootprintGap(a.anchor, a.stats.Footprint, b.anchor, b.stats.Footprint) * 1000 + (int)(UnitRegistry.GetId(b) % 1000);
