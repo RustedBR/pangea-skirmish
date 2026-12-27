@@ -117,6 +117,16 @@ public class SightTests
         foe.queue.Clear(); foe.queue.Add(new QueuedAction { Type = ActionType.Spell, Spell = new PlannedSpell { SpellId = "Leap", TargetTile = V(8, 20), PlanEnd = V(8, 20) }, Duration = 1 }); var s = GhostSteps.Next(foe, _units); Assert.GreaterOrEqual(s.Pos.x, 14, "para antes do corpo no caminho"); Assert.IsTrue(s.Moves);
     }
 
+    /// <summary>Partida do Marcus (2026-12-27): a fera começou o Escudo mágico no fim de um round e terminou no seguinte. Ocupada, ela não planeja: é a fila que diz o que ela faz.</summary>
+    [Test]
+    public void Queue_LeftFromTheLastRound_IsReadWholeAndInOrder()
+    {
+        var me = Put("eu", V(10, 20), Team.Player); var foe = Put("fera", V(30, 20), Team.Enemy); foe.queue.Add(new QueuedAction { Type = ActionType.Spell, Spell = new PlannedSpell { SpellId = "MagicShield", TargetTile = foe.anchor }, Duration = 2, Elapsed = 1 });
+        var l = GhostSteps.FromQueue(foe, _units); Assert.AreEqual(1, l.Count); Assert.AreEqual("Escudo mágico", l[0].Name); Assert.AreEqual((0, 1, 1), (l[0].Tick0, l[0].Ticks, l[0].Lands), "falta uma ação"); Assert.AreEqual(foe.anchor, l[0].Pos);
+        foe.queue.Add(new QueuedAction { Type = ActionType.Wait, Duration = 1 }); foe.queue.Add(new QueuedAction { Type = ActionType.Move, Dest = V(16, 20), Duration = 1 }); foe.queue.Add(new QueuedAction { Type = ActionType.Attack, Attack = new PlannedAttack { Mode = AttackMode.Unit, TargetUnit = me }, Duration = 2 });
+        l = GhostSteps.FromQueue(foe, _units); Assert.AreEqual(4, l.Count); Assert.AreEqual(V(16, 20), l[3].At); Assert.AreEqual((3, 5), (l[3].Tick0, l[3].Lands)); Assert.IsTrue(Over(l[3].Cells, me.anchor)); Assert.AreEqual(4, foe.queue.Count, "ler não gasta a fila"); int key = GhostSteps.QueueKey(foe); foe.queue[0].Elapsed = 0; Assert.AreNotEqual(key, GhostSteps.QueueKey(foe)); Assert.IsEmpty(GhostSteps.FromQueue(me, _units));
+    }
+
     [Test]
     public void Ghosts_StandWhereItActs_AndLeaveTheRulesAlone()
     {

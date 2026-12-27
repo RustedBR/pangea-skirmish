@@ -101,7 +101,7 @@ namespace PangeaSkirmish
         private void Offer(SimPlan p, long score, int death)
         {
             int h = p.ComputeHash();
-            p.Score = score;
+            p.Score = score; if (!p.Idle && (_full == null || score > _fullScore || (score == _fullScore && h < _full.StableHash))) { _full = p.CopyTo(_full ?? new SimPlan()); _full.StableHash = h; _fullScore = score; _fullDeath = death; }
             bool better = Best == null || score > BestScore || (score == BestScore && h < Best.StableHash);
             if (better)
             {
@@ -184,7 +184,7 @@ namespace PangeaSkirmish
             if (target < 0) target = OpponentPolicy.NearestHostile(s, self, out _);
             long maxC = Mathf.Max(1, u.S.MaxHp) * 100L;
             if (u.Hp * 100 < maxC * 35 && p.CanAddSpell("Balm", 0, self, p.ProjAnchor)) p.AddSpell("Balm", 0, self, p.ProjAnchor);
-            if (target < 0) { if (p.Count == 0 && p.CanAddWait()) p.AddWait(1); return p; }
+            if (target < 0) { TopUp(s, self, p, bb); return p; }
             int caster = EnemyProfile.CasterInReach(s, self, p.ProjAnchor);
             if (caster >= 0) target = caster;
             target = CandidateGen.OnFoot(s, self, p.ProjAnchor, target); bool above = CandidateGen.Above(s, self, target);
@@ -201,6 +201,7 @@ namespace PangeaSkirmish
                 for (int i = 0; i < r.Length; i++)
                 {
                     var a = r[i];
+                    if (BodyAt(s, self, a)) continue;
                     if (bb != null && (bb.CellConflict(self, a, u.Fp, p.StartTicks + p.TicksUsed, TeamBlackboard.Forever) || bb.HazardAt(self, a, u.Fp, p.StartTicks + p.TicksUsed) > 0)) continue;
                     int g = Short(a);
                     if (g < bg || (g == bg && best != p.ProjAnchor && (a.x < best.x || (a.x == best.x && a.y < best.y)))) { bg = g; best = a; }
@@ -221,7 +222,7 @@ namespace PangeaSkirmish
                     Vector2Int best = p.ProjAnchor; int bg = Short(p.ProjAnchor);
                     for (int i = 0; i < r.Length; i++)
                     {
-                        int g = Short(r[i]);
+                        if (BodyAt(s, self, r[i])) continue; int g = Short(r[i]);
                         if (bb != null && (bb.CellConflict(self, r[i], u.Fp, p.StartTicks + p.TicksUsed, TeamBlackboard.Forever) || bb.HazardAt(self, r[i], u.Fp, p.StartTicks + p.TicksUsed) > 0)) continue;
                         if (g < bg) { bg = g; best = r[i]; }
                     }
@@ -231,8 +232,58 @@ namespace PangeaSkirmish
                 for (int guard = 0; above && guard < 8 && p.CanAddAttack(AttackMode.Tile, -1, false, false) && CandidateGen.PerchToBreak(s, p, self, target, out var stone); guard++)
                     p.AddAttack(AttackMode.Tile, -1, stone, false, false, false);
             }
+            TopUp(s, self, p, bb); return p;
+        }
+
+        /// <summary>
+        /// Nenhuma fera fica parada (2026-12-27, Marcus): o que sobrou do round vira golpe em quem está ao alcance, passo na direção do alvo, ou Concentrar e Respirar. Conta
+        /// barata, sem simular, para o plano guloso, a alternativa do erro proposital e a busca cortada pelo prazo; a busca inteira escolhe o preenchimento simulando (Run).
+        /// Não anda para a lava nem para o lugar de outra fera (<paramref name="bb"/>), e muito ferida não anda na direção de ninguém: junta recurso onde o plano a deixou.
+        /// </summary>
+        public static void TopUp(SimState s, int self, SimPlan p, TeamBlackboard bb = null)
+        {
+            p.TrimWaits(); var u = s.Units[self]; bool low = u.Hp < (long)u.S.MaxHp * s.Consts.RetreatHpPct;
+            for (int guard = 0; guard < SimPlan.MaxActions && p.TicksLeft > 0 && p.Count < SimPlan.MaxActions; guard++)
+            {
+                if (StrikeFrom(s, self, p, bb) is int foe && foe >= 0) { p.AddAttack(AttackMode.Unit, foe, s.Units[foe].Anchor, false, false, false); continue; }
+                if (!low && Approach(s, self, p, bb) is Vector2Int to && p.CanAddMove(to)) { p.AddMove(to); continue; }
+                if (p.NeedsMana && p.CanAddConcentrate()) p.AddConcentrate(); else if (p.CanAddBreathe()) p.AddBreathe(); else break;
+            }
             if (p.Count == 0 && p.CanAddWait()) p.AddWait(1);
-            return p;
+        }
+
+        /// <summary>Casas que faltam para o golpe pegar o alvo saindo de <paramref name="a"/> (0 ou menos = pega), já com o terreno alto.</summary>
+        private static int ShortOf(SimState s, SimUnit u, Vector2Int a, int target) { var t = s.Units[target]; return SimRules.Gap(a, u.Fp, t.Anchor, t.Fp) - u.RangeFrom(s.Consts, s.Shared.Terrain, a, t.Anchor, t.Fp); }
+        /// <summary>Há outro corpo neste lugar agora? O round corta a andada nele.</summary>
+        private static bool BodyAt(SimState s, int self, Vector2Int a) { var u = s.Units[self]; for (int i = 0; i < s.Count; i++) if (i != self && !s.Units[i].IsDead && SimRules.Overlap(a, u.Fp, s.Units[i].Anchor, s.Units[i].Fp)) return true; return false; }
+        /// <summary>O golpe chega nele saindo de onde o plano termina? Mesma conta do simulador (SimExecutor.Strikes): alcance, cobertura e Muralha no caminho.</summary>
+        private static bool Lands(SimState s, int self, Vector2Int a, int i)
+        {
+            var u = s.Units[self]; var t = s.Units[i]; if (t.IsDead || !s.Shared.Hostile(self, i) || ShortOf(s, u, a, i) > 0) return false;
+            return SimRules.Gap(a, u.Fp, t.Anchor, t.Fp) <= 1 || (!s.Shared.Terrain.ShotBlocked(a, u.Fp, t.Anchor, t.Fp) && s.Field.BarrierOnLine(a, u.Fp, t.Anchor, t.Fp) < 0);
+        }
+        /// <summary>Em quem bater do lugar em que o plano termina: quem ele já vinha batendo, o alvo do time, ou o mais perto dali. −1 = ninguém.</summary>
+        private static int StrikeFrom(SimState s, int self, SimPlan p, TeamBlackboard bb)
+        {
+            var a = p.ProjAnchor; int pick = -1, gap = int.MaxValue; for (int k = p.Count - 1; k >= 0 && pick < 0; k--) if (p.Actions[k].Type == ActionType.Attack && p.Actions[k].TargetIdx >= 0 && Lands(s, self, a, p.Actions[k].TargetIdx)) pick = p.Actions[k].TargetIdx;
+            if (pick < 0 && bb != null && bb.FocusTarget >= 0 && bb.FocusTarget < s.Count && Lands(s, self, a, bb.FocusTarget)) pick = bb.FocusTarget;
+            if (pick < 0) for (int i = 0; i < s.Count; i++) if (Lands(s, self, a, i)) { int g = SimRules.Gap(a, s.Units[self].Fp, s.Units[i].Anchor, s.Units[i].Fp); if (g < gap) { gap = g; pick = i; } }
+            return pick >= 0 && p.CanAddAttack(AttackMode.Unit, pick, false, false) ? pick : -1;
+        }
+        /// <summary>O passo que mais aproxima do inimigo mais perto de onde o plano termina, pelo caminho mais curto, numa casa livre e sem perigo. null = já está ao alcance, ou nada aproxima.</summary>
+        private static Vector2Int? Approach(SimState s, int self, SimPlan p, TeamBlackboard bb)
+        {
+            var u = s.Units[self]; int target = -1, far = int.MaxValue; for (int i = 0; i < s.Count; i++) if (!s.Units[i].IsDead && s.Shared.Hostile(self, i)) { int g = SimRules.Gap(p.ProjAnchor, u.Fp, s.Units[i].Anchor, s.Units[i].Fp); if (g < far) { far = g; target = i; } }
+            if (target < 0) return null; target = CandidateGen.OnFoot(s, self, p.ProjAnchor, target); if (target < 0 || Lands(s, self, p.ProjAnchor, target)) return null; var t = s.Units[target];
+            // Por onde se anda, não em linha reta: atrás de uma parede, a casa mais perto em linha reta não leva a lugar nenhum.
+            int Left(Vector2Int a) { int d = s.Shared.Terrain.GoalDist(a, t.Anchor, t.Fp, u.Fp); return d < SimTerrain.Unreachable ? d : SimTerrain.Unreachable + SimRules.Gap(a, u.Fp, t.Anchor, t.Fp); }
+            int here = Left(p.ProjAnchor), bg = here, bd = 0, at = p.StartTicks + p.TicksUsed; Vector2Int? best = null;
+            foreach (var a in s.Shared.Terrain.ReachableMove(p.ProjAnchor, p.ProjMoveStep(), u.Fp))
+            {
+                if (BodyAt(s, self, a)) continue; int g = Left(a), d = ReachSearch.Chebyshev(p.ProjAnchor, a); if (g >= here || g > bg || (g == bg && best is Vector2Int b && (d > bd || (d == bd && (a.x > b.x || (a.x == b.x && a.y >= b.y)))))) continue;
+                if (bb != null && (bb.CellConflict(self, a, u.Fp, at, TeamBlackboard.Forever) || bb.HazardAt(self, a, u.Fp, at) > 0)) continue; bg = g; bd = d; best = a;
+            }
+            return best;
         }
 
         // ================================================================ busca
@@ -246,11 +297,13 @@ namespace PangeaSkirmish
             Self = self; UnitId = _s.Units[self].Info.Id;
             LeavesUsed = 0; Budget = Mathf.Max(1, budget);
             Best = null; BestScore = long.MinValue; BestDeath = 0; BestVersion = 0;
-            _alts.Clear(); _layer.Clear(); _next.Clear();
+            _alts.Clear(); _layer.Clear(); _next.Clear(); _full = null;
             _seedPlan = seed;
         }
 
         private SimPlan _seedPlan;
+        // O melhor plano que já usa o round inteiro.
+        private SimPlan _full; private long _fullScore; private int _fullDeath;
 
         /// <summary>Iterador: uma folha por MoveNext. Termina no orçamento ou quando não há mais o que expandir.</summary>
         public IEnumerator<bool> Run(SimPlan[] team, int slot)
@@ -355,8 +408,40 @@ namespace PangeaSkirmish
             }
             for (int i = 0; i < _layer.Count; i++) Return(_layer[i].Plan);
             _layer.Clear();
+            // Nenhuma ação sobra (2026-12-27, Marcus: "planejou somente 2 ações invés de 4"): a nota de não fazer nada às vezes empatava ou ganhava por pouco. O que falta é
+            // escolhido simulando, ação por ação, e o melhor deles fica, mesmo valendo um pouco menos que ficar parado.
+            bool filled = false;
+            while (Best != null && Best.Idle)
+            {
+                var basis = Best.CopyTo(Rent()); basis.TrimWaits(); if (basis.TicksLeft <= 0 || basis.Count >= SimPlan.MaxActions) { _free.Push(basis); break; }
+                SimPlan pick = null; long top = long.MinValue; int risk = 0, foe = StrikeFrom(_s, Self, basis, _bb), swing = SimRules.ActionTicks(_s.Consts, u.Info, u.Info.P[(int)basis.Posture], ActionType.Attack, false, null);
+                _cands.Clear(); if (foe >= 0 && swing > basis.TicksLeft) _cands.Add(new Cand { Kind = CandKind.Attack, TargetIdx = foe, Tile = _s.Units[foe].Anchor });   // termina no round seguinte: a simulação de um round não vê o acerto, e perderia para qualquer coisa
+                else
+                {
+                    _gen.Generate(basis, Self, _cands, FillCap, IgnoreFocus); _cands.RemoveAll(x => x.Kind == CandKind.Wait || x.Kind == CandKind.Move);
+                    if (Approach(_s, Self, basis, _bb) is Vector2Int near) _cands.Add(new Cand { Kind = CandKind.Move, Dest = near, TargetIdx = -1, Key = 0 });   // andar, só para chegar perto: rodear o alvo é escolha da busca
+                    if (basis.NeedsMana && !_cands.Exists(x => x.Kind == CandKind.Concentrate)) _cands.Add(new Cand { Kind = CandKind.Concentrate, TargetIdx = -1, Key = 1 });
+                    if (!_cands.Exists(x => x.Kind == CandKind.Breathe)) _cands.Add(new Cand { Kind = CandKind.Breathe, TargetIdx = -1, Key = 2 });
+                }
+                for (int k = 0; k < _cands.Count; k++)
+                {
+                    var child = basis.CopyTo(Rent()); if (!_cands[k].ApplyTo(child) || !child.ProjOk) { _free.Push(child); continue; }
+                    child.ComputeHash(); long sc = Evaluate(child, team, slot, false, out int sd); if (pick == null || sc > top || (sc == top && child.StableHash < pick.StableHash)) { if (pick != null) _free.Push(pick); pick = child; top = sc; risk = sd; } else _free.Push(child);
+                    yield return true;
+                }
+                _free.Push(basis); if (pick == null) break;
+                Best = pick.CopyTo(Best); Best.ComputeHash(); Best.Score = top; BestScore = top; BestDeath = risk; BestVersion++; _free.Push(pick); filled = true;
+            }
+            if (filled)
+            {   // a nota final com todas as variantes de oponente, como a dos outros; se a busca já tinha um plano cheio melhor (o da passada anterior, por exemplo), fica ele
+                BestScore = Evaluate(Best, team, slot, true, out int fd); BestDeath = fd; Best.Score = BestScore; Best.ComputeHash(); yield return true;
+                if (_full != null && _fullScore > BestScore) { Best = _full.CopyTo(Best); Best.ComputeHash(); Best.Score = BestScore = _fullScore; BestDeath = _fullDeath; BestVersion++; }
+            }
             team[slot] = Best;
         }
+
+        /// <summary>Quantos candidatos o preenchimento do fim do round compara por ação.</summary>
+        private const int FillCap = 8;
 
         private int[] _rootRank = new int[8];
 

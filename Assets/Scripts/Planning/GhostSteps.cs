@@ -24,18 +24,47 @@ namespace PangeaSkirmish
     /// </summary>
     public static class GhostSteps
     {
+        private struct Act { public ActionType Type; public int Ticks, Tiles; public Vector2Int Dest; public PlannedSpell Spell; public PlannedAttack Attack; public Unit Target; public bool Power, Aimed; }
+
+        /// <summary>O plano que está sendo montado agora (rascunho).</summary>
         public static List<GhostStep> From(PlanDraft d, Unit u, List<Unit> all)
         {
-            var list = new List<GhostStep>(); if (d == null || u == null) return list; var bodies = PlanPreview.Bodies(all, u, out int me); var at = u.anchor; int tick = d.StartTick, haste = u.hasteRounds > 0 ? u.hasteStep : 0; bool curve = u.curveReady;
-            bool walls = u.Grid != null && d.Blocks.Exists(b => b.Type == ActionType.Spell && SpellCatalog.Get(b.SpellId)?.effect == SpellEffect.Barrier); using var field = walls ? u.Grid.DreamWalls() : null;   // o plano já conta com a parede que ele mesmo ergue
-            for (int i = 0; i < d.Blocks.Count; i++)
+            var acts = new List<Act>(); if (d == null || u == null) return new List<GhostStep>();
+            foreach (var b in d.Blocks)
             {
-                var b = d.Blocks[i]; var t = b.TargetUnitId != 0 ? UnitRegistry.Get(b.TargetUnitId) : null; var aim = b.HasTargetTile ? b.TargetTile : t != null ? t.anchor : b.Dest;
-                var s = new GhostStep { Index = i, Type = b.Type, Tick0 = tick, Ticks = Mathf.Max(1, b.Ticks), Power = b.Power, Target = t }; tick += s.Ticks;
-                var sp = new PlannedSpell { SpellId = b.SpellId, Boosts = b.Boosts, TargetUnit = t, TargetTile = aim, WallAct = b.WallAct, WallId = b.WallId, WallDir = b.WallDir, Pieces = b.Pieces };
-                var atk = new PlannedAttack { Mode = t != null ? AttackMode.Unit : AttackMode.Tile, TargetUnit = t, TargetTile = aim, Vertical = b.Vertical };
-                Fill(s, u, all, bodies, me, at, b.Dest, sp, atk, t != null || b.HasTargetTile, b.Tiles, haste, curve, field, walls); at = s.Pos; list.Add(s);
-                if (s.Spell != null) { haste = Mathf.Max(haste, WindRule.HasteOf(s.Spell)); if (s.Spell.effect == SpellEffect.PrepCurve) curve = true; else if (s.Spell.range > 0 && t != null) curve = false; }
+                var t = b.TargetUnitId != 0 ? UnitRegistry.Get(b.TargetUnitId) : null; var aim = b.HasTargetTile ? b.TargetTile : t != null ? t.anchor : b.Dest;
+                acts.Add(new Act { Type = b.Type, Ticks = b.Ticks, Tiles = b.Tiles, Dest = b.Dest, Power = b.Power, Target = t, Aimed = t != null || b.HasTargetTile,
+                    Spell = new PlannedSpell { SpellId = b.SpellId, Boosts = b.Boosts, TargetUnit = t, TargetTile = aim, WallAct = b.WallAct, WallId = b.WallId, WallDir = b.WallDir, Pieces = b.Pieces },
+                    Attack = new PlannedAttack { Mode = t != null ? AttackMode.Unit : AttackMode.Tile, TargetUnit = t, TargetTile = aim, Vertical = b.Vertical } });
+            }
+            return Follow(acts, u, all, d.StartTick);
+        }
+
+        /// <summary>
+        /// O que ele já começou e ainda vai terminar neste round: a fila de verdade. Fera ocupada não planeja e não manda rascunho, e é isto que ela vai fazer
+        /// (2026-12-27, achado do Marcus: a visão não mostrava nada no round em que a fera terminava uma magia).
+        /// </summary>
+        public static List<GhostStep> FromQueue(Unit u, List<Unit> all)
+        {
+            var acts = new List<Act>(); if (u == null || u.IsDead || u.queue == null) return new List<GhostStep>(); var at = u.anchor;
+            foreach (var q in u.queue)
+            {
+                if (q == null) continue; bool idle = q.Type == ActionType.Wait || q.IsReaction || q.IsLost; if (idle && q.Remaining <= 0) continue;
+                acts.Add(new Act { Type = idle ? ActionType.Wait : q.Type, Ticks = q.Remaining, Tiles = ReachSearch.Chebyshev(at, q.Dest), Dest = q.Dest, Power = q.IsBonus && q.Type == ActionType.Attack, Aimed = true, Spell = q.Spell, Attack = q.Attack, Target = TargetOf(q) }); if (q.Type == ActionType.Move) at = q.Dest;
+            }
+            return Follow(acts, u, all, 0);
+        }
+        private static Unit TargetOf(QueuedAction q) => q.Type == ActionType.Attack ? q.Attack.TargetUnit : q.Type == ActionType.Spell ? q.Spell.TargetUnit : null;
+
+        private static List<GhostStep> Follow(List<Act> acts, Unit u, List<Unit> all, int tick)
+        {
+            var list = new List<GhostStep>(); var bodies = PlanPreview.Bodies(all, u, out int me); var at = u.anchor; int haste = u.hasteRounds > 0 ? u.hasteStep : 0; bool curve = u.curveReady;
+            bool walls = u.Grid != null && acts.Exists(a => a.Type == ActionType.Spell && SpellCatalog.Get(a.Spell.SpellId)?.effect == SpellEffect.Barrier); using var field = walls ? u.Grid.DreamWalls() : null;   // o plano já conta com a parede que ele mesmo ergue
+            for (int i = 0; i < acts.Count; i++)
+            {
+                var a = acts[i]; var s = new GhostStep { Index = i, Type = a.Type, Tick0 = tick, Ticks = Mathf.Max(1, a.Ticks), Power = a.Power, Target = a.Target }; tick += s.Ticks;
+                Fill(s, u, all, bodies, me, at, a.Dest, a.Spell, a.Attack, a.Aimed, a.Tiles, haste, curve, field, walls); at = s.Pos; list.Add(s);
+                if (s.Spell != null) { haste = Mathf.Max(haste, WindRule.HasteOf(s.Spell)); if (s.Spell.effect == SpellEffect.PrepCurve) curve = true; else if (s.Spell.range > 0 && a.Target != null) curve = false; }
             }
             return list;
         }
@@ -53,7 +82,7 @@ namespace PangeaSkirmish
         {
             var q = Head(u, out int i, out int wait); if (q == null) return null; var here = Settled(u); var bodies = PlanPreview.Bodies(all, u, out int me); int k = 0;
             foreach (var o in all) { if (o == null || o.IsDead) continue; var b = bodies[k]; b.Anchor = Settled(o); bodies[k++] = b; }
-            var s = new GhostStep { Index = i, Type = q.Type, Tick0 = wait, Ticks = Mathf.Max(1, q.Remaining), Power = q.IsBonus && q.Type == ActionType.Attack, Target = q.Type == ActionType.Attack ? q.Attack.TargetUnit : q.Type == ActionType.Spell ? q.Spell.TargetUnit : null };
+            var s = new GhostStep { Index = i, Type = q.Type, Tick0 = wait, Ticks = Mathf.Max(1, q.Remaining), Power = q.IsBonus && q.Type == ActionType.Attack, Target = TargetOf(q) };
             Fill(s, u, all, bodies, me, here, q.Dest, q.Spell, q.Attack, true, ReachSearch.Chebyshev(here, q.Dest), u.hasteRounds > 0 ? u.hasteStep : 0, u.curveReady, null, false); return s;
         }
 
@@ -77,6 +106,9 @@ namespace PangeaSkirmish
             var p = PlanSimulator.Single(u, all, bodies, me, at, s.Type, sp, atk, walk, curve, field, walls); s.Pos = p.Pos; s.Moves = p.Moves; s.HasAim = p.HasAim; s.Aim = p.Aim; if (!p.Blocked) s.Cells = p.Cells;
             if (s.Spell != null && s.Spell.effect == SpellEffect.Barrier && s.Cells != null && s.Cells.Count > 0) { s.HasAim = true; s.Aim = s.Cells[s.Cells.Count / 2]; }
         }
+
+        /// <summary>O mesmo, para a fila que atravessou o round.</summary>
+        public static int QueueKey(Unit u) { int h = 17; unchecked { h = h * 31 + u.anchor.x; h = h * 31 + u.anchor.y; foreach (var q in u.queue) if (q != null) { h = h * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(q); h = h * 31 + q.Remaining; } } return h; }
 
         /// <summary>O que muda o desenho: dois rascunhos com as mesmas ações não refazem nada, mesmo que a confiança da fera, a postura ou quem o confirmou mude.</summary>
         public static int Key(PlanDraft d)

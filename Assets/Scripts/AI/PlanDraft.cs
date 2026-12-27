@@ -177,6 +177,30 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>
+        /// Fera ocupada: o que ela ainda termina do round anterior vai na frente do plano novo, como blocos que vieram de lá (↷). As marcas de custo (espera de reação,
+        /// tempo perdido) viram o começo ocupado, como no rascunho de um jogador. false = não há fila.
+        /// </summary>
+        public bool AddCarried(Unit u)
+        {
+            if (u == null || u.queue.Count == 0) return false; StartTick = 0; var at = u.anchor;
+            foreach (var q in u.queue)
+            {
+                if (q == null || q.Remaining <= 0) continue; if ((q.IsReaction || q.IsLost) && Blocks.Count == 0) { StartTick += q.Remaining; continue; }
+                var b = new DraftBlock { Type = q.IsReaction || q.IsLost ? ActionType.Wait : q.Type, Ticks = q.Remaining, Bonus = q.IsBonus, Aimed = q.IsAimed, Carried = true };
+                if (q.Type == ActionType.Move) { b.Dest = q.Dest; b.Tiles = ReachSearch.Chebyshev(at, q.Dest); at = q.Dest; }
+                else if (q.Type == ActionType.Attack) { b.Power = q.IsBonus; b.Vertical = q.Attack.Vertical; if (q.Attack.Mode == AttackMode.Unit && q.Attack.TargetUnit != null) b.TargetUnitId = UnitRegistry.GetId(q.Attack.TargetUnit); else { b.TargetTile = q.Attack.TargetTile; b.HasTargetTile = true; } }
+                else if (q.Type == ActionType.Spell)
+                {
+                    var sp = q.Spell; b.SpellId = sp.SpellId; b.Boosts = sp.Boosts; b.Power = SpellBoosts.Level(sp.Boosts, SpellBoost.Power) > 0; b.WallAct = sp.WallAct; b.WallId = sp.WallId; b.WallDir = sp.WallDir; b.Pieces = sp.Pieces;
+                    if (sp.TargetUnit != null) b.TargetUnitId = UnitRegistry.GetId(sp.TargetUnit); else { b.TargetTile = sp.TargetTile; b.HasTargetTile = true; }
+                    if (Unit.SpellMoveDest(sp) is Vector2Int to) { b.Dest = to; b.Tiles = ReachSearch.Chebyshev(at, to); at = to; }
+                }
+                Blocks.Add(b);
+            }
+            return true;
+        }
+
         // ───────────────────────────────────────────── a partir do plano local
 
         /// <summary>

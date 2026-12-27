@@ -44,13 +44,13 @@ namespace PangeaSkirmish
         public static bool StrikeFits(int strike, int dash, bool strikeLater, int ticksLeft) => strike <= Mathf.Max(1, dash) || (!strikeLater && strike <= ticksLeft);
 
         /// <summary>
-        /// Um golpe mais lento entrou no lugar do Dash: quantas ações do começo da fila ainda cabem no round? O resto sai, senão sobra para o round
-        /// seguinte e a fera não planeja nele (2026-12-26). <paramref name="ticks"/>: duração da ação i da fila, já com o golpe na frente.
+        /// Um golpe mais lento entrou no lugar do Dash: quantas ações do começo da fila ainda COMEÇAM no round? O resto sai. A última pode passar para o
+        /// seguinte, como em qualquer plano: a fera ocupada planeja o que sobra (2026-12-27; antes ela era cortada e a fera acabava parada). <paramref name="ticks"/>: duração da ação i da fila, já com o golpe na frente.
         /// </summary>
         public static int KeepInRound(int count, int ticksLeft, Func<int, int> ticks)
         {
             int used = 0;
-            for (int i = 0; i < count; i++) { used += ticks(i); if (used > ticksLeft) return Mathf.Max(1, i); }
+            for (int i = 0; i < count; i++) { if (used >= ticksLeft) return Mathf.Max(1, i); used += ticks(i); }
             return count;
         }
 

@@ -64,7 +64,7 @@ namespace PangeaSkirmish
         /// <summary>Stamina dos bônus (golpe poderoso/mirar) — o jogo cobra TUDO no começo do round, antes de qualquer
         /// ação (Unit.BuildQueueFromPlan/ProjectPlan; PlanMaterializer.Project). 2026-12-06.</summary>
         public int UpfrontSta;
-        private int _startSta, _haste;   // Pressa que o corpo já tem ou vai ter no fim do plano
+        private int _startSta, _carryCost, _carryGain, _haste;   // Pressa que o corpo já tem ou vai ter no fim do plano
         private PostureStats _p;
         private SimState _s;
         private readonly SimDashWorld _dash = new SimDashWorld();
@@ -92,8 +92,18 @@ namespace PangeaSkirmish
                 }
             }
             PostureValues(u, p, out ProjMana, out ProjSta, out _);
+            // O que veio do round anterior ainda pode ter conta a pagar (magia que não começou) ou a receber (Concentrar, Respirar): o plano novo só conta com a sobra.
+            // Só para quem mantém a fila (CarriedTicks > 0, como ApplyPlan): a do jogador volta para o plano dele e já é contada lá.
+            _carryCost = _carryGain = 0;
+            for (int i = 0; i < u.QCount && u.CarriedTicks > 0; i++)
+            {
+                var q = u.Q[i]; if (q.IsLost || q.IsReaction) continue;
+                if (q.Type == ActionType.Spell && !q.Paid && q.Def != null) { ProjMana = Mathf.Max(0, ProjMana - q.Def.ManaPart); _carryCost += q.Def.StaminaPart; }
+                else if (q.Type == ActionType.Concentrate) ProjMana = Mathf.Min(_p.MaxMana, ProjMana + C.ConcentrateMana);
+                else if (q.Type == ActionType.Breathe) _carryGain += C.BreatheStamina;
+            }
             StartAnchor = ProjAnchor;
-            _startSta = ProjSta; UpfrontSta = 0;
+            _startSta = ProjSta; UpfrontSta = 0; ProjSta = Mathf.Min(_p.MaxSta, Mathf.Max(0, ProjSta - _carryCost) + _carryGain);
             ProjManaLow = ProjMana; ProjStaLow = ProjSta; ProjOk = true;
             return this;
         }
@@ -180,8 +190,8 @@ namespace PangeaSkirmish
         {
             int st = _startSta - upfront;
             low = st; end = st;
-            if (st < 0) return false;
-            int maxS = _p.MaxSta;
+            if (st < 0 || (upfront > 0 && st < _carryCost)) return false;   // o bônus é cobrado no começo: não gasta o que a magia trazida ainda vai pagar, nem conta com o Respirar que não terminou
+            int maxS = _p.MaxSta; st = Mathf.Min(maxS, Mathf.Max(0, st - _carryCost) + _carryGain); low = Mathf.Min(low, st);
             for (int i = 0; i < Count; i++)
             {
                 ref var a = ref Actions[i];
@@ -325,6 +335,13 @@ namespace PangeaSkirmish
             for (int i = 0; i < n; i++) Replay(tmp[i]);
         }
 
+        /// <summary>Tira os Esperar do fim: tempo que ainda dá para usar.</summary>
+        public void TrimWaits() { while (Count > 0 && Actions[Count - 1].Type == ActionType.Wait) Pop(); }
+        /// <summary>Sobrou ação sem uso no round? (Esperar no fim também é sobra)</summary>
+        public bool Idle => TicksLeft > 0 || (Count > 0 && Actions[Count - 1].Type == ActionType.Wait);
+        /// <summary>Ainda falta Mana ou Stamina no fim do plano?</summary>
+        public bool NeedsMana => ProjMana < _p.MaxMana; public bool NeedsStamina => ProjSta < _p.MaxSta;
+
         private void Replay(in SimAction a)
         {
             switch (a.Type)
@@ -347,7 +364,7 @@ namespace PangeaSkirmish
             dst.Count = Count; dst.TicksUsed = TicksUsed; dst.ManaCost = ManaCost; dst.StaCost = StaCost; dst.Score = Score;
             dst.StableHash = StableHash; dst.Note = Note; dst.UnitIdx = UnitIdx; dst.StartTicks = StartTicks; dst.StartAnchor = StartAnchor; dst.ProjAnchor = ProjAnchor;
             dst.ProjMana = ProjMana; dst.ProjSta = ProjSta; dst.ProjManaLow = ProjManaLow; dst.ProjStaLow = ProjStaLow; dst.ProjOk = ProjOk;
-            dst.UpfrontSta = UpfrontSta; dst._startSta = _startSta;
+            dst.UpfrontSta = UpfrontSta; dst._startSta = _startSta; dst._carryCost = _carryCost; dst._carryGain = _carryGain; dst._haste = _haste;
             dst._p = _p; dst._s = _s;
             return dst;
         }

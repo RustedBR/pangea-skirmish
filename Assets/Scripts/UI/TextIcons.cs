@@ -64,7 +64,7 @@ namespace PangeaSkirmish
         private readonly List<TextElement> _buf = new List<TextElement>();
         private Dictionary<TextElement, string> _seen = new Dictionary<TextElement, string>();
         private Dictionary<TextElement, string> _seenNext = new Dictionary<TextElement, string>();
-        private readonly HashSet<TextElement> _fitted = new HashSet<TextElement>();
+        private readonly HashSet<TextElement> _fitted = new HashSet<TextElement>(), _symbolic = new HashSet<TextElement>(); private readonly List<TextElement> _gone = new List<TextElement>();
 
         /// <summary>Garante o componente em todos os UIDocument da cena.</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -86,6 +86,10 @@ namespace PangeaSkirmish
             if (_doc == null) _doc = GetComponent<UIDocument>();
             var root = _doc != null ? _doc.rootVisualElement : null;
             if (root == null) return;
+            // Quem já mostrou um símbolo é conferido a cada quadro: um texto refeito toda hora ficava com o símbolo cru por até 3 quadros, piscando (2026-12-27).
+            _gone.Clear();
+            foreach (var t in _symbolic) { if (t.panel == null) { _gone.Add(t); continue; } string s = t.text, r = Apply(s); if (!ReferenceEquals(r, s)) { t.enableRichText = true; t.text = r; } }
+            foreach (var t in _gone) _symbolic.Remove(t);
             // Desempenho (2026-11-15): a varredura rodava a cada quadro em toda a UI. Agora roda a cada 3 quadros e
             // pula o texto que não mudou desde a última vez (mesma string).
             if (Time.frameCount % 3 != 0) return;
@@ -98,7 +102,7 @@ namespace PangeaSkirmish
                 if (string.IsNullOrEmpty(s)) continue;
                 if (_seen.TryGetValue(t, out var last) && ReferenceEquals(last, s)) { _seenNext[t] = s; continue; }
                 string r = Apply(s);
-                if (!ReferenceEquals(r, s)) { t.enableRichText = true; t.text = r; }
+                if (!ReferenceEquals(r, s)) { t.enableRichText = true; t.text = r; _symbolic.Add(t); }
                 // 2026-12-01: texto de botão (ou dentro de botão) encolhe para não vazar.
                 if (t is Button || t.GetFirstAncestorOfType<Button>() != null)
                 {

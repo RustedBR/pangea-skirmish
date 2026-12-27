@@ -825,7 +825,8 @@ namespace PangeaSkirmish
                 }
                 else if (BeastAI.Controls(u))
                 {
-                    if (u.IsBusy) continue;          // fera com ação em andamento segue nela (a IA planeja do zero)
+                    // Fera com ação que veio do round anterior: termina ela e segue com o plano novo, que entra depois na fila (2026-12-27). Sem plano do host, só termina.
+                    if (u.IsBusy && !(u.hostPlanned && u.carriedTicks > 0)) continue;
                     if (TutorialHud.Active && TutorialHud.BeastIdle)
                         FillWaits(u);                // tutorial (anexo §2.10): antes das reações a fera só espera o round inteiro
                     // 2026-12-06: fera esperta com plano do host (envelope) NÃO replaneja; sem plano (tutorial, tier 0,

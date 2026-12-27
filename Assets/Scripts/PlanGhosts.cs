@@ -44,6 +44,11 @@ namespace PangeaSkirmish
             if (u == null || d == null || u.Model3D == null || u.IsDead) return; int key = GhostSteps.Key(d); var b = _bands.Find(x => x.U == u); float doubt = d.Source == DraftSource.AiThinking && !d.Locked ? 0.35f + 0.65f * (1f - Mathf.Clamp01(d.ConfidencePct / 100f)) : 0f;
             if (b != null && b.Key == key && !b.OneAhead) { b.Doubt = doubt; return; } Build(u, key, GhostSteps.From(d, u, all), doubt, false);
         }
+        /// <summary>Planejando, quem ainda termina o que começou no round anterior: a fila de verdade, já decidida (sem dúvida).</summary>
+        public void ShowQueue(Unit u, List<Unit> all)
+        {
+            if (u == null || u.Model3D == null || u.IsDead) return; int key = GhostSteps.QueueKey(u); var b = _bands.Find(x => x.U == u); if (b != null && b.Key == key && !b.OneAhead) return; Build(u, key, GhostSteps.FromQueue(u, all), 0f, false);
+        }
         /// <summary>No round: só a próxima ação de cada um.</summary>
         public void ShowNext(Unit u, List<Unit> all)
         {
