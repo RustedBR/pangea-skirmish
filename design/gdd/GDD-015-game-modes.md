@@ -141,3 +141,23 @@ A primeira partida Coop jogada (sozinho, 1 contra 2) terminou com o jogador mort
 - **Quantidade de feras:** `jogadores + camada − 1` (1 fera na camada 1 jogando sozinho).
 - **Força das feras:** 55% dos pontos de atributo do jogador na camada 1 (antes 65%), +10% por camada.
 - **Reenvio de plano:** a fase sai de Planejamento assim que a resolução começa; o timer não reenvia mais o plano.
+
+## 11. Visão futura: três modos e a cidade / hub **[CANON — FUTURO]**
+
+> Registro da visão do Marcus (2026-12-27). É direção de longo prazo, **sem plano de implementação** e fora do escopo atual. A cidade fica para depois.
+
+### 11.1 Três modos, como no Pathfinder 2e
+
+| Modo do jogo | Equivalente no PF2e | O que é |
+|--------------|---------------------|---------|
+| **Batalha** | Encounter | O combate por ticks que já existe. Já está como o Marcus quer. |
+| **Exploração** | Exploration | O pós-batalha socializado: o grupo anda livre pelo mundo infinito (mapa gerado em chunks), sai para um lado do mapa e faz ações de exploração. Quais ações existem ainda está **a definir**. |
+| **Cidade** | Downtime | Para onde o grupo vai quando **recua**. |
+
+### 11.2 A cidade como hub de jogadores
+
+- **Hoje:** o dinheiro só pode ser gasto no próprio menu.
+- **No futuro:** o menu **vira a própria cidade**, um **hub de jogadores** no multiplayer.
+- No menu, as pessoas andam por aí com seus personagens, parecido com o menu do Deadlock.
+- Continua **simples de usar**: as opções do jogo ficam acessíveis como num menu.
+- Ao mesmo tempo, tem a **socialização** de um hub: os jogadores se encontram ali.
