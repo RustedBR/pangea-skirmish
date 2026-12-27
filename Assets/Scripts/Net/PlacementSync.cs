@@ -19,7 +19,7 @@ using UnityEngine.UI;
 
 namespace PangeaSkirmish
 {
-    public class PlacementSync : NetworkBehaviour
+    public partial class PlacementSync : NetworkBehaviour
     {
         public static PlacementSync Instance { get; private set; }
 
@@ -298,6 +298,7 @@ namespace PangeaSkirmish
             {
                 JoinRunningBattleClientRpc(RuntimeMultiplayerSession.BattleSeed, target);
                 LockstepBattleSync.Instance.HostAsked(clientId, SyncReason.Rejoin);   // agora, se o anfitrião está planejando; senão, no próximo planejamento
+                HostSyncExplore(target);   // pós-batalha em curso: o baú da camada (PlacementSync.Explore)
             }
         }
 
@@ -543,6 +544,7 @@ namespace PangeaSkirmish
         public void HostDescend(int layer, bool rest = false)
         {
             if (!IsServer) return;
+            ExploreReset();   // o pós-batalha acaba aqui: nenhuma ordem de andar chega no mapa novo
             if (rest) _timeOfDay = (_timeOfDay + 1) % 3;
             // Cartas (GDD-021 §7) saíram em 2026-11-30 (Marcus): a recompensa é o baú por votação.
             PrepareLayerClientRpc(layer, rest, _timeOfDay);
@@ -1062,6 +1064,7 @@ namespace PangeaSkirmish
         public void HostRetreat(int layersCleared)
         {
             if (!IsServer) return;
+            ExploreReset();
             EndDescentClientRpc(layersCleared);
         }
 

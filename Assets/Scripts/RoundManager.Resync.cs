@@ -185,6 +185,7 @@ namespace PangeaSkirmish
         private void BackToBattle()
         {
             _hud.HideEndScreen();
+            EndExplore();   // pós-batalha que só esta máquina via: fecha (LayerCleared abre de novo se o host ainda está nele)
             _awaitingDescent = _choosingSpawn = false;
             _lootView = LootView.Closed;
             _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();

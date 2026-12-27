@@ -57,3 +57,25 @@ numa sala com todos os pontos gastos.
   próxima camada, sincronizado pelo host) e no personagem do perfil. Depois o host escolhe Descer ou Recuar.
 - **Personagem acima do nível 2 não é mais editado:** só ganha pontos. Arma, itens, aparência, nome
   e pontos já gastos ficam (`PlayerProfile.WhyEditBlocked`, conferido também ao salvar).
+
+## Pós-batalha em tempo real (2026-12-27)
+
+Pedido do Marcus: "rework do pós-batalha para ser uma parte em que a fase de planejamento e ação acontecem ao mesmo tempo,
+os jogadores podem colocar duas ações e se mexer por aí ao mesmo tempo". Um dos três itens para sair do alpha.
+
+- Vencida a camada, o grupo **anda livre pelo mapa ao mesmo tempo**. Não há timer, iniciativa nem "Confirmar".
+- **Duas ações por jogador**: a que está acontecendo e a próxima. Enquanto a primeira roda, o jogador já escolhe a segunda;
+  um clique novo troca a segunda; o botão direito (ou "Limpar a próxima") a apaga. A ação em curso termina sozinha.
+- Ações: **Andar** (clique no chão) e **Abrir o baú** (clique no baú; anda até o lado dele e abre o inventário na aba do baú).
+- Uma ação de andar é um **trecho** de até o dobro da andada de combate (mínimo 4 casas). Destino mais longe: o personagem
+  continua sozinho no trecho seguinte, a menos que o jogador tenha posto outra ação na fila.
+- Velocidade constante (anda; corre acima de `runFromTiles` casas), sem o teto de tempo da fase de ação.
+- Os corpos se atravessam no caminho, mas ninguém para em cima de outro jogador nem do baú (o host acha o lugar livre mais perto).
+- O **baú do grupo** aparece no mapa perto do grupo. A votação Preciso/Quero/Passo continua abrindo sozinha no fim da luta;
+  depois dela, o inventário abre pela barra, pela tecla **I** ou chegando ao baú, e fecha com "Voltar ao mapa".
+- A **votação de descer/descansar/recuar** fica numa barra no pé da tela (e no rodapé do inventário, como antes).
+- Rede: o host é dono da fila de cada um (PlacementSync.Explore). Cada ação começa com um RPC que já traz o destino; toda
+  máquina anda a unidade até ele, na ordem de chegada, então todos terminam no mesmo lugar. Sem lockstep nesta parte.
+- Código: `ExploreRules.cs` (regras puras, testes em `ExploreRulesTests`), `RoundManager.Explore.cs`,
+  `Net/PlacementSync.Explore.cs`, `BattleHUD.Explore.cs`.
+- A música não muda: o pós-batalha segue no estado `FimDeBatalha` que o fim da luta já liga.
