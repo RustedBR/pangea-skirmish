@@ -30,9 +30,11 @@ namespace PangeaSkirmish
         private int wDeath, wHp, survMul, wDmg, wKill, wFocus, wTempo, wMana, wSta, wDull, wForm, wFlank, wControl;
         private int wShared, wIgnore, wPhys, wHeal, pIntScaling, pNeutral, wSwap, retreatPct, wApproach;
 
+        private int _cagedFor = -1; private bool _caged;
+
         public void Setup(SimState s, AiConfig cfg, TeamBlackboard bb, OpponentModel opp)
         {
-            _s = s; _cfg = cfg; _bb = bb; _opp = opp;
+            _s = s; _cfg = cfg; _bb = bb; _opp = opp; _cagedFor = -1;
             _t = cfg.T ?? Tuning.Get();
             var t = _t;
             wDeath = t.aiWDeath; wHp = t.aiWHpPerPt; survMul = t.aiSurvivalMulPct; wDmg = t.aiWDmgPerPt; wKill = t.aiWKill;
@@ -122,6 +124,8 @@ namespace PangeaSkirmish
             }
             long tempo = 0;
             if (nAlly > 0 && nHost > 0) tempo = (long)wTempo * (allyFrac / nAlly - hostFrac / nHost) / 10;
+            if (_cagedFor != self) { _cagedFor = self; _caged = CandidateGen.Caged(s, self, s.Units[self].Anchor); }
+            if (_caged) off += (long)wDmg * System.Math.Max(0, s.Field.BarrierHp() - o.WallHp) / 2;   // presa: tirar vida da parede é abrir caminho
             long score = surv * survMul / 100 + off + res + tempo + Position(o, self);
             return score;
         }
@@ -208,8 +212,14 @@ namespace PangeaSkirmish
         /// </summary>
         private long Approach(SimOutcome o, int self, Vector2Int end, BeastRole role)
         {
-            if (wApproach <= 0 || role == BeastRole.Support) return 0;
+            if (wApproach <= 0) return 0;
             var s = _s; var u = s.Units[self]; var c = s.Consts;
+            if (_caged && _cagedFor == self)
+            {   // presa pela Muralha: terminar o round do lado de fora vale mais do que qualquer golpe na pedra
+                int near = SimTerrain.Unreachable; for (int i = 0; i < s.Count; i++) if (!s.Units[i].IsDead && s.Shared.Hostile(self, i)) near = Mathf.Min(near, s.Shared.Terrain.GoalDist(end, s.Units[i].Anchor, s.Units[i].Fp, u.Fp));
+                return near < SimTerrain.Unreachable ? (long)wApproach * Mathf.Max(20, 60 - near) : 0;
+            }
+            if (role == BeastRole.Support) return 0;
             long maxC = Mathf.Max(1, u.S.MaxHp) * 100L;
             if ((long)u.Hp * 100 < maxC * retreatPct) return 0;
             int hold = u.AttackRange(c);

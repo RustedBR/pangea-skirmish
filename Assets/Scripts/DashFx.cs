@@ -202,7 +202,7 @@ namespace PangeaSkirmish
             Quaternion look = cam != null ? cam.transform.rotation : World3D.CamRotation;
             Vector3 right = _right = look * Vector3.right, up = _up = look * Vector3.up, fwd = look * Vector3.forward;
             if (cam != null) _eye = cam.transform.position;
-            StepFire(dt, fwd);
+            StepWalls(dt); StepFire(dt, fwd);
             if (_puffs.Count + _lines.Count + _trails.Count + SpellCount == 0) { if (_v.Count > 0) { _v.Clear(); _mesh.Clear(); } return; }
             _v.Clear(); _c.Clear(); _t.Clear();
             for (int i = _trails.Count - 1; i >= 0; i--)

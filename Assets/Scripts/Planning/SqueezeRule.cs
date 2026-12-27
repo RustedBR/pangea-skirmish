@@ -12,7 +12,8 @@ namespace PangeaSkirmish
     /// </summary>
     public static class SqueezeRule
     {
-        public const int FitNo = 0, FitFull = 1;
+        /// <summary><see cref="FitDrop"/> (2026-12-26): meio corpo para fora da Muralha, descendo. Só passa, nunca para; não é vão (não custa ação nem encolhe o corpo).</summary>
+        public const int FitNo = 0, FitFull = 1, FitDrop = 6;
 
         /// <summary>Onde o subcorpo (N−1) fica dentro da caixa N×N, na ordem fixa da regra.</summary>
         public static readonly Vector2Int[] Offsets = { new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(0, 1), new Vector2Int(1, 1) };
@@ -20,10 +21,10 @@ namespace PangeaSkirmish
         /// <summary>Limite de passos da busca que conta vãos (fixo: igual no jogo e na simulação).</summary>
         public const int CostSearchSteps = 40;
 
-        public static bool IsSqueezed(int code) => code >= 2;
+        public static bool IsSqueezed(int code) => code >= 2 && code < FitDrop;
 
         /// <summary>Célula de referência do corpo para testar o passo de altura (o anchor, ou o canto do subcorpo).</summary>
-        public static Vector2Int RefCell(Vector2Int a, int code) => code >= 2 ? a + Offsets[code - 2] : a;
+        public static Vector2Int RefCell(Vector2Int a, int code) => IsSqueezed(code) ? a + Offsets[code - 2] : a;
 
         /// <summary>Vãos da rota: cada corrida seguida de anchors espremidos conta 1 (o ponto de partida conta como "inteiro").</summary>
         public static int CountGaps(IReadOnlyList<Vector2Int> route, Func<Vector2Int, bool> isSqueezed)

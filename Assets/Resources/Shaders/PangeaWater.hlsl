@@ -48,7 +48,7 @@ half4 PwPool(float2 p, float seed, float k, float t, float open, float rip, half
     float ang = atan2(p.y, p.x), n = PgFbm(p * 1.7 + seed * 5), r = length(p) / max(open, 0.02) * (1.24 + 0.36 * (n - 0.5) + 0.05 * sin(ang * 3 + seed * 9)); if (r > 1.0) return 0;
     float v = 1 - r - smoothstep(0.55, 1, k) * (0.10 + 0.9 * n), s = PgFbm(p * 2.6 + float2(t * 0.35, -t * 0.22) + seed);
     float wave = abs(frac(r * 1.9 - t * 0.8 + (n - 0.5) * 1.9 + (s - 0.5) * 0.8) - 0.5) * 2, ring = smoothstep(0.90, 0.96, wave) * rip * smoothstep(0.02, 0.2, v) * (1 - r * 0.6);
-    half3 col = lerp(o * 0.30, o * 0.62, smoothstep(0.44, 0.50, s)); col = lerp(col, lerp(o, c, 0.5), smoothstep(0.62, 0.66, s)); col = lerp(lerp(o * 0.42, o * 0.62, smoothstep(0.40, 0.46, s)), col, saturate(rip * 4));      // sem ondinhas = barro liso col = lerp(col, PwFoam(o, c), max(ring, 1 - smoothstep(0.035, 0.065, v)) * 0.85);
+    half3 col = lerp(o * 0.30, o * 0.62, smoothstep(0.44, 0.50, s)); col = lerp(col, lerp(o, c, 0.5), smoothstep(0.62, 0.66, s)); col = lerp(lerp(o * 0.42, o * 0.62, smoothstep(0.40, 0.46, s)), col, saturate(rip * 4));      // sem ondinhas = barro liso
     float cut = smoothstep(0, max(fwidth(v) * 1.5, 0.015), v); float thick = lerp(0.86, lerp(0.46, 0.88, saturate(ring + smoothstep(0.62, 0.66, s) + 1 - smoothstep(0.035, 0.065, v))), saturate(rip * 4)); return half4(col * cut * a * thick, cut * a * thick);      // rasa: vê-se o chão pelo meio
 }
 

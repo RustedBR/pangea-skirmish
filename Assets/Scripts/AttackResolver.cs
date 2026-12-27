@@ -393,14 +393,6 @@ namespace PangeaSkirmish
                 foreach (var r in attacker.Grid.HitCells(cells, Mathf.Max(1, Mathf.RoundToInt(attacker.stats.DamagePerTile)))) tl.Add(GridManager.Describe(r, attacker.unitName));
                 if (tl.Count > 0 && order.Count == 0) { ConsumeStrBuffOnHit(attacker); return string.Join("\n", tl); }
             }
-            // Golpe em tile (mira livre) também quebra Muralha nas células atingidas.
-            if (freeAim && !opportunity && SpellField.Current != null)
-            {
-                var wl = new List<string>();
-                int wh = SpellResolver.DamageWallsInCells(SpellField.Current, cells, Mathf.RoundToInt(attacker.stats.DamagePerTile * 3 * dmgMult), attacker, wl);
-                if (wh > 0 && order.Count == 0) { if (!opportunity) ConsumeStrBuffOnHit(attacker); return string.Join("\n", wl); }
-            }
-
             if (order.Count == 0)
             {
                 if (!opportunity) ConsumeStrBuffOnHit(attacker);
@@ -439,25 +431,17 @@ namespace PangeaSkirmish
             if (!curve && !teleRetry && Last.Ranged && ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint,
                                                           lineTarget.anchor, lineTarget.stats.Footprint) is Vector2Int stopCell)
             {
-                BattleFeedback.Absorbed(lineTarget, "a árvore segurou o tiro");
+                BattleFeedback.Absorbed(lineTarget, "algo no caminho segurou o tiro");
                 string extra = "";
                 var hr = attacker.Grid.Hit(stopCell, Mathf.Max(1, Mathf.RoundToInt(attacker.stats.PerTileFor(tilesOf[lineTarget]) * Mathf.Max(1, tilesOf[lineTarget]))));   // tiro parado fere o que o parou
                 if (hr.Hit) extra = " — " + GridManager.Describe(hr, attacker.unitName);
-                return $"<color=#6f6a5e>x</color> {attacker.unitName}: o tiro parou no tronco no caminho de {lineTarget.unitName}{extra}";
+                return $"<color=#6f6a5e>x</color> {attacker.unitName}: o tiro parou no caminho de {lineTarget.unitName}{extra}";
             }
             if (!curve && !teleRetry && field != null && GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint) > 1)
             {
-                var wall = field.BarrierOnLine(attacker.anchor, lineTarget.anchor);
-                if (wall != null)
+                if (field.SandstormOnLine(attacker.anchor, lineTarget.anchor) && BattleRng.Roll10000() < SpellResolver.SandstormMiss)
                 {
-                    int dmg = Mathf.RoundToInt(attacker.stats.PerTileFor(tilesOf[lineTarget]) * tilesOf[lineTarget]);
-                    wall.Hp -= dmg;
-                    BattleFeedback.Absorbed(lineTarget, $"{wall.Name} absorveu {dmg}");
-                    if (wall.Hp <= 0) field.Remove(wall);
-                    return $"<color=#6f6a5e>x</color> {attacker.unitName} acerta a {wall.Name} ({Mathf.Max(0, wall.Hp)} HP)";
-                }
-                if (field.SandstormOnLine(attacker.anchor, lineTarget.anchor) && BattleRng.Roll10000() < 5000)
-                {
+                    ActionFx.SandMiss(attacker, lineTarget, field);
                     BattleFeedback.Miss(lineTarget);
                     return $"<color=#6f6a5e>x</color> {attacker.unitName} errou na tempestade de areia";
                 }
@@ -556,6 +540,7 @@ namespace PangeaSkirmish
                 // Sem dano não há acerto: o golpe de oportunidade não atrasa nada.
                 bool blockedAll = gross == 0 && before > 0 && (useBlock > 0 || t.blockFlat > 0);
                 if (blockedAll) rolled = 0;   // armadura + bloqueio seguraram tudo
+                bool struck = rolled > 0;   // acertou, mesmo que a barreira segure tudo
                 // 2026-12-04 (Escudo físico): a barreira física absorve antes da vida.
                 if (rolled > 0 && t.physBarrier > 0)
                 {
@@ -577,11 +562,6 @@ namespace PangeaSkirmish
                         t.burningDamage = Mathf.Max(t.burningDamage, 1);
                         BattleFeedback.Status(t, "Queimando", new Color(1f, 0.55f, 0.20f));
                     }
-                    if (t.thornsDamage > 0 && t.stoneSkinRounds > 0 && !Last.Ranged && !attacker.IsDead)   // Espinhos
-                    {
-                        attacker.TakeDamage(t.thornsDamage);
-                        BattleFeedback.Status(attacker, $"Espinhos −{t.thornsDamage}", new Color(0.82f, 0.63f, 0.44f));
-                    }
                     if (ricochet && !Last.Ricocheted)   // Ricochete: metade pula para outro inimigo a até 2 células
                     {
                         Last.Ricocheted = true;
@@ -600,6 +580,12 @@ namespace PangeaSkirmish
                             BattleFeedback.Status(best, $"Ricochete −{half}", new Color(0.55f, 0.85f, 1f));
                         }
                     }
+                }
+                if (struck && t.thornsDamage > 0 && t.stoneSkinRounds > 0 && !Last.Ranged && !attacker.IsDead)
+                {   // Espinhos (2026-12-26, Marcus: "Todo golpe corpo a corpo"): quem acerta de perto leva, mesmo com a barreira segurando
+                    if (t.Model3D != null) t.Model3D.JabThorns(attacker.transform.position);
+                    attacker.TakeDamage(t.thornsDamage);
+                    BattleFeedback.Status(attacker, $"Espinhos −{t.thornsDamage}", new Color(0.82f, 0.63f, 0.44f));
                 }
                 ClearDefense(t);
 

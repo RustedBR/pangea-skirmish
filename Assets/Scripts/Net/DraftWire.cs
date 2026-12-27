@@ -19,6 +19,7 @@ namespace PangeaSkirmish
         public byte   ticks;
         public string spellId;
         public int    boosts;
+        public int    wallAct, wallId, wallDir; public List<int> pieces;   // Muralha
         public uint   target;
         public int    tileX, tileY;      // alvo em tile (flag HasTile)
         public int    destX, destY;      // destino da andada / Salto / Passo do vento
@@ -64,7 +65,7 @@ namespace PangeaSkirmish
                     w.blocks.Add(new DraftBlockWire
                     {
                         id = b.Id, type = (byte)b.Type, ticks = (byte)Mathf.Clamp(b.Ticks, 0, 255),
-                        spellId = b.SpellId, boosts = b.Boosts, target = b.TargetUnitId,
+                        spellId = b.SpellId, boosts = b.Boosts, wallAct = b.WallAct, wallId = b.WallId, wallDir = b.WallDir, pieces = b.Pieces != null ? RoundPlansWire.PackPieces(b.Pieces) : null, target = b.TargetUnitId,
                         tileX = b.TargetTile.x, tileY = b.TargetTile.y, destX = b.Dest.x, destY = b.Dest.y,
                         tiles = (byte)Mathf.Clamp(b.Tiles, 0, 255), amount = (byte)Mathf.Clamp(b.Amount, 0, 255), flags = f,
                     });
@@ -88,7 +89,7 @@ namespace PangeaSkirmish
                     d.Blocks.Add(new DraftBlock
                     {
                         Id = b.id, Type = (ActionType)b.type, Ticks = Mathf.Max(1, (int)b.ticks), SpellId = string.IsNullOrEmpty(b.spellId) ? null : b.spellId,
-                        Boosts = b.boosts, TargetUnitId = b.target,
+                        Boosts = b.boosts, TargetUnitId = b.target, WallAct = b.wallAct, WallId = b.wallId, WallDir = b.wallDir, Pieces = RoundPlansWire.UnpackPieces(b.pieces),
                         TargetTile = new Vector2Int(b.tileX, b.tileY), HasTargetTile = (b.flags & DraftBlockWire.FHasTile) != 0,
                         Dest = new Vector2Int(b.destX, b.destY), Tiles = b.tiles, Amount = b.amount,
                         Bonus = (b.flags & DraftBlockWire.FBonus) != 0, Aimed = (b.flags & DraftBlockWire.FAimed) != 0,

@@ -16,10 +16,10 @@ namespace PangeaSkirmish
         /// <summary>De onde a água sai: a mão livre, a ponta da arma, o arco ou, na Lama desarmada, o punho que bate no chão.</summary>
         private Vector3 WaterHand(FireKind k)
         {
-            if (_beast != null) return k == FireKind.Mire ? HandPoint(true) : MuzzleWorld; bool bow = Style == AttackStyle.Shoot;
+            if (_beast != null) return k == FireKind.Mire || k == FireKind.Shard || k == FireKind.Wall ? HandPoint(true) : MuzzleWorld; bool bow = Style == AttackStyle.Shoot;
             if (bow) return k == FireKind.Jet ? HandPoint(false) + _root.forward * 0.12f * _scale : Finger(true);
             if (_weaponT == null) return k == FireKind.Cure ? Vector3.Lerp(Finger(true), Finger(false), 0.5f) : Finger(true);
-            bool free = !_hasShield && !_hasOffWeapon && !TwoHandStaff && !TwoHandAxe; if (free && k != FireKind.Mire) return Finger(false);
+            bool free = !_hasShield && !_hasOffWeapon && !TwoHandStaff && !TwoHandAxe; if (free && k != FireKind.Mire && k != FireKind.Wall) return Finger(false);
             return WeaponLine(out _, out var tip) ? tip : MuzzleWorld;
         }
 
@@ -57,10 +57,10 @@ namespace PangeaSkirmish
         private void PaintWet(bool on)
         {
             _wetOn = on; if (_root == null) return; _burnBlock ??= new MaterialPropertyBlock();
-            foreach (var x in _root.GetComponentsInChildren<Renderer>())
+            _root.GetComponentsInChildren(_parts); foreach (var x in _parts)
             {
                 if (!(x is MeshRenderer) && !(x is SkinnedMeshRenderer)) continue;
-                for (int i = 0, n = x.sharedMaterials.Length; i < n; i++) { x.GetPropertyBlock(_burnBlock, i); _burnBlock.SetFloat(WetId, on ? _wet : 0f); _burnBlock.SetFloat(WetClockId, _wetClock); x.SetPropertyBlock(_burnBlock, i); }
+                x.GetSharedMaterials(_mats); for (int i = 0, n = _mats.Count; i < n; i++) { x.GetPropertyBlock(_burnBlock, i); _burnBlock.SetFloat(WetId, on ? _wet : 0f); _burnBlock.SetFloat(WetClockId, _wetClock); x.SetPropertyBlock(_burnBlock, i); }
             }
         }
     }

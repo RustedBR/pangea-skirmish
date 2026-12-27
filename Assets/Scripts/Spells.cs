@@ -95,6 +95,8 @@ namespace PangeaSkirmish
         public string BoostResource => IsPhysical ? "Stamina" : "Mana";
         /// <summary>Níveis dos incrementos desta cópia (2 bits por SpellBoost).</summary>
         [NonSerialized] public int boosts;
+        /// <summary>Células a mais do incremento Alcance: somam direto, sem passar pelo multiplicador (2026-12-26; antes +2 virava +6).</summary>
+        [NonSerialized] public int rangeCells;
         public int BoostLevel(SpellBoost b) => SpellBoosts.Level(boosts, b);
         public SpellDef CloneDef() => (SpellDef)MemberwiseClone();
         /// <summary>Custo para a UI: "2 Mana + 1 Stamina" ou "4 Mana".</summary>
@@ -178,7 +180,7 @@ namespace PangeaSkirmish
             E("Explosion",  "Explosão",            new[]{ SpellElement.Fire,  SpellElement.Air }, 1, 2, 1, 1, SpellEffect.Damage, 1, 1f, push: 3,
               desc: "Área {area}: ~{amount} de dano de Fogo, proporcional a quanto da área cai no corpo (a área toda dentro de uma unidade grande dá o dano cheio; só a ponta dá menos). Empurra 3 tiles para fora do centro."),
             E("Balm",       "Bálsamo",             new[]{ SpellElement.Water, SpellElement.Earth }, 1, 2, 1, 1, SpellEffect.Heal, 1, 1f,
-              desc: "Área {area}: cura ~{amount} de vida dos aliados e tira Queimando e Encharcado. É a única área que toca aliados."),
+              desc: "Cura ~{amount} de vida no corpo inteiro do alvo. A área passa 1 casa do corpo dele: aliado encostado, você incluído, é curado pela parte coberta. Tira Queimando e Encharcado."),
             E("Steam",      "Vapor",               new[]{ SpellElement.Fire,  SpellElement.Water }, 1, 2, 1, 1, SpellEffect.ZoneSteam, dur: 1,
               desc: "Área {area} de vapor por {dur}: quem estiver dentro tem −10% de acerto e não pode ser alvo de Olho certeiro."),
             E("Magma",      "Magma",               new[]{ SpellElement.Fire,  SpellElement.Earth }, 1, 2, 1, 1, SpellEffect.ZoneLava, dur: 1, tickDmg: 1,
@@ -186,7 +188,7 @@ namespace PangeaSkirmish
             E("Mud",        "Lama",                new[]{ SpellElement.Water, SpellElement.Air }, 1, 2, 1, 1, SpellEffect.ZoneMud, dur: 1,
               desc: "Área {area} de lama por {dur}: dentro dela a andada cai para 1 tile."),
             E("Sandstorm",  "Tempestade de areia", new[]{ SpellElement.Earth, SpellElement.Air }, 1, 4, 3, 4, SpellEffect.ZoneSandstorm, dur: 1,   // 2026-12-04: área 4, alcance +2
-              desc: "Área {area} por {dur}: ataques à distância que cruzam a área erram 10% das vezes."),
+              desc: "Área {area} por {dur}: flecha e magia de alvo único que cruzam a área erram 50% das vezes, dos dois times."),
             E("ArcaneFlame","Chama arcana",        new[]{ SpellElement.Fire,  SpellElement.Magic }, 1, 2, 1, 0, SpellEffect.Damage, 1, 1f, pierce: 0.5f,
               desc: "~{amount} de dano de Fogo que ignora metade da defesa mágica (WIS). Não queima."),
             E("MindTide",   "Maré mental",         new[]{ SpellElement.Water, SpellElement.Magic }, 1, 2, 1, 0, SpellEffect.DrainMana, 1, 1f,
@@ -194,7 +196,7 @@ namespace PangeaSkirmish
             // 2026-11-29: a Muralha ergue TERRENO de verdade, permanente: blocos 2×2 planejados (1 a cada 2 INT),
             // altura 2–3 conforme o INT. Altura 3 não se sobe (degrau ≤ 2); 2 ainda dá para subir.
             E("Rampart",    "Muralha",             new[]{ SpellElement.Earth, SpellElement.Magic }, 1, 3, 3, 0, SpellEffect.Barrier, 1, 1f,   // 2026-12-04: alcance +2
-              desc: "Ergue uma linha de até {pieces} blocos 3×3 de Terra com altura {wallh}: clique no começo e no fim da parede. Ninguém passa por cima nem tiros e magias atravessam; cada bloco tem {wallhp} HP e desmorona com tiros, magias de área e golpes em tile. Quem estiver em cima é empurrado e leva {wallcrush} de dano de pedra. Potência: +2 blocos, +1 de altura e +50% de vida e esmagamento por nível."),
+              dur: 2, desc: "Ergue até {pieces} blocos 4×4 por {dur}, em linha, anel ou pilares. Ninguém passa e nada atravessa; cada bloco tem {wallhp} HP. Aliado sobe junto; inimigo é empurrado e leva {wallcrush}. Use de novo numa parede sua para empurrar 3 células ou explodir ({wallcrush} em quem está encostado)."),
             E("WindStep",   "Passo do vento",      new[]{ SpellElement.Air,   SpellElement.Magic }, 1, 2, 1, 0, SpellEffect.Teleport,
               desc: "Teleporta você para um tile livre a até {reach} células. Não provoca oportunidade ao chegar."),
         };
@@ -233,7 +235,7 @@ namespace PangeaSkirmish
     /// o nível de cada um ocupa 2 bits em PlannedSpell.Boosts (0 a 3). <see cref="Element"/> é o incremento
     /// próprio da combinação (Lâmina em brasa na Fúria, Espinhos na Pele de pedra…), ver SpellBoosts.ElementOf.
     /// </summary>
-    public enum SpellBoost { Power = 0, Effect = 1, Range = 2, Area = 3, Quick = 4, Share = 5, Echo = 6, Impact = 7, Pierce = 8, Element = 9 }
+    public enum SpellBoost { Power = 0, Effect = 1, Range = 2, Area = 3, Quick = 4, Share = 5, Echo = 6, Impact = 7, Pierce = 8, Element = 9, Pieces = 10 }
 
     /// <summary>Incremento próprio de uma combinação (um por magia, no máximo).</summary>
     public class ElementBoost
@@ -246,10 +248,10 @@ namespace PangeaSkirmish
     public static class SpellBoosts
     {
         public static readonly SpellBoost[] All = { SpellBoost.Power, SpellBoost.Effect, SpellBoost.Range, SpellBoost.Area, SpellBoost.Quick,
-                                                     SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce, SpellBoost.Element };
+                                                     SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce, SpellBoost.Pieces, SpellBoost.Element };
         /// <summary>Os gerais (sem o da combinação).</summary>
         public static readonly SpellBoost[] General = { SpellBoost.Power, SpellBoost.Effect, SpellBoost.Range, SpellBoost.Area, SpellBoost.Quick,
-                                                         SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce };
+                                                         SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce, SpellBoost.Pieces };
 
         // ---- empacotamento: 2 bits por incremento ----
         public static int Level(int packed, SpellBoost b) => (packed >> (2 * (int)b)) & 3;
@@ -277,7 +279,8 @@ namespace PangeaSkirmish
             ["Flow"]        = new ElementBoost { id = "Correnteza",name = "Correnteza",      desc = "+1 tile de Esquiva por nível",             cost = 1, max = 2, element = SpellElement.Water },
             ["Explosion"]   = new ElementBoost { id = "Rastro",    name = "Rastro de fogo",  desc = "deixa lava no centro por 1 round",         cost = 2, max = 1, element = SpellElement.Fire },
             ["WaterJet"]    = new ElementBoost { id = "Onda",      name = "Onda",            desc = "empurra +1 tile por nível",                cost = 1, max = 2, element = SpellElement.Water },
-            ["StoneShard"]  = new ElementBoost { id = "Estilhacos",name = "Estilhaços",      desc = "acerta também quem está colado no alvo",   cost = 2, max = 1, element = SpellElement.Earth },
+            ["StoneShard"]  = new ElementBoost { id = "Estilhacos",name = "Estilhaços",      desc = "as lascas saltam para cada inimigo colado no alvo: metade do dano",   cost = 2, max = 1, element = SpellElement.Earth },
+            ["Rampart"]     = new ElementBoost { id = "EspinhosParede", name = "Espinhos na parede", desc = "inimigo encostado leva 1 por nível no fim do round", cost = 2, max = 2, element = SpellElement.Earth },
         };
 
         public static ElementBoost ElementOf(SpellDef s) =>
@@ -287,7 +290,7 @@ namespace PangeaSkirmish
         public static int Cost(SpellDef s, SpellBoost b) => b switch
         {
             SpellBoost.Power => 2, SpellBoost.Effect => 1, SpellBoost.Range => 1, SpellBoost.Area => 2, SpellBoost.Quick => 2,
-            SpellBoost.Share => 2, SpellBoost.Echo => 2, SpellBoost.Impact => 1, SpellBoost.Pierce => 1,
+            SpellBoost.Share => 2, SpellBoost.Echo => 2, SpellBoost.Impact => 1, SpellBoost.Pierce => 1, SpellBoost.Pieces => 1,
             SpellBoost.Element => ElementOf(s)?.cost ?? 0, _ => 0
         };
 
@@ -308,6 +311,7 @@ namespace PangeaSkirmish
                 case SpellBoost.Echo:   return s.effect == SpellEffect.PrepFury || s.effect == SpellEffect.PrepCurve ? 2 : 0;
                 case SpellBoost.Impact: return s.effect == SpellEffect.Leap ? 2 : 0;   // Dash: dano no impacto contra o bloqueador
                 case SpellBoost.Pierce: return !s.IsPhysical && s.effect == SpellEffect.Damage ? 2 : 0;
+                case SpellBoost.Pieces: return s.effect == SpellEffect.Barrier ? 2 : 0;
                 case SpellBoost.Element: return ElementOf(s)?.max ?? 0;
             }
             return 0;
@@ -345,7 +349,7 @@ namespace PangeaSkirmish
         {
             SpellBoost.Power => "boost_power", SpellBoost.Effect => "boost_effect", SpellBoost.Range => "boost_range",
             SpellBoost.Area => "boost_area", SpellBoost.Quick => "boost_quick", SpellBoost.Share => "boost_share",
-            SpellBoost.Echo => "boost_echo", SpellBoost.Impact => "boost_impact", SpellBoost.Pierce => "boost_pierce",
+            SpellBoost.Echo => "boost_echo", SpellBoost.Impact => "boost_impact", SpellBoost.Pierce => "boost_pierce", SpellBoost.Pieces => "stone",
             SpellBoost.Element => ElementOf(s)?.element switch
             {
                 SpellElement.Fire => "burn", SpellElement.Water => "soaked", SpellElement.Earth => "stone",
@@ -358,14 +362,14 @@ namespace PangeaSkirmish
         {
             SpellBoost.Power => "Potência", SpellBoost.Effect => "Duração", SpellBoost.Range => "Alcance",
             SpellBoost.Area => "Área", SpellBoost.Quick => "Rápida", SpellBoost.Share => "Compartilhar",
-            SpellBoost.Echo => "Eco", SpellBoost.Impact => "Impacto", SpellBoost.Pierce => "Perfurante",
+            SpellBoost.Echo => "Eco", SpellBoost.Impact => "Impacto", SpellBoost.Pierce => "Perfurante", SpellBoost.Pieces => "Mais blocos",
             SpellBoost.Element => ElementOf(s)?.name ?? "", _ => ""
         };
 
         /// <summary>Descrição curta, por nível (cabe numa linha).</summary>
         public static string Desc(SpellDef s, SpellBoost b) => b switch
         {
-            SpellBoost.Power  => s != null && s.IsPhysical ? "+30% no efeito por nível, +1 ação" : "+50% dano/cura por nível, +1 ação",
+            SpellBoost.Power  => s != null && s.effect == SpellEffect.Barrier ? "+50% de vida por nível, +1 ação" : s != null && s.IsPhysical ? "+30% no efeito por nível, +1 ação" : "+50% dano/cura por nível, +1 ação",
             SpellBoost.Effect => "+1 round por nível",
             SpellBoost.Range  => s != null && s.effect == SpellEffect.Leap ? "+1 andada por nível" : $"+{RangeCells} células por nível",
             SpellBoost.Area   => "+1 de raio por nível",
@@ -373,6 +377,7 @@ namespace PangeaSkirmish
             SpellBoost.Share  => "aliados a 1 célula por nível recebem",
             SpellBoost.Echo   => "+1 ataque coberto por nível",
             SpellBoost.Impact => "dano no impacto do Dash (STR+AGI) no inimigo que bloqueia",
+            SpellBoost.Pieces => "+2 blocos por nível",
             SpellBoost.Pierce => $"ignora +{Mathf.RoundToInt(PiercePart * 100)}% da defesa por nível",
             SpellBoost.Element => ElementOf(s)?.desc ?? "",
             _ => ""
@@ -404,7 +409,7 @@ namespace PangeaSkirmish
             if (rg > 0)
             {
                 if (s.effect == SpellEffect.Leap) d.multiplier += rg;   // Salto: +1 andada por nível
-                else d.range += rg * Mathf.Max(1, Mathf.RoundToInt(RangeCells / Mathf.Max(0.01f, Tuning.Get().spellRangeMult)));
+                else d.rangeCells += rg * RangeCells;
             }
             d.area += Level(packed, SpellBoost.Area);
             if (Level(packed, SpellBoost.Quick) > 0) d.ticksBase = Mathf.Max(1, d.ticksBase - 1);
@@ -412,7 +417,6 @@ namespace PangeaSkirmish
             if (el > 0)
             {
                 if (s.id == "WaterJet") d.pushTiles += el;            // Onda
-                if (s.id == "StoneShard") d.area = Mathf.Max(d.area, 1); // Estilhaços: vira área 1
             }
             return d;
         }

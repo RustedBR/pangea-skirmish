@@ -247,11 +247,11 @@ namespace PangeaSkirmish
             Vector3 r = HandPoint(true), l = HandPoint(false); bool left = _weaponT == null || _hasOffWeapon || TwoHandStaff || TwoHandAxe || _beast != null || !rage;
             if (Style == AttackStyle.Shoot) left = true;
             _metalBlock ??= new MaterialPropertyBlock(); _metalOn = true;
-            foreach (var x in _root.GetComponentsInChildren<Renderer>())
+            _root.GetComponentsInChildren(_parts); foreach (var x in _parts)
             {
                 bool item = x is MeshRenderer; if (!item && !(x is SkinnedMeshRenderer)) continue;
                 bool black = rage && (item ? !IsShield(x.transform) : skin <= 0f);   // com a pele de metal, o corpo fica na cor dela e só a arma escurece
-                int n = x.sharedMaterials.Length;
+                x.GetSharedMaterials(_mats); int n = _mats.Count;
                 for (int i = 0; i < n; i++)
                 {
                     x.GetPropertyBlock(_metalBlock, i);
@@ -269,8 +269,9 @@ namespace PangeaSkirmish
         private void ClearMetal()
         {
             _metalOn = false; if (_root == null) return; _metalBlock ??= new MaterialPropertyBlock();
-            foreach (var x in _root.GetComponentsInChildren<Renderer>())
-                for (int i = 0, n = x.sharedMaterials.Length; i < n; i++) { x.GetPropertyBlock(_metalBlock, i); _metalBlock.SetFloat(MetalBodyId, 0f); _metalBlock.SetFloat(MetalArmId, 0f); x.SetPropertyBlock(_metalBlock, i); }
+            _root.GetComponentsInChildren(_parts); foreach (var x in _parts)
+                for (int i = 0, n = Slots(x); i < n; i++) { x.GetPropertyBlock(_metalBlock, i); _metalBlock.SetFloat(MetalBodyId, 0f); _metalBlock.SetFloat(MetalArmId, 0f); x.SetPropertyBlock(_metalBlock, i); }
         }
+        private static int Slots(Renderer x) { x.GetSharedMaterials(_mats); return _mats.Count; }
     }
 }

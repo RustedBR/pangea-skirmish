@@ -31,7 +31,8 @@ namespace PangeaSkirmish
             ("flow", "Esquiva perfeita", 2.2f, "flow", "flow"), ("aim", "Teleguiado", 2.2f, "aim", "aim"),
             ("snap", "Brasa", 2.6f, "snap", "snap"), ("burst", "Explosão", 2.6f, "burst", "burst"), ("boil", "Vapor", 3.0f, "boil", "boil"), ("magma", "Magma", 3.0f, "magma", "magma"), ("lance", "Chama arcana", 2.0f, "lance", "lance"),
             ("jet", "Jato d'água", 2.4f, "jet", "jet"), ("surge", "Jato d'água com Onda", 2.4f, "jet", "jet"), ("cure", "Bálsamo", 2.6f, "cure", "cure"), ("mire", "Lama", 3.2f, "mire", "mire"), ("tide", "Maré mental", 2.2f, "tide", "tide"),
-            ("blade", "Fúria: lâmina em brasa", 2.6f, "fury", "fury"), ("burn", "Queimando", 2.6f, "idle", "idle"), ("wet", "Encharcado", 2.6f, "walk", "walk"),
+            ("shard", "Lasca de pedra", 2.4f, "shard", "shard"), ("shrapnel", "Lasca com Estilhaços", 2.4f, "shard", "shard"), ("sand", "Tempestade de areia", 4.2f, "sand", "sand"), ("wall", "Muralha", 3.4f, "wall", "wall"),
+            ("blade", "Fúria: lâmina em brasa", 2.6f, "fury", "fury"), ("burn", "Queimando", 2.6f, "idle", "idle"), ("wet", "Encharcado", 2.6f, "walk", "walk"), ("thorns", "Pele de pedra: Espinhos", 2.6f, "block", "block"),
             ("death", "Morrer", 2.2f, "death", "death"),
         };
 
@@ -188,7 +189,7 @@ namespace PangeaSkirmish
             u.Init(_grid, new Vector2Int(3, 3), tint, "Sprites/TinyTactics/Warrior");
             u.currentHP = u.stats.MaxHP;
             Actor = u;
-            _walkLeft = 0f; _dashClock = -1f; _dashLook = null; _zoneLeft = 0f; _zoneWait = -1f;
+            _walkLeft = 0f; _dashClock = -1f; _dashLook = null; _zoneLeft = 0f; _zoneWait = -1f; if (_wallLeft > 0f && _wallWait <= 0f) DashFx.Runner.WallHide(); _wallLeft = 0f; _wallWait = -1f;
             // Placa de nome/vida fora do palco: cobre a arma erguida e não é animação.
             foreach (var t in u.GetComponentsInChildren<Transform>(true))
                 if (t.name == "WorldBars") t.gameObject.SetActive(false);
@@ -277,14 +278,27 @@ namespace PangeaSkirmish
                 {   // o alvo é um ponto do palco à frente; a câmera enquadra os dois
                     var kind = clip == "snap" ? FireKind.Snap : clip == "burst" ? FireKind.Burst : clip == "boil" ? FireKind.Boil : clip == "magma" ? FireKind.Magma : FireKind.Lance;
                     Vector3 spot = pos + Forward * _height * 1.7f; float half = clip == "snap" || clip == "lance" ? 0f : 1.5f * Mathf.Sqrt(2f); _wide = 1.75f; _dashLook = Vector3.Lerp(pos, spot, 0.5f); DashFx.View = _cam; DashFx.Light = false;
-                    m.PlayFire(kind, () => spot, _height, half); _zoneAt = spot; _zoneLava = clip == "magma"; _zoneMud = false; _zoneWait = clip == "boil" || clip == "magma" ? DashFx.FireContact(kind) : -1f; _zoneLeft = _zoneWait > 0f ? 1.4f : 0f; break;
+                    m.PlayFire(kind, () => spot, _height, half); _zoneAt = spot; _zoneLava = clip == "magma"; _zoneMud = _zoneStorm = false; _zoneWait = clip == "boil" || clip == "magma" ? DashFx.FireContact(kind) : -1f; _zoneLeft = _zoneWait > 0f ? 1.4f : 0f; break;
                 }
                 case "jet": case "surge": case "cure": case "mire": case "tide":
                 {   // água: a cura envolve o próprio ator; as outras vão até um ponto do palco à frente
                     var kind = clip == "cure" ? FireKind.Cure : clip == "mire" ? FireKind.Mire : clip == "tide" ? FireKind.Tide : FireKind.Jet; bool cure = clip == "cure"; Vector3 spot = cure ? pos : pos + Forward * _height * 1.7f; float half = cure || clip == "mire" ? 1.5f * Mathf.Sqrt(2f) : 0f;
-                    _wide = cure ? 1.35f : 1.75f; _dashLook = cure ? (Vector3?)null : Vector3.Lerp(pos, spot, 0.5f); DashFx.View = _cam; DashFx.Light = false; m.PlayFire(kind, () => spot, _height, half, 1f, clip == "surge" ? 1 : 0, cure ? new List<(System.Func<Vector3>, float)> { (() => Actor.transform.position, _height) } : null);
-                    _zoneAt = spot; _zoneLava = false; _zoneMud = clip == "mire"; _zoneWait = _zoneMud ? DashFx.FireContact(kind) : -1f; _zoneLeft = _zoneMud ? 1.8f : 0f; break;
+                    _wide = cure ? 1.35f : 1.75f; _dashLook = cure ? (Vector3?)null : Vector3.Lerp(pos, spot, 0.5f); DashFx.View = _cam; DashFx.Light = false; m.PlayFire(kind, () => spot, _height, half, 1f, clip == "surge" || clip == "tide" ? 1 : 0, cure ? new List<(System.Func<Vector3>, float)> { (() => Actor.transform.position, _height) } : null);
+                    _zoneAt = spot; _zoneLava = false; _zoneMud = clip == "mire"; _zoneStorm = false; _zoneWait = _zoneMud ? DashFx.FireContact(kind) : -1f; _zoneLeft = _zoneMud ? 1.8f : 0f; break;
                 }
+                case "wall":
+                {   // Muralha: três blocos em linha na frente do ator, como a regra ergue; depois voltam para o chão
+                    Vector3 o = _grid.AnchorToWorldCenter(Vector2Int.zero, 1), ex = _grid.AnchorToWorldCenter(Vector2Int.right, 1) - o, ez = _grid.AnchorToWorldCenter(Vector2Int.up, 1) - o; ex.y = ez.y = 0f; bool alongX = Mathf.Abs(Vector3.Dot(ex.normalized, Forward)) < Mathf.Abs(Vector3.Dot(ez.normalized, Forward));
+                    var spot = pos + Forward * _height * 1.9f; _wallAt = new[] { spot - (alongX ? ex : ez) * SpellResolver.WallSize, spot, spot + (alongX ? ex : ez) * SpellResolver.WallSize }; _wallX = ex; _wallZ = ez; _wallWait = DashFx.FireContact(FireKind.Wall); _wallLeft = 2.2f; _wide = 2.3f; _dashLook = Vector3.Lerp(pos, spot, 0.6f); DashFx.View = _cam; DashFx.Light = false;
+                    var marks = new List<(System.Func<Vector3>, float)>(); foreach (var w in _wallAt) { var at = w; marks.Add((() => at, 0f)); } m.PlayFire(FireKind.Wall, () => spot, _height, ex.magnitude * SpellResolver.WallSize, 1f, 0, marks); break;
+                }
+                case "shard": case "shrapnel": case "sand":
+                {   // terra: lascas e areia vão até um ponto do palco; os Estilhaços saltam para dois pontos ao lado
+                    var kind = clip == "sand" ? FireKind.Sand : FireKind.Shard; Vector3 spot = pos + Forward * _height * (clip == "sand" ? 2.2f : 1.7f), side = Vector3.Cross(Vector3.up, Forward) * _height * 0.75f; float half = clip == "sand" ? 4.5f * Mathf.Sqrt(2f) * 0.55f : 0f; _wide = clip == "sand" ? 2.3f : 1.75f; _dashLook = Vector3.Lerp(pos, spot, 0.5f); DashFx.View = _cam; DashFx.Light = false;
+                    m.PlayFire(kind, () => spot, _height, half, 1f, clip == "shrapnel" ? 1 : 0, clip == "shrapnel" ? new List<(System.Func<Vector3>, float)> { (() => spot + side, _height), (() => spot - side, _height) } : null);
+                    _zoneAt = spot; _zoneLava = _zoneMud = false; _zoneStorm = clip == "sand"; _zoneWait = _zoneStorm ? DashFx.FireContact(kind) : -1f; _zoneLeft = _zoneStorm ? 2.6f : 0f; break;
+                }
+                case "thorns": Actor.stoneSkinRounds = 2; Actor.physBarrier = 10; Actor.thornsDamage = 2; m.PlayBlock(0.7f); _jab = 0.45f; DashFx.View = _cam; DashFx.Light = false; break;
                 case "wet": Actor.soakedRounds = 2; m.SetRunGait(false); _walkLeft = ClipSeconds(clip); DashFx.View = _cam; DashFx.Light = false; break;
                 case "blade": m.PlayPrep(PrepKind.Fury); Actor.furyReady = 1f; Actor.furyBurn = true; DashFx.View = _cam; DashFx.Light = false; break;
                 case "burn": Actor.burningTicks = 9; Actor.burningDamage = 1; DashFx.View = _cam; DashFx.Light = false; break;
@@ -301,7 +315,8 @@ namespace PangeaSkirmish
         private float _pushLeft;
         /// <summary>Quantas casas o dash atravessa no palco.</summary>
         private const int DashCells = 6;
-        private float _wide = 1.35f, _zoneWait = -1f, _zoneLeft; private Vector3 _zoneAt; private bool _zoneLava, _zoneMud;   // enquadramento largo e a poça ou nuvem que fica no palco
+        private Vector3[] _wallAt; private Vector3 _wallX, _wallZ; private float _wallWait = -1f, _wallLeft;   // Muralha do palco: onde sobe, quando e por quanto tempo fica
+        private float _wide = 1.35f, _zoneWait = -1f, _zoneLeft; private Vector3 _zoneAt; private float _jab = -1f; private bool _zoneLava, _zoneMud, _zoneStorm;   // enquadramento largo e a poça ou nuvem que fica no palco
         private float _dashClock = -1f; private Vector3 _dashFrom; private Vector3? _dashLook;   // no dash a câmera fica parada no meio do palco
         /// <summary>Velocidade no palco: a do jogo, senão a corrida aparece em câmera lenta.</summary>
         private float GaitSpeed
@@ -316,8 +331,11 @@ namespace PangeaSkirmish
         private void Update()
         {
             if (Actor == null) return;
+            if (_wallWait > 0f && (_wallWait -= Time.deltaTime) <= 0f) for (int i = 0; i < _wallAt.Length; i++) DashFx.Runner.WallShow(_wallAt[i], _wallX, _wallZ, 9f * _grid.HeightStep, i * 0.07f, i == _wallAt.Length - 1);
+            else if (_wallWait <= 0f && _wallLeft > 0f && (_wallLeft -= Time.deltaTime) <= 0f) DashFx.Runner.WallHide();
             if (_zoneWait > 0f) _zoneWait -= Time.deltaTime;
-            else if (_zoneLeft > 0f) { _zoneLeft -= Time.deltaTime; float h = 1.5f; DashFx.Runner.KeepZone(this, _zoneAt, new Vector3(h, 0f, h), new Vector3(h, 0f, -h), _height, _zoneLava, _zoneMud); }
+            else if (_zoneLeft > 0f) { _zoneLeft -= Time.deltaTime; float h = _zoneStorm ? 2.5f : 1.5f; DashFx.Runner.KeepZone(this, _zoneAt, new Vector3(h, 0f, h), new Vector3(h, 0f, -h), _height, _zoneLava, _zoneMud, null, _zoneStorm); }
+            if (_jab >= 0f && (_jab -= Time.deltaTime) < 0f && Actor.Model3D != null) Actor.Model3D.JabThorns(Actor.transform.position + Forward * _height);
             if (_pushLeft > 0f && (_pushLeft -= Time.deltaTime) <= 0f && Actor.Model3D != null) Actor.Model3D.SetPushed(false);
             if (_dashClock >= 0f)
             {   // a unidade atravessa as casas depois do preparo, como na batalha

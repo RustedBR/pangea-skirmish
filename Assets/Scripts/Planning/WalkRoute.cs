@@ -93,7 +93,7 @@ namespace PangeaSkirmish
                         if (e < 0) continue;
                         int leaving = reach[ck] & ~reach[k], g = cc + Step + (dx != 0 && dy != 0 ? Diagonal : 0) + e - 1;
                         for (; leaving != 0; leaving &= leaving - 1) g += Threat;
-                        if (g >= next[k] || g >= best || !grid.CanStepBetween(cur, c)) continue;
+                        if (g >= next[k] || g >= best || !grid.CanStepBetween(cur, c) || grid.WallBars(cur, c, fp)) continue;
                         if (next[k] == int.MaxValue) fresh.Add(c);
                         next[k] = g; par[k] = ck;
                     }

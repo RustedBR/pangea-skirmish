@@ -30,19 +30,22 @@ namespace PangeaSkirmish
         public Vector2Int GenOrigin { get; private set; }
 
         /// <summary>Âncora livre mais perto (em anéis) onde o corpo fp×fp cabe; a própria se já couber.</summary>
-        public Vector2Int NearestFreeAnchor(Vector2Int anchor, int fp)
+        public Vector2Int NearestFreeAnchor(Vector2Int anchor, int fp, bool notOnRidge = false, System.Func<Vector2Int, bool> free = null)
         {
             if (IsAnchorInBounds(anchor, fp)) return anchor;
-            int maxR = Mathf.Max(width, height);
+            int maxR = Mathf.Max(width, height); Vector2Int? tight = null;   // com filtro: o primeiro lugar que cabe, se nenhum por perto estiver vazio
             for (int r = 1; r < maxR; r++)
+            {
+                if (tight.HasValue && r > fp + 8) return tight.Value;
                 for (int dx = -r; dx <= r; dx++)
                     for (int dy = -r; dy <= r; dy++)
                     {
                         if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue;
                         var a = new Vector2Int(anchor.x + dx, anchor.y + dy);
-                        if (IsAnchorInBounds(a, fp)) return a;
+                        if (IsAnchorInBounds(a, fp) && !WallBars(anchor, a, fp) && !(notOnRidge && OnRidge(a, fp))) { if (free == null || free(a)) return a; tight = tight ?? a; }
                     }
-            return anchor;
+            }
+            return tight ?? anchor;
         }
 
         public bool IsRamp(int x, int y) =>

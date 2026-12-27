@@ -16,7 +16,7 @@ namespace PangeaSkirmish
     /// Um round em andamento. Reutilizável: Begin → Step… (ou RunToEnd). Para prefixos: RunUntilActionStart e então
     /// SimState.Clone(pool) — o estado do round (tick, ordem, ticks próprios) vive no SimState, o clone continua igual.
     /// </summary>
-    public sealed class SimRun
+    public sealed partial class SimRun
     {
         public SimState S;
         public OpponentPolicySet Opp;
@@ -134,7 +134,7 @@ namespace PangeaSkirmish
             var it = new SimQueueItem
             {
                 Type = a.Type, Dest = a.Dest, Bonus = a.Bonus, Aimed = a.Aimed, Mode = a.Mode, TargetIdx = a.TargetIdx, TargetTile = a.TargetTile,
-                Vertical = a.Vertical, SpellId = a.SpellId, Boosts = a.Boosts, Pieces = a.Pieces, PlanIndex = planIndex,
+                Vertical = a.Vertical, SpellId = a.SpellId, Boosts = a.Boosts, Pieces = a.Pieces, PlanIndex = planIndex, WallAct = a.WallAct, WallId = a.WallId, WallDir = a.WallDir,
             };
             if (a.Type == ActionType.Spell) it.Def = a.Def ?? SpellBoosts.Apply(SpellCatalog.Get(a.SpellId), a.Boosts);
             if (a.TargetId != 0 && it.TargetIdx < 0) it.TargetIdx = S.IndexOf(a.TargetId);
@@ -310,14 +310,7 @@ namespace PangeaSkirmish
             }
             for (int k = 0; k < _tickN; k++) S.Units[_tick[k]].OwnTicks++;
 
-            // 4) Muralha barra andadas (RoundManager.cs:793): recalcula a rota desviando das células dela.
-            if (S.Field.AnyBarrier())
-                for (int k = _mvN - 1; k >= 0; k--)
-                {
-                    var u = S.Units[_mvIdx[k]];
-                    if (Sh.Terrain.Route(u.Anchor, _mvDest[k], u.Fp, Mathf.Max(1, u.MoveStep(S.Field)), S.Field) == null) RemoveMove(k);
-                }
-
+            // 4) Muralha barra andadas: conferida na hora de cada uma, como no jogo (RoundManager, Walled): uma magia do tick pode abrir ou fechar o caminho.
             // 5) Fuga por AGI (RoundManager.SplitEarlyMoves, RoundManager.cs:2748).
             _earlyN = 0;
             for (int k = _mvN - 1; k >= 0; k--)
@@ -332,6 +325,11 @@ namespace PangeaSkirmish
                     _earlyIdx[0] = m; _earlyDest[0] = _mvDest[k]; _earlyBonus[0] = _mvBonus[k]; _earlyN++;
                     RemoveMove(k);
                 }
+            }
+            if (_earlyN > 0 && S.Field.AnyBarrier())
+            {
+                int kept = 0; for (int e = 0; e < _earlyN; e++) if (!WalledOff(_earlyIdx[e], _earlyDest[e])) { _earlyIdx[kept] = _earlyIdx[e]; _earlyDest[kept] = _earlyDest[e]; _earlyBonus[kept] = _earlyBonus[e]; kept++; }
+                _earlyN = kept;
             }
             if (_earlyN > 0) ResolveMoves(_earlyIdx, _earlyDest, _earlyBonus, _earlyN);
             for (int i = 0; i < n; i++) { S.Units[i].PendingMove = false; S.Units[i].MoveCancelled = false; }
@@ -354,6 +352,7 @@ namespace PangeaSkirmish
                 var u = S.Units[_mvIdx[k]];
                 if (u.MoveCancelled || u.IsDead) { RemoveMove(k); continue; }
                 if (u.PendingMoveDest != _mvDest[k]) _mvDest[k] = u.PendingMoveDest;
+                if (S.Field.AnyBarrier() && WalledOff(_mvIdx[k], _mvDest[k])) { u.PendingMove = false; RemoveMove(k); }
             }
             if (_mvN > 0) ResolveMoves(_mvIdx, _mvDest, _mvBonus, _mvN);
             for (int i = 0; i < n; i++) S.Units[i].PendingMove = false;   // como o jogo: a marca vale só até a andada do tick
@@ -421,7 +420,7 @@ namespace PangeaSkirmish
                 case DashUse.Walk:
                 {
                     var T = Sh.Terrain; int fp = u.Fp;
-                    var way = WalkRoute.Closest(u.Anchor, _dashFoes[foe].at, u.Anchor, step, step, a => T.InBounds(a, fp) && !S.Field.BarrierOverlaps(a, fp),
+                    var way = WalkRoute.Closest(u.Anchor, _dashFoes[foe].at, u.Anchor, step, step, a => T.InBounds(a, fp) && !T.WallBars(u.Anchor, a, fp) && !S.Field.WallBars(u.Anchor, a, fp),
                                                 a => { for (int o = 0; o < S.Count; o++) if (o != i && !S.Units[o].IsDead && SimRules.Overlap(S.Units[o].Anchor, S.Units[o].Fp, a, fp)) return false; return true; }, T.CanStep, a => _dashFar(a, foe));
                     if (way == null) { u.QRemoveAt(0); return false; }
                     u.Q[0] = new SimQueueItem { Type = ActionType.Move, Dest = way[way.Count - 1], Duration = Mathf.Max(1, c.TicksMove), TargetIdx = -1, PlanIndex = q.PlanIndex };
@@ -455,8 +454,12 @@ namespace PangeaSkirmish
                 u.ReactionsLeft = 1;
                 u.CarriedTicks = Mathf.Min(u.QueueTicksRemaining(), C.MaxQueueTicks);
             }
+            EndRoundWalls();
             S.RoundActive = false;
         }
+
+        /// <summary>RoundManager.RouteBlockedByBarrier: nenhuma rota até o destino por causa da Muralha.</summary>
+        private bool WalledOff(int m, Vector2Int dest) { var u = S.Units[m]; return !u.Info.IsBeast && Sh.Terrain.Route(u.Anchor, dest, u.Fp, WalkRoute.Limit(Mathf.Max(1, u.MoveStep(S.Field)), u.Fp), S.Field) == null; }
 
         private void RemoveMove(int k)
         {
@@ -549,7 +552,7 @@ namespace PangeaSkirmish
             u.AutoDodgeExtra = 0;
             int fp = u.Fp;
             bool cells = shape != null || areaR >= 0;
-            var reach = Sh.Terrain.Reachable(u.Anchor, nTiles, fp);
+            var reach = Sh.Terrain.OnWall(u.Anchor, fp) ? Sh.Terrain.ReachableMove(u.Anchor, nTiles, fp) : Sh.Terrain.Reachable(u.Anchor, nTiles, fp);   // em cima da Muralha dá para pular fora
             var start = u.Anchor;
             Vector2Int best = start; int bestIn = int.MaxValue, bestD = int.MaxValue, bestFar = int.MinValue;
             var fu = from >= 0 ? S.Units[from] : null;
@@ -725,23 +728,17 @@ namespace PangeaSkirmish
             if (!opportunity) au.SpendFury();
             power = power && !opportunity;
 
-            // Golpe em tile quebra Muralha nas células (AttackResolver.cs:327).
+            // Golpe em tile fere a Muralha: dano por célula × células da forma sobre cada bloco (GridManager.HitCells).
             if (freeAim && !opportunity && S.Field.AnyBarrier())
             {
-                int before = S.Field.Count;
-                int x0 = int.MaxValue, y0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue;
-                for (int k = 0; k < offs.Length; k++) { int x = aim.x + offs[k].x, y = aim.y + offs[k].y; if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
-                bool wallHit = false;
-                for (int z = 0; z < S.Field.Count; z++)
+                bool wallHit = false; int perCell = Mathf.Max(1, Mathf.RoundToInt(au.S.DamagePerTile));
+                for (int z = S.Field.Count - 1; z >= 0; z--)
                 {
-                    var zz = S.Field.Zones[z];
-                    if (zz.Kind == SpellEffect.Barrier && !(zz.X1 < x0 || zz.X0 > x1 || zz.Y1 < y0 || zz.Y0 > y1)) { wallHit = true; break; }
+                    if (S.Field.Zones[z].Kind != SpellEffect.Barrier) continue;
+                    int on = 0; for (int k = 0; k < offs.Length; k++) if (S.Field.Zones[z].ContainsCell(aim.x + offs[k].x, aim.y + offs[k].y)) on++;
+                    if (on > 0) { wallHit = true; S.Field.DamageWall(z, perCell * on); }
                 }
-                if (wallHit)
-                {
-                    S.Field.DamageWallsInRect(x0, y0, x1, y1, Mathf.RoundToInt(au.S.DamagePerTile * 3 * dmgMult));
-                    if (count == 0) return;
-                }
+                if (wallHit && count == 0) return;
             }
             if (count == 0)
             {
@@ -756,10 +753,13 @@ namespace PangeaSkirmish
             else if (curve && freeAim) { au.SpendCurve(); curve = false; }
             else curve = false;
             int scale = 1000;   // ‰ de o golpe sair (Tempestade de areia: 50%)
-            if (!curve && !_teleRetry && ranged && Sh.Terrain.ShotBlocked(au.Anchor, au.Fp, lu.Anchor, lu.Fp)) return;   // prop alto segura o tiro
+            if (!curve && !_teleRetry && ranged && Sh.Terrain.ShotStop(au.Anchor, au.Fp, lu.Anchor, lu.Fp) is Vector2Int stop)
+            {   // prop alto, parede ou Muralha segura o tiro; a Muralha apanha
+                S.Field.DamageWall(S.Field.BarrierAt(stop.x, stop.y), Mathf.Max(1, Mathf.RoundToInt(curve0.PerTile(_tiles[lineT]) * _tiles[lineT]))); return;
+            }
             if (!curve && !_teleRetry && ranged)
             {
-                int wall = S.Field.BarrierOnLine(au.Anchor, lu.Anchor);
+                int wall = S.Field.BarrierOnLine(au.Anchor, au.Fp, lu.Anchor, lu.Fp);
                 if (wall >= 0) { S.Field.DamageWall(wall, Mathf.RoundToInt(curve0.PerTile(_tiles[lineT]) * _tiles[lineT])); return; }
                 if (S.Field.SandstormOnLine(au.Anchor, lu.Anchor)) scale = 500;
             }
@@ -796,6 +796,7 @@ namespace PangeaSkirmish
                 // Last.BlockedBy = t só pelo Bloquear que segurou tudo (AttackResolver.cs:469); a barreira não empurra o atacante.
                 if (o.PAbsBlock * scale / 1000 >= 500) _blockedBy = i;
                 TakeDamage(i, exp, var, a);
+                if (o.PStruck * scale / 1000 >= 500 && t.Thorns > 0 && t.StoneSkinRounds > 0 && !ranged && !au.IsDead) TakeDamage(a, t.Thorns * 100, 0, i);   // Espinhos: vale mesmo com a barreira segurando
                 if (pDmg >= 500)
                 {
                     _anyHit = true; _hitT[i] = true;
@@ -805,7 +806,6 @@ namespace PangeaSkirmish
                         t.BurnTicks = Mathf.Max(t.BurnTicks, t.Info.FireResist ? Mathf.Max(1, bt / 2) : bt);
                         t.BurnDmg = Mathf.Max(t.BurnDmg, 1);
                     }
-                    if (t.Thorns > 0 && t.StoneSkinRounds > 0 && !ranged && !au.IsDead) TakeDamage(a, t.Thorns * 100, 0, i);
                     if (ricochet && !ricocheted)
                     {
                         ricocheted = true;
@@ -1114,10 +1114,10 @@ namespace PangeaSkirmish
             {
                 var u = S.Units[idx[k]];
                 var route = _wRoute[k];
-                if (u.IsDead || route == null || u.Fp < 2 || !SqueezeRule.IsSqueezed(Sh.Terrain.MoveFit(u.Anchor, u.Fp))) continue;
+                if (u.IsDead || route == null || Sh.Terrain.InBounds(u.Anchor, u.Fp)) continue;
                 int at = System.Array.IndexOf(route, u.Anchor);
                 var to = _wFrom[k];
-                for (int i = at - 1; i >= 0; i--) if (!SqueezeRule.IsSqueezed(Sh.Terrain.MoveFit(route[i], u.Fp))) { to = route[i]; break; }
+                for (int i = at - 1; i >= 0; i--) if (Sh.Terrain.InBounds(route[i], u.Fp)) { to = route[i]; break; }
                 u.Anchor = to;
             }
         }
@@ -1176,13 +1176,13 @@ namespace PangeaSkirmish
             {
                 var p = route[i];
                 if (!Fits(m, fp, p, from, idx, dest, k)) break;
-                if (!SqueezeRule.IsSqueezed(Sh.Terrain.MoveFit(p, fp))) best = p;   // só para num encaixe inteiro
+                if (Sh.Terrain.InBounds(p, fp)) best = p;   // só para num encaixe inteiro
             }
             // Contorna quem está no caminho (RoundManager.LimitOverlap, 2026-12-25).
             if (best != to && !Sh.Terrain.Flat && Sh.Terrain.InBounds(to, fp) && Fits(m, fp, to, from, idx, dest, k))
             {
-                var T = Sh.Terrain; bool wall = S.Field.BarrierHash() != 0UL;
-                var around = ReachSearch.Path(from, to, a => T.InBounds(a, fp) && !(wall && S.Field.BarrierOverlaps(a, fp)) && Fits(m, fp, a, from, idx, dest, k), T.CanStep, WalkRoute.Limit(Mathf.Max(1, u.MoveStep(S.Field)), fp));
+                var T = Sh.Terrain;
+                var around = ReachSearch.Path(from, to, a => T.InBounds(a, fp) && !S.Field.WallBars(from, a, fp) && Fits(m, fp, a, from, idx, dest, k), (a, b) => T.CanStep(a, b) && !T.WallBars(a, b, fp), WalkRoute.Limit(Mathf.Max(1, u.MoveStep(S.Field)), fp));
                 if (around != null && around.Count > 0) { _wAround[k] = around.ToArray(); return to; }
             }
             return best != to ? Closer(m, from, to, best, idx, dest, k) : best;
@@ -1193,8 +1193,7 @@ namespace PangeaSkirmish
         {
             var u = S.Units[m]; int fp = u.Fp, step = Mathf.Max(1, u.MoveStep(S.Field)); var T = Sh.Terrain;
             if (!u.Info.IsBeast || T.Flat || from == to) return than;
-            bool wall = S.Field.BarrierHash() != 0UL;
-            var way = WalkRoute.Closest(from, to, than, step, WalkRoute.Limit(step, fp), a => T.InBounds(a, fp) && !(wall && S.Field.BarrierOverlaps(a, fp)), a => Fits(m, fp, a, from, idx, dest, k), T.CanStep);
+            var way = WalkRoute.Closest(from, to, than, step, WalkRoute.Limit(step, fp), a => T.InBounds(a, fp) && !T.WallBars(from, a, fp) && !S.Field.WallBars(from, a, fp), a => Fits(m, fp, a, from, idx, dest, k), T.CanStep);
             if (way == null) return than;
             _wAround[k] = way.ToArray();
             return way[way.Count - 1];
@@ -1244,7 +1243,7 @@ namespace PangeaSkirmish
                     if (SimRules.Overlap(cand, fp, oa, S.Units[o].Fp)) free = false;
                 }
                 if (!free) break;
-                if (!SqueezeRule.IsSqueezed(Sh.Terrain.MoveFit(cand, fp))) best = cand;   // só para num encaixe inteiro
+                if (Sh.Terrain.InBounds(cand, fp)) best = cand;   // só para num encaixe inteiro
             }
             return best;
         }
@@ -1336,6 +1335,17 @@ namespace PangeaSkirmish
                 return;
             }
             if (s.effect == SpellEffect.Leap) { Leap(ci, it); return; }
+            int stone = 1 + Mathf.RoundToInt(cu.S.INT);   // SpellResolver.ObjectDamage
+            if (s.range > 0 && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Barrier && it.TargetIdx != ci)
+            {   // Linha de visão, como no jogo (SpellResolver.StopCell): área, zona e cura também param na parede. O Teleguiado contorna.
+                bool on = it.TargetIdx >= 0 && !S.Units[it.TargetIdx].IsDead, homes = cu.CurveReady && on && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
+                var to = on ? S.Units[it.TargetIdx].Anchor : it.TargetTile; int tfp = on ? S.Units[it.TargetIdx].Fp : 1;
+                if (!homes)
+                {
+                    var at = Sh.Terrain.ShotStop(cu.Anchor, cu.Fp, to, tfp); int w = at.HasValue ? S.Field.BarrierAt(at.Value.x, at.Value.y) : S.Field.BarrierOnLine(cu.Anchor, cu.Fp, to, tfp);
+                    if (at.HasValue || w >= 0) { if (SpellResolver.HurtsObjects(s)) S.Field.DamageWall(w, stone, s.elements); return; }
+                }
+            }
             if (s.id == "Explosion" && s.BoostLevel(SpellBoost.Element) > 0)
                 S.Field.Add(new SimZone { Kind = SpellEffect.ZoneLava, X0 = it.TargetTile.x, Y0 = it.TargetTile.y, X1 = it.TargetTile.x, Y1 = it.TargetTile.y, TicksLeft = c.TicksPerRound, TickDamage = 1, CasterIdx = ci });
             bool locked = it.TargetIdx >= 0 && !S.Units[it.TargetIdx].IsDead;
@@ -1345,7 +1355,7 @@ namespace PangeaSkirmish
             var center = AimCenter(ci, it);
             int amount = SimRules.SpellAmountFor(c, cu.Info, cu.S, s, it.TargetIdx >= 0);
             int radius = SimRules.AreaRadius(c, s);
-            if (s.effect == SpellEffect.Damage && s.area > 0) S.Field.DamageWallsInRect(center.x - radius, center.y - radius, center.x + radius, center.y + radius, amount);
+            if (SpellResolver.HurtsObjects(s) && s.area > 0) S.Field.DamageWallsInRect(center.x - radius, center.y - radius, center.x + radius, center.y + radius, stone, s.elements);
             switch (s.effect)
             {
                 case SpellEffect.Foresight:
@@ -1360,18 +1370,23 @@ namespace PangeaSkirmish
                     return;
                 }
                 case SpellEffect.Heal:
+                {   // SpellResolver.HealArea: o corpo mirado e a área em volta dele
+                    var tu = it.TargetIdx >= 0 && !S.Units[it.TargetIdx].IsDead ? S.Units[it.TargetIdx] : null; var out_ = new Vector2Int(radius, radius); Vector2Int healAt; int healSize;
+                    if (tu != null && (it.TargetIdx == ci || SimRules.Gap(cu.Anchor, cu.Fp, tu.Anchor, tu.Fp) <= SimRules.SpellReach(c, cu, S.Field, s) + Sh.Terrain.HighSteps(cu.Anchor, cu.Fp, SimRules.Center(tu.Anchor, tu.Fp)))) { healAt = tu.Anchor - out_; healSize = tu.Fp + 2 * radius; }
+                    else if (tu != null) { healAt = center - out_; healSize = 2 * radius + 1; } else { healAt = it.TargetTile - out_; healSize = cu.Fp + 2 * radius; }
                     // Bálsamo: aliados (não hostis) na área do centro — travado num aliado, o centro segue o corpo dele;
                     // quem conjura só cura se estiver dentro da área (SpellResolver.cs:483).
                     for (int i = 0; i < S.Count; i++)
                     {
                         var u = S.Units[i];
-                        if (u.IsDead || Sh.Hostile(i, ci) || SimRules.Gap(u.Anchor, u.Fp, center, 1) > radius) continue;
+                        if (u.IsDead || Sh.Hostile(i, ci) || !SimRules.Overlap(u.Anchor, u.Fp, healAt, healSize)) continue;
                         int before = u.Hp;
-                        u.Hp = Mathf.Min(u.S.MaxHp * 100, u.Hp + amount * 100);
+                        u.Hp = Mathf.Min(u.S.MaxHp * 100, u.Hp + SpellResolver.HealShare(amount, u.Anchor, u.Fp, healAt, healSize) * 100);
                         u.AccHeal += u.Hp - before;
                         u.BurnTicks = 0; u.SoakRounds = 0;
                     }
                     return;
+                }
                 case SpellEffect.ZoneLava: case SpellEffect.ZoneMud: case SpellEffect.ZoneSteam: case SpellEffect.ZoneSandstorm:
                     S.Field.Add(new SimZone
                     {
@@ -1381,27 +1396,7 @@ namespace PangeaSkirmish
                     return;
                 case SpellEffect.Barrier:
                 {
-                    int pw = s.BoostLevel(SpellBoost.Power);
-                    int maxPieces = SimRules.WallPieces(cu.S.INT, pw), hp = SimRules.WallHp(cu.S.INT, pw), crush = SimRules.WallCrush(cu.S.INT, pw);
-                    int reach = SimRules.SpellReach(c, cu, S.Field, s);
-                    int nP = it.Pieces != null && it.Pieces.Count > 0 ? it.Pieces.Count : 1;
-                    for (int pi = 0; pi < nP && pi < maxPieces; pi++)
-                    {
-                        var p = it.Pieces != null && it.Pieces.Count > 0 ? it.Pieces[pi] : it.TargetTile;
-                        if (SimRules.Gap(cu.Anchor, cu.Fp, p, SpellResolver.WallSize) > reach) continue;
-                        if (!Sh.Terrain.Flat && !Sh.Terrain.InBounds(p, 1)) continue;
-                        bool dup = false;
-                        for (int z = 0; z < S.Field.Count; z++) if (S.Field.Zones[z].Kind == SpellEffect.Barrier && S.Field.Zones[z].X0 == p.x && S.Field.Zones[z].Y0 == p.y) { dup = true; break; }
-                        if (dup) continue;
-                        // Esmagamento (SpellResolver.cs:540) sem o empurrão para fora (aproximação: a unidade fica e o bloco sobe).
-                        for (int i = 0; i < S.Count; i++)
-                        {
-                            var u = S.Units[i];
-                            if (i == ci || u.IsDead) continue;
-                            if (SimRules.Overlap(u.Anchor, u.Fp, p, SpellResolver.WallSize)) TakeDamage(i, crush * 100, 0, ci);
-                        }
-                        S.Field.Add(new SimZone { Kind = SpellEffect.Barrier, X0 = p.x, Y0 = p.y, X1 = p.x + SpellResolver.WallSize - 1, Y1 = p.y + SpellResolver.WallSize - 1, Hp = hp, TicksLeft = int.MaxValue / 2, CasterIdx = ci });
-                    }
+                    ResolveWall(ci, it, s);
                     return;
                 }
             }
@@ -1411,10 +1406,10 @@ namespace PangeaSkirmish
             if (!curved && s.area == 0 && single >= 0)
             {
                 var t = S.Units[single];
-                if (single != ci && Sh.Terrain.ShotBlocked(cu.Anchor, cu.Fp, t.Anchor, t.Fp)) return;   // prop alto segura a magia
-                int wall = S.Field.BarrierOnLine(cu.Anchor, t.Anchor);
-                if (wall >= 0) { S.Field.DamageWall(wall, amount); return; }
-                if (S.Field.SandstormOnLine(cu.Anchor, t.Anchor)) scale = 900;
+                if (single != ci && Sh.Terrain.ShotStop(cu.Anchor, cu.Fp, t.Anchor, t.Fp) is Vector2Int stop) { if (SpellResolver.HurtsObjects(s)) S.Field.DamageWall(S.Field.BarrierAt(stop.x, stop.y), stone, s.elements); return; }   // prop alto, parede ou Muralha segura a magia
+                int wall = S.Field.BarrierOnLine(cu.Anchor, cu.Fp, t.Anchor, t.Fp);
+                if (wall >= 0) { if (SpellResolver.HurtsObjects(s)) S.Field.DamageWall(wall, stone, s.elements); return; }
+                if (S.Field.SandstormOnLine(cu.Anchor, t.Anchor)) scale = 500;
             }
             float pierce = SpellCatalog.ArmorPierce(s);
             for (int i = 0; i < S.Count; i++)
@@ -1455,6 +1450,13 @@ namespace PangeaSkirmish
                 TakeDamage(i, exp, 0, ci);
                 bool lands = scale * pKeep / 1000 >= 500;
                 if (!lands) continue;
+                if (s.id == "StoneShard" && s.BoostLevel(SpellBoost.Element) > 0)   // Estilhaços: SpellResolver.ShardNeighbours
+                    for (int j = 0; j < S.Count; j++)
+                    {
+                        var o = S.Units[j]; if (j == i || j == ci || o.IsDead || !Sh.Hostile(j, ci) || SimRules.Gap(t.Anchor, t.Fp, o.Anchor, o.Fp) > 1) continue;
+                        int shard = (Mathf.Max(c.MinDamageFloor, raw - def) + 1) / 2; if (o.MagicShieldRounds > 0 && o.MagicBarrier > 0) { int held = Mathf.Min(shard, o.MagicBarrier); o.MagicBarrier -= held; shard -= held; }
+                        if (shard > 0) TakeDamage(j, (long)shard * 100 * scale / 1000, 0, ci);
+                    }
                 if (!t.IsDead && s.appliesStatus == "Burning")
                 {
                     int dt = SimRules.DurationTicks(c, s);
@@ -1545,8 +1547,7 @@ namespace PangeaSkirmish
             if (maxRise != int.MaxValue && Sh.Terrain.Height(dest.x, dest.y) - Sh.Terrain.Height(u.Anchor.x, u.Anchor.y) > maxRise) return false;
             for (int i = 0; i < S.Count; i++)
                 if (i != m && !S.Units[i].IsDead && SimRules.Overlap(S.Units[i].Anchor, S.Units[i].Fp, dest, fp)) return false;
-            if (S.Field.BarrierOverlaps(dest, fp)) return false;
-            return true;
+            return !Sh.Terrain.WallBars(u.Anchor, dest, fp) && !S.Field.WallBars(u.Anchor, dest, fp);
         }
 
         /// <summary>Anéis em volta do ponto (ordem fixa: dy externo, dx interno), dentro do alcance (SpellResolver.cs:379).</summary>
@@ -1571,15 +1572,22 @@ namespace PangeaSkirmish
             var t = S.Units[i];
             var dir = new Vector2Int(System.Math.Sign(t.Anchor.x - from.x), System.Math.Sign(t.Anchor.y - from.y));
             if (dir == Vector2Int.zero) return;
-            var start = t.Anchor;
+            var start = t.Anchor; int spikes = 0;
             for (int k = 0; k < tiles; k++)
             {
                 var next = t.Anchor + dir;
-                if (!FreeFor(i, next, int.MaxValue)) break;
+                if (!FreeFor(i, next, int.MaxValue)) { if (S.Field.WallBars(start, next, t.Fp)) spikes = SpikesOn(i); break; }
                 if (!Sh.Terrain.CanStep(t.Anchor, next)) break;
                 t.Anchor = next;
             }
-            var delta = t.Anchor - start;
+            if (spikes > 0) { TakeDamage(i, spikes * 100, 0, -1); if (t.IsDead) { t.Anchor = start; return; } }   // jogado contra a Muralha com espinhos
+            ShiftQueue(i, start);
+        }
+
+        /// <summary>SpellResolver.ShiftQueuedMoves: as andadas da fila acompanham quem foi tirado do lugar.</summary>
+        private void ShiftQueue(int i, Vector2Int start)
+        {
+            var t = S.Units[i]; var delta = t.Anchor - start;
             if (delta == Vector2Int.zero) return;
             var prev = t.Anchor;
             if (t.PendingMove && !t.MoveCancelled)

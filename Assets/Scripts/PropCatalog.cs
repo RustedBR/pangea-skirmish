@@ -56,6 +56,17 @@ namespace PangeaSkirmish
             return Any(attack, heals) ? -dmg : dmg;
         }
 
+        /// <summary>
+        /// Parede do mapa e Muralha (2026-12-26, Marcus): Ar tira o triplo, Terra conserta e, no mesmo round, Fogo e Água um depois do outro racham
+        /// a pedra (o segundo tira o triplo). <paramref name="heat"/>: 0 normal, 1 quente, 2 molhada; muda aqui e zera no fim do round.
+        /// </summary>
+        public static readonly SpellElement[] StoneWeak = { SpellElement.Air }, StoneHeals = { SpellElement.Earth };
+        public static int Stone(int dmg, SpellElement[] attack, ref int heat)
+        {
+            bool fire = Has(attack, SpellElement.Fire), water = Has(attack, SpellElement.Water); int s = Signed(dmg, attack, StoneWeak, StoneHeals); if (fire == water) return s;
+            bool shock = heat == (fire ? 2 : 1); heat = shock ? 0 : fire ? 1 : 2; return shock && s <= Mathf.Max(1, dmg) ? Mathf.Max(1, dmg) * WeakTimes : s;
+        }
+
         public static bool Has(SpellElement[] list, SpellElement e) => list != null && Array.IndexOf(list, e) >= 0;
 
         private static bool Any(SpellElement[] a, SpellElement[] b)
@@ -126,8 +137,10 @@ namespace PangeaSkirmish
         {
             if (grid == null) return null;
             Vector2Int a = AttackShape.Center(fromAnchor, fromFp), b = AttackShape.Center(toAnchor, toFp);
-            int top = Mathf.Max(grid.GetHeight(a.x, a.y), grid.GetHeight(b.x, b.y)) + WallShotRise;
-            return Blocked((x, y) => grid.GetHeight(x, y) >= top || grid.BlocksShot(new Vector2Int(x, y)), fromAnchor, fromFp, toAnchor, toFp);
+            int hi = Mathf.Max(grid.GetHeight(a.x, a.y), grid.GetHeight(b.x, b.y)), top = hi + WallShotRise;
+            // Muralha (2026-12-26): segura o que é mais baixo que ela. Com um dos dois em cima de uma, vale a regra comum: a própria parede não atrapalha quem está nela.
+            int wall = grid.AnyWall && grid.WallUnder(fromAnchor, fromFp) + grid.WallUnder(toAnchor, toFp) == 0 ? hi + 1 : top;
+            return Blocked((x, y) => { var c = new Vector2Int(x, y); return grid.GetHeight(x, y) >= (grid.WallAt(c) != null ? wall : top) || grid.BlocksShot(c); }, fromAnchor, fromFp, toAnchor, toFp);
         }
 
         /// <summary>
@@ -146,7 +159,7 @@ namespace PangeaSkirmish
                 if (Inside(c, fromAnchor, fromFp)) continue;
                 if (grid.TryBlockAt(c, out var other) && other.Equals(id)) { face = c; return null; }
                 int h = grid.GetHeight(c.x, c.y);
-                if (h >= top || grid.BlocksShot(c) || (grid.IsRidgeCell(c.x, c.y) && h >= own)) return c;
+                if (h >= top || grid.BlocksShot(c) || ((grid.IsRidgeCell(c.x, c.y) || grid.WallAt(c) != null) && h >= own)) return c;
             }
             return null;
         }

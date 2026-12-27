@@ -14,9 +14,11 @@ namespace PangeaSkirmish
         /// 5 = vida e elemento dos objetos mudaram, o fogo deles entra no hash e no snapshot, o mapa sai das plantas (BattlePlan) e muda a cada camada da descida, com nova escolha de lugar;
         /// 6 = a rota da andada (WalkRoute), a ordem das casas (cada corpo no próprio ritmo), a troca de alvo da IA e a vida dos objetos mudaram;
         /// 7 = escudos, Esquiva perfeita, Visão arcana e Encharcado duram rounds, não ações;
-        /// 8 = a IA confere o Dash na hora de usar e contorna quem parou no caminho dela; magia depois de uma que falhou por falta de recurso paga o custo.
+        /// 8 = a IA confere o Dash na hora de usar e contorna quem parou no caminho dela; magia depois de uma que falhou por falta de recurso paga o custo;
+        /// 9 = magias miram e ferem objetos;
+        /// 10 = Terra nova: a Muralha tem formato, uso e dono no plano, no hash e no snapshot; paredes sofrem com Ar e choque térmico; Alcance dá +2 células.
         /// </summary>
-        public const int Version = 9;   // 9: magias miram e ferem objetos (2026-12-26); 8: Dash da IA conferido na hora
+        public const int Version = 10;
 
         /// <summary>Chave pública do lobby com a versão do host.</summary>
         public const string LobbyKey = "proto";

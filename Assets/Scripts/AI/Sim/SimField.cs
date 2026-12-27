@@ -15,6 +15,12 @@ namespace PangeaSkirmish
         public int X0, Y0, X1, Y1;
         public int TicksLeft, TickDamage, Hp;
         public int CasterIdx;             // −1 = ninguém (zona capturada sem conjurador conhecido)
+        /// <summary>Muralha: a parede, quantos fins de round faltam, espinhos, vida cheia e a marca do choque térmico (SpellResolver.WallBlockData).</summary>
+        public int WallId, RoundsLeft, Spikes, HpMax, Heat;
+        /// <summary>Muralha: quem é inimigo de quem a ergueu (um bit por índice de unidade).</summary>
+        public ulong Foes;
+        /// <summary>Muralha que já está no terreno capturado: quem barra corpo e tiro é o SimTerrain. A erguida dentro do round simulado só existe aqui.</summary>
+        public bool InTerrain;
 
         public bool ContainsCell(int x, int y) => x >= X0 && x <= X1 && y >= Y0 && y <= Y1;
 
@@ -61,6 +67,9 @@ namespace PangeaSkirmish
             return -1;
         }
 
+        /// <summary>Vida somada das Muralhas de pé.</summary>
+        public int BarrierHp() { int h = 0; for (int i = 0; i < Count; i++) if (Zones[i].Kind == SpellEffect.Barrier) h += Zones[i].Hp; return h; }
+
         public bool AnyBarrier()
         {
             for (int i = 0; i < Count; i++) if (Zones[i].Kind == SpellEffect.Barrier) return true;
@@ -96,6 +105,9 @@ namespace PangeaSkirmish
             return false;
         }
 
+        /// <summary>GridManager.WallBars: de fora ninguém entra; quem está em cima anda e sai.</summary>
+        public bool WallBars(Vector2Int from, Vector2Int to, int fp) => BarrierOverlaps(to, fp) && !BarrierOverlaps(from, fp);
+
         /// <summary>Célula i da reta a→b (SpellField.LineCells, SpellResolver.cs:74; Lerp + RoundToInt).</summary>
         public static Vector2Int LineCell(Vector2Int a, Vector2Int b, int i, int n)
         {
@@ -103,16 +115,17 @@ namespace PangeaSkirmish
             return new Vector2Int(Mathf.RoundToInt(Mathf.Lerp(a.x, b.x, t)), Mathf.RoundToInt(Mathf.Lerp(a.y, b.y, t)));
         }
 
-        /// <summary>SpellField.BarrierOnLine (SpellResolver.cs:55): 1ª Muralha cruzada (sem as pontas), ou −1.</summary>
-        public int BarrierOnLine(Vector2Int from, Vector2Int to)
+        /// <summary>1ª Muralha erguida no round simulado que a linha cruza (sem as pontas), ou −1. As que já estão no terreno param o tiro em SimTerrain.ShotStop.</summary>
+        public int BarrierOnLine(Vector2Int fromA, int fromFp, Vector2Int toA, int toFp)
         {
-            if (!AnyBarrier()) return -1;
+            if (!AnyBarrier() || BarrierOverlaps(fromA, fromFp) || BarrierOverlaps(toA, toFp)) return -1;   // com um dos dois em cima da parede, ela não atrapalha (ShotLine.Blocked)
+            Vector2Int from = AttackShape.Center(fromA, fromFp), to = AttackShape.Center(toA, toFp);
             int n = Mathf.Max(Mathf.Abs(to.x - from.x), Mathf.Abs(to.y - from.y));
             for (int i = 1; i <= n - 1; i++)
             {
                 var c = LineCell(from, to, i, n);
                 int b = BarrierAt(c.x, c.y);
-                if (b >= 0) return b;
+                if (b >= 0 && !Zones[b].InTerrain) return b;
             }
             return -1;
         }
@@ -133,24 +146,24 @@ namespace PangeaSkirmish
             return false;
         }
 
-        /// <summary>SpellResolver.DamageWallsInCells (SpellResolver.cs:235), por retângulo de células.</summary>
-        public void DamageWallsInRect(int x0, int y0, int x1, int y1, int dmg)
+        /// <summary>GridManager.HitCells na Muralha: cada bloco tocado pelo retângulo apanha uma vez.</summary>
+        public void DamageWallsInRect(int x0, int y0, int x1, int y1, int dmg, SpellElement[] elements = null)
         {
             for (int i = Count - 1; i >= 0; i--)
             {
                 ref var z = ref Zones[i];
                 if (z.Kind != SpellEffect.Barrier) continue;
                 if (z.X1 < x0 || z.X0 > x1 || z.Y1 < y0 || z.Y0 > y1) continue;
-                z.Hp -= dmg;
-                if (z.Hp <= 0) RemoveAt(i);
+                DamageWall(i, dmg, elements);
             }
         }
 
-        public void DamageWall(int i, int dmg)
+        /// <summary>GridManager.HitWall: Ar em triplo, Terra conserta, Fogo e Água no mesmo round racham.</summary>
+        public void DamageWall(int i, int dmg, SpellElement[] elements = null)
         {
             if (i < 0 || i >= Count) return;
-            Zones[i].Hp -= dmg;
-            if (Zones[i].Hp <= 0) RemoveAt(i);
+            ref var z = ref Zones[i]; int hp = z.Hp - BlockElements.Stone(dmg, elements, ref z.Heat);
+            z.Hp = z.HpMax > 0 ? Mathf.Min(z.HpMax, hp) : hp; if (z.Hp <= 0) RemoveAt(i);
         }
     }
 
@@ -249,9 +262,9 @@ namespace PangeaSkirmish
             // Muralha é bloqueio duro: a caixa N×N inteira não pode tocá-la.
             if (bkey != 0UL)
                 path = ReachSearch.PathFit(from, to,
-                    a => { int f = MoveFit(a, fp); return f != 0 && !field.BarrierOverlaps(a, fp) ? f : 0; }, StepFit, limit);
+                    a => { int f = MoveFit(a, fp); return f != 0 && !field.WallBars(from, a, fp) ? f : 0; }, (a, ca, b, cb) => StepFit(a, ca, b, cb, fp), limit);
             else
-                path = ReachSearch.PathFit(from, to, a => MoveFit(a, fp), StepFit, limit);
+                path = ReachSearch.PathFit(from, to, a => MoveFit(a, fp), (a, ca, b, cb) => StepFit(a, ca, b, cb, fp), limit);
             var arr = path == null ? null : path.ToArray();
             if (_routes.Count > 20000) _routes.Clear();
             _routes[key] = arr;
@@ -304,7 +317,7 @@ namespace PangeaSkirmish
                     if (d[k] >= 0) continue;
                     var nxt = new Vector2Int(nx, ny);
                     int fn = MoveFit(nxt, fp);
-                    if (fn == 0 || !StepFit(nxt, fn, cur, MoveFit(cur, fp))) continue;   // quem anda vai de nxt para cur
+                    if (fn == 0 || !StepFit(nxt, fn, cur, MoveFit(cur, fp), fp)) continue;   // quem anda vai de nxt para cur
                     d[k] = (short)(dc + 1);
                     _fieldQ[qt++] = nxt;
                 }
@@ -323,17 +336,38 @@ namespace PangeaSkirmish
         {
             if (_grid == null) return 1;
             if (a.x < 0 || a.y < 0 || a.x + fp > W || a.y + fp > H) return 0;
-            if (fp < 2 || !_grid.SqueezeOn) return InBounds(a, fp) ? 1 : 0;
+            if ((fp < 2 || !_grid.SqueezeOn) && !_grid.AnyWall) return InBounds(a, fp) ? 1 : 0;
             if (!_moveFit.TryGetValue(fp, out var arr)) { arr = new sbyte[W * H]; _moveFit[fp] = arr; }
             int k = a.y * W + a.x;
             if (arr[k] == 0) arr[k] = (sbyte)(_grid.MoveFit(a, fp) + 1);
             return arr[k] - 1;
         }
 
+        private readonly Dictionary<int, sbyte[]> _onWall = new Dictionary<int, sbyte[]>();   // por fp: 0 = ?, 1 = toca Muralha, −1 = não
+        /// <summary>O corpo neste lugar toca uma Muralha do terreno? Guardado por lugar.</summary>
+        public bool OnWall(Vector2Int a, int fp)
+        {
+            if (_grid == null || !_grid.AnyWall || a.x < 0 || a.y < 0 || a.x >= W || a.y >= H) return false;
+            if (!_onWall.TryGetValue(fp, out var arr)) { arr = new sbyte[W * H]; _onWall[fp] = arr; }
+            int k = a.y * W + a.x; if (arr[k] == 0) arr[k] = (sbyte)(_grid.WallUnder(a, fp) > 0 ? 1 : -1);
+            return arr[k] > 0;
+        }
+
+        /// <summary>GridManager.WallBars com o terreno guardado.</summary>
+        public bool WallBars(Vector2Int from, Vector2Int to, int fp) => _grid != null && _grid.AnyWall && (OnWall(from, fp) ? _grid.WallBars(from, to, fp) : OnWall(to, fp));
+
+        /// <summary>GridManager.CanRaiseWall / CanShiftWall: tabuleiro plano aceita tudo.</summary>
+        public bool CanRaiseWall(Vector2Int p) => _grid == null || _grid.CanRaiseWall(p);
+        public bool CanShiftWall(Vector2Int p, Vector2Int next, int wallId) => _grid == null || _grid.CanShiftWall(p, next, wallId);
+
+        /// <summary>A célula que para o tiro entre os dois corpos (ShotLine.Blocked), ou null.</summary>
+        public Vector2Int? ShotStop(Vector2Int fromA, int fromFp, Vector2Int toA, int toFp) => _grid == null ? null : ShotLine.Blocked(_grid, fromA, fromFp, toA, toFp);
+
         /// <summary>GridManager.StepFit: passo entre dois corpos com códigos de encaixe (referências a até 2 células: passa pela do meio).</summary>
-        public bool StepFit(Vector2Int from, int fromCode, Vector2Int to, int toCode)
+        public bool StepFit(Vector2Int from, int fromCode, Vector2Int to, int toCode, int fp)
         {
             if (_grid == null) return true;
+            if (OnWall(from, fp) || OnWall(to, fp)) return _grid.StepFit(from, fromCode, to, toCode, fp);   // só quem toca Muralha paga a conta cheia
             var rf = SqueezeRule.RefCell(from, fromCode); var rt = SqueezeRule.RefCell(to, toCode);
             if (ReachSearch.Chebyshev(rf, rt) <= 1) return rf == rt || CanStep(rf, rt);
             var mid = new Vector2Int(rf.x + System.Math.Sign(rt.x - rf.x), rf.y + System.Math.Sign(rt.y - rf.y));
@@ -409,7 +443,7 @@ namespace PangeaSkirmish
                     if (dist[k] >= 0 && dist[k] != dc + 1) continue;
                     var nxt = new Vector2Int(nx, ny);
                     int fn = MoveFit(nxt, fp);
-                    if (fn == 0 || !StepFit(cur, fc, nxt, fn)) continue;
+                    if (fn == 0 || !StepFit(cur, fc, nxt, fn, fp)) continue;
                     int g = gaps[ci] + (SqueezeRule.IsSqueezed(fn) && !sqCur ? 1 : 0);
                     if (dist[k] < 0) { dist[k] = (short)(dc + 1); gaps[k] = (short)g; q[qt++] = nxt; }
                     else if (g < gaps[k]) gaps[k] = (short)g;
@@ -423,11 +457,11 @@ namespace PangeaSkirmish
         /// <summary>Anchors onde o corpo PARA numa andada planejada, atravessando vãos (<see cref="Reachable"/> é estrito).</summary>
         public Vector2Int[] ReachableMove(Vector2Int from, int budget, int fp)
         {
-            if (!HasSqueeze(fp)) return Reachable(from, budget, fp);
+            if (!HasSqueeze(fp) && !(_grid != null && _grid.AnyWall)) return Reachable(from, budget, fp);
             budget = Mathf.Clamp(budget, 0, 60);
             long key = ((long)(from.x & 0xFFFF) << 40) | ((long)(from.y & 0xFFFF) << 24) | ((long)(budget & 0xFF) << 16) | (long)(fp & 0xFFFF);
             if (_reachMove.TryGetValue(key, out var hit)) return hit;
-            var d = ReachSearch.DistancesFit(from, budget, a => MoveFit(a, fp), StepFit);
+            var d = ReachSearch.DistancesFit(from, budget, a => MoveFit(a, fp), (a, ca, b, cb) => StepFit(a, ca, b, cb, fp));
             var res = new Vector2Int[d.Count];
             int i = 0;
             foreach (var kv in d) res[i++] = kv.Key;
@@ -514,7 +548,7 @@ namespace PangeaSkirmish
                     int k = ix * side + iy;
                     if (_dist[k] >= 0) continue;
                     if (!InBounds(nxt, fp)) continue;
-                    if (!CanStep(cur, nxt)) continue;
+                    if (!CanStep(cur, nxt) || WallBars(cur, nxt, fp)) continue;
                     _dist[k] = dcur + 1;
                     _bfsQ[qt++] = nxt;
                 }

@@ -71,16 +71,16 @@ namespace PangeaSkirmish
             _dockStatus.EnableInClassList("bh-dock-status--warn", note || _planStatusWarn);
         }
 
-        /// <summary>Chips da direita: giro do golpe (só com Atacar armado) e "Esc cancela" (algo armado).</summary>
-        public void SetDockChips(bool swing, bool vertical, bool esc)
+        /// <summary>Chips da direita: o que R troca (giro do golpe, formato da Muralha) e o que Esc faz. null esconde.</summary>
+        public void SetDockChips(string turn, string esc)
         {
             if (_chipSwing != null)
             {
-                _chipSwing.text = vertical ? "Golpe vertical · girar (R)" : "Golpe horizontal · girar (R)";
-                _chipSwing.style.display = swing ? DisplayStyle.Flex : DisplayStyle.None;
+                if (turn != null) _chipSwing.text = turn;
+                _chipSwing.style.display = turn != null ? DisplayStyle.Flex : DisplayStyle.None;
             }
-            if (_chipEsc != null) _chipEsc.style.display = esc ? DisplayStyle.Flex : DisplayStyle.None;
-            _dockArmed = esc;
+            if (_chipEsc != null) { if (esc != null) _chipEsc.text = esc; _chipEsc.style.display = esc != null ? DisplayStyle.Flex : DisplayStyle.None; }
+            _dockArmed = esc != null; _dockEnds = esc == "Esc termina";
         }
 
         // ── ARRASTAR UM PASSO PARA OUTRA POSIÇÃO ──

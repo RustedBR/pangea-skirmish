@@ -138,7 +138,7 @@ namespace PangeaSkirmish
         {
             switch (a.Type)
             {
-                case ActionType.Spell:   return a.Index >= 0 && a.Index < plannedSpells.Count ? "S:" + plannedSpells[a.Index].SpellId : "S:";
+                case ActionType.Spell:   return a.Index >= 0 && a.Index < plannedSpells.Count ? "S:" + plannedSpells[a.Index].SpellId + (WallPlan.Reuses(plannedSpells[a.Index].WallAct) ? ":" + plannedSpells[a.Index].WallAct : "") : "S:";   // erguer, empurrar e explodir são ações diferentes
                 case ActionType.UseItem: return a.Index >= 0 && a.Index < plannedItems.Count ? "I:" + plannedItems[a.Index] : "I:";
                 default:                 return a.Type.ToString();
             }
@@ -202,6 +202,7 @@ namespace PangeaSkirmish
                 a.CarriedPaidStamina = TickRules.StaminaCost(paid);   // golpe poderoso/mirar já cobrados
                 actionSequence.Add(a);
             }
+            if (PlanSimulator.HasWall(this)) { RecomputePlannedAnchor(); plannedBonusAnchor = plannedAnchor; }
             RecomputeTickBudget();
         }
         /// <summary>Inimigos em cujo alcance esta unidade ENTROU andando e ainda não atacou (gatilho de AoO ao sair).</summary>
@@ -296,6 +297,7 @@ namespace PangeaSkirmish
         /// <summary>Posição no fim do plano, contando Salto/Passo do vento (2026-11-14).</summary>
         public void RecomputePlannedAnchor()
         {
+            if (PlanSimulator.HasWall(this)) { plannedAnchor = PlanSimulator.EndOf(this); return; }   // a própria Muralha pode levar você junto
             var stops = PlannedStops();
             plannedAnchor = stops.Count > 0 ? stops[stops.Count - 1] : PlanStartAnchor;
         }
@@ -1985,6 +1987,8 @@ namespace PangeaSkirmish
         // 2026-11-29: os sub-tiles pintados SUBSTITUEM a placa debaixo da unidade e ficam sempre visíveis.
         private Color? _bodyTint;   // mira de ataque (SetTargeted) troca a cor
         private bool _bodyMoving;
+        /// <summary>O corpo está andando agora (a andada é dona da posição na tela).</summary>
+        public bool BodyMoving => _bodyMoving;
         private void PaintBody(Vector2Int cell, int fp, bool force = false)
         {
             if (cell == _moveMarkCell && !force) return;

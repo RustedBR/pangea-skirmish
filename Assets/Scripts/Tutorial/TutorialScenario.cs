@@ -570,10 +570,15 @@ namespace PangeaSkirmish
             L.Add(zone);
 
             var barrier = new TutorialLesson("barrier", 6, "Barreira: Muralha", "Barreira",
-                "Muralha cria uma barreira que bloqueia movimento e projéteis, com HP. Veja a muralha aparecer.",
+                "A Muralha sobe do chão e barra corpo e tiro por 2 rounds. Cada bloco tem vida. Veja a parede subir.",
                 "Barreira criada no SpellField.");
             barrier.kind = TutorialLessonKind.Demo;
-            barrier.demo = () => { if (d.PlayerUnit != null) Cast(d, "Rampart", null, d.PlayerUnit.anchor + new Vector2Int(Body + 3, 0)); };
+            barrier.demo = () =>
+            {   // um objeto no lugar faria o bloco ser pulado: usa o primeiro lado livre
+                var u = d.PlayerUnit; if (u == null) return; int far = Body + 3; var at = u.anchor + new Vector2Int(far, 0);
+                foreach (var side in WallPlan.Dirs) if (u.Grid != null && u.Grid.CanRaiseWall(u.anchor + side * far)) { at = u.anchor + side * far; break; }
+                Cast(d, "Rampart", null, at);
+            };
             barrier.gate = () => SpellField.Current != null && SpellField.Current.Zones.Exists(z => z.Kind == SpellEffect.Barrier);
             barrier.assertion = () => barrier.gate() ? null : "barreira não criada";
             L.Add(barrier);

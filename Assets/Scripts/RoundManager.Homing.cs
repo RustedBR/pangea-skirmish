@@ -82,13 +82,13 @@ namespace PangeaSkirmish
         }
 
         /// <summary>Magia teleguiada contornando a cobertura: câmera e câmera lenta com ela até a chegada, quando o dano entra.</summary>
-        private IEnumerator WatchHomingSpell(Unit u, Unit target)
+        private IEnumerator WatchHomingSpell(Unit u, Unit target, DashFx.Cast cast = null)
         {
             var spell = ActionFx.CurvingSpell; if (spell == null) yield break;
             BattleFeedback.Status(u, "Teleguiado!", ElementInfo.Color(SpellElement.Air));
             float prev = Time.timeScale, end = Time.time + ActionFx.CurveSpellSeconds;
             if (!_together) { ZoomOn(spell); Time.timeScale = SlowFor(ActionFx.CurveSpellSeconds, prev); }
-            while (Time.time < end) yield return null;
+            while (Time.time < end && (cast == null || !cast.Landed)) yield return null;
             if (_together) yield break;
             Time.timeScale = prev;
             yield return ActionCam(u, target, true, wait: false);

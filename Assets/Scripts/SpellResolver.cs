@@ -45,23 +45,6 @@ namespace PangeaSkirmish
             return false;
         }
 
-        public SpellZone BarrierAt(Vector2Int cell)
-        {
-            foreach (var z in Zones) if (z.Kind == SpellEffect.Barrier && z.Contains(cell)) return z;
-            return null;
-        }
-
-        /// <summary>Primeira Muralha que a linha de 'from' a 'to' cruza (sem contar as pontas), ou null.</summary>
-        public SpellZone BarrierOnLine(Vector2Int from, Vector2Int to)
-        {
-            foreach (var c in LineCells(from, to, includeEnds: false))
-            {
-                var b = BarrierAt(c);
-                if (b != null) return b;
-            }
-            return null;
-        }
-
         /// <summary>A linha cruza (ou começa/termina em) uma Tempestade de areia?</summary>
         public bool SandstormOnLine(Vector2Int from, Vector2Int to)
         {
@@ -85,31 +68,11 @@ namespace PangeaSkirmish
         {
             Zones.Add(z);
             if (grid == null) return;
-            // GDD-028: Muralha é estrutura real — registra ocupação (bloqueia passagem e projéteis).
-            if (z.Kind == SpellEffect.Barrier && grid.Collision != null)
-                foreach (var c in z.Cells)
-                    grid.Collision.Occupy(c, 1, z);
             var col = ZoneColor(z.Kind);
             if (Application.isPlaying && FireZone.Attach(z, grid)) col.a *= 0.30f;   // lava e vapor têm desenho próprio: o losango só marca as células
             foreach (var c in z.Cells)
             {
                 if (!grid.IsAnchorInBounds(c, 1)) continue;
-                if (z.Kind == SpellEffect.Barrier && World3D.Has("WallBlock"))
-                {
-                    var holder = new GameObject($"Zone_{z.Name}");
-                    GridAnchored.Attach(holder, c, 1);
-                    var wall = World3D.Spawn("WallBlock", holder.transform);
-                    if (wall != null)
-                    {
-                        // variação determinística por célula, para a muralha não parecer carimbada
-                        wall.transform.localRotation = Quaternion.Euler(0f, 90f * ((c.x * 7 + c.y * 13) & 3), 0f);
-                        wall.transform.localScale = new Vector3(1f, 0.9f + 0.1f * ((c.x + c.y) & 1), 1f);
-                        holder.SetActive(true);
-                        z.Visuals.Add(holder);
-                        continue;
-                    }
-                    Object.Destroy(holder);
-                }
                 var g = new GameObject($"Zone_{z.Name}");
                 var sr = g.AddComponent<SpriteRenderer>();
                 sr.sprite = World3D.CellDiamondSprite(); sr.color = col; sr.sortingOrder = 4900;
@@ -164,104 +127,8 @@ namespace PangeaSkirmish
     /// Resolve as magias do catálogo (GDD-019). Chamado pelo RoundManager no tick em que a
     /// conjuração termina; o recurso já foi gasto ao montar a fila. Devolve as linhas do histórico.
     /// </summary>
-    public static class SpellResolver
+    public static partial class SpellResolver
     {
-        /// <summary>Lado de cada bloco da Muralha, em células (blocos de 3×3 em linha; o corpo médio tem 9).</summary>
-        public const int WallSize = 3;
-
-        /// <summary>Um bloco da Muralha vivo: onde está, quanto aguenta e as alturas originais (para desmoronar). Vai no snapshot de reconexão.</summary>
-        [System.Serializable]
-        public class WallBlockData
-        {
-            public int x, y, hp, height;
-            public List<int> baseHeights = new List<int>();   // 9 valores (−1 = célula que não subiu)
-            [System.NonSerialized] public SpellZone zone;
-        }
-
-        /// <summary>Muralhas vivas, na ordem em que foram erguidas.</summary>
-        public static readonly List<WallBlockData> WallBlocks = new List<WallBlockData>();
-
-        public static IEnumerable<Vector2Int> BlockCells(int x, int y)
-        {
-            for (int dy = 0; dy < WallSize; dy++) for (int dx = 0; dx < WallSize; dx++) yield return new Vector2Int(x + dx, y + dy);
-        }
-
-        /// <summary>Sobe os 3×3 do bloco (guardando as alturas originais) e registra a zona com Hp que bloqueia tiros.</summary>
-        public static void RaiseBlock(GridManager grid, SpellField field, WallBlockData b, Unit caster)
-        {
-            if (b.baseHeights.Count == 0)
-                foreach (var c in BlockCells(b.x, b.y))
-                    b.baseHeights.Add(grid != null && grid.IsAnchorInBounds(c, 1) && !grid.IsVoid(c.x, c.y) ? grid.GetHeight(c.x, c.y) : -1);
-            int i = 0;
-            foreach (var c in BlockCells(b.x, b.y))
-            {
-                int bh = b.baseHeights[i++];
-                if (bh < 0 || grid == null) continue;
-                grid.SetCell(c.x, c.y, grid.GetTerrainName(c.x, c.y), bh + b.height, grid.GetObjectName(c.x, c.y));
-            }
-            if (field != null)
-            {
-                var z = new SpellZone { Kind = SpellEffect.Barrier, TicksLeft = int.MaxValue / 2, Hp = b.hp, Caster = caster, Name = "Muralha" };
-                foreach (var c in BlockCells(b.x, b.y)) z.Cells.Add(c);
-                z.OnBroken = () => BreakBlock(grid, b);
-                // Bloco de pedra 3D alto por cima do terreno erguido: lê como parede intransponível (2026-12-05).
-                if (grid != null && Application.isPlaying && World3D.Has("WallBlock"))
-                {
-                    var holder = new GameObject("Zone_Muralha");
-                    GridAnchored.Attach(holder, new Vector2Int(b.x + 1, b.y + 1), 1);
-                    var rock = World3D.Spawn("WallBlock", holder.transform);
-                    if (rock != null)
-                    {
-                        rock.transform.localRotation = Quaternion.Euler(0f, 90f * ((b.x * 7 + b.y * 13) & 3), 0f);
-                        rock.transform.localScale = new Vector3(WallSize, 1.4f + 0.25f * b.height, WallSize);
-                        holder.SetActive(true);
-                        z.Visuals.Add(holder);
-                    }
-                    else Object.Destroy(holder);
-                }
-                b.zone = z;
-                field.Zones.Add(z);   // sem SpellField.Add: o terreno já é o visual e a colisão da parede
-            }
-            if (!WallBlocks.Contains(b)) WallBlocks.Add(b);
-        }
-
-        /// <summary>Desmorona: devolve as alturas originais e tira o bloco da lista.</summary>
-        public static void BreakBlock(GridManager grid, WallBlockData b)
-        {
-            int i = 0;
-            var cells = new List<Vector2Int>();
-            foreach (var c in BlockCells(b.x, b.y))
-            {
-                int bh = i < b.baseHeights.Count ? b.baseHeights[i] : -1; i++;
-                if (bh < 0 || grid == null) continue;
-                grid.SetCell(c.x, c.y, grid.GetTerrainName(c.x, c.y), bh, grid.GetObjectName(c.x, c.y));
-                cells.Add(c);
-            }
-            WallBlocks.Remove(b);
-            if (grid != null && cells.Count > 0) ActionFx.GroundFlash(grid, cells, new Color(0.55f, 0.45f, 0.30f), 0.8f, 0.6f);
-        }
-
-        /// <summary>Hp atual de um bloco (a zona é a fonte; sem campo, o último valor guardado).</summary>
-        public static int HpOf(WallBlockData b) => b.zone != null ? b.zone.Hp : b.hp;
-
-        /// <summary>Dano em Muralhas cujas células cruzam <paramref name="cells"/> (golpe em tile, magia em área). Devolve quantos blocos apanharam.</summary>
-        public static int DamageWallsInCells(SpellField field, ICollection<Vector2Int> cells, int dmg, Unit by, List<string> log = null)
-        {
-            if (field == null || cells == null || dmg <= 0) return 0;
-            int hit = 0;
-            foreach (var z in new List<SpellZone>(field.Zones))
-            {
-                if (z.Kind != SpellEffect.Barrier) continue;
-                bool touch = false;
-                foreach (var c in z.Cells) if (cells.Contains(c)) { touch = true; break; }
-                if (!touch) continue;
-                z.Hp -= dmg; hit++;
-                log?.Add($"{(by != null ? by.unitName : "—")} acerta a {z.Name} (−{dmg}, {Mathf.Max(0, z.Hp)} HP)");
-                if (z.Hp <= 0) { field.Remove(z); log?.Add($"   a {z.Name} desmorona"); }
-            }
-            return hit;
-        }
-
         /// <summary>Potência mágica: INT × spellPotPerINT (GDD-019 §1).</summary>
         public static float Pot(Unit u) => u.stats.INT * Tuning.Get().spellPotPerINT;
 
@@ -293,10 +160,10 @@ namespace PangeaSkirmish
                      .Replace("{crit}", Mathf.RoundToInt(s.critBonus * 100).ToString())
                      .Replace("{wall}", (Mathf.Max(1, s.area) * AttributeStats.DefaultFootprint).ToString())
                      .Replace("{drain}", u != null ? Mathf.Max(0, s.Amount(u.stats.INT)).ToString() : "?")
-                     .Replace("{pieces}", u != null ? WallPieces(u, WallPower(s)).ToString() : "?")
-                     .Replace("{wallh}", u != null ? WallHeight(u, WallPower(s)).ToString() : "5–9")
-                     .Replace("{wallhp}", u != null ? WallHp(u, WallPower(s)).ToString() : "?")
-                     .Replace("{wallcrush}", u != null ? WallCrush(u, WallPower(s)).ToString() : "?")
+                     .Replace("{pieces}", u != null ? WallPieces(u, s).ToString() : "3 a 15")
+                     .Replace("{wallh}", u != null ? WallHeight(u).ToString() : "8–10")
+                     .Replace("{wallhp}", u != null ? WallHp(u, s).ToString() : "?")
+                     .Replace("{wallcrush}", u != null ? WallCrush(u).ToString() : "?")
                      .Replace("{skin}", Mathf.Max(1, T.ticksPerRound).ToString())
                      .Replace("{skinEx}", Mathf.RoundToInt(new AttributeStats { VIT = 5f }.PhysicalDefense * Mathf.Max(1f, s.multiplier)).ToString());
             return txt;
@@ -345,20 +212,9 @@ namespace PangeaSkirmish
             var w = WeaponCatalog.Get(u.weaponId);
             // 2026-11-29: alcance = 6 (base 1 × spellRangeMult 6) + INT×1.
             int r = Mathf.RoundToInt(s.range * T.spellRangeMult + u.stats.INT * T.spellRangePerINT)
-                  + (w != null ? w.spellRangeBonus : 0);
+                  + (w != null ? w.spellRangeBonus : 0) + s.rangeCells;
             return u.IsDulled ? Mathf.Max(1, r - T.dullRangePenalty) : Mathf.Max(1, r);
         }
-
-        /// <summary>Nível de Potência da Muralha (0 a 2): reforça tamanho, altura, vida e esmagamento.</summary>
-        public static int WallPower(SpellDef s) => s == null ? 0 : s.BoostLevel(SpellBoost.Power);
-        /// <summary>Muralha: blocos 3×3 em linha (3 + INT, 4 a 16; +2 por nível de Potência).</summary>
-        public static int WallPieces(Unit u, int power = 0) => Mathf.Clamp(3 + Mathf.FloorToInt(u.stats.INT) + 2 * power, 4, 20);
-        /// <summary>Muralha: altura que os blocos sobem. Mínimo 5 (a andada sobe 2): lê como parede, não como degrau. +1 por nível de Potência.</summary>
-        public static int WallHeight(Unit u, int power = 0) => Mathf.Clamp(5 + Mathf.FloorToInt(u.stats.INT / 8f) + power, 5, 9);
-        /// <summary>Vida de cada bloco da Muralha: tiros e golpes em tile a quebram. +50% por nível de Potência.</summary>
-        public static int WallHp(Unit u, int power = 0) => Mathf.RoundToInt((20 + 4 * Mathf.FloorToInt(u.stats.INT)) * (1f + 0.5f * power));
-        /// <summary>Dano de pedra em quem estava em cima do bloco quando ele subiu. +50% por nível de Potência.</summary>
-        public static int WallCrush(Unit u, int power = 0) => Mathf.RoundToInt((2 + Mathf.FloorToInt(u.stats.INT)) * (1f + 0.5f * power));
 
         /// <summary>Limite de dano que interrompe a conjuração Elemental (GDD-019 §1).</summary>
         public static int InterruptThreshold(Unit u) =>
@@ -389,7 +245,7 @@ namespace PangeaSkirmish
             // Linha de visão (2026-12-19, Marcus): magia mirada à distância não passa por parede de terreno, mesa nem
             // tronco no caminho. O teleporte atravessa; o Dash já para no degrau.
             // Teleguiado (2026-12-26, Marcus: "deveria funcionar com magias ranged também"): contorna, como a flecha. Antes esta parada vinha primeiro.
-            if (s.range > 0 && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Leap && ps.TargetUnit != caster && !Homes(caster, ps) && !NoDodge)
+            if (s.range > 0 && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Barrier && ps.TargetUnit != caster && !Homes(caster, ps) && !NoDodge)
             {
                 if (StopCell(caster, ps, grid) is Vector2Int stopCell)
                 {
@@ -464,13 +320,6 @@ namespace PangeaSkirmish
             int amount = AmountFor(caster, ps);   // + bônus de mira livre (tile, sem trava)
             int radius = AreaRadius(s);
 
-            // Magia de dano em área também quebra Muralha dentro da área.
-            if (s.effect == SpellEffect.Damage && s.area > 0 && field != null)
-            {
-                var areaCells = new HashSet<Vector2Int>();
-                for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++) areaCells.Add(center + new Vector2Int(dx, dy));
-                DamageWallsInCells(field, areaCells, amount, caster, log);
-            }
             // Magia de dano em área racha árvore e crista de terreno dentro da área: 1 + INT por bloco, uma vez por magia. A lava também, ao cair (2026-12-26).
             if (HurtsObjects(s) && s.area > 0 && caster.Grid != null)
             {
@@ -515,12 +364,12 @@ namespace PangeaSkirmish
 
                 case SpellEffect.Heal:
                 {
-                    int healed = 0;
+                    int healed = 0; HealArea(caster, ps, out var healAt, out int healSize);
                     foreach (var u in all)
                     {
-                        if (!Heals(caster, u, center, radius)) continue;
+                        if (!Heals(caster, u, ps)) continue;
                         int before = u.currentHP;
-                        u.currentHP = Mathf.Min(u.stats.MaxHP, u.currentHP + amount);
+                        u.currentHP = Mathf.Min(u.stats.MaxHP, u.currentHP + HealShare(amount, u.anchor, u.stats.Footprint, healAt, healSize));
                         u.burningTicks = 0; u.soakedRounds = 0;
                         healed++;
                         BattleFeedback.Heal(u, u.currentHP - before);
@@ -546,40 +395,7 @@ namespace PangeaSkirmish
 
                 case SpellEffect.Barrier:
                 {
-                    // Muralha (2026-12-05): linha de blocos 3×3 que sobem WallHeight (≥ 3: ninguém passa) e ficam no mapa.
-                    // Quem estava em cima é empurrado para fora e leva dano de pedra; cada bloco tem Hp (tiros e golpes em tile quebram).
-                    int pw = WallPower(s), h = WallHeight(caster, pw), raised = 0, crushed = 0;
-                    var pieces = ps.Pieces != null && ps.Pieces.Count > 0 ? ps.Pieces : new List<Vector2Int> { ps.TargetTile };
-                    int maxPieces = WallPieces(caster, pw);
-                    var done = new List<WallBlockData>();
-                    for (int pi = 0; pi < pieces.Count && pi < maxPieces; pi++)
-                    {
-                        var p = pieces[pi];
-                        if (GridManager.FootprintGap(caster.anchor, fp, p, WallSize) > Reach(caster, s)) continue;
-                        if (grid == null || !grid.IsAnchorInBounds(p, 1)) continue;
-                        bool dup = false;
-                        foreach (var w in WallBlocks) if (w.x == p.x && w.y == p.y) { dup = true; break; }
-                        if (dup) continue;
-                        var blk = new WallBlockData { x = p.x, y = p.y, hp = WallHp(caster, pw), height = h };
-                        done.Add(blk);
-                    }
-                    // Primeiro afasta quem estava em cima (todos os blocos desta conjuração), em ordem de id.
-                    var wallCells = new HashSet<Vector2Int>();
-                    foreach (var b in done) foreach (var c in BlockCells(b.x, b.y)) wallCells.Add(c);
-                    var ordered = new List<Unit>(all);
-                    ordered.Sort((a, b2) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b2)));
-                    foreach (var u in ordered)
-                    {
-                        if (u == null || u.IsDead || !OverlapsCells(u, wallCells)) continue;
-                        if (ShoveOut(u, wallCells, all, grid))
-                        {
-                            if (u != caster) { u.TakeDamage(WallCrush(caster, pw)); crushed++; }
-                            BattleFeedback.Status(u, "Empurrado pela Muralha", new Color(0.72f, 0.58f, 0.36f));
-                        }
-                    }
-                    foreach (var b in done) { RaiseBlock(grid, field, b, caster); raised++; }
-                    ActionFx.GroundFlash(grid, new List<Vector2Int>(wallCells), new Color(0.72f, 0.58f, 0.36f), 0.8f, 0.6f);
-                    log.Add($"{head}: ergue {raised} bloco(s) 3×3 (+{h} de altura, {WallHp(caster, pw)} HP cada)" + (crushed > 0 ? $"; {crushed} unidade(s) esmagada(s) e empurrada(s)" : ""));
+                    ResolveWall(caster, ps, s, all, grid, field, head, log);
                     return log;
                 }
             }
@@ -618,25 +434,16 @@ namespace PangeaSkirmish
             if (!curved && !NoDodge && s.area == 0 && targets.Count == 1 && targets[0] != caster
                 && ShotLine.Blocked(caster.Grid, caster.anchor, caster.stats.Footprint, targets[0].anchor, targets[0].stats.Footprint) is Vector2Int stopAt)
             {
-                BattleFeedback.Absorbed(targets[0], "a árvore segurou a magia");
-                log.Add($"{head}: <color=#6f6a5e>parou no tronco no caminho</color>");
+                BattleFeedback.Absorbed(targets[0], "algo no caminho segurou a magia");
+                log.Add($"{head}: <color=#6f6a5e>parou no que estava no caminho</color>");
                 if (s.effect == SpellEffect.Damage && caster.Grid != null) { var hr = caster.Grid.Hit(stopAt, amount, s.elements); if (hr.Hit) log.Add(GridManager.Describe(hr, caster.unitName)); }
                 return log;
             }
             if (!curved && !NoDodge && s.area == 0 && field != null && targets.Count == 1)
             {
                 var t = targets[0];
-                var b = field.BarrierOnLine(caster.anchor, t.anchor);
-                if (b != null)   // bloqueia projéteis de todos, inclusive do conjurador (GDD-019 §3.2)
-                {
-                    b.Hp -= amount;
-                    BattleFeedback.Absorbed(t, $"{b.Name} absorveu {amount}");
-                    log.Add($"{head}: acerta a {b.Name} ({Mathf.Max(0, b.Hp)} HP)");
-                    if (b.Hp <= 0) { field.Remove(b); log.Add($"   a {b.Name} desmorona"); }
-                    return log;
-                }
-                if (field.SandstormOnLine(caster.anchor, t.anchor) && BattleRng.Roll10000() < 1000)
-                { BattleFeedback.Miss(t); log.Add($"{head}: <color=#6f6a5e>perdeu-se na tempestade de areia</color>"); return log; }
+                if (field.SandstormOnLine(caster.anchor, t.anchor) && BattleRng.Roll10000() < SandstormMiss)
+                { ActionFx.SandMiss(caster, t, field); BattleFeedback.Miss(t); log.Add($"{head}: <color=#6f6a5e>perdeu-se na tempestade de areia</color>"); return log; }
             }
 
             foreach (var t in targets)
@@ -685,7 +492,7 @@ namespace PangeaSkirmish
                 int whole = s.area > 0 ? Mathf.Max(1, Mathf.Min(full, (2 * radius + 1) * (2 * radius + 1))) : full;
                 int raw = Mathf.RoundToInt(amount * Mathf.Min(left, whole) / (float)whole);
                 if (s.range > 0) raw += HighGround.Steps(caster, t);   // terreno alto (2026-12-19): +1 por patamar acima do alvo
-                int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def);
+                int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def), shard = (dmg + 1) / 2;   // Estilhaços: metade, para cima
                 dmg = StoneSkin(t, dmg, physical: false);
                 if (t.magicShieldRounds > 0 && t.magicBarrier > 0)   // Escudo mágico (2026-12-04): barreira absorve antes da vida
                 {
@@ -703,6 +510,11 @@ namespace PangeaSkirmish
                 t.magicDamageTaken += dmg;
                 string hp = t.IsDead ? "<color=#a82c2c>MORTO</color>" : $"{t.currentHP}/{t.stats.MaxHP} HP";
                 string extra = "";
+                foreach (var o in ShardNeighbours(caster, s, t, all))
+                {   // Estilhaços (2026-12-26): as lascas saltam para quem está colado; o passo só é cortado no alvo
+                    int got = o.magicShieldRounds > 0 && o.magicBarrier > 0 ? o.AbsorbMagBarrier(shard) : shard; if (got > 0) { o.TakeDamage(got); o.magicDamageTaken += got; }
+                    BattleFeedback.Status(o, $"Estilhaço −{got}", new Color(0.72f, 0.62f, 0.48f)); extra += $" · estilhaço em {o.unitName}: {got}";
+                }
 
                 if (!t.IsDead && s.appliesStatus == "Burning")
                 { t.burningTicks = Mathf.Max(t.burningTicks, Equipment.HasEffect(t, ItemEffect.FireResist) ? Mathf.Max(1, DurationTicks(s) / 2) : DurationTicks(s)); t.burningDamage = Mathf.Max(t.burningDamage, TickDamage(s)); extra += " · Queimando"; BattleFeedback.Status(t, "Queimando", new Color(1f, 0.55f, 0.20f)); }
@@ -714,7 +526,7 @@ namespace PangeaSkirmish
                     bool any = t.moveCancelledThisTick == false && t.pendingMoveThisTick;
                     t.moveCancelledThisTick = true;
                     if (t.queue.Count > 0 && t.queue[0].Type == ActionType.Move) { t.queue.RemoveAt(0); any = true; }
-                    if (any) { extra += " · movimento cancelado"; BattleFeedback.Status(t, "Movimento cancelado", new Color(0.80f, 0.70f, 0.55f)); }
+                    if (any) { extra += " · movimento cancelado"; if (t.Model3D != null) t.Model3D.PinFeet(); BattleFeedback.Status(t, "Movimento cancelado", new Color(0.80f, 0.70f, 0.55f)); }
                 }
                 if (!t.IsDead && s.pushTiles > 0)
                 {
@@ -860,48 +672,21 @@ namespace PangeaSkirmish
 
         // ---------------------------------------------------------------- helpers
 
-        private static bool OverlapsCells(Unit u, HashSet<Vector2Int> cells)
-        {
-            int fp = u.stats.Footprint;
-            for (int dx = 0; dx < fp; dx++) for (int dy = 0; dy < fp; dy++)
-                if (cells.Contains(new Vector2Int(u.anchor.x + dx, u.anchor.y + dy))) return true;
-            return false;
-        }
-
-        /// <summary>Leva a unidade ao anchor livre mais próximo fora das células da parede (anéis crescentes, ordem fixa).</summary>
-        private static bool ShoveOut(Unit u, HashSet<Vector2Int> wallCells, List<Unit> all, GridManager grid)
-        {
-            if (grid == null) return false;
-            int fp = u.stats.Footprint;
-            for (int r = 1; r <= 60; r++)
-            {
-                for (int dy = -r; dy <= r; dy++)
-                for (int dx = -r; dx <= r; dx++)
-                {
-                    if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue;
-                    var a = new Vector2Int(u.anchor.x + dx, u.anchor.y + dy);
-                    if (!grid.IsAnchorInBounds(a, fp)) continue;
-                    if (Mathf.Abs(grid.GetHeight(a.x, a.y) - grid.GetHeight(u.anchor.x, u.anchor.y)) > Tuning.Get().maxStepClimb) continue;   // não joga a unidade num degrau alto demais
-                    bool bad = false;
-                    for (int ox = 0; ox < fp && !bad; ox++) for (int oy = 0; oy < fp; oy++)
-                        if (wallCells.Contains(new Vector2Int(a.x + ox, a.y + oy))) { bad = true; break; }
-                    if (bad) continue;
-                    foreach (var o in all)
-                        if (o != u && !o.IsDead && GridManager.FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) { bad = true; break; }
-                    if (bad) continue;
-                    var before = u.anchor;
-                    u.TeleportTo(a);
-                    ShiftQueuedMoves(u, before, grid);
-                    return true;
-                }
-            }
-            return false;
-        }
-
         /// <summary>
         /// Centro da magia (2026-11-14). Alvo travado numa unidade: o centro DELA, onde estiver
         /// (o tamanho é o do alvo, não o de quem conjura). Mirada num tile: o tile + metade de quem conjura.
         /// </summary>
+        /// <summary>Muralha na prévia: os blocos que sobem; no empurrão, onde a parede para; na explosão, a parede e 1 célula em volta.</summary>
+        public static List<Vector2Int> WallCells(Unit caster, PlannedSpell ps)
+        {
+            if (!WallPlan.Reuses(ps.WallAct)) return CellsOfPieces(WallPlan.PiecesOf(ps.WallAct, ps.Pieces, WallTarget(caster, ps)));
+            var grid = caster != null ? caster.Grid : null; var at = CellsAt(WallsOf(grid, ps.WallId)); if (at.Count == 0) return new List<Vector2Int>();
+            if (ps.WallAct == (int)WallAct.Push) { var dir = WallPlan.Dir(ps.WallDir); int n = WallPlan.Slide(at, dir, (p, q) => grid.CanShiftWall(p, q, ps.WallId)); return CellsOfPieces(at.ConvertAll(p => p + dir * n)); }
+            var seen = new HashSet<Vector2Int>(); var l = new List<Vector2Int>();
+            foreach (var p in at) for (int dx = -1; dx <= WallSize; dx++) for (int dy = -1; dy <= WallSize; dy++) { var c = p + new Vector2Int(dx, dy); if (seen.Add(c)) l.Add(c); }
+            return l;
+        }
+
         public static List<Vector2Int> CellsOfPieces(List<Vector2Int> pieces)
         {
             var l = new List<Vector2Int>();
@@ -978,6 +763,7 @@ namespace PangeaSkirmish
         /// <summary>Célula que segura a magia no caminho, ou null se ela chega. Regra e desenho usam esta.</summary>
         public static Vector2Int? StopCell(Unit caster, PlannedSpell ps, GridManager grid)
         {
+            if (NoDodge) return null;   // o re-lançamento do Teleguiado volta do ponto do erro: a cobertura não conta
             if (ObjectAim(caster, ps, out _, out var held)) return held;
             bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
             return ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, onUnit ? ps.TargetUnit.anchor : ps.TargetTile, onUnit ? ps.TargetUnit.stats.Footprint : 1);
@@ -992,7 +778,7 @@ namespace PangeaSkirmish
         {
             // Parede, tronco ou rocha no caminho (mesma conta de Resolve): o desenho para ali (2026-12-25).
             var d = ps.Def;
-            if (caster != null && caster.Grid != null && d != null && d.range > 0 && d.effect != SpellEffect.Teleport && d.effect != SpellEffect.Leap && ps.TargetUnit != caster && !Homes(caster, ps))
+            if (caster != null && caster.Grid != null && d != null && d.range > 0 && d.effect != SpellEffect.Teleport && d.effect != SpellEffect.Leap && d.effect != SpellEffect.Barrier && ps.TargetUnit != caster && !Homes(caster, ps))
             {
                 if (StopCell(caster, ps, caster.Grid) is Vector2Int stop) return (stop, 1);
                 if (ObjectAim(caster, ps, out var face, out _)) return (face, 1);
@@ -1023,9 +809,8 @@ namespace PangeaSkirmish
             var cells = new List<Vector2Int>();
             var s = ps.Def;
             if (s == null) return cells;
-            // Muralha (2026-11-30): exatamente os blocos 2×2 que sobem (os empilhados repetem as células).
-            if (s.effect == SpellEffect.Barrier)
-                return CellsOfPieces(ps.Pieces != null && ps.Pieces.Count > 0 ? ps.Pieces : new List<Vector2Int> { ps.TargetTile });
+            if (s.effect == SpellEffect.Barrier) return WallCells(caster, ps);
+            if (s.effect == SpellEffect.Heal && caster != null && !targetAnchor.HasValue) { HealArea(caster, ps, out var from, out int side); return GridManager.FootprintCellsOf(from, side); }
             var c = AimCenter(caster, ps, targetAnchor);
             if (s.area > 0)
             {
@@ -1041,8 +826,37 @@ namespace PangeaSkirmish
             return cells;
         }
 
+        /// <summary>
+        /// Onde a cura pega (2026-12-26): o corpo mirado e a Área em volta DELE; no chão, o lugar de um corpo e a Área em volta. Antes ela saía do centro
+        /// do corpo, e 3×3 casas nunca passavam de um corpo de 4×4: quem estava encostado, até quem conjura, ficava sem cura.
+        /// </summary>
+        public static void HealArea(Unit caster, PlannedSpell ps, out Vector2Int at, out int size)
+        {
+            int r = AreaRadius(ps.Def); var out_ = new Vector2Int(r, r); var t = ps.TargetUnit;
+            if (t != null && !t.IsDead)
+            {
+                if (t == caster || LockedInReach(caster, ps)) { at = t.anchor - out_; size = t.stats.Footprint + 2 * r; return; }
+                at = AimCenter(caster, ps) - out_; size = 2 * r + 1; return;   // fugiu do alcance: cai no ponto mais perto
+            }
+            at = ps.TargetTile - out_; size = caster.stats.Footprint + 2 * r;
+        }
+
+        /// <summary>
+        /// Cura por sub-tiles (2026-12-26, Marcus: "distribuída por sub-tiles, assim como as magias de dano e golpes físicos"): <paramref name="amount"/> é a do
+        /// corpo inteiro; cada um recebe pela parte das células dele que a área cobre, com a mesma conta do dano em área. Quem é tocado recebe ao menos 1.
+        /// </summary>
+        public static int HealShare(int amount, Vector2Int body, int fp, Vector2Int at, int size)
+        {
+            int w = Mathf.Min(body.x + fp, at.x + size) - Mathf.Max(body.x, at.x), h = Mathf.Min(body.y + fp, at.y + size) - Mathf.Max(body.y, at.y); if (w <= 0 || h <= 0 || amount <= 0) return 0;
+            int whole = Mathf.Max(1, Mathf.Min(fp * fp, size * size)); return Mathf.Max(1, Mathf.RoundToInt(amount * Mathf.Min(w * h, whole) / (float)whole));
+        }
+
         /// <summary>A cura alcança esta unidade? A regra e o desenho (as fitas do Bálsamo) usam a mesma conta.</summary>
-        public static bool Heals(Unit caster, Unit u, Vector2Int center, int radius) => u != null && !u.IsDead && !u.IsHostileTo(caster) && InArea(u, center, radius);
+        public static bool Heals(Unit caster, Unit u, PlannedSpell ps)
+        {
+            if (u == null || u.IsDead || u.IsHostileTo(caster)) return false;
+            HealArea(caster, ps, out var at, out int size); return GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, at, size);
+        }
 
         private static bool InArea(Unit u, Vector2Int center, int r) =>
             GridManager.FootprintGap(u.anchor, u.stats.Footprint, center, 1) <= r;
@@ -1186,6 +1000,24 @@ namespace PangeaSkirmish
             return targets;
         }
 
+        /// <summary>A Maré mental vai tirar Mana de alguém? Só consulta, para o desenho não prometer a volta da Mana quando a magia cai no vazio.</summary>
+        public static bool WouldDrain(Unit caster, PlannedSpell ps, IEnumerable<Unit> all)
+        {
+            if (caster == null || StopCell(caster, ps, caster.Grid).HasValue) return false;
+            foreach (var t in HostileTargets(caster, ps, new List<Unit>(all))) if (t.currentMana > 0) return true; return false;
+        }
+
+        /// <summary>Tempestade de areia: chance de errar (em 10.000) de tudo que a cruza, flecha ou magia de alvo único (2026-12-26, Marcus: 50% para tudo).</summary>
+        public const int SandstormMiss = 5000;
+
+        /// <summary>Estilhaços: os inimigos encostados no alvo (a até 1 célula), na ordem da lista. Regra, prévia e desenho usam esta.</summary>
+        public static List<Unit> ShardNeighbours(Unit caster, SpellDef s, Unit target, IEnumerable<Unit> all)
+        {
+            var l = new List<Unit>(); if (caster == null || target == null || s == null || s.id != "StoneShard" || s.BoostLevel(SpellBoost.Element) <= 0) return l;
+            foreach (var o in all) if (o != null && o != target && o != caster && !o.IsDead && o.IsHostileTo(caster) && GridManager.FootprintGap(target.anchor, target.stats.Footprint, o.anchor, o.stats.Footprint) <= 1) l.Add(o);
+            return l;
+        }
+
         /// <summary>Quem vai tomar DANO desta magia (para a reação Esquivar antes de resolver).</summary>
         public static List<Unit> DamageTargets(Unit caster, PlannedSpell ps, List<Unit> all)
         {
@@ -1212,12 +1044,7 @@ namespace PangeaSkirmish
             if (grid != null && !grid.IsAnchorInBounds(dest, fp)) return false;
             foreach (var u in all)
                 if (u != mover && !u.IsDead && GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, dest, fp)) return false;
-            if (field != null)
-                foreach (var z in field.Zones)
-                    if (z.Kind == SpellEffect.Barrier)
-                        foreach (var c in z.Cells)
-                            if (GridManager.FootprintsOverlap(dest, fp, c, 1)) return false;
-            return true;
+            return grid == null || !grid.WallBars(mover.anchor, dest, fp);   // de fora ninguém entra na Muralha; quem está em cima anda nela
         }
 
         /// <summary>
@@ -1267,15 +1094,19 @@ namespace PangeaSkirmish
             if (t == null || t.IsDead || dir == Vector2Int.zero || cells <= 0) return 0;
             dir = new Vector2Int(System.Math.Sign(dir.x), System.Math.Sign(dir.y));
             var start = t.anchor;
-            var end = start;
+            var end = start; int spikes = 0;
             for (int i = 0; i < cells; i++)
             {
                 var next = end + dir;
-                if (!FreeFor(t, next, all, grid, field)) break;
+                if (!FreeFor(t, next, all, grid, field)) { if (grid != null && grid.WallBars(t.anchor, next, t.stats.Footprint)) spikes = SpikesOn(t, end, grid); break; }
                 if (grid != null && !grid.CanStepBetween(end, next)) break;   // o empurrão respeita altura/parede como uma andada
                 end = next;
             }
             int moved = Mathf.Max(Mathf.Abs(end.x - start.x), Mathf.Abs(end.y - start.y));
+            if (spikes > 0)
+            {   // jogado contra a Muralha com espinhos: fura uma vez, mesmo sem ter andado
+                t.TakeDamage(spikes); BattleFeedback.Status(t, "Espinhos", WallTint); if (t.IsDead) return 0;
+            }
             if (moved == 0) return 0;
             if (DeferPushes)
             {

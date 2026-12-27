@@ -1564,7 +1564,7 @@ namespace PangeaSkirmish
             }
             DashEffects();
             PrepEffects(dt);
-            FireEffects(dt); WaterEffects(dt);
+            FireEffects(dt); WaterEffects(dt); EarthEffects(dt);
         }
         private float _prepW;
 

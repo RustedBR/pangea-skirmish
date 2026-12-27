@@ -92,7 +92,10 @@ namespace PangeaSkirmish
                     int x0 = int.MaxValue, y0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue;
                     foreach (var cell in z.Cells) { x0 = Mathf.Min(x0, cell.x); y0 = Mathf.Min(y0, cell.y); x1 = Mathf.Max(x1, cell.x); y1 = Mathf.Max(y1, cell.y); }
                     int ci = z.Caster != null && index.TryGetValue(z.Caster, out var cix) ? cix : -1;
-                    s.Field.Add(new SimZone { Kind = z.Kind, X0 = x0, Y0 = y0, X1 = x1, Y1 = y1, TicksLeft = z.TicksLeft, TickDamage = z.TickDamage, Hp = z.Hp, CasterIdx = ci });
+                    var sz = new SimZone { Kind = z.Kind, X0 = x0, Y0 = y0, X1 = x1, Y1 = y1, TicksLeft = z.TicksLeft, TickDamage = z.TickDamage, Hp = z.Hp, CasterIdx = ci };
+                    if (z.Kind == SpellEffect.Barrier && SpellResolver.WallBlocks.Find(b => b.zone == z) is SpellResolver.WallBlockData wb)
+                    { sz.WallId = wb.wallId; sz.RoundsLeft = wb.roundsLeft; sz.Spikes = wb.spikes; sz.HpMax = wb.hpMax; sz.Heat = wb.heat; sz.InTerrain = grid != null && grid.WallAt(wb.Cell) == wb; if (z.Caster != null) for (int i = 0; i < n && i < 64; i++) if (live[i].IsHostileTo(z.Caster)) sz.Foes |= 1UL << i; }
+                    s.Field.Add(sz);
                 }
             s.GlobalTick = RoundManager.CurrentGlobalTick;
             return s;
@@ -239,7 +242,7 @@ namespace PangeaSkirmish
             else if (q.Type == ActionType.Spell)
             {
                 it.SpellId = q.Spell.SpellId; it.Boosts = q.Spell.Boosts; it.Def = q.Spell.Def; it.TargetIdx = Idx(q.Spell.TargetUnit, index);
-                it.TargetTile = q.Spell.TargetTile; it.Pieces = q.Spell.Pieces;
+                it.TargetTile = q.Spell.TargetTile; it.Pieces = q.Spell.Pieces; it.WallAct = q.Spell.WallAct; it.WallId = q.Spell.WallId; it.WallDir = q.Spell.WallDir;
             }
             return it;
         }
@@ -260,7 +263,7 @@ namespace PangeaSkirmish
                     if (a.Index < 0 || a.Index >= u.plannedSpells.Count) return false;
                     var ps = u.plannedSpells[a.Index];
                     it.SpellId = ps.SpellId; it.Boosts = ps.Boosts; it.Def = ps.Def; it.TargetIdx = Idx(ps.TargetUnit, index);
-                    it.TargetTile = ps.TargetTile; it.Pieces = ps.Pieces; break;
+                    it.TargetTile = ps.TargetTile; it.Pieces = ps.Pieces; it.WallAct = ps.WallAct; it.WallId = ps.WallId; it.WallDir = ps.WallDir; break;
                 case ActionType.UseItem:
                     return false;   // poção: fora do simulador (o efeito é raro; a fila só perde 1 tick)
             }
@@ -322,7 +325,7 @@ namespace PangeaSkirmish
                     }
                 }
                 Mix(Field.Count);
-                for (int i = 0; i < Field.Count; i++) { var z = Field.Zones[i]; Mix((int)z.Kind); Mix(z.X0); Mix(z.Y0); Mix(z.X1); Mix(z.Y1); Mix(z.TicksLeft); Mix(z.Hp); }
+                for (int i = 0; i < Field.Count; i++) { var z = Field.Zones[i]; Mix((int)z.Kind); Mix(z.X0); Mix(z.Y0); Mix(z.X1); Mix(z.Y1); Mix(z.TicksLeft); Mix(z.Hp); if (z.Kind == SpellEffect.Barrier) { Mix(z.WallId); Mix(z.RoundsLeft); Mix(z.Spikes); } }
                 return (int)h;
             }
         }

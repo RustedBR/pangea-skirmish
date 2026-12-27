@@ -60,16 +60,15 @@ public class CollisionTests
     }
 
     [Test]
-    public void Barrier_RegistersAsOccupant()
+    public void Wall_IsPartOfTheTerrain_AndBarsWhoComesFromOutside()
     {
         var grid = new GameObject("g").AddComponent<GridManager>();
         grid.width = 20; grid.height = 20;
-        grid.Build();
-        var field = new SpellField();
-        var wall = new SpellZone { Kind = SpellEffect.Barrier, Caster = null, Name = "Muralha" };
-        wall.Cells.Add(new Vector2Int(5, 5));   // Cells é readonly: usa Add
-        field.Add(wall, grid);
-        Assert.IsTrue(grid.Collision.IsOccupied(5, 5));
+        grid.Build(); SpellResolver.WallBlocks.Clear();
+        var block = new SpellResolver.WallBlockData { x = 5, y = 5, hp = 10, hpMax = 10, height = 6, wallId = 1, roundsLeft = 3 };
+        SpellResolver.RaiseWalls(grid, new SpellField(), new System.Collections.Generic.List<SpellResolver.WallBlockData> { block }, null);
+        Assert.AreSame(block, grid.WallAt(8, 8)); Assert.AreEqual(grid.GroundHeight(8, 8) + 6, grid.Collision.GetZLevel(8, 8)); Assert.IsTrue(grid.WallBars(new Vector2Int(2, 5), new Vector2Int(3, 5), 3));
+        SpellResolver.WallBlocks.Clear();
         Object.DestroyImmediate(grid.gameObject);
     }
 

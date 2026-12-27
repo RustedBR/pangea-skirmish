@@ -152,6 +152,29 @@ som("sfx_tide",[curto((0,vento(.70,.18,260,2100,400,0,.9,1.1,1.4)),(0,agua(.6,.2
 som("sfx_tide_grab",[curto((0,sino(1.0,(311,466,622,932,1244),-2,3.6,.5)),(0,grave(.40,180,46,-1)),(0,grava("impact_glass_heavy_002",-8,-9,corta=.4,some=.2)),(.04,vento(.6,.3,1400,3600,2200,-12,2.2)),d=1.1)],-17)
 som("sfx_mana_in",[curto((0,sino(.9,(622,932,1244,1865),-2,3.4,.4)),(0,ao_contrario(vento(.22,.03,900,3600,700,-8,1.4))),(.0,sobe(.20,420,1240,-12,1.)),d=1.0)],-20,.15)
 
+# ---- magias de terra (2026-12-26): Lasca de pedra, Tempestade de areia, Espinhos e Muralha
+R=np.random.default_rng(47)
+def pedrinhas(d,n,db,f0=300,f1=2600,cai=1.6):      # pedras miudas caindo e rolando: estalos graves e secos
+    y=np.zeros(int(d*SR))
+    for i in range(n):
+        t=d*R.random()**cai*.92;k=int(R.integers(0,5));g=grava(f"impact_mining_00{k}",float(R.uniform(2,11)),0,f0,f1,corta=.09,some=.06)*R.uniform(.25,1)*(1-.6*t/d);i0=int(t*SR);g=g[:len(y)-i0];y[i0:i0+len(g)]+=g
+    return y/max(1e-6,np.abs(y).max())*10**(db/20)
+som("sfx_stone_lift",[junta((0,grave(.34,46,82,-1,.8)),(0,vento(.34,.20,130,700,420,-6,.8,1.3)),(.02,pedrinhas(.32,12,-5)),(.0,ao_contrario(grava("impact_mining_002",-8,-7,None,1800,corta=.28,some=.1))))],-18)
+som("sfx_stone_shot",[junta((0,vento(.22,.02,700,3600,1100,0,1.3,1.)),(0,grava(f"impact_generic_light_00{i}",-4,-6,corta=.08,some=.05)),(0,grave(.10,210,90,-8))) for i in range(1,4)],-20)
+som("sfx_stone_hit",[junta((0,grava(f"impact_mining_00{i}",1,0,corta=.30,some=.16)),(0,grava(f"impact_punch_medium_00{i}",-4,-5,corta=.2,some=.1)),(.02,pedrinhas(.42,9,-9))) for i in range(1,4)],-17)
+som("sfx_stone_break",[curto((0,grave(.50,130,36,0,3.)),(0,grava("impact_mining_004",-5,0,corta=.6,some=.3)),(0,grava("impact_plate_heavy_002",-10,-9,None,2200,corta=.3,some=.2)),(.03,pedrinhas(.85,24,-4)),(.02,vento(.6,.04,200,1500,260,-9,.8,1.2)),d=1.0)],-15)
+som("sfx_stone_pin",[junta((0,grava("impact_mining_001",-3,0,corta=.35,some=.2)),(.03,grava("impact_mining_003",0,-3,corta=.3,some=.2)),(.055,grava("impact_mining_000",2,-5,corta=.3,some=.2)),(0,grave(.24,120,44,-3)))],-17)
+som("sfx_sand_gather",[junta((0,vento(.42,.32,900,5200,3800,0,.7,1.1)),(0,vento(.42,.30,260,1100,800,-6,.9,1.2)))],-20)
+som("sfx_sand_throw",[junta((0,vento(.46,.08,700,5600,1500,0,.8,1.0)),(0,vento(.40,.06,180,900,300,-5,.9)))],-19)
+som("sfx_sand_open",[curto((0,vento(1.4,.18,400,6200,2300,0,.6,.9,1.3)),(0,vento(1.4,.22,120,900,260,-2,.8,.9)),(0,grave(.5,110,40,-3)),(.05,pedrinhas(1.0,16,-13,600,4200)),d=1.5)],-17)
+som("sfx_spikes",[junta((0,grava("impact_metal_light_002",6,0,corta=.18,some=.1)),(.02,grava("impact_metal_light_004",9,-4,corta=.2,some=.12)),(0,vento(.14,.02,2400,7600,3000,-8,1.6)),(.0,sino(.4,(1244,1976,2793),-12,7.)))],-19)
+som("sfx_wall_slam",[curto((0,grave(.75,105,27,2,2.8)),(0,grava("impact_mining_001",-9,0,corta=.7,some=.3)),(0,grava("impact_soft_heavy_003",-7,-1)),(.03,pedrinhas(.7,18,-7)),d=1.0)],-14)
+som("sfx_wall_rise",[curto((0,grave(.62,38,64,1,.7)),(0,vento(.60,.30,90,620,240,-2,.7,1.2)),(0,pedrinhas(.60,26,-4,200,1800,1.0)),(.44,grava(f"impact_mining_00{i}",-6,0,corta=.4,some=.2)),(.44,grave(.30,96,34,0)),d=.95) for i in range(3)],-15)
+som("sfx_wall_lock",[junta((0,sino(.7,(311,466,622,932),0,4.,.5)),(0,grava("impact_mining_002",-2,-3,corta=.3,some=.2)),(0,grave(.24,150,52,-3)))],-18,.1)
+som("sfx_wall_crack",[junta((0,grava(f"impact_plank_medium_00{i}",-6,-3,300,None,corta=.16,some=.08)),(0,grava(f"impact_mining_00{i}",3,0,corta=.28,some=.16)),(.02,estalos(.30,18,-8,900,6000)),(.05,pedrinhas(.4,8,-10))) for i in range(1,3)],-17)
+som("sfx_wall_fall",[curto((0,grave(1.1,90,24,2,2.2)),(0,grava("impact_mining_003",-10,0,corta=.9,some=.4)),(.08,grava("impact_mining_000",-7,-1,corta=.7,some=.3)),(.18,grava("impact_mining_004",-4,-3,corta=.6,some=.3)),(.02,pedrinhas(1.25,44,-2,180,2200,1.3)),(.0,vento(1.3,.10,130,1100,170,-5,.7,1.,1.8)),d=1.5)],-14)
+som("sfx_wall_push",[curto((0,grave(.80,42,54,1,.6)),(0,vento(.80,.25,80,520,220,-1,.7,1.)),(0,pedrinhas(.80,40,-3,200,1600,1.0)),d=1.0)],-16)
+
 os.makedirs(OUT, exist_ok=True)
 import pyloudnorm
 with open(os.path.join(OUT, "marcos.txt"), "w") as m:

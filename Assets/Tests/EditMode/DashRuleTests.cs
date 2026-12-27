@@ -149,9 +149,10 @@ public class DashRuleTests
         _grid = new GameObject("g").AddComponent<GridManager>();
         _grid.sourceMap = map; _grid.width = 64; _grid.height = 40; _grid.Build();
         _field = new SpellField();
-        var wall = new SpellZone { Kind = SpellEffect.Barrier, Caster = null, Name = "Muralha" };
-        for (int x = 44; x <= 46; x++) for (int y = 8; y <= 20; y++) wall.Cells.Add(new Vector2Int(x, y));
-        _field.Add(wall, _grid);
+        // Muralha de verdade (terreno e zona), para jogo, simulador e prévia lerem a mesma parede.
+        SpellResolver.WallBlocks.Clear(); var wall = new List<SpellResolver.WallBlockData>();
+        for (int y = 8; y <= 16; y += 4) wall.Add(new SpellResolver.WallBlockData { x = 44, y = y, hp = 40, hpMax = 40, height = 6, wallId = 1, roundsLeft = 9 });
+        SpellResolver.RaiseWalls(_grid, _field, wall, null);
         SpellField.Current = _field;
     }
 
@@ -161,7 +162,7 @@ public class DashRuleTests
         foreach (var u in _units) if (u != null) Object.DestroyImmediate(u.gameObject);
         _units.Clear();
         UnitRegistry.Clear();
-        SpellField.Current = null;
+        SpellField.Current = null; SpellResolver.WallBlocks.Clear();
         SpellResolver.PendingPushes.Clear();
         var rig = GameObject.Find("GridRig");
         if (_grid != null) Object.DestroyImmediate(_grid.gameObject);

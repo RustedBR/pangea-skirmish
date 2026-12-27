@@ -124,7 +124,7 @@ namespace PangeaSkirmish
             _grid = grid;
             _spellField.Clear();
             SpellField.Current = _spellField;
-            SpellResolver.WallBlocks.Clear();   // mapa novo: sem muralhas de partida anterior
+            SpellResolver.WallBlocks.Clear(); SpellResolver.NextWallId = 0;   // mapa novo: sem muralhas de partida anterior
             BattleFeedback.Cam = cam;
             // Reinício rápido a qualquer momento pelo painel de LOG (F8), só para o anfitrião.
             GameLog.RestartAction = CanRestart ? (System.Action)RequestRestart : null;
@@ -956,13 +956,13 @@ namespace PangeaSkirmish
 
                 // Muralha bloqueia movimento: quem não tem rota até o destino desviando das células dela fica parado
                 // (GDD-019 §3.2). Com obstáculos e altura, a rota é recalculada (BFS) em vez da linha reta.
-                if (movesThisSlot.Count > 0)
-                    movesThisSlot.RemoveAll(m =>
-                    {
-                        bool blocked = _spellField.Zones.Exists(z => z.Kind == SpellEffect.Barrier) && RouteBlockedByBarrier(m.u, m.dest);
-                        if (blocked) _hud.LogAction($"<color=#6f6a5e>x</color> {m.u.unitName}: a Muralha bloqueia o caminho", m.u);
-                        return blocked;
-                    });
+                // A conta é feita na hora de cada andada (2026-12-26): uma magia deste tick pode abrir ou fechar o caminho antes dela.
+                bool Walled((Unit u, Vector2Int dest, bool incr) m)
+                {
+                    bool blocked = RouteBlockedByBarrier(m.u, m.dest);
+                    if (blocked) { m.u.pendingMoveThisTick = false; _hud.LogAction($"<color=#6f6a5e>x</color> {m.u.unitName}: a Muralha bloqueia o caminho", m.u); }
+                    return blocked;
+                }
 
                 // Um enquadramento por tick, cobrindo todos que agem.
                 if (anyAction)
@@ -985,6 +985,7 @@ namespace PangeaSkirmish
                 // Fuga por AGI (2026-11-14): a andada de quem tem MAIS AGI que todos os inimigos que golpeiam
                 // ou conjuram neste tick resolve ANTES deles (escapa). As outras ficam depois (magias → ataques → andadas).
                 var earlyMoves = SplitEarlyMoves(movesThisSlot, attacksThisSlot.ConvertAll(x => x.u), spellsThisSlot.ConvertAll(x => x.u));
+                earlyMoves.RemoveAll(m => Walled(m));
                 if (earlyMoves.Count > 0)
                 {
                     foreach (var m in earlyMoves) _hud.LogAction($"<color=#2456a8>»</color> {m.u.unitName} é mais ágil: sai antes do golpe", m.u);
@@ -1040,7 +1041,8 @@ namespace PangeaSkirmish
                     if (fire != null && UnitModel3D.TryFire(sp.Def, out var fireKind))
                     {
                         yield return FireHit(fireKind, DashFx.FireGrow(SpellResolver.AreaRadius(sp.Def), sp.Def.BoostLevel(SpellBoost.Power), sp.Def.BoostLevel(SpellBoost.Range)), fireKind == FireKind.Jet && sp.Def.BoostLevel(SpellBoost.Element) > 0);
-                        if (fireKind == FireKind.Tide && !DashFx.Light) yield return new WaitForSeconds(TideHome);   // a Mana ainda está voltando para quem conjurou
+                        if (fireKind == FireKind.Tide && fire.Drains && !DashFx.Light) yield return new WaitForSeconds(TideHome);   // a Mana ainda está voltando para quem conjurou
+                        if (fireKind == FireKind.Wall && !DashFx.Light) yield return new WaitForSeconds(Mathf.Clamp(DashFx.Runner.WallBusy, 0f, 1f));   // a parede ainda está subindo ou deslizando, com gente em cima
                         if (fireKind == FireKind.Burst && !DashFx.Light) fireSlow = StartCoroutine(SlowTail(TackleSlowSeconds, TackleSlowScale));   // a mesma câmera lenta da trombada
                     }
                     bool prepared = sp.Def != null && su.Model3D != null && !su.IsDead && UnitModel3D.TryPrep(sp.Def.effect, out _);
@@ -1070,8 +1072,10 @@ namespace PangeaSkirmish
                                 yield return FlyBack(su, "SpellOrb", spOrigin, spAim, ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air));
                                 if (UnitModel3D.TryFire(ps2.Def, out var fk2) && su.Model3D != null)
                                 {
-                                    ActionFx.FireSize(su, ps2, _grid, out var ft, out float fm, out float fr, out float fg, out _);
-                                    DashFx.Runner.FireImpact(fk2, ft, ft - su.transform.position, su.Model3D.ModelScale, fm, fr, fg, fk2 == FireKind.Jet ? ps2.Def.BoostLevel(SpellBoost.Element) : 0);
+                                    SpellResolver.NoDodge = true;   // o desenho cai onde a regra vai cair
+                                    try { ActionFx.FireSize(su, ps2, _grid, out var ft, out float fm, out float fr, out float fg, out _);
+                                    DashFx.Runner.FireImpact(fk2, ft, ft - su.transform.position, su.Model3D.ModelScale, fm, fr, fg, fk2 == FireKind.Jet ? ps2.Def.BoostLevel(SpellBoost.Element) : 0); }
+                                    finally { SpellResolver.NoDodge = false; }
                                 }
                                 List<string> relaunch;
                                 SpellResolver.NoDodge = true;
@@ -1127,6 +1131,7 @@ namespace PangeaSkirmish
                     if (mv.u.pendingMoveDest != mv.dest)
                         movesThisSlot[mi] = (mv.u, mv.u.pendingMoveDest, mv.incr);
                 }
+                movesThisSlot.RemoveAll(m => Walled(m));   // já com a parede que subiu, andou ou explodiu neste tick
                 var beforeAnchor = new Dictionary<Unit, Vector2Int>();
                 if (movesThisSlot.Count > 0)
                 {
@@ -2097,6 +2102,7 @@ namespace PangeaSkirmish
                 }
             if (_grid != null)
                 foreach (var r in _grid.BurnTick()) _hud?.LogAction(GridManager.Describe(r, "O fogo"));
+            foreach (var line in SpellResolver.EndRoundWalls(_units, _grid, _spellField)) _hud?.LogAction(line);
             if (_tileFx != null) yield return _tileFx.EndOfRoundTick(_units, null);
         }
 
@@ -2230,11 +2236,11 @@ namespace PangeaSkirmish
         /// <summary>Espera a magia de fogo chegar (o gesto já está tocando). No Teleguiado com cobertura, a câmera vai com ela.</summary>
         private IEnumerator WaitFire(Unit su, PlannedSpell sp, DashFx.Cast fire)
         {
-            float limit = Time.time + 2.5f; UnitModel3D.TryFire(sp.Def, out var kind);
+            float limit = Time.time + 2.5f;
             if (fire.Head != null && !_together)
             {
-                float go = Time.time + DashFx.FireLaunch(kind); while (Time.time < go && !fire.Landed) yield return null;
-                if (ShotLine.Blocked(_grid, su.anchor, su.stats.Footprint, sp.TargetUnit.anchor, sp.TargetUnit.stats.Footprint).HasValue && ActionFx.FollowFire()) yield return WatchHomingSpell(su, sp.TargetUnit);
+                while (!fire.Flying && !fire.Landed && Time.time < limit) yield return null;   // o relógio é o da magia: ela já andou enquanto alguém escolhia
+                if (ShotLine.Blocked(_grid, su.anchor, su.stats.Footprint, sp.TargetUnit.anchor, sp.TargetUnit.stats.Footprint).HasValue && ActionFx.FollowFire()) yield return WatchHomingSpell(su, sp.TargetUnit, fire);
             }
             while (!fire.Landed && Time.time < limit) yield return null;
         }
@@ -2242,7 +2248,7 @@ namespace PangeaSkirmish
         /// <summary>O peso do fogo: tremor, abertura da câmera e a pausa curtinha, maiores com o tamanho da magia. O Vapor só dá um toque.</summary>
         private IEnumerator FireHit(FireKind kind, float grow, bool surge = false)
         {
-            float power = kind == FireKind.Burst ? 0.55f : kind == FireKind.Magma ? 0.38f : kind == FireKind.Boil ? 0.12f : kind == FireKind.Jet ? (surge ? 0.42f : 0.24f) : kind == FireKind.Mire ? 0.24f : kind == FireKind.Tide ? 0.16f : 0.30f;
+            float power = kind == FireKind.Burst ? 0.55f : kind == FireKind.Magma ? 0.38f : kind == FireKind.Boil ? 0.12f : kind == FireKind.Jet ? (surge ? 0.42f : 0.24f) : kind == FireKind.Mire ? 0.24f : kind == FireKind.Tide ? 0.16f : kind == FireKind.Sand ? 0.10f : kind == FireKind.Wall ? 0.46f : 0.30f;
             if (kind == FireKind.Cure) yield break;   // cura não tem peso: só luz e som
             if (DashFx.Light) { if (kind == FireKind.Burst || kind == FireKind.Magma) _camCtrl?.Shake(0.22f, 0.12f); yield break; }
             _camCtrl?.Shake(Mathf.Min(0.60f, 0.30f + 0.12f * grow), power * grow);
@@ -2371,11 +2377,11 @@ namespace PangeaSkirmish
             bool Fits(Unit who, Vector2Int at, Vector2Int prev, List<(Unit u, Vector2Int a)> list) => WalkRoute.Fits(who, at, prev, list);
             int maxSteps = Mathf.Max(1, u.EffectiveMoveStep), wide = WalkRoute.Limit(maxSteps, fp), reached = -1;
             // O melhor caminho (WalkRoute, 2026-12-25): contorna quem está parado e o alcance dos inimigos; só se espreme sem outro jeito.
-            var route = WalkRoute.Best(u, from, dest, wide, _grid, others, a => BarrierOverlapsAnchor(a, fp), canPush ? o => o.stats.Footprint < fp : (System.Func<Unit, bool>)null)
+            var route = WalkRoute.Best(u, from, dest, wide, _grid, others, null, canPush ? o => o.stats.Footprint < fp : (System.Func<Unit, bool>)null)
                         ?? RouteAvoidingBarrier(from, dest, fp, maxSteps);
             // A IA não para encostada em quem está no caminho: vai até a casa livre de onde falta menos (2026-12-25). O jogador vai para onde mirou.
             List<Vector2Int> Closer(Vector2Int than) => !BeastAI.Controls(u) ? null
-                : WalkRoute.Closest(from, dest, than, maxSteps, wide, a => _grid.IsAnchorInBounds(a, fp) && !BarrierOverlapsAnchor(a, fp), a => Fits(u, a, from, others), _grid.CanStepBetween);
+                : WalkRoute.Closest(from, dest, than, maxSteps, wide, a => _grid.IsAnchorInBounds(a, fp) && !_grid.WallBars(from, a, fp), a => Fits(u, a, from, others), _grid.CanStepBetween);
             if (route == null || route.Count == 0)
             {
                 var away = Closer(from);
@@ -2389,7 +2395,7 @@ namespace PangeaSkirmish
                 var p = route[i];
                 var dir = new Vector2Int(System.Math.Sign(p.x - prev.x), System.Math.Sign(p.y - prev.y));
                 // O maior empurra quem é menor e está parado neste tick.
-                if (canPush && !_grid.IsSqueezedAnchor(p, fp))   // vão é só passagem: não empurra ninguém por onde não para
+                if (canPush && _grid.IsAnchorInBounds(p, fp))   // vão e beira da Muralha são só passagem: não empurra ninguém por onde não para
                     for (int k = 0; k < others.Count; k++)
                     {
                         var (o, oa) = others[k];
@@ -2405,15 +2411,15 @@ namespace PangeaSkirmish
                         if (!_bumps.ContainsKey(u)) _bumps[u] = (i + 1, dir);   // primeiro contato: a entrada da fera acontece aqui
                     }
                 if (!Fits(u, p, from, others)) break;
-                if (!_grid.IsSqueezedAnchor(p, fp)) { best = p; reached = i; }   // só para num encaixe inteiro (vão é só passagem)
+                if (_grid.IsAnchorInBounds(p, fp)) { best = p; reached = i; }   // só para num encaixe inteiro (vão e beira da Muralha são só passagem)
                 prev = p;
             }
             if (best != dest && !_bumps.ContainsKey(u))
             {   // destino ocupado: gasta o resto do movimento até o lugar livre mais perto dele, em vez de encostar e parar
-                var near = BeastAI.Controls(u) ? Closer(best) : WalkRoute.Nearest(u, from, dest, ReachSearch.Chebyshev(best, dest), maxSteps, _grid, others, a => BarrierOverlapsAnchor(a, fp));
+                var near = BeastAI.Controls(u) ? Closer(best) : WalkRoute.Nearest(u, from, dest, ReachSearch.Chebyshev(best, dest), maxSteps, _grid, others);
                 if (near != null)
                 {   // o mesmo lugar pelo melhor caminho (sem passar pelo alcance de um inimigo à toa)
-                    if (BeastAI.Controls(u)) near = WalkRoute.Best(u, from, near[near.Count - 1], wide, _grid, others, a => BarrierOverlapsAnchor(a, fp)) ?? near;
+                    if (BeastAI.Controls(u)) near = WalkRoute.Best(u, from, near[near.Count - 1], wide, _grid, others) ?? near;
                     _walkRoutes[u] = near; return near[near.Count - 1];
                 }
             }
@@ -2698,7 +2704,7 @@ namespace PangeaSkirmish
                 }
 
                 if (!free) break;
-                if (!_grid.IsSqueezedAnchor(candidate, fp)) best = candidate;   // só para num encaixe inteiro
+                if (_grid.IsAnchorInBounds(candidate, fp)) best = candidate;   // só para num encaixe inteiro
             }
 
             return best;
@@ -3067,7 +3073,8 @@ namespace PangeaSkirmish
             {
                 var (u, atk, incr, aimed) = attacks[i];
                 if (atk.Mode != AttackMode.Unit || u.IsDead || !BeastAI.Controls(u) || TutorialHud.Active || TutorialSession.Active) continue;
-                if (atk.TargetUnit != null && !atk.TargetUnit.IsDead && WillAttackHit(u, atk)) continue;
+                if (atk.TargetUnit != null && !atk.TargetUnit.IsDead && WillAttackHit(u, atk) &&
+                    (GridManager.FootprintGap(u.anchor, u.stats.Footprint, atk.TargetUnit.anchor, atk.TargetUnit.stats.Footprint) <= 1 || !ShotLine.Blocked(_grid, u.anchor, u.stats.Footprint, atk.TargetUnit.anchor, atk.TargetUnit.stats.Footprint).HasValue)) continue;   // alvo atrás de parede não conta: troca por quem dá para acertar
                 Unit best = null; int bestGap = int.MaxValue; uint bestId = uint.MaxValue; int fp = u.stats.Footprint;
                 foreach (var o in _units)
                 {
@@ -3313,10 +3320,10 @@ namespace PangeaSkirmish
             }
             var s = sp.Def;
             Vector2Int c;
-            if (s != null && s.effect == SpellEffect.Barrier && sp.Pieces != null && sp.Pieces.Count > 0)
-            {
-                // Muralha: centros dos blocos planejados (1º bloco basta para o enquadramento).
-                c = sp.Pieces[0];
+            if (s != null && s.effect == SpellEffect.Barrier)
+            {   // Muralha: o meio dos blocos que sobem, ou da parede usada de novo
+                var at = WallPlan.Reuses(sp.WallAct) ? SpellResolver.CellsAt(SpellResolver.WallsOf(_grid, sp.WallId)) : WallPlan.PiecesOf(sp.WallAct, sp.Pieces, sp.TargetTile);
+                c = Vector2Int.zero; foreach (var p in at) c += p; c = at.Count > 0 ? new Vector2Int(c.x / at.Count + SpellResolver.WallSize / 2, c.y / at.Count + SpellResolver.WallSize / 2) : caster.anchor;
             }
             else c = SpellResolver.AimCenter(caster, sp);
             yield return ActionCam(caster, null, false, CellWorld(c), wait);
@@ -3361,7 +3368,8 @@ namespace PangeaSkirmish
             int fp = u.stats.Footprint;
             var blockers = new List<Unit>();
             foreach (var o in _units) if (o != u && !o.IsDead) blockers.Add(o);
-            var reach = _grid.GetReachableAnchors(u.anchor, n, fp, blockers);
+            // Em cima da Muralha a esquiva também pode pular para fora (os mesmos lugares da andada); no chão, tudo como antes.
+            var reach = _grid.WallUnder(u.anchor, fp) > 0 ? new List<Vector2Int>(_grid.GetReachableAnchorDistances(u.anchor, n, fp, blockers).Keys) : _grid.GetReachableAnchors(u.anchor, n, fp, blockers);
             if (!reach.Contains(u.anchor)) reach.Add(u.anchor);
             Vector2Int best = u.anchor; int bestIn = int.MaxValue, bestD = int.MaxValue, bestFar = int.MinValue;
             foreach (var a in reach)
@@ -3561,18 +3569,7 @@ namespace PangeaSkirmish
         private List<Vector2Int> RouteAvoidingBarrier(Vector2Int from, Vector2Int dest, int fp, int maxSteps = 0, bool strict = false)
         {
             if (_grid == null) return null;
-            bool anyBarrier = false;
-            foreach (var z in _spellField.Zones)
-                if (z.Kind == SpellEffect.Barrier && z.Cells.Count > 0) { anyBarrier = true; break; }
-            // Espremer (2026-12-20): a andada atravessa vãos (corpo N como N−1). Muralha é bloqueio duro: a caixa N×N inteira não a toca.
-            if (!anyBarrier) return strict ? _grid.GetRoute(from, dest, fp, maxSteps) : _grid.GetMoveRoute(from, dest, fp, maxSteps);
-            if (strict || fp < 2 || !_grid.SqueezeOn)
-                return ReachSearch.Path(from, dest,
-                    a => _grid.IsAnchorInBounds(a, fp) && !BarrierOverlapsAnchor(a, fp),
-                    _grid.CanStepBetween, maxSteps);
-            return ReachSearch.PathFit(from, dest,
-                a => { int f = _grid.MoveFit(a, fp); return f != 0 && !BarrierOverlapsAnchor(a, fp) ? f : 0; },
-                _grid.StepFit, maxSteps);
+            return strict ? _grid.GetRoute(from, dest, fp, maxSteps) : _grid.GetMoveRoute(from, dest, fp, maxSteps);   // a Muralha já é terreno (GridManager.Walls)
         }
 
         private const float SqueezeMaxSeconds = 4f;
@@ -3615,35 +3612,21 @@ namespace PangeaSkirmish
             var u = w.U;
             if (u == null || u.IsDead || _grid == null || w.Pushed || w.AnchorOnly || w.Cells == null) return;
             int fp = u.stats.Footprint;
-            if (fp < 2 || !_grid.SqueezeOn || !_grid.IsSqueezedAnchor(u.anchor, fp)) return;
+            if (_grid.IsAnchorInBounds(u.anchor, fp)) return;
             int at = w.Cells.IndexOf(u.anchor);
             var to = w.From;
             for (int i = at - 1; i >= 0; i--)
-                if (!_grid.IsSqueezedAnchor(w.Cells[i], fp)) { to = w.Cells[i]; break; }
+                if (_grid.IsAnchorInBounds(w.Cells[i], fp)) { to = w.Cells[i]; break; }
             u.TeleportTo(to);
-            _hud.LogAction($"<color=#8f5a0c>↩</color> {u.unitName} não para no vão: volta ao último ponto onde cabe", u);
-        }
-
-        private bool BarrierOverlapsAnchor(Vector2Int anchor, int fp)
-        {
-            foreach (var z in _spellField.Zones)
-            {
-                if (z.Kind != SpellEffect.Barrier) continue;
-                foreach (var c in z.Cells)
-                    if (GridManager.FootprintsOverlap(anchor, fp, c, 1)) return true;
-            }
-            return false;
+            _hud.LogAction($"<color=#8f5a0c>↩</color> {u.unitName} não cabe onde parou: volta ao último ponto inteiro", u);
         }
 
         /// <summary>A rota (desviando da Muralha se preciso) até <paramref name="dest"/> não existe?</summary>
         private bool RouteBlockedByBarrier(Unit u, Vector2Int dest)
         {
-            if (_grid == null) return false;
-            bool anyBarrier = false;
-            foreach (var z in _spellField.Zones)
-                if (z.Kind == SpellEffect.Barrier && z.Cells.Count > 0) { anyBarrier = true; break; }
-            if (!anyBarrier) return false;
-            return RouteAvoidingBarrier(u.anchor, dest, u.stats.Footprint, Mathf.Max(1, u.EffectiveMoveStep)) == null;
+            if (_grid == null || !_grid.AnyWall) return false;
+            if (BeastAI.Controls(u)) return false;   // a fera não perde a ação: LimitOverlap a leva para mais perto
+            return RouteAvoidingBarrier(u.anchor, dest, u.stats.Footprint, WalkRoute.Limit(Mathf.Max(1, u.EffectiveMoveStep), u.stats.Footprint)) == null;   // o mesmo limite da andada de verdade
         }
 
         /// <summary>A andada inteira (partida e todas as células) fica dentro da metade do alcance de <paramref name="e"/>.</summary>

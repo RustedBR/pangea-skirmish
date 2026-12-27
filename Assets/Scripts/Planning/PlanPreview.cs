@@ -429,7 +429,8 @@ namespace PangeaSkirmish
             if (onUnit && locked != selfIndex) p.GapShort = OutOfRangeBy(GridManager.FootprintGap(from, fp, bodies[locked].Anchor, bodies[locked].Size), reach);
             p.Aim = p.GapShort > 0 || (onUnit && s.area > 0) ? SpellResolver.ClampAim(from, fp, reach, center) : center;
             Vector2Int at; int size;
-            if (s.area > 0) { int r = SpellResolver.AreaRadius(s); at = p.Aim - new Vector2Int(r, r); size = 2 * r + 1; }
+            if (s.effect == SpellEffect.Heal && p.GapShort == 0) { int r = SpellResolver.AreaRadius(s); at = (onUnit ? bodies[locked].Anchor : tile) - new Vector2Int(r, r); size = (onUnit ? bodies[locked].Size : fp) + 2 * r; p.Aim = center; }   // SpellResolver.HealArea: o corpo e a área em volta dele
+            else if (s.area > 0) { int r = SpellResolver.AreaRadius(s); at = p.Aim - new Vector2Int(r, r); size = 2 * r + 1; }
             else if (p.GapShort > 0) { at = p.Aim; size = 1; }
             else if (onUnit) { at = bodies[locked].Anchor; size = bodies[locked].Size; }
             else { at = tile; size = fp; }
@@ -446,6 +447,7 @@ namespace PangeaSkirmish
             if (s.area <= 0 && p.Hits.Count > 1) p.Hits.RemoveRange(1, p.Hits.Count - 1);   // alvo único: só o primeiro, como UnitAt
             p.Good = !held && p.Harmed.Count == 0 && (p.Hits.Count > 0 || IsZone(s.effect)) && (p.GapShort == 0 || p.Hits.Count > 0);
             p.Label = SpellLabel(s, p);
+            if (heals && p.Hits.Count > 0 && p.GapShort == 0) p.Label = "Cura " + JoinE(p.Hits.ConvertAll(h => h.Tiles >= bodies[h.Index].Size * bodies[h.Index].Size ? h.Name : $"{h.Name} ({h.Tiles} de {bodies[h.Index].Size * bodies[h.Index].Size})"));   // quem é pego só em parte recebe só a parte
             return p;
         }
 

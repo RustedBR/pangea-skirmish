@@ -13,6 +13,7 @@ namespace PangeaSkirmish
         private bool _hasPending, _placeRequested;
         private Vector3 _pendingWorld;   // ponto do chão tocado
         private Unit _pendingUnit;       // inimigo tocado (o corpo dele, não o chão atrás)
+        private Unit _pendingBody;       // qualquer corpo tocado (o anel da Muralha fecha em aliado também)
 
         public bool HasPendingPreview => _hasPending;
 
@@ -24,8 +25,8 @@ namespace PangeaSkirmish
         /// <summary>× Cancelar: some a prévia; a ação continua armada.</summary>
         public void CancelPending()
         {
-            _hasPending = false; _placeRequested = false; _pendingUnit = null;
-            if (_wallStart == null) ClearPreview();
+            _hasPending = false; _placeRequested = false; _pendingUnit = null; _pendingBody = null;
+            if (!WallPending) ClearPreview();
         }
 
         private void UpdateTouchAim()
@@ -40,7 +41,7 @@ namespace PangeaSkirmish
             }
             if (_cam == null || !_grid.ScreenToGround(_cam, tap, out var world)) return;
             _pendingWorld = world;
-            _pendingUnit = HitUnitWithCollider();
+            _pendingUnit = HitUnitWithCollider(); _pendingBody = Unit.PickAtWorld(_cam, tap);
             _hasPending = true;
             _placeRequested = false;
         }
@@ -56,8 +57,8 @@ namespace PangeaSkirmish
         private void RefreshTouchBar()
         {
             bool armed = _active && _mode != PlanMode.Idle;
-            _hud?.SetTouchBar(armed && TouchAim && _mode == PlanMode.AttackUnitPicking,
-                              _controlled != null && _controlled.swingVertical, armed && TouchAim && _hasPending);
+            string turn = armed && TouchAim ? TurnText() : null; if (turn != null) turn = "↻ " + turn.Replace(" · girar (R)", "").Replace(" · trocar (R)", "");
+            _hud?.SetTouchBar(turn, armed && TouchAim && _hasPending);
         }
     }
 }

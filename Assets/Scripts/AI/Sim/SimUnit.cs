@@ -140,7 +140,7 @@ namespace PangeaSkirmish
         // ataque
         public AttackMode Mode; public int TargetIdx; public Vector2Int TargetTile; public bool Vertical; public bool Clamped;
         // magia
-        public string SpellId; public SpellDef Def; public int Boosts; public List<Vector2Int> Pieces;
+        public string SpellId; public SpellDef Def; public int Boosts; public List<Vector2Int> Pieces; public int WallAct, WallId, WallDir;
         public int Duration, Elapsed;
         public bool Paid, Interrupted, IsReaction, IsLost;
         public int DamageTaken;           // centi-HP recebido durante a conjuração (TakeDamage, Unit.cs:1618)

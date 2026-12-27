@@ -35,6 +35,7 @@ namespace PangeaSkirmish
             switch (Kind)
             {
                 case CandKind.Move: if (!p.CanAddMove(Dest)) return false; p.AddMove(Dest); return true;
+                case CandKind.Attack when TargetIdx < 0: if (!p.CanAddAttack(AttackMode.Tile, -1, Power, Aimed)) return false; p.AddAttack(AttackMode.Tile, -1, Tile, false, Power, Aimed); return true;   // golpe na Muralha
                 case CandKind.Attack: if (!p.CanAddAttack(AttackMode.Unit, TargetIdx, Power, Aimed)) return false; p.AddAttack(AttackMode.Unit, TargetIdx, Tile, false, Power, Aimed); return true;
                 case CandKind.Spell: if (!p.CanAddSpell(SpellId, Boosts, TargetIdx, Tile)) return false; p.AddSpell(SpellId, Boosts, TargetIdx, Tile); return true;
                 case CandKind.Concentrate: if (!p.CanAddConcentrate()) return false; p.AddConcentrate(); return true;
@@ -319,6 +320,51 @@ namespace PangeaSkirmish
             return 0;
         }
 
+        /// <summary>A Muralha fecha esta fera: nenhum inimigo é alcançável andando nem pode levar um golpe daqui.</summary>
+        public static bool Caged(SimState s, int self, Vector2Int at)
+        {
+            if (!s.Field.AnyBarrier() || s.Shared.Terrain.Flat) return false;
+            var u = s.Units[self]; var T = s.Shared.Terrain; bool any = false;
+            for (int i = 0; i < s.Count; i++)
+            {
+                var e = s.Units[i]; if (e.IsDead || !s.Shared.Hostile(self, i)) continue; any = true; int g = SimRules.Gap(at, u.Fp, e.Anchor, e.Fp);
+                if (g <= u.AttackRange(s.Consts) + 2 && (g <= 1 || !T.ShotBlocked(at, u.Fp, e.Anchor, e.Fp))) return false;
+                if (T.GoalDist(at, e.Anchor, e.Fp, u.Fp) < SimTerrain.Unreachable) return false;
+            }
+            return any;
+        }
+
+        /// <summary>Lugar livre fora da parede, ao alcance do Passo do vento, de onde falta menos caminho até o alvo (empate: menos deslocamento, depois x e y).</summary>
+        private bool WayOut(SimPlan p, int self, int goal, int reach, int startT, out Vector2Int best)
+        {
+            var s = _s; var u = s.Units[self]; var T = s.Shared.Terrain; best = p.ProjAnchor; int left = SimTerrain.Unreachable, moved = int.MaxValue;
+            for (int dx = -reach - u.Fp; dx <= reach + u.Fp; dx++)
+            for (int dy = -reach - u.Fp; dy <= reach + u.Fp; dy++)
+            {
+                var a = new Vector2Int(p.ProjAnchor.x + dx, p.ProjAnchor.y + dy); int step = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy));
+                if (step == 0 || !T.InBounds(a, u.Fp) || SimRules.Gap(p.ProjAnchor, u.Fp, a, u.Fp) > reach || T.WallBars(p.ProjAnchor, a, u.Fp) || s.Field.WallBars(p.ProjAnchor, a, u.Fp)) continue;
+                int d = SimTerrain.Unreachable;
+                if (goal >= 0) d = T.GoalDist(a, s.Units[goal].Anchor, s.Units[goal].Fp, u.Fp);
+                else for (int i = 0; i < s.Count; i++) if (!s.Units[i].IsDead && s.Shared.Hostile(self, i)) d = Mathf.Min(d, T.GoalDist(a, s.Units[i].Anchor, s.Units[i].Fp, u.Fp));
+                if (d > left || (d == left && step >= moved) || d >= SimTerrain.Unreachable || !CellAllowed(self, a, u.Fp, startT) || BodyOverlapsAnyone(self, a, u.Fp)) continue;
+                left = d; moved = step; best = a;
+            }
+            return left < SimTerrain.Unreachable;
+        }
+
+        /// <summary>Célula do bloco de menor vida ao alcance (empate: o mais perto, depois x e y).</summary>
+        private static bool WallToBreak(SimState s, SimUnit u, Vector2Int at, int range, out Vector2Int cell)
+        {
+            cell = default; int hp = int.MaxValue, gap = int.MaxValue, best = -1; var mid = SimRules.Center(at, u.Fp);
+            for (int i = 0; i < s.Field.Count; i++)
+            {
+                ref var z = ref s.Field.Zones[i]; if (z.Kind != SpellEffect.Barrier) continue; int g = SimRules.Gap(at, u.Fp, new Vector2Int(z.X0, z.Y0), WallPlan.Size);
+                if (g > range || z.Hp > hp || (z.Hp == hp && (g > gap || (g == gap && best >= 0 && (z.X0 > s.Field.Zones[best].X0 || (z.X0 == s.Field.Zones[best].X0 && z.Y0 >= s.Field.Zones[best].Y0)))))) continue;
+                hp = z.Hp; gap = g; best = i;
+            }
+            if (best < 0) return false; var b = s.Field.Zones[best]; cell = new Vector2Int(Mathf.Clamp(mid.x, b.X0 + 1, b.X1 - 1), Mathf.Clamp(mid.y, b.Y0 + 1, b.Y1 - 1)); return true;
+        }
+
         private void GenAttacks(SimPlan p, int self, int goal, bool low)
         {
             var s = _s; var u = s.Units[self]; var c = s.Consts;
@@ -326,6 +372,11 @@ namespace PangeaSkirmish
             bool tier2 = _cfg.Tier >= 2;
             // 2026-12-07 (Marcus): conjurador alcançável é sempre o alvo.
             bool casterFirst = EnemyProfile.CasterInReach(s, self, p.ProjAnchor) >= 0;
+            if (Caged(s, self, p.ProjAnchor) && WallToBreak(s, u, p.ProjAnchor, range, out var brick))
+            {   // fechada pela Muralha e sem ninguém ao alcance: abre caminho no bloco mais fraco (2026-12-26)
+                _others.Add(new Cand { Kind = CandKind.Attack, TargetIdx = -1, Tile = brick, Prior = 420, Key = 996 });
+                if (p.CanAddAttack(AttackMode.Tile, -1, true, false)) _others.Add(new Cand { Kind = CandKind.Attack, TargetIdx = -1, Tile = brick, Power = true, Prior = 400, Key = 997 });
+            }
             for (int i = 0; i < s.Count; i++)
             {
                 var e = s.Units[i];
@@ -565,7 +616,8 @@ namespace PangeaSkirmish
                             // âncora dela no tick da conjuração segundo a reserva no quadro (ela pode estar andando), senão a de agora.
                             var at = i == self ? p.ProjAnchor : _bb.PositionAt(i, startT, a.Anchor);
                             if (i != self && SimRules.Gap(p.ProjAnchor, u.Fp, at, a.Fp) > p.ReachAtEnd(d)) continue;
-                            int prior = 250 + (int)(miss * 400 / maxC) + style + (low && i == self ? 200 : 0);
+                            int near = 0; for (int j = 0; j < s.Count; j++) { var o = s.Units[j]; if (j != i && !o.IsDead && !s.Shared.Hostile(self, j) && o.Hp * 100 < Mathf.Max(1, o.S.MaxHp) * 8500L && SimRules.Gap(j == self ? p.ProjAnchor : o.Anchor, o.Fp, at, a.Fp) <= SimRules.AreaRadius(c, d)) near++; }   // aliada ferida encostada no alvo também é curada
+                            int prior = 250 + (int)(miss * 400 / maxC) + style + (low && i == self ? 200 : 0) + near * 30;
                             AddRecipes(p, d, HealPairs, role, i, at, prior, key + i, NoShare);
                         }
                         break;
@@ -594,6 +646,16 @@ namespace PangeaSkirmish
                     }
                     case SpellEffect.Leap: case SpellEffect.Teleport:
                     {
+                        if (d.effect == SpellEffect.Teleport && Caged(s, self, p.ProjAnchor))
+                        {   // presa pela Muralha (2026-12-26, Marcus): quem sabe o Passo do vento sai por ele, para onde volta a alcançar alguém
+                            for (int rg = 0, maxRg = MaxLv(d, SpellBoost.Range, role); rg <= maxRg; rg++)
+                            {
+                                int packed = rg > 0 ? SpellBoosts.WithLevel(0, SpellBoost.Range, rg) : 0;
+                                if (!WayOut(p, self, goal, p.ReachAtEnd(Def(d.id, packed)), startT, out var free)) continue;
+                                AddSpell(p, d, packed, -1, free, 520 + style - rg * 15, key + rg); break;
+                            }
+                            break;
+                        }
                         bool escape = low || ((role == BeastRole.Caster || role == BeastRole.Support) && inMelee);
                         if (escape)
                         {

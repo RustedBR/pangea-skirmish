@@ -26,7 +26,7 @@ namespace PangeaSkirmish
         private void ShowSpellZone(SpellDef s, Vector2Int from, int fp)
         {
             _grid.ClearHighlight(); SpellColors(s, out var fill, out var edge);
-            var cells = new HashSet<Vector2Int>(); var half = s.effect == SpellEffect.Barrier ? Vector2Int.zero : new Vector2Int(fp / 2, fp / 2);
+            var cells = new HashSet<Vector2Int>(); var half = s.effect == SpellEffect.Barrier ? new Vector2Int(SpellResolver.WallSize / 2, SpellResolver.WallSize / 2) : new Vector2Int(fp / 2, fp / 2);
             foreach (var a in _attackable) { var c = a + half; if (_grid.IsAnchorInBounds(c, 1)) cells.Add(c); }
             foreach (var o in _spellObjects)   // o objeto e a beirada dele, onde um corpo não cabe: ali a mira vai para ele (SpellObjectAt)
             {
@@ -34,7 +34,14 @@ namespace PangeaSkirmish
                 for (int dx = -r; dx <= r; dx++) for (int dy = -r; dy <= r; dy++) { var c = o + new Vector2Int(dx, dy); if (_grid.IsAnchorInBounds(c, 1) && !GridManager.FootprintsOverlap(from, fp, c, 1)) cells.Add(c); }
             }
             _overlay.SetRegion(OverlayLayer.Zone, cells, fill, edge);
-            _overlay.Clear(OverlayLayer.Targets); if (s.effect == SpellEffect.Barrier) return;
+            _overlay.Clear(OverlayLayer.Targets);
+            if (s.effect == SpellEffect.Barrier)
+            {   // paredes suas ao alcance: dá para empurrar ou explodir
+                var mine = new Color(edge.r, edge.g, edge.b, 0.28f); int reach = SpellResolver.Reach(_controlled, SpellCatalog.Get(s.id)); var done = new HashSet<int>();
+                foreach (var b in SpellResolver.WallBlocks) if (b.grid == _grid && SpellResolver.OwnsWall(_controlled, b) && !done.Contains(b.wallId) && GridManager.FootprintGap(from, fp, b.Cell, SpellResolver.WallSize) <= reach)
+                { done.Add(b.wallId); _overlay.AddCells(OverlayLayer.Targets, SpellResolver.CellsOfPieces(SpellResolver.CellsAt(SpellResolver.WallsOf(_grid, b.wallId))), mine, Color.white); }
+                return;
+            }
             var T = Tuning.Get(); bool heals = s.effect == SpellEffect.Heal; var inside = edge; inside.a = 0.40f;
             foreach (var u in _allUnits)
             {
@@ -96,7 +103,7 @@ namespace PangeaSkirmish
         /// </summary>
         private Vector2Int? SpellObjectAt(Vector2Int spot, Vector2Int? ground, int fp)
         {
-            if (_grid.IsCellDrawn(spot) && _grid.IsBlockedCell(spot)) return spot;
+            if (_grid.IsCellDrawn(spot) && (_grid.IsBlockedCell(spot) || _grid.WallAt(spot) != null)) return spot;
             if (ground.HasValue && _attackable.Contains(ground.Value)) return null;
             Vector2Int? best = null; int near = int.MaxValue;
             foreach (var o in _spellObjects)

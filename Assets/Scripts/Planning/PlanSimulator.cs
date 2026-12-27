@@ -18,6 +18,7 @@ namespace PangeaSkirmish
         public string Warning;            // null = sem aviso
         public bool Warn => Warning != null;
         public bool Blocked;              // do jeito que está, a ação não sai (os outros avisos só alertam)
+        public List<Vector2Int> Route;    // andada com Muralha na fila: o caminho no campo previsto (null = o de sempre)
         public int Gaps;                  // andada: vãos estreitos que ela atravessa (+1 ação cada; espremer)
     }
 
@@ -36,7 +37,8 @@ namespace PangeaSkirmish
             var units = new List<Unit>();
             if (all != null) units.AddRange(all);
             var bodies = PlanPreview.Bodies(units, me, out int myIndex);
-            var pos = me.PlanStartAnchor;
+            var pos = me.PlanStartAnchor; bool walls = me.Grid != null && HasWall(me);
+            using var field = walls ? me.Grid.DreamWalls() : null;   // com Muralha na fila, cada passo é conferido no campo que ele vai encontrar
             int fp = me.stats.Footprint, lastMove = -1; bool curve = me.curveReady;
 
             for (int i = 0; i < me.actionSequence.Count; i++)
@@ -56,7 +58,7 @@ namespace PangeaSkirmish
                             step.Warning = $"Longe demais daqui ({ReachSearch.Chebyshev(pos, to)} de {me.EffectiveMoveStep})";
                         else if (canWalk != null && !canWalk(pos, to))
                             step.Warning = "Caminho bloqueado daqui (altura ou parede)";
-                        step.Blocked = step.Warning != null;
+                        step.Blocked = step.Warning != null; if (walls && step.Warning == null) step.Route = WalkRoute.Preview(me, pos, to, units, me.Grid);
                     }
                 }
                 else if (a.Type == ActionType.Spell && a.Index < me.plannedSpells.Count)
@@ -64,11 +66,11 @@ namespace PangeaSkirmish
                     var sp = me.plannedSpells[a.Index];
                     step.Spell = sp.Def;
                     var dst = Unit.SpellMoveDest(sp);
-                    if (dst.HasValue) { step.Moves = true; step.Pos = dst.Value; }
-                    else if (step.Spell != null && step.Spell.effect == SpellEffect.Barrier) step.Cells = SpellResolver.PreviewCells(me, sp);
+                    if (dst.HasValue) { step.Moves = true; step.Pos = dst.Value; if (walls) step.Warning = LandsAsPlanned(me, step.Spell, pos, sp, dst.Value); }
+                    else if (step.Spell != null && step.Spell.effect == SpellEffect.Barrier) Wall(ref step, me, sp, field);
                     else if (step.Spell != null && step.Spell.range > 0) Cast(ref step, me, units, bodies, myIndex, sp, curve);
                     if (step.Spell != null && step.Spell.effect == SpellEffect.PrepCurve) curve = true;
-                    else if (step.Spell != null && step.Spell.range > 0 && sp.TargetUnit != null) curve = false;   // o Teleguiado vale para uma
+                    else if (step.Spell != null && step.Spell.effect != SpellEffect.Barrier && step.Spell.range > 0 && sp.TargetUnit != null) curve = false;   // o Teleguiado vale para uma
                 }
                 else if (a.Type == ActionType.Attack && a.Index < me.plannedAttacks.Count)
                     Strike(ref step, me, units, bodies, myIndex, me.plannedAttacks[a.Index]);
@@ -91,6 +93,76 @@ namespace PangeaSkirmish
                 }
             }
             return steps;
+        }
+
+        /// <summary>Dash e Passo do vento com uma Muralha da própria fila no caminho: o aviso, ou null se chegam onde foi planejado.</summary>
+        private static string LandsAsPlanned(Unit me, SpellDef s, Vector2Int from, PlannedSpell sp, Vector2Int planned)
+        {
+            var g = me.Grid; int fp = me.stats.Footprint; if (s == null || from == planned) return null;
+            if (s.effect != SpellEffect.Leap) return g.IsAnchorInBounds(planned, fp) && !g.WallBars(from, planned, fp) ? null : "A sua Muralha vai estar neste lugar";
+            var end = DashRule.Trace(from, sp.TargetTile, fp, SpellResolver.Reach(me, s), new GameDashWorld(me, null, g, null, from)).End; return ReachSearch.Chebyshev(from, end) + 1 < ReachSearch.Chebyshev(from, planned) ? "A sua Muralha vai parar o Dash" : null;
+        }
+
+        /// <summary>
+        /// Passo da Muralha visto de onde você vai estar: os blocos que sobem mesmo, ou para onde a parede vai. O campo previsto muda junto, então o resto
+        /// da fila já conta com ela; se você está em cima, vai com ela.
+        /// </summary>
+        private static void Wall(ref PlanStep step, Unit me, PlannedSpell sp, GridManager.WallDream field)
+        {
+            var grid = me.Grid; int fp = me.stats.Footprint; if (grid == null) { step.Cells = SpellResolver.PreviewCells(me, sp); return; }
+            if (WallPlan.Reuses(sp.WallAct))
+            {
+                var bs = SpellResolver.ReusedWall(me, sp, step.Spell, grid, out string why, step.At); step.Cells = SpellResolver.WallCells(me, sp);
+                if (bs.Count == 0) { step.Warning = char.ToUpperInvariant(why[0]) + why.Substring(1); step.Blocked = true; return; }
+                var at = SpellResolver.CellsAt(bs); bool on = WallPlan.Touches(at, step.At, fp);
+                if (sp.WallAct == (int)WallAct.Burst) { field?.Gone(sp.WallId); if (on) step.Pos = grid.NearestFreeAnchor(step.At, fp, true); return; }
+                var dir = WallPlan.Dir(sp.WallDir); int n = WallPlan.Slide(at, dir, (p, q) => grid.CanShiftWall(p, q, sp.WallId));
+                if (n == 0) { step.Warning = "Algo segura a parede deste lado"; step.Blocked = true; return; }
+                field?.Push(sp.WallId, dir * n); if (on) step.Pos = grid.IsAnchorInBounds(step.At + dir * n, fp) ? step.At + dir * n : WallPlan.Seat(step.At + dir * n, fp, at.ConvertAll(p => p + dir * n), a => grid.IsAnchorInBounds(a, fp)) ?? step.At;
+                return;
+            }
+            int max = SpellResolver.WallPieces(me, step.Spell); var target = SpellResolver.WallTarget(me, sp, step.At, sp.TargetUnit == me ? step.At : (Vector2Int?)null); var want = WallPlan.PiecesOf(sp.WallAct, sp.Pieces, target);
+            var up = WallPlan.Valid(want, sp.WallAct, target, step.At, fp, SpellResolver.Reach(me, step.Spell), max, p => grid.CanRaiseWall(p));
+            step.Cells = SpellResolver.CellsOfPieces(up.Count > 0 ? up : want);
+            if (up.Count == 0) { step.Warning = "Nenhum bloco sobe daqui (alcance ou lugar ocupado)"; step.Blocked = true; return; }
+            if (up.Count < Mathf.Min(want.Count, sp.WallAct == (int)WallAct.Ring ? want.Count : max)) step.Warning = $"{want.Count - up.Count} bloco(s) não sobem daqui";
+            field?.Raise(up, SpellResolver.WallHeight(me)); if (WallPlan.Touches(up, step.At, fp)) step.Pos = WallPlan.Seat(step.At, fp, up, a => grid.IsAnchorInBounds(a, fp)) ?? step.At;
+        }
+
+        /// <summary>A fila tem alguma Muralha? (até o passo <paramref name="upTo"/>, sem contar ele; −1 = todos)</summary>
+        public static bool HasWall(Unit me, int upTo = -1)
+        {
+            if (me == null) return false; int n = upTo < 0 ? me.actionSequence.Count : Mathf.Min(upTo, me.actionSequence.Count);
+            for (int i = 0; i < n; i++) { var a = me.actionSequence[i]; if (a.Type == ActionType.Spell && a.Index >= 0 && a.Index < me.plannedSpells.Count && SpellCatalog.Get(me.plannedSpells[a.Index].SpellId) is SpellDef d && d.effect == SpellEffect.Barrier) return true; }
+            return false;
+        }
+
+        /// <summary>O campo depois das Muralhas da fila, para as miras das próximas ações. null = a fila não tem nenhuma (nada a prever).</summary>
+        public static GridManager.WallDream Ahead(Unit me, int upTo = -1)
+        {
+            if (me == null || me.Grid == null || !HasWall(me, upTo)) return null; var field = me.Grid.DreamWalls(); Walk(me, field, upTo); return field;
+        }
+
+        /// <summary>Onde você vai estar no fim da fila (ou antes do passo <paramref name="upTo"/>), já com a parede que leva você.</summary>
+        public static Vector2Int EndOf(Unit me, int upTo = -1)
+        {
+            if (me.Grid == null) return Walk(me, null, upTo); using (var field = me.Grid.DreamWalls()) return Walk(me, field, upTo);
+        }
+
+        private static Vector2Int Walk(Unit me, GridManager.WallDream field, int upTo)
+        {
+            var pos = me.PlanStartAnchor; int n = upTo < 0 ? me.actionSequence.Count : Mathf.Min(upTo, me.actionSequence.Count);
+            for (int i = 0; i < n; i++)
+            {
+                var a = me.actionSequence[i];
+                if (a.Type == ActionType.Move && a.Index < me.plannedPath.Count) pos = me.plannedPath[a.Index];
+                else if (a.Type == ActionType.Spell && a.Index < me.plannedSpells.Count)
+                {
+                    var sp = me.plannedSpells[a.Index]; var dst = Unit.SpellMoveDest(sp); var step = new PlanStep { At = pos, Pos = pos, Spell = sp.Def };
+                    if (dst.HasValue) pos = dst.Value; else if (step.Spell != null && step.Spell.effect == SpellEffect.Barrier) { Wall(ref step, me, sp, field); pos = step.Pos; }
+                }
+            }
+            return pos;
         }
 
         /// <summary>Magia de alvo ou área vista de onde você vai estar: as células, quem ela pega e o aviso (2026-12-26, no padrão do golpe).</summary>

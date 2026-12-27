@@ -90,7 +90,7 @@ namespace PangeaSkirmish
 
     /// <summary>
     /// O mundo do jogo: unidades vivas, GridManager e Muralhas (SpellField). Mesma conta que o SpellResolver.FreeFor
-    /// usava (IsAnchorInBounds + corpos + zonas Barrier).
+    /// usava (IsAnchorInBounds + corpos + Muralha).
     /// </summary>
     public sealed class GameDashWorld : IDashWorld
     {
@@ -99,8 +99,10 @@ namespace PangeaSkirmish
         private readonly GridManager _grid;
         private readonly SpellField _field;
 
-        public GameDashWorld(Unit mover, System.Collections.Generic.IReadOnlyList<Unit> all, GridManager grid, SpellField field)
-        { _mover = mover; _all = all; _grid = grid; _field = field; }
+        private readonly Vector2Int? _from;
+        /// <param name="from">De onde o Dash parte, se não é de onde a unidade está (planejamento).</param>
+        public GameDashWorld(Unit mover, System.Collections.Generic.IReadOnlyList<Unit> all, GridManager grid, SpellField field, Vector2Int? from = null)
+        { _mover = mover; _all = all; _grid = grid; _field = field; _from = from; }
 
         public int MaxStepClimb => Tuning.Get().maxStepClimb;
 
@@ -119,12 +121,7 @@ namespace PangeaSkirmish
         public bool CellFree(Vector2Int anchor, int fp)
         {
             if (_grid != null && !_grid.IsAnchorInBounds(anchor, fp)) return false;
-            if (_field != null)
-                foreach (var z in _field.Zones)
-                    if (z.Kind == SpellEffect.Barrier)
-                        foreach (var c in z.Cells)
-                            if (GridManager.FootprintsOverlap(anchor, fp, c, 1)) return false;
-            return true;
+            return _grid == null || _mover == null || !_grid.WallBars(_from ?? _mover.anchor, anchor, fp);   // em cima da Muralha dá para deslizar; de fora ninguém entra
         }
 
         public int AvgHeight(Vector2Int anchor, int fp) => _grid != null ? _grid.AvgHeight(anchor, fp) : 0;

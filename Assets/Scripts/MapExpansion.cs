@@ -63,8 +63,24 @@ namespace PangeaSkirmish
                     if (u != null && !u.IsDead && (u.Grid == null || u.Grid == grid) && BeastAI.Controls(u) == pass && !AtEntry(grid, u.anchor))
                         bodies.Add((u.anchor, u.stats.Footprint));
             var s = Plan(grid.width, grid.height, bodies, trigger, strip);
-            if (!s.Any) return false;
+            return s.Any && Grow(grid, s, tileFx);
+        }
 
+        /// <summary>
+        /// Quem reconecta carrega o mapa do começo da luta: cresce aqui as mesmas faixas, na mesma ordem, que o host já cresceu (2026-12-26). Sem isto as
+        /// posições do host caíam em outro lugar do mapa. Devolve falso se os dois mapas cresceram diferente.
+        /// </summary>
+        public static bool Replay(GridManager grid, List<int> host)
+        {
+            if (grid == null || host == null) return true;
+            for (int i = 0; i < grid.Growths.Count; i++) if (i >= host.Count || host[i] != grid.Growths[i]) return false;
+            for (int i = grid.Growths.Count; i + 3 < host.Count; i += 4) Grow(grid, new Sides { Left = host[i], Right = host[i + 1], Down = host[i + 2], Up = host[i + 3] }, null);
+            return true;
+        }
+
+        private static bool Grow(GridManager grid, Sides s, TileEffectManager tileFx)
+        {
+            grid.Growths.Add(s.Left); grid.Growths.Add(s.Right); grid.Growths.Add(s.Down); grid.Growths.Add(s.Up);
             int ow = grid.width, oh = grid.height;
             int nw = ow + s.Left + s.Right, nh = oh + s.Down + s.Up;
             var map = MapData.CreateEmpty(nw, nh);
@@ -76,7 +92,7 @@ namespace PangeaSkirmish
                 if (ox >= 0 && oy >= 0 && ox < ow && oy < oh)
                 {
                     map.terrainNames[f] = grid.GetTerrainName(ox, oy);
-                    map.heights[f] = grid.GetHeight(ox, oy);
+                    map.heights[f] = grid.GroundHeight(ox, oy);   // o chão; a Muralha volta a subir em RebuildFromMap
                     map.voidCells[f] = grid.IsVoid(ox, oy);
                     map.objectNames[f] = grid.GetObjectName(ox, oy) ?? "";
                     continue;
@@ -84,7 +100,7 @@ namespace PangeaSkirmish
                 int bx = Mathf.Clamp(ox, 0, ow - 1), by = Mathf.Clamp(oy, 0, oh - 1);
                 string terrain = grid.GetTerrainName(bx, by);
                 map.terrainNames[f] = string.IsNullOrEmpty(terrain) || grid.IsVoid(bx, by) ? "grass_tile_full" : terrain;
-                map.heights[f] = grid.IsVoid(bx, by) ? 0 : grid.GetHeight(bx, by);
+                map.heights[f] = grid.IsVoid(bx, by) ? 0 : grid.GroundHeight(bx, by);   // a Muralha na borda não vira terreno novo
                 map.voidCells[f] = false;
                 map.objectNames[f] = "";
             }
@@ -128,11 +144,18 @@ namespace PangeaSkirmish
                     u.plannedAnchor += off;
                     u.plannedBonusAnchor += off;
                     for (int i = 0; i < u.plannedPath.Count; i++) u.plannedPath[i] += off;
+                    foreach (var q in u.queue)
+                    {   // a fila que atravessa rounds guarda lugares: andam junto (2026-12-26)
+                        q.Dest += off; q.Attack.TargetTile += off; q.Spell.TargetTile += off;
+                        if (q.Spell.PlanEnd.HasValue) q.Spell.PlanEnd = q.Spell.PlanEnd.Value + off;
+                        if (q.Spell.Pieces != null) q.Spell.Pieces = q.Spell.Pieces.ConvertAll(p => p + off);
+                    }
                 }
                 var field = SpellField.Current;
                 if (field != null)
                     foreach (var z in field.Zones)
                         for (int i = 0; i < z.Cells.Count; i++) z.Cells[i] += off;
+                foreach (var b in SpellResolver.WallBlocks) if (b.grid == grid) { b.x += off.x; b.y += off.y; }
             }
 
             // A expansão é reindexação: o mundo visível não pode andar (senão tudo "teleporta" de uma vez).

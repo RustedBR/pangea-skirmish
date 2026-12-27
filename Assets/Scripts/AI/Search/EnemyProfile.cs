@@ -29,7 +29,7 @@ namespace PangeaSkirmish
             {
                 var e = s.Units[i];
                 if (e.IsDead || !s.Shared.Hostile(self, i) || !Of(s, i, self, at).Caster) continue;
-                if (SimRules.Gap(at, u.Fp, e.Anchor, e.Fp) <= u.AttackRange(s.Consts) + 2) return i;
+                int g = SimRules.Gap(at, u.Fp, e.Anchor, e.Fp); if (g <= u.AttackRange(s.Consts) + 2 && (g <= 1 || !s.Shared.Terrain.ShotBlocked(at, u.Fp, e.Anchor, e.Fp))) return i;   // atrás de parede não é alvo
             }
             return -1;
         }
