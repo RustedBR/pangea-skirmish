@@ -120,6 +120,20 @@ namespace PangeaSkirmish
             return new Vector2Int(cell.x - off, cell.y - off);
         }
 
+        /// <summary>
+        /// Alvo de magia para um clique na célula <paramref name="cell"/>, no formato da batalha (âncora de um corpo): o Dash e o Passo do vento
+        /// (<paramref name="moves"/>) levam o corpo até o clique; nas outras o centro da magia é a célula clicada (SpellResolver.AimCenter soma meio corpo).
+        /// </summary>
+        public static Vector2Int SpellTarget(Vector2Int cell, int fp, bool moves) => moves ? CenteredAnchor(cell, fp) : cell - new Vector2Int(fp / 2, fp / 2);
+
+        /// <summary>A âncora presa ao mapa: clicar na primeira linha ou coluna não pode virar um alvo fora dele (o Dash parava várias casas antes).</summary>
+        public static Vector2Int Clamp(Vector2Int anchor, int fp, int width, int height) =>
+            new Vector2Int(Mathf.Clamp(anchor.x, 0, Mathf.Max(0, width - fp)), Mathf.Clamp(anchor.y, 0, Mathf.Max(0, height - fp)));
+
+        /// <summary>A célula que foi clicada, a partir do alvo de <see cref="SpellTarget"/>.</summary>
+        public static Vector2Int SpellClicked(Vector2Int target, int fp, bool moves) =>
+            target + (target - SpellTarget(target, fp, moves));
+
         public static bool Overlaps(Vector2Int a, int an, Vector2Int b, int bn) =>
             a.x < b.x + bn && b.x < a.x + an && a.y < b.y + bn && b.y < a.y + an;
 
@@ -135,7 +149,14 @@ namespace PangeaSkirmish
 
         /// <summary>O corpo em <paramref name="anchor"/> está do lado do alvo (sem estar em cima dele)?</summary>
         public static bool InReach(Vector2Int anchor, int fp, Vector2Int target, int targetFp) =>
-            !Overlaps(anchor, fp, target, targetFp) && Gap(anchor, fp, target, targetFp) <= ChestReach;
+            InReach(anchor, fp, new RectInt(target.x, target.y, targetFp, targetFp));
+
+        /// <summary>Igual, para um alvo retangular (tronco caído, raízes).</summary>
+        public static bool InReach(Vector2Int anchor, int fp, RectInt t)
+        {
+            int dx = Mathf.Max(t.xMin - (anchor.x + fp), anchor.x - t.xMax), dy = Mathf.Max(t.yMin - (anchor.y + fp), anchor.y - t.yMax);
+            return (dx >= 0 || dy >= 0) && Mathf.Max(dx, dy) <= ChestReach;
+        }
 
         /// <summary>O corpo em <paramref name="anchor"/> está do lado do baú (sem estar em cima dele)?</summary>
         public static bool InChestReach(Vector2Int anchor, int fp, Vector2Int chest) => InReach(anchor, fp, chest, ChestFootprint);
@@ -149,15 +170,18 @@ namespace PangeaSkirmish
 
         /// <summary>Lugares de onde um corpo <paramref name="fp"/> alcança um alvo <paramref name="targetFp"/>×<paramref name="targetFp"/>,
         /// do mais perto de <paramref name="from"/> para o mais longe (empate: x, depois y).</summary>
-        public static List<Vector2Int> SpotsAround(Vector2Int target, int targetFp, int fp, Vector2Int from)
+        public static List<Vector2Int> SpotsAround(Vector2Int target, int targetFp, int fp, Vector2Int from) =>
+            SpotsAround(new RectInt(target.x, target.y, targetFp, targetFp), fp, from);
+
+        /// <summary>Igual, para um alvo retangular.</summary>
+        public static List<Vector2Int> SpotsAround(RectInt t, int fp, Vector2Int from)
         {
             var l = new List<Vector2Int>();
-            int lo = -fp - ChestReach, hi = targetFp + ChestReach;
-            for (int x = target.x + lo; x <= target.x + hi; x++)
-                for (int y = target.y + lo; y <= target.y + hi; y++)
+            for (int x = t.xMin - fp - ChestReach; x <= t.xMax + ChestReach; x++)
+                for (int y = t.yMin - fp - ChestReach; y <= t.yMax + ChestReach; y++)
                 {
                     var a = new Vector2Int(x, y);
-                    if (InReach(a, fp, target, targetFp)) l.Add(a);
+                    if (InReach(a, fp, t)) l.Add(a);
                 }
             l.Sort((p, q) =>
             {

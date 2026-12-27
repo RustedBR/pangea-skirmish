@@ -90,6 +90,24 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>O mapa cresceu ou foi aparado e as células já andaram (MapExpansion): o desenho no chão anda junto.</summary>
+        public void ShiftVisuals(Vector2Int off, GridManager grid)
+        {
+            if (grid == null) return;
+            foreach (var z in Zones)
+                for (int i = z.Visuals.Count - 1; i >= 0; i--)
+                {
+                    var g = z.Visuals[i];
+                    if (g == null) { z.Visuals.RemoveAt(i); continue; }
+                    if (g.TryGetComponent(out FireZone fire)) { fire.Shift(off); continue; }
+                    if (!g.TryGetComponent(out GridAnchored mark)) continue;
+                    var c = mark.Cell + off;
+                    if (c.x >= 0 && c.y >= 0 && c.x < grid.width && c.y < grid.height) { GridAnchored.Attach(g, c, 1); continue; }
+                    if (Application.isPlaying) Object.Destroy(g); else Object.DestroyImmediate(g);
+                    z.Visuals.RemoveAt(i);
+                }
+        }
+
         public void Remove(SpellZone z)
         {
             foreach (var g in z.Visuals) if (g != null) { if (Application.isPlaying) Object.Destroy(g); else Object.DestroyImmediate(g); }
@@ -317,14 +335,6 @@ namespace PangeaSkirmish
             // ---------------- Elemental ----------------
             // Mirada num objeto: guarda o ponto agora, porque ele pode cair no meio desta conta.
             bool onObject = ObjectAim(caster, ps, out var objectFace, out _);
-            // Rastro de fogo (incremento da Explosão, 2026-12-01): lava no centro por 1 round.
-            if (s.id == "Explosion" && s.BoostLevel(SpellBoost.Element) > 0 && field != null)
-            {
-                var z = new SpellZone { Kind = SpellEffect.ZoneLava, TicksLeft = Mathf.Max(1, Tuning.Get().ticksPerRound), TickDamage = 1, Caster = caster, Name = "Rastro de fogo" };
-                z.Cells.Add(onObject ? objectFace : ps.TargetTile);
-                field.Add(z, grid);
-                log.Add($"{head}: deixa um rastro de fogo");
-            }
             // Curva (magia física preparada): a magia segue a unidade mirada e contorna obstáculos.
             bool curved = Homes(caster, ps);
             if (curved)
@@ -335,6 +345,14 @@ namespace PangeaSkirmish
             }
             int fp = caster.stats.Footprint;
             var center = AimCenter(caster, ps);
+            // Rastro de fogo (incremento da Explosão, 2026-12-01): lava no centro por 1 round. No centro da explosão, não na âncora do alvo.
+            if (s.id == "Explosion" && s.BoostLevel(SpellBoost.Element) > 0 && field != null)
+            {
+                var z = new SpellZone { Kind = SpellEffect.ZoneLava, TicksLeft = Mathf.Max(1, Tuning.Get().ticksPerRound), TickDamage = 1, Caster = caster, Name = "Rastro de fogo" };
+                z.Cells.Add(center);
+                field.Add(z, grid);
+                log.Add($"{head}: deixa um rastro de fogo");
+            }
             float potInt = caster.stats.INT;                 // limiares por INT (ex.: Rajada empurra +1 com INT ≥ 8)
             int amount = AmountFor(caster, ps);   // + bônus de mira livre (tile, sem trava)
             int radius = AreaRadius(s);

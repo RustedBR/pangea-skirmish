@@ -97,7 +97,15 @@ namespace PangeaSkirmish
             ExploreHasChest = false;
         }
 
-        /// <summary>Quem reconecta na exploração recebe o baú (as posições se acertam na próxima ação de cada um).</summary>
+        /// <summary>Host: na exploração, o estado leva onde cada corpo está ou vai parar e quem já descansou.</summary>
+        public void StampExplore(StateSnapshot s)
+        {
+            if (!_hostExploring) return;
+            foreach (var kv in _hostReserved) { s.exploreUnits.Add(kv.Key); s.exploreXY.Add(kv.Value.x); s.exploreXY.Add(kv.Value.y); }
+            s.exploreRested.AddRange(_hostRested);
+        }
+
+        /// <summary>Quem reconecta na exploração recebe o baú (as posições vêm no estado, StampExplore).</summary>
         private void HostSyncExplore(ClientRpcParams target)
         {
             if (!_hostExploring || !ExploreHasChest) return;
@@ -110,7 +118,7 @@ namespace PangeaSkirmish
             if (withChest && ExploreHasChest && ExploreRules.Overlaps(a, fp, ExploreChest, ExploreRules.ChestFootprint)) return true;
             foreach (var o in _allUnits)
             {
-                if (o == null || o.IsDead || BeastAI.Controls(o)) continue;
+                if (o == null || BeastAI.Controls(o)) continue;   // o caído também ocupa o lugar: ele levanta ali no descanso ou na descida
                 uint id = UnitRegistry.GetId(o);
                 if (id == self) continue;
                 // Onde o corpo vai parar (andando) ou está (parado, ou de pé de novo depois do descanso).
@@ -206,10 +214,13 @@ namespace PangeaSkirmish
                     if (u.currentMana < d.ManaPart || u.currentStamina < d.StaminaPart) { why = $"Sem recurso para {d.displayName} ({d.CostText})."; return false; }
                     if (ExploreSpellAimed(d))
                     {
-                        if (!InGrid(o.Target)) { why = "Mira fora do mapa."; return false; }
-                        bool reachCheck = d.effect != SpellEffect.Leap && d.effect != SpellEffect.Teleport;
-                        if (reachCheck && GridManager.FootprintGap(u.anchor, fp, o.Target, 1) > SpellResolver.AimReachTo(u, d, u.anchor, o.Target))
+                        bool moves = ExploreSpellMoves(d);
+                        var aim = ExploreRules.SpellClicked(o.Target, fp, moves);   // o alvo vem como âncora; alcance e borda se medem na célula clicada
+                        if (!InGrid(aim)) { why = "Mira fora do mapa."; return false; }
+                        if (!moves && GridManager.FootprintGap(u.anchor, fp, aim, 1) > SpellResolver.AimReachTo(u, d, u.anchor, aim))
                         { why = "Fora de alcance: chegue mais perto."; return false; }
+                        if (moves) step.Target = ExploreRules.Clamp(o.Target, fp, _grid.width, _grid.height);
+                        step.Dest = SpellLanding(u, d, step.Target);
                     }
                     step.Cost = Mathf.Max(1, d.ticksBase);
                     return true;
@@ -225,6 +236,21 @@ namespace PangeaSkirmish
                     return true;
             }
             return false;
+        }
+
+        /// <summary>A magia leva o corpo até o alvo (Dash, Passo do vento).</summary>
+        public static bool ExploreSpellMoves(SpellDef d) => d != null && (d.effect == SpellEffect.Leap || d.effect == SpellEffect.Teleport);
+
+        /// <summary>
+        /// Host: onde o corpo fica depois da magia, pela mesma conta que a resolve. É o destino do começo: quando a exploração acaba, cada
+        /// máquina põe a unidade ali, e sem isto o Dash e o Passo do vento eram desfeitos na descida.
+        /// </summary>
+        private Vector2Int SpellLanding(Unit u, SpellDef d, Vector2Int target)
+        {
+            var only = new List<Unit> { u };
+            if (d.effect == SpellEffect.Leap) return DashRule.Trace(u.anchor, target, u.stats.Footprint, SpellResolver.Reach(u, d), new GameDashWorld(u, only, _grid, SpellField.Current)).End;
+            if (d.effect == SpellEffect.Teleport) return SpellResolver.WindLanding(u, new PlannedSpell { SpellId = d.id, TargetTile = target }, only, _grid) ?? u.anchor;
+            return u.anchor;
         }
 
         /// <summary>Magias que fazem sentido sem inimigos: fora a Muralha (precisa dos blocos planejados) e a Visão arcana (vê a fila inimiga).</summary>
@@ -255,21 +281,21 @@ namespace PangeaSkirmish
             }
             else
             {
-                Vector2Int target; int tfp;
+                RectInt box;
                 if (o.Kind == ExploreKind.OpenChest)
                 {
                     if (!ExploreHasChest) { why = "O baú ainda não apareceu."; return false; }
-                    target = ExploreChest; tfp = ExploreRules.ChestFootprint;
+                    box = new RectInt(ExploreChest.x, ExploreChest.y, ExploreRules.ChestFootprint, ExploreRules.ChestFootprint);
                 }
                 else
                 {
-                    if (!InGrid(o.Target) || string.IsNullOrEmpty(_grid.GetObjectName(o.Target.x, o.Target.y)))
-                    { why = "Não há nada para interagir aí."; return false; }
-                    target = o.Target; tfp = 1;
+                    if (_grid.ObjectIdAt(o.Target.x, o.Target.y) == null) { why = "Não há nada para interagir aí."; return false; }
+                    var p = _grid.PropAt(o.Target.x, o.Target.y);
+                    box = p != null ? new RectInt(p.x, p.y, p.Size.x, p.Size.y) : new RectInt(o.Target.x, o.Target.y, 1, 1);
                 }
-                if (ExploreRules.InReach(u.anchor, fp, target, tfp)) return true;   // já está do lado: só faz
+                if (ExploreRules.InReach(u.anchor, fp, box)) return true;   // já está do lado: só faz
                 goal = u.anchor; int tries = 0;
-                foreach (var spot in ExploreRules.SpotsAround(target, tfp, fp, u.anchor))
+                foreach (var spot in ExploreRules.SpotsAround(box, fp, u.anchor))
                 {
                     if (!free(spot)) continue;
                     route = _grid.GetMoveRoute(u.anchor, spot, fp);
@@ -297,7 +323,11 @@ namespace PangeaSkirmish
             var q = HostQueue(unitId);
             bool arrived = !_hostFinal.TryGetValue(unitId, out bool f) || f;
             _hostCost.Remove(unitId);
-            if (q.Running.HasValue && q.Running.Value.Kind == ExploreKind.Rest && !u.IsDead) HostRestFinished(unitId);   // PlacementSync.DayNight
+            if (q.Running.HasValue && q.Running.Value.Kind == ExploreKind.Rest && !u.IsDead)
+            {
+                HostRestFinished(unitId);   // PlacementSync.DayNight
+                ExploreRestedClientRpc(unitId);
+            }
             if (!u.IsDead && q.Advance(arrived)) { HostStartNext(u, q); return; }
             q.Clear();
             _hostReserved[unitId] = u.anchor;
@@ -323,6 +353,12 @@ namespace PangeaSkirmish
                     Seq = seq, Kind = (ExploreKind)kind, Dest = new Vector2Int(dx, dy), Final = final,
                     Target = new Vector2Int(tx, ty), Cost = cost, Param = param, SpellId = spellId,
                 }, (ExploreKind)waitKind, new Vector2Int(wx, wy));
+        }
+
+        [ClientRpc]
+        private void ExploreRestedClientRpc(uint unitId)
+        {
+            if (_round != null) _round.OnExploreRested(unitId);
         }
 
         [ClientRpc]

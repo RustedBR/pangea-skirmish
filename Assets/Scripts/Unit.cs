@@ -1984,6 +1984,7 @@ namespace PangeaSkirmish
             enteredReach.Clear();
             statusEffects.Clear();
             ResetPlan();
+            ClearSpellEffects();   // antes das reações: a Premonição soma reações
             ResetReactionsForRound();
             _attackMarked = false; _targetedNow = false; _flashing = false;
             RefreshTint();
@@ -1991,6 +1992,20 @@ namespace PangeaSkirmish
             TeleportTo(spawnAnchor);
             if (_model != null) _model.Revive();
             StartIdleAnim();
+        }
+
+        /// <summary>
+        /// Camada nova ou descanso (2026-12-27): preparos (Fúria, Teleguiado, Olho certeiro), barreiras, esquivas, Pressa, visão e marcas saem.
+        /// Sem isto o que era conjurado na exploração, sem custo de tempo, entrava pronto na luta seguinte.
+        /// </summary>
+        public void ClearSpellEffects()
+        {
+            furyReady = 0f; furyCharges = 0; furyBurn = false; curveReady = false; curveCharges = 0; curveRicochet = false; teleguiadoOrigin = null; trueAimCrit = 0f;
+            stoneSkinRounds = 0; physBarrier = 0; thornsDamage = 0; stoneSkinMult = 1f;
+            magicShieldRounds = 0; magicBarrier = 0; magicShieldMult = 1f; shieldAbsorb = false;
+            perfectDodges = 0; perfectRounds = 0; perfectDodged = false; autoDodgeExtraTiles = 0; flowDodgeBonus = 0; flowRounds = 0;
+            burningTicks = 0; burningDamage = 0; soakedRounds = 0; hasteRounds = 0; hasteStep = 0;
+            foresightRounds = 0; foresightReactions = 0; foresightPlans = 0; freshBuffs = RoundBuff.None;
         }
 
         private IEnumerator HitAfterDodge()

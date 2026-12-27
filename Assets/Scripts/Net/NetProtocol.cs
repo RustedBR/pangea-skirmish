@@ -19,9 +19,11 @@ namespace PangeaSkirmish
         /// 10 = Terra nova: a Muralha tem formato, uso e dono no plano, no hash e no snapshot; paredes sofrem com Ar e choque térmico; Alcance dá +2 células;
         /// 11 = Ar novo: Rajada com batida, Furacão, Puxar e Vento forte; Passo do vento cai no alto das coisas, com Pressa e Onda; terreno alto muda alcance e dano nos dois sentidos; Dash e Compartilhar olham o lado de verdade no todos contra todos;
         /// o estado do anfitrião vai completo (escudos, efeitos, zonas, fila que atravessou o round, equipamento), só com ele planejando ou com o round resolvido, e o cliente pode pedir.
-        /// 12 = fera com ação que veio do round anterior planeja o que sobra do round, e a fila nova entra depois dela em toda máquina.
+        /// 12 = fera com ação que veio do round anterior planeja o que sobra do round, e a fila nova entra depois dela em toda máquina;
+        /// 13 = o mapa da descida segue e cresce em blocos, o grupo explora em tempo real depois da camada vencida, há relógio de dia e noite, e o estado
+        /// do anfitrião leva a lista de objetos do mapa e onde cada corpo vai parar; o Rastro de fogo da Explosão fica no centro dela.
         /// </summary>
-        public const int Version = 12;
+        public const int Version = 13;
 
         /// <summary>Chave pública do lobby com a versão do host.</summary>
         public const string LobbyKey = "proto";

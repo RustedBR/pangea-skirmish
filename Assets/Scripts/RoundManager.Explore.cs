@@ -50,6 +50,12 @@ namespace PangeaSkirmish
         private readonly HashSet<uint> _exploreRested = new HashSet<uint>();
 
         // Fila da MINHA unidade, para a barra: a ação em curso (execução local) e a próxima (estado do host).
+        /// <summary>Magias e golpes da exploração que já começaram e ainda não fizeram efeito.</summary>
+        private int _exploreResolving;
+        public bool ExploreResolving => _exploreResolving > 0;
+        /// <summary>Quem já recebeu a cura do Descansar nesta camada (a rotina daqui ou o aviso do anfitrião, o que vier primeiro).</summary>
+        private readonly HashSet<uint> _exploreHealed = new HashSet<uint>();
+
         private ExploreRun _myCurrent;
         private float _myCurrentEnds;
         private ExploreKind _myWaitKind;
@@ -92,16 +98,13 @@ namespace PangeaSkirmish
             foreach (var c in _exploreWalkers.Values) if (c != null) StopCoroutine(c);
             _exploreWalkers.Clear();
             _exploreRuns.Clear();
+            _exploreResolving = 0; _exploreHealed.Clear();
             foreach (var e in _exploreEarly) _exploreLastDest[e.id] = e.run.Dest;
             _exploreEarly.Clear();
             // Mapa contínuo: o grupo desce de onde está, então todo mundo tem de ficar no MESMO lugar em toda máquina.
             // Uma máquina pode estar no meio de uma ação que a outra já terminou: cada unidade vai direto ao destino do último
             // começo que recebeu (igual em todas). Sem começo nenhum, ela nunca saiu do lugar.
-            foreach (var kv in _exploreLastDest)
-            {
-                var u = UnitRegistry.Get(kv.Key);
-                if (u != null && !u.IsDead && (u.anchor != kv.Value || u.BodyMoving)) u.TeleportTo(kv.Value);
-            }
+            TeleportToLastDest();
             _exploreLastDest.Clear();
             if (was) foreach (var u in _units) if (u != null && u.BodyMoving) u.TeleportTo(u.anchor);   // corta qualquer andada que sobrou
             _myCurrent = null; _myWaitKind = ExploreKind.None;
@@ -110,6 +113,32 @@ namespace PangeaSkirmish
             if (_chestGo != null) { Destroy(_chestGo); _chestGo = null; }
             _hud?.HideExplore();
             if (RuntimeMultiplayerSession.IsHost) PlacementSync.Instance?.ExploreReset();
+        }
+
+        /// <summary>Cada unidade vai direto ao destino do último começo que recebeu (igual em toda máquina).</summary>
+        private void TeleportToLastDest()
+        {
+            foreach (var kv in _exploreLastDest)
+            {
+                var u = UnitRegistry.Get(kv.Key);
+                if (u != null && !u.IsDead && (u.anchor != kv.Value || u.BodyMoving)) u.TeleportTo(kv.Value);
+            }
+        }
+
+        /// <summary>Onde o anfitrião vai deixar cada corpo e quem já descansou: quem voltou de uma queda não viu nenhuma ação começar.</summary>
+        private void AdoptExplore(StateSnapshot s)
+        {
+            for (int i = 0; i < s.exploreUnits.Count && 2 * i + 1 < s.exploreXY.Count; i++)
+                _exploreLastDest[s.exploreUnits[i]] = new Vector2Int(s.exploreXY[2 * i], s.exploreXY[2 * i + 1]);
+            foreach (var id in s.exploreRested) _exploreRested.Add(id);
+        }
+
+        /// <summary>Depois de receber o estado do anfitrião: as ações que estavam no meio foram cortadas; a exploração segue daqui.</summary>
+        private void SettleExplore()
+        {
+            if (!_exploring) return;
+            TeleportToLastDest();
+            RefreshExplore();
         }
 
         // ── Chegam do host (PlacementSync.Explore) ──
@@ -229,7 +258,9 @@ namespace PangeaSkirmish
             float total = ExploreRules.ActSeconds(r.Cost);
             float impact = Mathf.Min(total, Mathf.Max(0.05f, T.attackAnimDuration) * Mathf.Clamp(T.attackImpactAt, 0.05f, 0.95f));
             StartCoroutine(u.PlayAttackAnim(_grid.AnchorToWorldCenter(r.Target, 1)));
+            _exploreResolving++;
             yield return new WaitForSeconds(impact);
+            _exploreResolving--;
             var only = new List<Unit> { u };
             var saveLock = AttackResolver.AimLock; var saveGuard = AttackResolver.GuardedFrom;
             AttackResolver.AimLock = null; AttackResolver.GuardedFrom = null;
@@ -255,7 +286,9 @@ namespace PangeaSkirmish
             try { ActionFx.MarkSpell(_grid, u, sp, only); ActionFx.PlaySpell(u, sp, _grid, only); }
             catch (System.Exception ex) { Debug.LogError($"[Exploração] falha no VISUAL de {r.SpellId}: {ex}"); }
             float windup = Mathf.Min(0.5f, total * 0.5f);
+            _exploreResolving++;
             yield return new WaitForSeconds(windup);
+            _exploreResolving--;
             List<string> lines;
             bool defer = SpellResolver.DeferPushes;
             SpellResolver.DeferPushes = false;
@@ -266,6 +299,8 @@ namespace PangeaSkirmish
                 lines = new List<string> { $"<color=#a82c2c>✕</color> {u.unitName}: {d.displayName} falhou (ver LOG)" };
             }
             finally { SpellResolver.DeferPushes = defer; }
+            // O destino foi reservado no começo da ação. Se um objeto da reta caiu nesse meio-tempo, o corpo iria além dele: fica no reservado.
+            if (PlacementSync.ExploreSpellMoves(d) && u.anchor != r.Dest) u.TeleportTo(r.Dest);
             foreach (var line in lines) _hud.LogAction(line, u);
             if (!u.BodyMoving) u.SnapToAnchor();   // Dash e Passo do vento mudam o lugar do corpo
             _hud.RefreshUnitInfo();
@@ -278,7 +313,19 @@ namespace PangeaSkirmish
             BattleFeedback.Status(u, "Descansando…", new Color(0.62f, 0.78f, 0.95f));
             _hud.LogAction($"<color=#227446>☾</color> {u.unitName} descansa ({ExploreRules.RestHours} horas)", u);
             yield return new WaitForSeconds(ExploreRules.ActSeconds(r.Cost));
-            if (!_exploring || u.IsDead) yield break;
+            if (_exploring) FinishRest(u, mine);
+        }
+
+        /// <summary>O anfitrião terminou o descanso desta unidade: vale também para quem teve a rotina cortada por uma ressincronia.</summary>
+        public void OnExploreRested(uint unitId)
+        {
+            var u = _exploring ? UnitRegistry.Get(unitId) : null;
+            if (u != null) FinishRest(u, IsLocalUnit(u));
+        }
+
+        private void FinishRest(Unit u, bool mine)
+        {
+            if (u.IsDead || !_exploreHealed.Add(UnitRegistry.GetId(u))) return;
             u.currentHP = u.stats.MaxHP;
             u.currentMana = u.stats.MaxMana;
             u.currentStamina = u.stats.MaxStamina;
@@ -295,7 +342,7 @@ namespace PangeaSkirmish
         /// <summary>Interagir com o ambiente: por enquanto, examina o objeto (o nome dele aparece para todos).</summary>
         private void Examine(Unit u, Vector2Int cell)
         {
-            string id = _grid != null ? _grid.GetObjectName(cell.x, cell.y) : "";
+            string id = _grid != null ? _grid.ObjectIdAt(cell.x, cell.y) ?? "" : "";
             var def = PropCatalog.Get(id);
             string label = def != null && !string.IsNullOrEmpty(def.label) ? def.label : "Objeto";
             string the = def != null && !string.IsNullOrEmpty(def.theLabel) ? def.theLabel : "o objeto";
@@ -342,7 +389,13 @@ namespace PangeaSkirmish
             if (!_grid.ScreenToGround(_cam, screen, out var world) && !chestHit) return;
             var at = _grid.WorldToCellContinuous(world);
             var cell = new Vector2Int(Mathf.RoundToInt(at.x), Mathf.RoundToInt(at.y));
+            ExploreClick(mine, cell, chestHit);
+        }
 
+        /// <summary>Um clique na célula <paramref name="cell"/> do mapa: faz o que a mira escolhida pede.</summary>
+        private void ExploreClick(Unit mine, Vector2Int cell, bool chestHit)
+        {
+            var ps = PlacementSync.Instance;
             switch (_exploreAim)
             {
                 case ExploreAim.Attack:
@@ -350,7 +403,8 @@ namespace PangeaSkirmish
                     SetAim(ExploreAim.Move);
                     return;
                 case ExploreAim.Spell:
-                    SendExploreOrder(mine, ExploreKind.Spell, cell, 0, _exploreSpell);
+                    var moves = PlacementSync.ExploreSpellMoves(SpellCatalog.Get(_exploreSpell));
+                    SendExploreOrder(mine, ExploreKind.Spell, ExploreRules.SpellTarget(cell, mine.stats.Footprint, moves), 0, _exploreSpell);
                     SetAim(ExploreAim.Move);
                     return;
                 case ExploreAim.Interact:
@@ -367,8 +421,7 @@ namespace PangeaSkirmish
         /// <summary>A célula com objeto mais perto do clique (o modelo fica em pé sobre as células: o chão apontado pode ser atrás dele).</summary>
         private Vector2Int ObjectNear(Vector2Int cell)
         {
-            var hit = ExploreRules.Nearest(cell, 3, c => c.x >= 0 && c.y >= 0 && c.x < _grid.width && c.y < _grid.height
-                                                        && !string.IsNullOrEmpty(_grid.GetObjectName(c.x, c.y)));
+            var hit = ExploreRules.Nearest(cell, 3, c => _grid.ObjectIdAt(c.x, c.y) != null);
             return hit ?? cell;
         }
 
@@ -583,35 +636,20 @@ namespace PangeaSkirmish
             int cf = ExploreRules.ChestFootprint;
             var c0 = _grid.AnchorToWorldCenter(a, 1);
             var ex = _grid.AnchorToWorldCenter(a + Vector2Int.right, 1) - c0;
-            var ey = _grid.AnchorToWorldCenter(a + Vector2Int.up, 1) - c0;
-            ex.y = 0f; ey.y = 0f;
+            ex.y = 0f;
             float cell = Mathf.Max(0.05f, ex.magnitude);
-            float w = cell * cf * 0.8f;
-            var wood = new Color32(0x6b, 0x42, 0x1e, 255);
-            var dark = new Color32(0x4a, 0x2c, 0x12, 255);
-            var gold = new Color32(0xc9, 0xa4, 0x5c, 255);
+            float w = cell * cf * 0.85f;   // o modelo tem 1 de largura, 0,87 de altura e 0,78 de fundo, apoiado na base
 
             var root = new GameObject("BauDoGrupo");
-            ChestPart(root, new Vector3(0f, w * 0.30f, 0f), new Vector3(w, w * 0.60f, w * 0.70f), wood);            // corpo
-            ChestPart(root, new Vector3(0f, w * 0.69f, 0f), new Vector3(w * 1.04f, w * 0.18f, w * 0.74f), dark);    // tampa
-            ChestPart(root, new Vector3(0f, w * 0.46f, 0f), new Vector3(w * 1.06f, w * 0.07f, w * 0.76f), gold);    // faixa
-            ChestPart(root, new Vector3(0f, w * 0.50f, -w * 0.39f), new Vector3(w * 0.14f, w * 0.18f, w * 0.04f), gold);   // fecho
-            var col = root.AddComponent<BoxCollider>();
-            col.center = new Vector3(0f, w * 0.4f, 0f);
-            col.size = new Vector3(w * 1.1f, w * 0.85f, w * 0.8f);
-            if (ey.sqrMagnitude > 1e-6f) root.transform.rotation = Quaternion.LookRotation(-ey.normalized, Vector3.up);   // frente virada para a câmera
+            var model = World3D.Spawn("TreasureChest", root.transform);   // Pangea/Textured: escurece com o dia e a noite
+            if (model != null) model.transform.localScale = Vector3.one * w;
+            var col = root.AddComponent<BoxCollider>();   // o clique acerta o baú inteiro
+            col.center = new Vector3(0f, w * 0.44f, 0f);
+            col.size = new Vector3(w * 1.05f, w * 0.9f, w * 0.85f);
+            // Trinco para o lado de baixo da tela. O Q/E gira o mapa, não a câmera, então a direção é fixa no mundo.
+            root.transform.rotation = Quaternion.LookRotation(new Vector3(-_grid.HalfW, 0f, -_grid.HalfH), Vector3.up);
             GridAnchored.Attach(root, a, cf);
             _chestGo = root;
-        }
-
-        private static void ChestPart(GameObject parent, Vector3 pos, Vector3 size, Color color)
-        {
-            var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            var c = g.GetComponent<Collider>(); if (c != null) Destroy(c);   // o clique acerta o colisor do baú inteiro
-            g.transform.SetParent(parent.transform, false);
-            g.transform.localPosition = pos;
-            g.transform.localScale = size;
-            g.GetComponent<Renderer>().sharedMaterial = MaterialFactory.LitColored(color);
         }
     }
 }

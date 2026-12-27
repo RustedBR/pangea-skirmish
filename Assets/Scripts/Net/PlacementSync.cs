@@ -170,6 +170,10 @@ namespace PangeaSkirmish
             _placementDone = false;
             _battleJoined = false;
             _choosingLayer = false; _placingLayer = 0; _mapLayer = 1; _layerPlaced.Clear();
+            // Descida e exploração também (2026-12-27): sem isto o "Jogar de novo" guardava a última camada que cresceu o mapa, e o
+            // "Descer para a camada 2" seguinte não fazia nada.
+            _continuedLayer = 0; _encounter = null; DescentVotes.Clear(); _descentLayer = 0;
+            ExploreReset(); ExploreLayer = 0;
             _controlled = null;
             _allUnits.Clear();
             _myZoneHighlights.Clear();
@@ -543,6 +547,7 @@ namespace PangeaSkirmish
         public void HostDescend(int layer, bool rest = false)
         {
             if (!IsServer) return;
+            LockstepBattleSync.Instance?.HostFlushSettling();   // quem pediu o estado agora há pouco recebe antes de o mapa mudar
             ExploreReset();   // o pós-batalha acaba aqui: nenhuma ordem de andar chega no mapa novo
             float clock = rest ? DayNight.Wrap(DayNight.Hour + ExploreRules.RestHours) : DayNight.Hour;
             // Cartas (GDD-021 §7) saíram em 2026-11-30 (Marcus): a recompensa é o baú por votação.
@@ -1022,7 +1027,11 @@ namespace PangeaSkirmish
         {
             DayNight.SetHourFastForward(clock);   // o relógio corre na tela até a hora nova
             foreach (var u in _allUnits)
-                if (u != null && !BeastAI.Controls(u)) u.RestoreForNextLayer(1f, 1f, 1f);
+                if (u != null && !BeastAI.Controls(u))
+                {
+                    if (ContinuousDescent) u.spawnAnchor = u.anchor;   // mapa contínuo: acampa onde está, a cura não teleporta ninguém
+                    u.RestoreForNextLayer(1f, 1f, 1f);
+                }
             if (_round != null) _round.OnRested(layer);
         }
 

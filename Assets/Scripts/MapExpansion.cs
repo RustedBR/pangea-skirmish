@@ -322,6 +322,7 @@ namespace PangeaSkirmish
             grid.CompensateExpansion(off, nw, nh);
             grid.RebuildFromMap(map);
             grid.AnimateExpansion(off, ow, oh);   // a faixa nova sobe do chão (visual); vale também para expansão só à direita/cima
+            if (off != Vector2Int.zero) SpellField.Current?.ShiftVisuals(off, grid);   // lava, lama, vapor e areia andam com as células
             if (off != Vector2Int.zero && tileFx != null)
                 tileFx.RemapCells(c => { var n = c + off; return n.x >= 0 && n.y >= 0 && n.x < nw && n.y < nh ? n : new Vector2Int(-1, -1); });
             GameBootstrap.FitPanBounds(grid, Object.FindAnyObjectByType<CameraController>());   // a câmera alcança o mapa novo
