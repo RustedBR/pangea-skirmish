@@ -191,6 +191,7 @@ namespace PangeaSkirmish
                     if (string.IsNullOrEmpty(b.text) || b.resolvedStyle.display == DisplayStyle.None || b.resolvedStyle.visibility == Visibility.Hidden) continue;
                     var r = b.worldBound;
                     if (float.IsNaN(r.width) || r.width < 2f || r.height < 2f) continue;
+                    if (b.name == "btn-undo") continue;   // tira um passo do plano, não fecha nada: com ele contando, não havia como abrir o menu da partida planejando
                     bool shown = true;
                     for (var p = b.parent; p != null; p = p.parent)
                         if (p.resolvedStyle.display == DisplayStyle.None || p.resolvedStyle.opacity < 0.05f) { shown = false; break; }

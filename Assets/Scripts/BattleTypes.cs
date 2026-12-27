@@ -507,6 +507,13 @@ namespace PangeaSkirmish
         public int           LostTicks;   // ticks já feitos que a reação jogou fora (a ação recomeçou do zero)
         public int           PushedAtTick = -1; // tick global em que uma reação empurrou esta ação
         public int Remaining => Mathf.Max(0, Duration - Elapsed);
+        /// <summary>Cópia independente (a lista de blocos da Muralha também).</summary>
+        public QueuedAction Clone()
+        {
+            var c = (QueuedAction)MemberwiseClone();
+            if (Spell.Pieces != null) c.Spell.Pieces = new List<Vector2Int>(Spell.Pieces);
+            return c;
+        }
     }
 
     /// <summary>Duração das ações em ticks (GDD-014 §2). Determinístico (só stats + tuning).</summary>

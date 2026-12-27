@@ -58,7 +58,8 @@ public class NetworkMatchTest
             yield return WaitFor(() => SceneManager.GetActiveScene().name == "Battle" && Object.FindFirstObjectByType<GridManager>() != null, 15f, "cena de batalha");
             var ps = PlacementSync.Instance;
             yield return WaitFor(() => Field<System.Collections.Generic.List<Vector2Int>>(ps, "_myZoneHighlights").Count > 0, 5f, "zona de posicionamento");
-            ps.PlaceUnitServerRpc(4, 12);
+            // O mapa sai de uma planta sorteada pela sala: tenta as células da entrada até uma servir (a (4,12) fixa era do mapa antigo).
+            foreach (var c in Field<System.Collections.Generic.List<Vector2Int>>(ps, "_myZoneHighlights").ToList()) { if (UnitRegistry.AllUnits.Any()) break; ps.PlaceUnitServerRpc(c.x, c.y); }
             yield return WaitFor(() => UnitRegistry.AllUnits.Count(u => u != null) >= 2, 8f, "jogador e fera");
             var mine = UnitRegistry.AllUnits.First(u => u != null && u.isPlayerCharacter);
             uint myId = UnitRegistry.GetId(mine);

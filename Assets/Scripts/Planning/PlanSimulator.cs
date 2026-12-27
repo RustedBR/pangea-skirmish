@@ -83,7 +83,7 @@ namespace PangeaSkirmish
             for (int i = 0; i < count; i++)
             {
                 var a = me.actionSequence[i];
-                var step = new PlanStep { Index = i, Type = a.Type, At = pos, Pos = pos };
+                var step = new PlanStep { Index = i, Type = a.Type, At = pos, Pos = pos }; if (myIndex >= 0) { var mine = bodies[myIndex]; mine.Anchor = pos; bodies[myIndex] = mine; }   // a cura em si mesmo depois de andar cai no lugar novo
                 if (a.Type == ActionType.Move && a.Index < me.plannedPath.Count)
                 {
                     var to = me.plannedPath[a.Index];
@@ -137,6 +137,17 @@ namespace PangeaSkirmish
                 }
             }
             return steps;
+        }
+
+        /// <summary>
+        /// Um passo só, magia ou golpe, de um corpo qualquer, partindo de <paramref name="at"/>, com os outros onde <paramref name="bodies"/> diz: é como os fantasmas da
+        /// Visão arcana leem o plano dos outros com as mesmas contas da prévia. Quem ele empurra já fica no lugar novo em <paramref name="bodies"/>.
+        /// </summary>
+        public static PlanStep Single(Unit me, List<Unit> units, List<PlanBody> bodies, int myIndex, Vector2Int at, ActionType type, PlannedSpell sp, PlannedAttack atk, int walk, bool curve, GridManager.WallDream field, bool walls)
+        {
+            var step = new PlanStep { Type = type, At = at, Pos = at }; if (type == ActionType.Attack) { Strike(ref step, me, units, bodies, myIndex, atk); return step; } if (type != ActionType.Spell) return step;
+            step.Spell = sp.Def; if (Unit.SpellMoveDest(sp).HasValue) Jump(ref step, me, bodies, myIndex, sp, walk, walls); else if (step.Spell != null && step.Spell.effect == SpellEffect.Barrier) Wall(ref step, me, sp, field); else if (step.Spell != null && step.Spell.range > 0) Cast(ref step, me, units, bodies, myIndex, sp, curve);
+            return step;
         }
 
         /// <summary>

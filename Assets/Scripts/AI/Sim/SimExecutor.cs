@@ -453,7 +453,7 @@ namespace PangeaSkirmish
                 if (u.IsDead) continue;
                 if (C.PassiveRegen) { u.GainStamina(u.S.StaRegenRound); if (u.S.MaxMana > 0) u.GainMana(u.S.ManaRegenRound); }
                 u.EndRoundBuffs();
-                u.ReactionsLeft = 1;
+                u.ReactionsLeft = 1 + (u.ForesightRounds > 0 ? u.ForesightReactions : 0);   // Unit.ResetReactionsForRound
                 u.CarriedTicks = Mathf.Min(u.QueueTicksRemaining(), C.MaxQueueTicks);
             }
             EndRoundWalls();
@@ -1402,7 +1402,13 @@ namespace PangeaSkirmish
             {
                 case SpellEffect.Foresight:
                     cu.ForesightRounds = Mathf.Max(cu.ForesightRounds, SpellResolver.DurationRounds(s)); cu.FreshBuffs |= Unit.RoundBuff.Sight;
-                    cu.ForesightPlans = Mathf.Max(cu.ForesightPlans, Mathf.Max(1, s.durationRounds));
+                    cu.ForesightPlans = Mathf.Max(cu.ForesightPlans, Mathf.Max(1, s.durationRounds)); int react = SightRule.ReactionsOf(s), cells = SightRule.ShareOf(s);
+                    cu.ReactionsLeft += SightRule.Gain(cu.ForesightReactions, react); cu.ForesightReactions = Mathf.Max(cu.ForesightReactions, react);
+                    for (int i = 0; i < S.Count; i++)
+                    {
+                        var u = S.Units[i]; if (i == ci || u.IsDead || Sh.Hostile(i, ci) || !SightRule.Reaches(cu.Anchor, cu.Fp, u.Anchor, u.Fp, cells)) continue;
+                        u.ForesightRounds = Mathf.Max(u.ForesightRounds, SpellResolver.DurationRounds(s)); u.ForesightPlans = Mathf.Max(u.ForesightPlans, Mathf.Max(1, s.durationRounds)); u.FreshBuffs |= Unit.RoundBuff.Sight;
+                    }
                     return;
                 case SpellEffect.Teleport:
                 {

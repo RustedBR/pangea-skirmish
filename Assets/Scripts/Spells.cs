@@ -257,6 +257,7 @@ namespace PangeaSkirmish
         public const SpellBoost Hurricane = SpellBoost.Element, Pull = SpellBoost.Element2, StrongWind = SpellBoost.Element3;
         /// <summary>Passo do vento.</summary>
         public const SpellBoost Haste = SpellBoost.Element, Wave = SpellBoost.Element2;
+        public const SpellBoost SharedSight = SpellBoost.Element, Premonition = SpellBoost.Element2;
         /// <summary>Os gerais (sem o da combinação).</summary>
         public static readonly SpellBoost[] General = { SpellBoost.Power, SpellBoost.Effect, SpellBoost.Range, SpellBoost.Area, SpellBoost.Quick,
                                                          SpellBoost.Share, SpellBoost.Echo, SpellBoost.Impact, SpellBoost.Pierce, SpellBoost.Pieces };
@@ -296,6 +297,9 @@ namespace PangeaSkirmish
             ["WindStep"]    = new[] {
                 new ElementBoost { id = "Pressa",     name = "Pressa",      desc = "+3 casas de andada por nível até o fim do próximo round", cost = 1, max = 2, element = SpellElement.Air, icon = "boots" },
                 new ElementBoost { id = "OndaVento",  name = "Onda",        desc = "a queda empurra 2 casas por nível cada inimigo encostado", cost = 1, max = 2, element = SpellElement.Air } },
+            ["ArcaneSight"] = new[] {
+                new ElementBoost { id = "VisaoCompartilhada", name = "Visão compartilhada", desc = "aliados a até 6 casas por nível também veem", cost = 1, max = 2, element = SpellElement.Magic, icon = "boost_share" },
+                new ElementBoost { id = "Premonicao", name = "Premonição", desc = "+1 reação por round enquanto a visão durar", cost = 1, max = 1, element = SpellElement.Magic, icon = "dodge" } },
         };
 
         public static ElementBoost ElementOf(SpellDef s, SpellBoost b = SpellBoost.Element)

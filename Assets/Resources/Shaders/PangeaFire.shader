@@ -31,6 +31,7 @@ Shader "Pangea/Fire"
 
             float Cut(float v) { return smoothstep(0, max(fwidth(v) * 1.4, 0.015), v); }
             #include "PangeaAir.hlsl"
+            #include "PangeaArcane.hlsl"
             half4 Over(half3 c, float a) { return half4(c * a, a); }
             half4 Add(half3 c, float a) { return half4(c * a, 0); }
 
@@ -188,6 +189,9 @@ Shader "Pangea/Fire"
                 if (kind == 24) return PaLeaf(p, seed, heat, o, c, a);
                 if (kind == 25) return PaFeather(p, seed, k, t, o, c, a);
                 if (kind == 26) return PaWarp(p, seed, k, t, heat, o, c, a);
+                if (kind == 27) return PyEye(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 28) return PyThread(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 29) return PyRunes(p, seed, heat, t, asp, o, c, a);
                 float v = 1 - length(p); half3 hot = lerp(c, half3(1, 1, 1), 0.6 * heat); half4 s = Over(lerp(o, hot, smoothstep(0.18, 0.62, v)), Cut(v) * a); return s;      // faísca
             }
             ENDHLSL

@@ -70,6 +70,23 @@ namespace PangeaSkirmish
             OnTerrainChanged?.Invoke(this);
         }
 
+        /// <summary>Volta ao mapa do começo da luta (ressincronia: daqui o crescimento e os blocos caídos são refeitos). Falso se ele não veio de um mapa pronto.</summary>
+        public bool ReloadMap()
+        {
+            if (sourceMap == null) return false;
+            LoadNewMap(sourceMap); return true;
+        }
+
+        /// <summary>Algum bloco caiu aqui e está de pé no anfitrião? Bloco caído não levanta sozinho: só refazendo o mapa.</summary>
+        public bool FellOnlyHere(List<KeyValuePair<BlockId, int>> host)
+        {
+            foreach (var kv in _hp) if (kv.Value <= 0 && !host.Exists(h => h.Key.Equals(kv.Key) && h.Value <= 0)) return true;
+            return false;
+        }
+
+        /// <summary>Quente e molhado são do round: quem foi cancelado no meio dele começa o próximo sem marca nenhuma.</summary>
+        public void ClearHeat() => _heat.Clear();
+
         public BlockId PropBlockId(PropPlacement p) => new BlockId(BlockKind.Prop, p.x + GenOrigin.x, p.y + GenOrigin.y);
 
         private bool IsDestroyed(BlockKind k, int localX, int localY) =>

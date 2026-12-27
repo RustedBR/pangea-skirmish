@@ -95,6 +95,7 @@ namespace PangeaSkirmish
             CancelAi();
             _hostDrafts.Clear();
             _hostDraftRev.Clear();
+            AnswerWaiting();   // a luta acabou no anfitrião: quem esperava o próximo planejamento recebe o fim dela
         }
 
         /// <summary>Host: esquece a última rev de rascunho da unidade (dono reconectou com contador novo). 2026-12-06</summary>

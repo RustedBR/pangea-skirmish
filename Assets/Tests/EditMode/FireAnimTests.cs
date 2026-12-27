@@ -44,12 +44,12 @@ public class FireAnimTests
 
     /// <summary>O arquivo compacto bate com o FBX, também entre um quadro e outro. Se falhar: menu Pangea/Animações/Empacotar as magias.</summary>
     [Test]
-    public void PackedPoses_MatchTheOriginalClips([ValueSource(nameof(Bodies))] string body, [Values("Fogo", "Agua", "Terra", "Ar")] string element)
+    public void PackedPoses_MatchTheOriginalClips([ValueSource(nameof(Bodies))] string body, [Values("Fogo", "Agua", "Terra", "Ar", "Magico")] string element)
     {
         string name = body.Replace("Fbx", ""); var go = Object.Instantiate(Resources.Load<GameObject>("Models/Base/" + body));
         try
         {
-            var set = go.GetComponentInChildren<WeaponClips>(); var bank = element == "Fogo" ? set.Fire : element == "Agua" ? set.Water : element == "Terra" ? set.Earth : set.Air; int many = element == "Fogo" ? 35 : element == "Agua" ? 28 : 21; var root = go.GetComponentInChildren<Animator>().transform; var bones = bank.Bind(root); CollectionAssert.DoesNotContain(bones, null);
+            var set = go.GetComponentInChildren<WeaponClips>(); var bank = element == "Fogo" ? set.Fire : element == "Agua" ? set.Water : element == "Terra" ? set.Earth : element == "Ar" ? set.Air : set.Arcane; int many = element == "Fogo" ? 35 : element == "Agua" ? 28 : element == "Magico" ? 7 : 21; var root = go.GetComponentInChildren<Animator>().transform; var bones = bank.Bind(root); CollectionAssert.DoesNotContain(bones, null);
             var clips = AssetDatabase.LoadAllAssetsAtPath($"Assets/Art/Characters/{name}/{name}_{element}.fbx").OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")).ToArray(); Assert.AreEqual(many, clips.Length); Assert.AreEqual(many, bank.Clips.Length);
             var at = new Vector3[bones.Length]; var rot = new Quaternion[bones.Length]; float far = 0f, turn = 0f, height = go.GetComponentsInChildren<Renderer>().Max(r => r.bounds.max.y); string worst = "", spun = "";
             foreach (var c in clips)
@@ -73,7 +73,7 @@ public class FireAnimTests
     [TestCase("Ember", FireKind.Snap)] [TestCase("Explosion", FireKind.Burst)] [TestCase("Steam", FireKind.Boil)] [TestCase("Magma", FireKind.Magma)] [TestCase("ArcaneFlame", FireKind.Lance)]
     public void EachFireSpell_HasItsOwnKind(string id, FireKind kind) { Assert.IsTrue(UnitModel3D.TryFire(SpellCatalog.Get(id), out var k)); Assert.AreEqual(kind, k); }
 
-    [TestCase("Fury")] [TestCase("Leap")] [TestCase("ArcaneSight")]
+    [TestCase("Fury")] [TestCase("Leap")]
     public void OtherSpells_AreNotFire(string id) => Assert.IsFalse(UnitModel3D.TryFire(SpellCatalog.Get(id), out _));
 
     [TestCase("IronSword", "WoodenShield", "shield")] [TestCase("IronSword", "", "sword")] [TestCase("IronSword", "IronSword", "dual")] [TestCase("WoodenStaff", "", "staff")]

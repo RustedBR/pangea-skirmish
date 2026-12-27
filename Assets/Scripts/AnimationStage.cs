@@ -33,6 +33,7 @@ namespace PangeaSkirmish
             ("jet", "Jato d'água", 2.4f, "jet", "jet"), ("surge", "Jato d'água com Onda", 2.4f, "jet", "jet"), ("cure", "Bálsamo", 2.6f, "cure", "cure"), ("mire", "Lama", 3.2f, "mire", "mire"), ("tide", "Maré mental", 2.2f, "tide", "tide"),
             ("shard", "Lasca de pedra", 2.4f, "shard", "shard"), ("shrapnel", "Lasca com Estilhaços", 2.4f, "shard", "shard"), ("sand", "Tempestade de areia", 4.2f, "sand", "sand"), ("wall", "Muralha", 3.4f, "wall", "wall"),
             ("gust", "Rajada", 2.4f, "gust", "gust"), ("gale", "Rajada com Furacão", 2.4f, "gust", "gust"), ("pull", "Rajada com Puxar", 2.4f, "pull", "pull"), ("step", "Passo do vento", 2.8f, "step", "step"), ("stepwave", "Passo do vento com Onda", 2.8f, "step", "step"), ("haste", "Pressa", 2.6f, "run", "run"),
+            ("sight", "Visão arcana", 3.6f, "sight", "sight"),
             ("blade", "Fúria: lâmina em brasa", 2.6f, "fury", "fury"), ("burn", "Queimando", 2.6f, "idle", "idle"), ("wet", "Encharcado", 2.6f, "walk", "walk"), ("thorns", "Pele de pedra: Espinhos", 2.6f, "block", "block"),
             ("death", "Morrer", 2.2f, "death", "death"),
         };
@@ -309,6 +310,8 @@ namespace PangeaSkirmish
                     Actor.transform.position = pos - Forward * _height * 0.95f; _skyTo = pos + Forward * _height * 0.95f; _wide = 2.0f; _dashLook = pos + Vector3.up * _height * 0.35f; DashFx.View = _cam; DashFx.Light = false;
                     _sky = m.PlayFire(FireKind.Step, () => _skyTo, _height, clip == "stepwave" ? 2f * Mathf.Sqrt(2f) : 0f); break;
                 }
+                case "sight":   // o olho grande some e o pequeno fica sobre a cabeça até a volta
+                    _wide = 1.75f; _dashLook = pos + Vector3.up * _height * 0.80f; DashFx.View = _cam; DashFx.Light = false; m.PlayFire(FireKind.Sight, () => Actor.transform.position, _height, 0f); Actor.foresightPlans = 1; break;
                 case "haste": Actor.hasteRounds = 1; Actor.hasteStep = 3; m.SetRunGait(true); _walkLeft = ClipSeconds(clip); DashFx.View = _cam; DashFx.Light = false; break;
                 case "thorns": Actor.stoneSkinRounds = 2; Actor.physBarrier = 10; Actor.thornsDamage = 2; m.PlayBlock(0.7f); _jab = 0.45f; DashFx.View = _cam; DashFx.Light = false; break;
                 case "wet": Actor.soakedRounds = 2; m.SetRunGait(false); _walkLeft = ClipSeconds(clip); DashFx.View = _cam; DashFx.Light = false; break;

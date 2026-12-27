@@ -68,6 +68,13 @@ namespace PangeaSkirmish
             return (stop, stop.HasValue && attacker.curveReady);
         }
 
+        /// <summary>Esquece o que um golpe cortado no meio deixou pendente (a execução desta máquina foi cancelada: ressincronia).</summary>
+        public static void DropPending()
+        {
+            PendingAutoDodges.Clear();
+            AimLock = null; GuardedFrom = null; Last = default;
+        }
+
         /// <summary>Contra-atacar (golpe de oportunidade, GDD-020 §8): golpe comum centralizado no provocador.</summary>
         public static string ResolveOpportunityStrike(Unit attacker, Unit target, IEnumerable<Unit> all, Vector2Int? aim = null)
         {

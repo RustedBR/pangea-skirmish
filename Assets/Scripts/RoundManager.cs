@@ -231,10 +231,11 @@ namespace PangeaSkirmish
             }
         }
 
-        public void Begin() => StartCoroutine(StartRound());
+        public void Begin() { _inBattle = true; _awardedLayer = -1; StartCoroutine(StartRound()); }
 
         private IEnumerator StartRound()
         {
+            _starting = true;
             _round++;
             CombatTimeline.RoundStart(_round);   // log de tempos (2026-12-19)
             // GDD-029: quem terminou a ação sobreposto se empurra para fora, e o mapa cresce no lado
@@ -422,6 +423,13 @@ namespace PangeaSkirmish
         // -------------------- FASE DE PLANEJAMENTO --------------------
         private void EnterPlanning()
         {
+            OpenPlanning();
+            if (RuntimeMultiplayerSession.IsMultiplayer) LockstepBattleSync.Instance?.RunHeldRound();   // o envelope deste round chegou antes de esta máquina abrir o planejamento
+        }
+
+        private void OpenPlanning()
+        {
+            _starting = _waitingHost = false;
             _phase = RoundPhase.Planning;
             Music(MusicState.Planejamento);
             _gracePeriodUsed = false;
@@ -680,13 +688,7 @@ namespace PangeaSkirmish
 
             if (RuntimeMultiplayerSession.IsMultiplayer)
             {
-                _waitingLockstep = true;
-                _hud.SetPhase(PlateText("CONFIRMADO"));
-                // 2026-12-05: ainda dá para desfazer a confirmação nesta janela (o host espera
-                // alguns segundos antes de fechar a coleta).
-                _hud.ShowWaitingForPlacement();
-                RefreshWaitingNames();
-                _hud.SetUndoConfirmVisible(!_collectionClosed);   // coleta já fechada: nada a desfazer
+                ShowConfirmed();
                 if (LockstepBattleSync.Instance != null)
                 {
                     LockstepBattleSync.Instance.OnPlanningComplete();
@@ -704,6 +706,18 @@ namespace PangeaSkirmish
             }
 
             StartCoroutine(Flow.Smooth(ActionRoutine()));
+        }
+
+        /// <summary>Plano confirmado: a tela espera os outros.</summary>
+        private void ShowConfirmed()
+        {
+            _waitingLockstep = true;
+            _hud.SetPhase(PlateText("CONFIRMADO"));
+            // 2026-12-05: ainda dá para desfazer a confirmação nesta janela (o host espera
+            // alguns segundos antes de fechar a coleta).
+            _hud.ShowWaitingForPlacement();
+            RefreshWaitingNames();
+            _hud.SetUndoConfirmVisible(!_collectionClosed);   // coleta já fechada: nada a desfazer
         }
 
         /// <summary>
@@ -790,6 +804,7 @@ namespace PangeaSkirmish
             _hud.TimelinePlanning = false;
             // Visão arcana no planejamento (2026-12-06): uma fase de planejamento a menos, em toda máquina, uma vez.
             foreach (var u in _units) if (u.foresightPlans > 0) u.foresightPlans--;
+            foreach (var u in _units) u.ClosePlanning();
 
 #if UNITY_EDITOR
             yield return BattleScenario.ApplyPlans(_units, _grid);
@@ -1298,31 +1313,7 @@ namespace PangeaSkirmish
             // ---- Win condition (SP / MP-TDM / MP-FFA) ----
             if (RuntimeMultiplayerSession.IsMultiplayer)
             {
-                if (GameModes.IsCoop)
-                {
-                    int alive = CountAliveTeams(out int survivingTeam);
-                    if (alive == 0)     { AwardCoop(cleared: false); GameOver($"Derrota! Ninguém saiu vivo da camada {Layer}."); yield break; }
-                    if (alive == 1)
-                    {
-                        if (survivingTeam == BeastAI.TeamId)
-                            { AwardCoop(cleared: false); GameOver($"Derrota! As feras venceram na camada {Layer}."); }
-                        else
-                            LayerCleared();
-                        yield break;
-                    }
-                }
-                else if (GameModes.IsTeamBased) // PvP Times
-                {
-                    int alive = CountAliveTeams(out int survivingTeam);
-                    if (alive == 0)     { GameOver("Empate! Todos eliminados."); yield break; }
-                    if (alive == 1)     { GameOver($"Time {survivingTeam} venceu!"); yield break; }
-                }
-                else // FFA
-                {
-                    int alive = CountAliveOwners(out ulong survivingOwner);
-                    if (alive == 0)     { GameOver("Empate! Todos eliminados."); yield break; }
-                    if (alive == 1)     { GameOver($"Vitória! {GetPlayerName(survivingOwner)} venceu!"); yield break; }
-                }
+                if (MpBattleDecided()) yield break;
             }
             else
             {
@@ -1353,6 +1344,31 @@ namespace PangeaSkirmish
 
             yield return new WaitForSeconds(Tuning.Get().roundEndPause);
             yield return StartRound();
+        }
+
+        /// <summary>Em rede: a luta acabou com quem está vivo agora? Mostra o fim (ou a camada vencida) e devolve true.</summary>
+        private bool MpBattleDecided()
+        {
+            if (GameModes.IsCoop)
+            {
+                int alive = CountAliveTeams(out int survivingTeam);
+                if (alive == 0) { AwardCoop(cleared: false); GameOver($"Derrota! Ninguém saiu vivo da camada {Layer}."); return true; }
+                if (alive > 1) return false;
+                if (survivingTeam == BeastAI.TeamId) { AwardCoop(cleared: false); GameOver($"Derrota! As feras venceram na camada {Layer}."); }
+                else LayerCleared();
+                return true;
+            }
+            if (GameModes.IsTeamBased) // PvP Times
+            {
+                int alive = CountAliveTeams(out int survivingTeam);
+                if (alive == 0) GameOver("Empate! Todos eliminados.");
+                else if (alive == 1) GameOver($"Time {survivingTeam} venceu!");
+                return alive <= 1;
+            }
+            int owners = CountAliveOwners(out ulong survivingOwner); // FFA
+            if (owners == 0) GameOver("Empate! Todos eliminados.");
+            else if (owners == 1) GameOver($"Vitória! {GetPlayerName(survivingOwner)} venceu!");
+            return owners <= 1;
         }
 
         // -------------------- COOP: DESCIDA --------------------
@@ -1398,9 +1414,11 @@ namespace PangeaSkirmish
             return (beastsKilled * XpPerBeast * l + (cleared ? XpPerLayer * l : 0), beastsKilled * GoldPerBeast * l);
         }
 
+        private int _awardedLayer = -1;
         private void AwardCoop(bool cleared)
         {
-            if (!GameModes.IsCoop) return;
+            if (!GameModes.IsCoop || _awardedLayer == Layer) return;   // uma vez por camada, mesmo se a ressincronia trocar o fim dela
+            _awardedLayer = Layer;
             int killed = 0;
             foreach (var u in _units) if (BeastAI.Controls(u) && u.IsDead) killed++;
             var (xp, gold) = CoopReward(Layer, killed, cleared);
@@ -1451,6 +1469,9 @@ namespace PangeaSkirmish
             if (who != null) _hud.LogAction($"<color=#8f5a0c>⬢</color> {who.unitName} {what}", who);
             else _hud.Log($"<color=#8f5a0c>⬢</color> {what}");
             _hud.RefreshUnitInfo();
+            var ps = PlacementSync.Instance;
+            // O baú pode chegar depois de a camada já estar vencida aqui (esta máquina terminou antes, ou recebeu o resultado pronto): a votação ainda tem de abrir.
+            if (_awaitingDescent && !_rollsVisible && !_restedThisLayer && ps != null && ps.Rolls.Exists(r => !r.Done) && (_rollsLayer != Layer || !_rollsSeen)) { _invVisible = false; _hud.HideInventory(); ShowLootMenu(); return; }
             if (_rollsVisible) ShowLootRolls();
             else if (_invVisible) ShowInventory();
         }
@@ -1759,7 +1780,7 @@ namespace PangeaSkirmish
         {
             LockstepBattleSync.Instance?.OnBattleFlowReset();
             Layer = layer;
-            _awaitingDescent = false; _choosingSpawn = true;
+            _awaitingDescent = false; _choosingSpawn = true; _waitingHost = false;
             _lootView = LootView.Closed;
             _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
             _hud.HideReactionMenu();
@@ -2164,11 +2185,19 @@ namespace PangeaSkirmish
 
         /// <summary>Chamado pelo LockstepBattleSync quando TODOS os clientes confirmaram o
         /// hash do round (ou o host decidiu resync) — só então o próximo round começa.</summary>
-        public void ProceedToNextRoundMp()
+        /// <param name="afterRound">O round que fechou (0 = sem número).</param>
+        public void ProceedToNextRoundMp(int afterRound = 0)
         {
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
             // Batalha encerrada ou camada vencida: quem decide o próximo passo é a descida.
             if (_phase == RoundPhase.GameOver || _awaitingDescent || _choosingSpawn) return;
+            if (_waitingHost) return;   // entrou no meio: quem abre o planejamento é o estado do anfitrião
+            if (afterRound > 0 && afterRound <= _advancedAfter) return;   // este round já deu lugar ao seguinte aqui
+            // O anfitrião não espera quem só assiste, quem já caiu nem quem pediu a ressincronia: com o round ainda rodando aqui, o aviso fica para o fim dele.
+            // Atrasado mais de um round (aba parada), os avisos chegam em rajada: cada um espera a vez dele, um por round terminado aqui.
+            if (_acting || _starting) { _advances.Enqueue(afterRound); return; }
+            _advancedAfter = Mathf.Max(_advancedAfter, afterRound); while (_advances.Count > 0 && _advances.Peek() <= _advancedAfter) _advances.Dequeue();   // repetidos
+            _starting = true;
             StartCoroutine(NextRoundAfterPause());
         }
 
@@ -3748,7 +3777,7 @@ namespace PangeaSkirmish
             // é o alvo (vermelho se é inimigo de quem reage, azul se aliado + "ALVO").
             // Batalha dos exércitos: dezenas de reações por round. Sem janela nem destaque (piscavam a tela); fica o nome da reação (2026-12-25).
             bool crowd = ArmyScenario.Running;
-            var spot = crowd ? null : ReactionSpotlight(list, trigger);
+            var spot = crowd ? null : ReactionSpotlight(list, trigger); _spotLabels = spot;
             var T = Tuning.Get();
             var slow = SlowMotion.Begin(Mathf.Clamp(T.reactionSlowMo, 0.01f, 1f));   // câmera lenta enquanto escolhe
             if (!crowd) Music(MusicState.ReacaoInicio);   // sem janela, a música não abafa
@@ -3847,7 +3876,7 @@ namespace PangeaSkirmish
                 }, interactive: true, onHover: i => sync.SubmitReactionHoverServerRpc(seq, UnitRegistry.GetId(mine), i));
             else
                 _hud.ShowReactionMenu(list[0].u, trigger, list[0].opts, time, null, interactive: false);   // todos veem a tela
-            var mMarks = new List<GameObject>(); Vector2Int? mLast = null;
+            var mMarks = new List<GameObject>(); Vector2Int? mLast = null; _reactMarks.Add(mMarks);
             float left = time, guard = time + 8f;
             while (_reactClosedSeq < seq && guard > 0f)
             {
@@ -3860,7 +3889,7 @@ namespace PangeaSkirmish
                 }
                 yield return null;
             }
-            ActionFx.ClearMarks(mMarks);
+            ActionFx.ClearMarks(mMarks); _reactMarks.Remove(mMarks);
             _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
             SlowMotion.End(slow); Music(MusicState.ReacaoFim);
             _curReactSeq = 0; _curReactLocalChooser = false;
@@ -4473,18 +4502,24 @@ namespace PangeaSkirmish
             _hud.SetUndoConfirmVisible(false);
             _hud.HideWaitingForPlacement();
             BattleRng.Seed(seed);
+            // O giro do golpe (R) que o jogador deixou armado sem atacar só existe na máquina dele, e o golpe de oportunidade lê o giro da unidade:
+            // vale o do começo do planejamento, que é igual em todas.
+            foreach (var u in _units) if (u != null && u.PlanStart != null) u.swingVertical = u.PlanStart.Swing;
+            _acting = true;
             StartCoroutine(Flow.Smooth(ActionRoutineMp()));
         }
 
         private IEnumerator ActionRoutineMp()
         {
             yield return ActionRoutine();
+            _acting = false;
             // Após a fase de ação, calcula e reporta hash
             if (LockstepBattleSync.Instance != null)
             {
                 ulong hash = LockstepBattleSync.ComputeStateHash(_units, Grid);
                 LockstepBattleSync.Instance.ReportRoundHash(hash);
             }
+            while (_advances.Count > 0 && !_starting) ProceedToNextRoundMp(_advances.Dequeue());   // o anfitrião já tinha seguido: um aviso vale um round, os velhos caem na guarda
         }
 
         // ---- Win condition helpers (usadas pelo bloco 6.6) --------------------

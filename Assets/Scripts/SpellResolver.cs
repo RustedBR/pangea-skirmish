@@ -92,7 +92,7 @@ namespace PangeaSkirmish
 
         public void Remove(SpellZone z)
         {
-            foreach (var g in z.Visuals) if (g != null) Object.Destroy(g);
+            foreach (var g in z.Visuals) if (g != null) { if (Application.isPlaying) Object.Destroy(g); else Object.DestroyImmediate(g); }
             z.Visuals.Clear();
             Zones.Remove(z);
             if (z.Hp <= 0 && z.OnBroken != null) { var cb = z.OnBroken; z.OnBroken = null; cb(); }
@@ -357,6 +357,14 @@ namespace PangeaSkirmish
                     // 2026-12-06: Visão arcana também vale nas próximas fases de PLANEJAMENTO (rascunhos/IA pensando).
                     // Determinístico (toda máquina resolve igual); só cai no início do ActionRoutine.
                     caster.foresightPlans = Mathf.Max(caster.foresightPlans, Mathf.Max(1, s.durationRounds));
+                    int react = SightRule.ReactionsOf(s), cells = SightRule.ShareOf(s); caster.remainingReactions += SightRule.Gain(caster.foresightReactions, react); caster.foresightReactions = Mathf.Max(caster.foresightReactions, react);
+                    foreach (var ally in all)
+                    {
+                        if (ally == null || ally == caster || ally.IsDead || !ally.IsSameSide(caster) || !SightRule.Reaches(caster.anchor, caster.stats.Footprint, ally.anchor, ally.stats.Footprint, cells)) continue;
+                        ally.foresightRounds = Mathf.Max(ally.foresightRounds, DurationRounds(s)); ally.foresightPlans = Mathf.Max(ally.foresightPlans, Mathf.Max(1, s.durationRounds)); ally.freshBuffs |= Unit.RoundBuff.Sight;
+                        BattleFeedback.Status(ally, "Visão arcana", new Color(0.78f, 0.62f, 1f)); log.Add($"{ally.unitName} também vê: Visão compartilhada de {caster.unitName}");
+                    }
+                    if (react > 0) log.Add($"{caster.unitName}: Premonição, +{react} reação por round enquanto a visão durar");
                     BattleFeedback.Status(caster, "Visão arcana", new Color(0.78f, 0.62f, 1f));
                     log.Add($"{head}: vê as filas inimigas +2 ações à frente e o planejamento por {DurationText(s)}");
                     return log;
@@ -1005,6 +1013,13 @@ namespace PangeaSkirmish
             var list = new List<PushOrder>(PendingPushes);
             PendingPushes.Clear();
             return list;
+        }
+
+        /// <summary>Esquece o que uma magia cortada no meio deixou pendente (a execução desta máquina foi cancelada: ressincronia).</summary>
+        public static void DropPending()
+        {
+            PendingPushes.Clear(); _spiked.Clear();
+            DeferPushes = false; NoDodge = false; DashHit = null; PendingImpact = null;
         }
 
         private static List<Unit> HostileTargets(Unit caster, PlannedSpell ps, List<Unit> all, Vector2Int? at = null)

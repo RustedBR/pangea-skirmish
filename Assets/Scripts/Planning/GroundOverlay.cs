@@ -4,7 +4,7 @@ using UnityEngine;
 namespace PangeaSkirmish
 {
     /// <summary>Camadas do desenho no chão, de baixo para cima.</summary>
-    public enum OverlayLayer { Zone, Blocked, Targets, Plan, Preview, Highlight }
+    public enum OverlayLayer { Zone, Blocked, Targets, Vision, Plan, Preview, Highlight }
 
     /// <summary>
     /// Desenho no chão do planejamento (redesenho 2026-12-13): uma malha por camada, com um quad por célula no
@@ -228,7 +228,7 @@ namespace PangeaSkirmish
         {
             if (!EnsureBuilt()) return;
             for (int i = 0; i < _layers.Length; i++)
-                if ((OverlayLayer)i != OverlayLayer.Blocked) Clear((OverlayLayer)i);   // obstáculos: o Clear(Zone) já os refaz
+                if ((OverlayLayer)i != OverlayLayer.Blocked && (OverlayLayer)i != OverlayLayer.Vision) Clear((OverlayLayer)i);   // obstáculos: o Clear(Zone) já os refaz; a visão é do PlanGhosts, que a limpa
             RefreshBlocked();
         }
 

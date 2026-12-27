@@ -1605,6 +1605,10 @@ namespace PangeaSkirmish
         private readonly Dictionary<uint, VisualElement> _rowEls = new Dictionary<uint, VisualElement>();
         private int _lastRowCount = -1;
 
+        /// <summary>A unidade é deste jogador? (Visão arcana no campo)</summary>
+        public bool IsMine(Unit o) => IsMineRow(o);
+        /// <summary>O rascunho que chegou desta unidade. null = nada (ainda).</summary>
+        public PlanDraft DraftOf(Unit u) => u != null && _drafts.TryGetValue(UnitRegistry.GetId(u), out var d) ? d : null;
         private bool IsMineRow(Unit o) => _tlIsMine != null && o != null && _tlIsMine(o);
         private bool IsAllyRow(Unit o, RowCtx c) =>
             c.TB.tickBarShowAllies && o != null && !IsMineRow(o) && c.meRef != null && o != c.meRef && !o.IsHostileTo(c.meRef);
@@ -2250,7 +2254,7 @@ namespace PangeaSkirmish
         // ── Barra de ticks v2 (2026-11-30, protótipo aprovado): blocos só com ícone (o texto vai para o tooltip),
         // divisória por tick, a última casa marca onde a ação resolve, listras douradas no que passa para o
         // próximo round e listras vermelhas no tempo perdido.
-        private static string IconFor(ActionType t, SpellDef sp)
+        internal static string IconFor(ActionType t, SpellDef sp)
         {
             switch (t)
             {
@@ -2264,7 +2268,7 @@ namespace PangeaSkirmish
             }
         }
 
-        private static VisualElement IconImage(string name, float size)
+        internal static VisualElement IconImage(string name, float size)
         {
             var im = new VisualElement { pickingMode = PickingMode.Ignore };
             im.style.width = size; im.style.height = size; im.style.flexShrink = 0;
@@ -3023,6 +3027,14 @@ namespace PangeaSkirmish
             if (_endPanel != null) { _endPanel.style.display = DisplayStyle.Flex; _endPanel.BringToFront(); }
             if (_leaveButton != null) _leaveButton.style.display = DisplayStyle.None;   // a tela de fim já tem feedback e menu
             CloseLeaveConfirm();
+        }
+
+        /// <summary>A partida só tinha acabado nesta tela (ressincronia): volta ao jogo.</summary>
+        public void HideEndScreen()
+        {
+            if (_endPanel == null || _endPanel.style.display == DisplayStyle.None) return;
+            _endPanel.style.display = DisplayStyle.None;
+            if (_leaveButton != null && !SandboxLauncher.Active && !TutorialSession.Active && !MobileHUD.Active) _leaveButton.style.display = DisplayStyle.Flex;
         }
 
         // ── SAIR NO MEIO DA PARTIDA (2026-12-01) ──

@@ -169,7 +169,7 @@ namespace PangeaSkirmish
         public int MagicShieldRounds, MagicBarrier; public bool ShieldAbsorb;
         public int PerfectDodges, PerfectRounds, FlowDodgeBonus, FlowRounds;
         public int BurnTicks, BurnDmg, SoakRounds, HasteRounds, HasteStep;
-        public int ForesightRounds, ForesightPlans;
+        public int ForesightRounds, ForesightPlans, ForesightReactions;
         public Unit.RoundBuff FreshBuffs;   // entraram neste round: o fim dele não os gasta
 
         /// <summary>Espelho de Unit.EndRoundBuffs.</summary>
@@ -177,7 +177,7 @@ namespace PangeaSkirmish
         {
             bool stone = StoneSkinRounds > 0, magic = MagicShieldRounds > 0, dodge = PerfectRounds > 0; var f = FreshBuffs;
             StoneSkinRounds = Unit.RoundsLeft(StoneSkinRounds, f, Unit.RoundBuff.Stone); MagicShieldRounds = Unit.RoundsLeft(MagicShieldRounds, f, Unit.RoundBuff.Magic); PerfectRounds = Unit.RoundsLeft(PerfectRounds, f, Unit.RoundBuff.Dodge);
-            ForesightRounds = Unit.RoundsLeft(ForesightRounds, f, Unit.RoundBuff.Sight); SoakRounds = Unit.RoundsLeft(SoakRounds, f, Unit.RoundBuff.Soaked); FlowRounds = Unit.RoundsLeft(FlowRounds, f, Unit.RoundBuff.Flow);
+            ForesightRounds = Unit.RoundsLeft(ForesightRounds, f, Unit.RoundBuff.Sight); if (ForesightRounds == 0) ForesightReactions = 0; SoakRounds = Unit.RoundsLeft(SoakRounds, f, Unit.RoundBuff.Soaked); FlowRounds = Unit.RoundsLeft(FlowRounds, f, Unit.RoundBuff.Flow);
             HasteRounds = Unit.RoundsLeft(HasteRounds, f, Unit.RoundBuff.Haste); if (HasteRounds == 0) HasteStep = 0;
             FreshBuffs = Unit.RoundBuff.None;
             if (stone && StoneSkinRounds == 0) { Thorns = 0; PhysBarrier = 0; }
@@ -223,7 +223,7 @@ namespace PangeaSkirmish
             MagicShieldRounds = o.MagicShieldRounds; MagicBarrier = o.MagicBarrier; ShieldAbsorb = o.ShieldAbsorb;
             PerfectDodges = o.PerfectDodges; PerfectRounds = o.PerfectRounds; FlowDodgeBonus = o.FlowDodgeBonus; FlowRounds = o.FlowRounds;
             BurnTicks = o.BurnTicks; BurnDmg = o.BurnDmg; SoakRounds = o.SoakRounds; HasteRounds = o.HasteRounds; HasteStep = o.HasteStep;
-            ForesightRounds = o.ForesightRounds; ForesightPlans = o.ForesightPlans; FreshBuffs = o.FreshBuffs;
+            ForesightRounds = o.ForesightRounds; ForesightPlans = o.ForesightPlans; ForesightReactions = o.ForesightReactions; FreshBuffs = o.FreshBuffs;
             DodgeReactTiles = o.DodgeReactTiles; BlockFlat = o.BlockFlat;
             CounterInterrupted = o.CounterInterrupted; PendingMove = o.PendingMove; MoveCancelled = o.MoveCancelled; PendingMoveDest = o.PendingMoveDest; PendingLeap = o.PendingLeap;
             ProvokeImmuneTick = o.ProvokeImmuneTick; AutoDodgeExtra = o.AutoDodgeExtra; PerfectDodged = o.PerfectDodged; PendingAutoDodgeFrom = o.PendingAutoDodgeFrom;

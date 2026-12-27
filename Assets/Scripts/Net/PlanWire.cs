@@ -19,6 +19,27 @@ namespace PangeaSkirmish
         public int  targetTileX;
         public int  targetTileY;
         public bool vertical;
+        /// <summary>Só numa ação que já saiu e foi atrasada (a fila que atravessa rounds): num plano é sempre falso.</summary>
+        public bool clamped;
+
+        public static AttackWire From(PlannedAttack atk) => new AttackWire
+        {
+            mode         = (int)atk.Mode,
+            targetUnitId = atk.TargetUnit != null ? UnitRegistry.GetId(atk.TargetUnit) : 0u,
+            targetTileX  = atk.TargetTile.x,
+            targetTileY  = atk.TargetTile.y,
+            vertical     = atk.Vertical,
+            clamped      = atk.Clamped,
+        };
+
+        public PlannedAttack ToAttack() => new PlannedAttack
+        {
+            Mode       = (AttackMode)mode,
+            TargetUnit = targetUnitId != 0 ? UnitRegistry.Get(targetUnitId) : null,
+            TargetTile = new Vector2Int(targetTileX, targetTileY),
+            Vertical   = vertical,
+            Clamped    = clamped,
+        };
     }
 
     [Serializable]
@@ -32,6 +53,29 @@ namespace PangeaSkirmish
         public List<int> pieces = new List<int>();   // Muralha: x,y,x,y...
         public int wallAct, wallId, wallDir;         // Muralha: formato ou uso, parede e lado
         public bool hasEnd; public int endX, endY;   // Dash e Passo do vento: onde o corpo para, se não é o ponto mirado (os vãos da andada seguinte contam dali)
+
+        public static SpellWire From(PlannedSpell sp) => new SpellWire
+        {
+            spellId      = sp.SpellId,
+            boosts       = sp.Boosts,
+            targetUnitId = sp.TargetUnit != null ? UnitRegistry.GetId(sp.TargetUnit) : 0u,
+            targetTileX  = sp.TargetTile.x,
+            targetTileY  = sp.TargetTile.y,
+            pieces       = RoundPlansWire.PackPieces(sp.Pieces),
+            wallAct = sp.WallAct, wallId = sp.WallId, wallDir = sp.WallDir,
+            hasEnd = sp.PlanEnd.HasValue, endX = sp.PlanEnd.GetValueOrDefault().x, endY = sp.PlanEnd.GetValueOrDefault().y,
+        };
+
+        public PlannedSpell ToSpell() => new PlannedSpell
+        {
+            SpellId    = string.IsNullOrEmpty(spellId) ? null : spellId,
+            Boosts     = boosts,
+            TargetUnit = targetUnitId != 0 ? UnitRegistry.Get(targetUnitId) : null,
+            TargetTile = new Vector2Int(targetTileX, targetTileY),
+            Pieces     = RoundPlansWire.UnpackPieces(pieces),
+            WallAct = wallAct, WallId = wallId, WallDir = wallDir,
+            PlanEnd = hasEnd ? new Vector2Int(endX, endY) : (Vector2Int?)null,
+        };
     }
 
     [Serializable]
@@ -109,33 +153,10 @@ namespace PangeaSkirmish
                 w.pathY.Add(p.y);
             }
 
-            foreach (var atk in u.plannedAttacks)
-            {
-                w.attacks.Add(new AttackWire
-                {
-                    mode         = (int)atk.Mode,
-                    targetUnitId = atk.TargetUnit != null ? UnitRegistry.GetId(atk.TargetUnit) : 0u,
-                    targetTileX  = atk.TargetTile.x,
-                    targetTileY  = atk.TargetTile.y,
-                    vertical     = atk.Vertical,
-                });
-            }
+            foreach (var atk in u.plannedAttacks) w.attacks.Add(AttackWire.From(atk));
 
             w.items.AddRange(u.plannedItems);
-            foreach (var sp in u.plannedSpells)
-            {
-                w.spells.Add(new SpellWire
-                {
-                    spellId      = sp.SpellId,
-                    boosts       = sp.Boosts,
-                    targetUnitId = sp.TargetUnit != null ? UnitRegistry.GetId(sp.TargetUnit) : 0u,
-                    targetTileX  = sp.TargetTile.x,
-                    targetTileY  = sp.TargetTile.y,
-                    pieces       = RoundPlansWire.PackPieces(sp.Pieces),
-                    wallAct = sp.WallAct, wallId = sp.WallId, wallDir = sp.WallDir,
-                    hasEnd = sp.PlanEnd.HasValue, endX = sp.PlanEnd.GetValueOrDefault().x, endY = sp.PlanEnd.GetValueOrDefault().y,
-                });
-            }
+            foreach (var sp in u.plannedSpells) w.spells.Add(SpellWire.From(sp));
 
             foreach (var act in u.actionSequence)
             {
@@ -183,33 +204,12 @@ namespace PangeaSkirmish
                 u.plannedPath.Add(new Vector2Int(w.pathX[i], w.pathY[i]));
 
             u.plannedAttacks.Clear();
-            foreach (var aw in w.attacks)
-            {
-                Unit target = aw.targetUnitId != 0 ? UnitRegistry.Get(aw.targetUnitId) : null;
-                u.plannedAttacks.Add(new PlannedAttack
-                {
-                    Mode       = (AttackMode)aw.mode,
-                    TargetUnit = target,
-                    TargetTile = new Vector2Int(aw.targetTileX, aw.targetTileY),
-                    Vertical   = aw.vertical,
-                });
-            }
+            foreach (var aw in w.attacks) u.plannedAttacks.Add(aw.ToAttack());
 
             u.plannedSpells.Clear();
             u.plannedItems.Clear();
             if (w.items != null) u.plannedItems.AddRange(w.items);
-            if (w.spells != null)
-                foreach (var sw in w.spells)
-                    u.plannedSpells.Add(new PlannedSpell
-                    {
-                        SpellId    = sw.spellId,
-                        Boosts     = sw.boosts,
-                        TargetUnit = sw.targetUnitId != 0 ? UnitRegistry.Get(sw.targetUnitId) : null,
-                        TargetTile = new Vector2Int(sw.targetTileX, sw.targetTileY),
-                        Pieces     = RoundPlansWire.UnpackPieces(sw.pieces),
-                        WallAct = sw.wallAct, WallId = sw.wallId, WallDir = sw.wallDir,
-                        PlanEnd = sw.hasEnd ? new Vector2Int(sw.endX, sw.endY) : (Vector2Int?)null,
-                    });
+            if (w.spells != null) foreach (var sw in w.spells) u.plannedSpells.Add(sw.ToSpell());
 
             u.actionSequence.Clear();
             foreach (var seq in w.sequence)

@@ -33,10 +33,24 @@ namespace PangeaSkirmish
             Equipment.ApplyTo(stats, Equipment.Of(this), tuning, _itemAttrBonus);
             currentHP = Mathf.Min(currentHP, stats.MaxHP); currentMana = Mathf.Min(currentMana, stats.MaxMana);
             // 2026-11-30: mãos trocadas no inventário aparecem no boneco.
+            RefreshHands();
+        }
+        private void RefreshHands()
+        {
             string hands = weaponId + "|" + offhandId;
             if (_model != null && _lastHands != null && hands != _lastHands) _model.RebuildEquipment(WeaponCatalog.Get(weaponId), offhandId);
             _lastHands = hands;
         }
+        /// <summary>Equipamento e atributos prontos do anfitrião (ressincronia): os números já vêm somados, então nada é recalculado aqui.</summary>
+        public void TakeGear(string right, string left, string head, string torso, string legs, AttributeStats ready, List<int> itemBonus)
+        {
+            weaponId = right ?? ""; offhandId = left ?? ""; headId = head ?? ""; torsoId = torso ?? ""; legsId = legs ?? "";
+            if (ready != null) { if (stats == null) stats = new AttributeStats(); JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(ready), stats); }
+            for (int i = 0; i < _itemAttrBonus.Length; i++) _itemAttrBonus[i] = itemBonus != null && i < itemBonus.Count ? itemBonus[i] : 0;
+            RefreshHands();
+        }
+        /// <summary>Quanto dos atributos veio dos itens: sem isto a próxima troca de item somaria duas vezes.</summary>
+        public List<int> ItemBonus => new List<int>(_itemAttrBonus);
         private string _lastHands;
 
         // ---- Campos de identidade MP (Fase 5 — preenchidos no SpawnUnitClientRpc) ----
@@ -102,9 +116,35 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>
+        /// O que a unidade trazia ao entrar neste planejamento. Dali em diante o dono mexe nela (tira a ação herdada, troca a postura, gira o golpe)
+        /// e só a máquina dele vê: o estado que vai pela rede e o plano de quem não confirmou a tempo saem daqui.
+        /// </summary>
+        public sealed class PlanStartState
+        {
+            public readonly List<QueuedAction> Queue = new List<QueuedAction>();
+            public Posture Posture; public ReactionKind Reaction; public bool Swing;
+        }
+        /// <summary>null fora do planejamento.</summary>
+        public PlanStartState PlanStart { get; private set; }
+        /// <summary>A fila que atravessou o round, inteira, também com o planejamento aberto.</summary>
+        public List<QueuedAction> CarriedQueue => PlanStart != null ? PlanStart.Queue : queue;
+        /// <summary>O round começou: o que foi planejado agora é de todos.</summary>
+        public void ClosePlanning() => PlanStart = null;
+        /// <summary>Volta ao começo deste planejamento: o plano que o anfitrião não recebeu não pode valer só nesta máquina.</summary>
+        public void RewindPlan()
+        {
+            var was = PlanStart; if (was == null || IsDead) return;
+            PlanStart = null; queue.Clear(); queue.AddRange(was.Queue); carriedTicks = 0;
+            plannedPosture = was.Posture; defaultReaction = was.Reaction; swingVertical = was.Swing;
+            BeginPlanning();
+        }
+
         /// <summary>Começo do planejamento: guarda quanto do round a fila antiga ocupa e zera o plano.</summary>
         public void BeginPlanning()
         {
+            PlanStart = new PlanStartState { Posture = plannedPosture, Reaction = defaultReaction, Swing = swingVertical };
+            foreach (var q in queue) PlanStart.Queue.Add(q.Clone());
             // 2026-11-30: o que veio do round anterior volta para o PLANO (editável: trocar, mover, remover),
             // nada fica travado. Só ficam na fila as marcas de custo (espera da reação, tempo perdido).
             // Feras e o aliado de treino seguem a fila como antes (a IA não replaneja o que está fazendo).
@@ -661,7 +701,7 @@ namespace PangeaSkirmish
             currentMana = Mathf.Min(currentMana, stats.MaxMana);
             currentStamina = Mathf.Min(currentStamina, stats.MaxStamina);
         }
-        public void ResetReactionsForRound() => remainingReactions = 1;
+        public void ResetReactionsForRound() => remainingReactions = 1 + (foresightRounds > 0 ? foresightReactions : 0);
 
         public bool hasPlannedMove   => plannedMoveCount   > 0;
         public bool hasPlannedAttack => plannedAttackCount > 0;
@@ -709,7 +749,7 @@ namespace PangeaSkirmish
         {
             bool stone = stoneSkinRounds > 0, magic = magicShieldRounds > 0, dodge = perfectRounds > 0; var f = freshBuffs;
             stoneSkinRounds = RoundsLeft(stoneSkinRounds, f, RoundBuff.Stone); magicShieldRounds = RoundsLeft(magicShieldRounds, f, RoundBuff.Magic); perfectRounds = RoundsLeft(perfectRounds, f, RoundBuff.Dodge);
-            foresightRounds = RoundsLeft(foresightRounds, f, RoundBuff.Sight); soakedRounds = RoundsLeft(soakedRounds, f, RoundBuff.Soaked); flowRounds = RoundsLeft(flowRounds, f, RoundBuff.Flow); hasteRounds = RoundsLeft(hasteRounds, f, RoundBuff.Haste); if (hasteRounds == 0) hasteStep = 0;
+            foresightRounds = RoundsLeft(foresightRounds, f, RoundBuff.Sight); if (foresightRounds == 0) foresightReactions = 0; soakedRounds = RoundsLeft(soakedRounds, f, RoundBuff.Soaked); flowRounds = RoundsLeft(flowRounds, f, RoundBuff.Flow); hasteRounds = RoundsLeft(hasteRounds, f, RoundBuff.Haste); if (hasteRounds == 0) hasteStep = 0;
             freshBuffs = RoundBuff.None;
             if (stone && stoneSkinRounds == 0) { thornsDamage = 0; physBarrier = 0; }
             if (magic && magicShieldRounds == 0) { shieldAbsorb = false; magicBarrier = 0; }
@@ -751,9 +791,12 @@ namespace PangeaSkirmish
         [System.NonSerialized] public int   soakedRounds;    // Encharcado: −1 tile de andada
         [System.NonSerialized] public int   hasteRounds, hasteStep;    // Pressa (Passo do vento): +hasteStep casas de andada
         [System.NonSerialized] public int   foresightRounds; // Visão arcana
+        [System.NonSerialized] public int   foresightReactions; // Premonição (Visão arcana): reações a mais por round enquanto a visão durar
 
         /// <summary>Andada com Lama (= 1), Encharcado (−1), Fluxo (+1) e Pressa. GDD-019 §3.</summary>
         public int EffectiveMoveStep => MoveStepWith(hasteRounds > 0 ? hasteStep : 0, anchor);
+        /// <summary>Quanto ele anda saindo de <paramref name="at"/> com esta Pressa.</summary>
+        public int WalkFrom(int haste, Vector2Int at) => MoveStepWith(haste, at);
         private int MoveStepWith(int haste, Vector2Int at)
         {
             if (SpellField.Current != null && SpellField.Current.InZone(at, stats.Footprint, SpellEffect.ZoneMud)) return 1;
@@ -783,7 +826,7 @@ namespace PangeaSkirmish
             if (burningTicks > 0) p.Add($"Queimando {burningTicks}t (−{burningDamage}/ação)");
             if (soakedRounds > 0) p.Add($"Encharcado {soakedRounds}r (−1 andada)");
             if (hasteRounds > 0) p.Add($"Pressa {hasteRounds}r (+{hasteStep} casas por andada)");
-            if (foresightRounds > 0) p.Add($"Visão arcana {foresightRounds}r");
+            if (foresightRounds > 0) p.Add($"Visão arcana {foresightRounds}r" + (foresightReactions > 0 ? $" · +{foresightReactions} reação" : ""));
             if (foresightPlans > 0) p.Add(foresightPlans > 1 ? $"Visão arcana: vê o planejamento ({foresightPlans} rounds)" : "Visão arcana: vê o planejamento");
             if (dodgeReactTiles > 0) p.Add("Esquivando");
             if (blockFlat > 0) p.Add($"Bloqueando ({blockFlat})");
@@ -1857,21 +1900,67 @@ namespace PangeaSkirmish
                 StartCoroutine(FlashHit());
                 if (_model != null) { if (IsDead) _model.PlayDeath(); else _model.PlayHit(); }
             }
-            if (IsDead)
-            {
-                // 2026-12-02 (log #74): a fila lógica continuava mostrando ataques de quem já tinha
-                // caído ("Fera Pequena 3 (morto) ... Atq→Tank"), porque a morte desligava o corpo mas
-                // não o plano. Morta não tem mais fila nem plano.
-                queue.Clear();
-                ResetPlan();
-                carriedTicks = 0;
-                StopIdleAnim();
-                ShowFrame("dead", 0);
-                if (_barsRoot != null) _barsRoot.gameObject.SetActive(false);
-                if (_activeMarker != null) _activeMarker.SetActive(false);
-                if (_targetMarker != null) _targetMarker.SetActive(false);
-                StartCoroutine(FadeOut());
-            }
+            if (IsDead) Fall();
+        }
+
+        /// <summary>A vida acabou: some a fila, o plano e o corpo.</summary>
+        private void Fall()
+        {
+            // 2026-12-02 (log #74): a fila lógica continuava mostrando ataques de quem já tinha
+            // caído ("Fera Pequena 3 (morto) ... Atq→Tank"), porque a morte desligava o corpo mas
+            // não o plano. Morta não tem mais fila nem plano.
+            queue.Clear();
+            PlanStart = null;
+            ResetPlan();
+            carriedTicks = 0;
+            StopIdleAnim();
+            ShowFrame("dead", 0);
+            if (_barsRoot != null) _barsRoot.gameObject.SetActive(false);
+            if (_activeMarker != null) _activeMarker.SetActive(false);
+            if (_targetMarker != null) _targetMarker.SetActive(false);
+            StartCoroutine(FadeOut());
+        }
+
+        /// <summary>De pé de novo: corpo, cor e placa voltam.</summary>
+        private void StandUp()
+        {
+            StopAllCoroutines();
+            gameObject.SetActive(true);
+            _flashCount = 0; _targetedNow = false; _flashing = false;
+            RefreshTint();
+            if (_barsRoot != null) _barsRoot.gameObject.SetActive(true);
+            if (_model != null) _model.Revive();
+            StartIdleAnim();
+        }
+
+        /// <summary>Depois de copiar a vida do anfitrião: o corpo acompanha, sem número de dano na tela.</summary>
+        public void SyncLife(bool wasDead)
+        {
+            if (IsDead == wasDead) return;
+            if (IsDead) { if (_model != null) _model.PlayDeath(); Fall(); }
+            else StandUp();
+        }
+
+        /// <summary>Corta no meio o que o corpo estava fazendo (a execução desta máquina foi cancelada). Só desenho; a regra vem do anfitrião.</summary>
+        public void StopAction()
+        {
+            if (IsDead) return;   // quem caiu termina de cair
+            StopAllCoroutines();
+            ++_moveToken; _bodyMoving = false; _holdWalkUntil = 0f; lastWalkTick = int.MinValue;
+            SetPushedVisual(false); SetSqueezeVisual(false);
+            _flashCount = 0; _flashing = false; RefreshTint();
+            if (_model != null) _model.StopActions();
+            StartIdleAnim();
+        }
+
+        /// <summary>Tira tudo o que é só do round em andamento ou do plano desta máquina, antes de receber o estado do anfitrião.</summary>
+        public void DropRoundState()
+        {
+            PlanStart = null; queue.Clear(); carriedTicks = 0; carriedStash.Clear(); enteredReach.Clear();
+            ResetPlan();
+            pendingMoveThisTick = moveCancelledThisTick = pendingLeapThisTick = false; pendingMoveDest = Vector2Int.zero;
+            counterInterrupted = false; perfectDodged = false; autoDodgeExtraTiles = 0; teleguiadoOrigin = null; hostPlanned = false;
+            initiativeRoll = -1; initiativeRank = -1; initiativeWaiting = false; initiativeRevealed = false; initiativeRevealTime = 0f;
         }
 
         /// <summary>

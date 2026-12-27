@@ -9,6 +9,7 @@
 //   4. Host monta RoundPlansWire { roundSeed, plans } → ExecuteRoundClientRpc(gz)
 //   5. Cada cliente: ApplyToUnit em cada unidade, BattleRng.Seed(seed), RoundManager.RunActionPhaseMp()
 //   6. Fim de round → ReportHashServerRpc(hash) → host compara → diverge = snapshot resync
+//      (o estado, quem pede e quem recebe: LockstepBattleSync.Resync.cs)
 
 using System;
 using System.Collections;
@@ -60,10 +61,8 @@ namespace PangeaSkirmish
         public int CurrentRound => _currentRound;
         private int _hashesExpected;
 
-        // ---- Resync (snapshot) ----
+        // ---- Resync (snapshot): LockstepBattleSync.Resync.cs ----
         private const int ChunkSize = 3000; // bytes por chunk (margem abaixo do MTU do Relay)
-        private byte[] _snapshotBuffer;
-        private int _snapshotTotal;
 
         // ---- AFK tracker ----
         private readonly Dictionary<ulong, int> _afkRounds = new Dictionary<ulong, int>();
@@ -118,7 +117,8 @@ namespace PangeaSkirmish
         // =========================================================================
         // Chamado pelo RoundManager ao fim do PLANNING (somente em MP)
         // =========================================================================
-        public void OnPlanningComplete()
+        /// <param name="again">O plano confirmado não chegou ao anfitrião e vai de novo: não conta como round parado.</param>
+        public void OnPlanningComplete(bool again = false)
         {
             if (!RuntimeMultiplayerSession.IsMultiplayer) return;
             if (!EnsureWired()) return;
@@ -138,7 +138,8 @@ namespace PangeaSkirmish
 
             // Track AFK
             ulong myId = LocalId;
-            if (!hasAnyAction)
+            if (again) { }
+            else if (!hasAnyAction)
             {
                 _afkRounds.TryGetValue(myId, out int cnt);
                 _afkRounds[myId] = cnt + 1;
@@ -331,6 +332,7 @@ namespace PangeaSkirmish
             BroadcastSubmitted();   // zera o "quem já enviou" nos clientes a cada coleta
             _collectingPlans = true;
             _broadcasting    = false;   // 2026-12-06: rede de segurança (um broadcast morto nunca trava a coleta nova)
+            _collectionStart = Time.time;
             _expectedCount   = expectedPlayers;
             _collectionTimer = 0f;
             // Defensivo: se por algum motivo ainda houver um timeout pendente de uma coleta
@@ -340,6 +342,7 @@ namespace PangeaSkirmish
             _timeoutCoroutine = StartCoroutine(CollectionTimeout());
             // 2026-12-06: IA esperta das feras — busca durante todo o planejamento (cancela a anterior).
             StartAiSearch();
+            AnswerWaiting();   // quem pediu o estado no meio do round recebe agora: o anfitrião está planejando
         }
 
         private IEnumerator CollectionTimeout()
@@ -473,10 +476,32 @@ namespace PangeaSkirmish
                 string json     = Encoding.UTF8.GetString(NetCompression.GzipDecompress(gz));
                 var envelope    = JsonUtility.FromJson<RoundPlansWire>(json);
                 if (envelope == null) { Debug.LogError("[Lockstep] envelope nulo"); return; }
+                // Esta máquina ainda não chegou ao planejamento deste round (quem só assiste ou já caiu não segura os outros): o envelope espera.
+                // Rodar agora punha duas execuções ao mesmo tempo, e o planejamento atrasado zerava a fila no meio da ação.
+                if (_round != null && _round.NotReadyForRound) { _heldRounds.Enqueue(envelope); return; }
+                RunRound(envelope);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[Lockstep] Falha ao processar ExecuteRound: {e}");
+            }
+        }
 
+        private readonly Queue<RoundPlansWire> _heldRounds = new Queue<RoundPlansWire>();
+
+        /// <summary>RoundManager: o planejamento abriu nesta máquina. O envelope que chegou antes roda agora.</summary>
+        public void RunHeldRound()
+        {
+            if (_heldRounds.Count > 0) RunRound(_heldRounds.Dequeue());
+        }
+
+        private void RunRound(RoundPlansWire envelope)
+        {
+            try
+            {
                 // Sincroniza o contador local de round com o do host (ver comentário em
                 // RoundPlansWire.roundNum) — sem isto, o cliente sempre reportava "round 0".
-                _currentRound = envelope.roundNum;
+                _currentRound = envelope.roundNum; _served.Clear();
                 // Rascunhos deste round viraram plano: some da barra (os do próximo round, se já chegaram, ficam).
                 DraftStream.Clear(envelope.roundNum + 1);
 
@@ -502,6 +527,10 @@ namespace PangeaSkirmish
             hostAi = 0;
             int applied = 0;
             if (envelope?.plans == null) return 0;
+            // Jogador sem plano no envelope (não confirmou a tempo): vale o começo do planejamento, igual nas outras máquinas. O que ele montou só
+            // existe na dele, e rodava só ali.
+            var planned = new HashSet<uint>(); foreach (var pw in envelope.plans) planned.Add(pw.unitId);
+            foreach (var u in UnitRegistry.AllUnits) if (u != null && !BeastAI.Controls(u) && !planned.Contains(UnitRegistry.GetId(u))) u.RewindPlan();
             foreach (var pw in envelope.plans)
             {
                 var unit = UnitRegistry.Get(pw.unitId);
@@ -521,8 +550,13 @@ namespace PangeaSkirmish
         public void ReportRoundHash(ulong hash)
         {
             LogPlayerStats();
+            if (IsServer) _hostDoneRound = _currentRound;
             ReportHashServerRpc(hash, _currentRound);
+            if (IsServer) TrySettle(_currentRound);   // o anfitrião pode ser o último, ou já ter caído (o hash dele não conta)
         }
+
+        /// <summary>Último round que o anfitrião terminou de resolver: antes disso o estado dele é o de uma ação pela metade.</summary>
+        private int _hostDoneRound = -1;
 
         /// <summary>[MP-STATS] — estado de cada unidade por dono ao fim do round (console).</summary>
         private void LogPlayerStats()
@@ -565,31 +599,34 @@ namespace PangeaSkirmish
             }
             bucket[sender] = hash;
 
+            TrySettle(roundNum);
+        }
+
+        /// <summary>
+        /// Host: fecha o round se já dá. Espera o próprio anfitrião terminar e o hash de cada dono vivo e conectado que não está esperando o estado
+        /// (<see cref="ResyncRules.Reporters"/>). Chamado a cada hash, a cada pedido de ressincronia e quando alguém cai.
+        /// </summary>
+        private void TrySettle(int roundNum)
+        {
+            if (!IsServer || roundNum <= 0 || _settledRounds.Contains(roundNum)) return;
             // Aguarda todos os hashes DESTE round específico (outros rounds pendentes,
             // se houver, ficam em seus próprios baldes e não interferem)
-            int connected = PlayerCount();
-            if (bucket.Count < connected) return;
+            _hashesByRound.TryGetValue(roundNum, out var bucket);
+            var expected = ResyncRules.Reporters(AliveOwnerIds(), IsReachable, NotReporting());
+            if (!ResyncRules.CanSettle(_hostDoneRound == roundNum, expected, bucket?.Keys)) return;
 
             // Fecha o round já aqui, antes de comparar/enviar: relatórios que cheguem depois
             // (ex.: do jogador eliminado) são ignorados pela guarda acima.
             _settledRounds.Add(roundNum);
 
-            bool allMatch = true;
-            ulong reference = 0;
-            bool first = true;
-            foreach (var kv in bucket)
-            {
-                if (first) { reference = kv.Value; first = false; continue; }
-                if (kv.Value != reference) { allMatch = false; break; }
-            }
-
+            bool allMatch = ResyncRules.AllMatch(bucket, expected);
             if (allMatch)
             {
-                Debug.Log($"[Lockstep] hash OK round {roundNum} = {reference:X16}");
+                Debug.Log($"[Lockstep] hash OK round {roundNum} ({expected.Count} máquina(s))");
                 HashResultClientRpc(true, roundNum);
                 // BARREIRA: só agora, com o hash de TODOS os jogadores confirmado, é seguro
                 // liberar o próximo round para todo mundo (ver RoundManager.ProceedToNextRoundMp).
-                AdvanceRoundClientRpc();
+                AdvanceRoundClientRpc(roundNum);
             }
             else
             {
@@ -597,15 +634,16 @@ namespace PangeaSkirmish
                 var sb = new StringBuilder();
                 sb.Append($"[Lockstep] DESYNC round {roundNum}:\n");
                 foreach (var kv in bucket)
-                    sb.Append($"  client {kv.Key}: {kv.Value:X16}\n");
+                    if (expected.Contains(kv.Key)) sb.Append($"  client {kv.Key}: {kv.Value:X16}\n");
                 Debug.LogError(sb.ToString());
 
                 // Broadcast hash result para logar nos clientes também
                 HashResultClientRpc(false, roundNum);
 
-                // Resync: serializa estado canônico do host e envia; libera o próximo round
-                // só DEPOIS que o snapshot terminar de ser enviado (ver fim de SendStateSnapshot).
-                StartCoroutine(SendStateSnapshot());
+                // Resync: serializa o estado canônico do host e envia; o próximo round só é liberado depois
+                // (os RPCs chegam na ordem em que saem).
+                SendState(null, SyncReason.Mismatch);
+                AdvanceRoundClientRpc(roundNum);
             }
             _hashesByRound.Remove(roundNum); // limpa só este round — outros pendentes seguem intactos
             // Não deixa o conjunto de rounds fechados crescer indefinidamente numa descida longa.
@@ -613,10 +651,10 @@ namespace PangeaSkirmish
         }
 
         [ClientRpc]
-        private void AdvanceRoundClientRpc()
+        private void AdvanceRoundClientRpc(int roundNum)
         {
             EnsureWired();
-            _round?.ProceedToNextRoundMp();
+            _round?.ProceedToNextRoundMp(roundNum);
         }
 
         [ClientRpc]
@@ -661,6 +699,7 @@ namespace PangeaSkirmish
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.magicDamageTaken);
                 // 2026-12-06: postura aplicada (feras trocam todo round) — divergência aparece já, não depois pelo HP.
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)(int)u.posture);
+                hash = FnvMix(hash, FnvPrime, (ulong)(uint)(u.foresightRounds * 64 + u.foresightReactions));   // Premonição: muda quantas reações ele tem no round seguinte
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)(u.hasteRounds * 64 + u.hasteStep));   // Pressa: muda até onde ele anda no round seguinte
             }
             // 2026-12-20: terreno destrutível — blocos feridos/mortos em ordem total (id global + vida).
@@ -673,206 +712,6 @@ namespace PangeaSkirmish
             hash ^= val;
             hash *= prime;
             return hash;
-        }
-
-        // =========================================================================
-        // Snapshot resync (host → cliente)
-        // =========================================================================
-        private IEnumerator SendStateSnapshot()
-        {
-            var snapshot = new StateSnapshot { roundNum = _currentRound, nextWallId = SpellResolver.NextWallId, growths = _round != null && _round.Grid != null ? new List<int>(_round.Grid.Growths) : new List<int>() };
-            foreach (var wb in SpellResolver.WallBlocks)
-                snapshot.walls.Add(wb.Clone());
-            FillTerrainBlocks(snapshot);
-            var sorted = new List<Unit>(_units);
-            sorted.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
-            foreach (var u in sorted)
-            {
-                snapshot.entries.Add(UnitStateEntry.From(u));
-            }
-
-            string json = JsonUtility.ToJson(snapshot);
-            byte[] gz   = NetCompression.GzipCompress(Encoding.UTF8.GetBytes(json));
-
-            // Envia em chunks
-            int total  = gz.Length;
-            int offset = 0;
-            int seq    = 0;
-            while (offset < total)
-            {
-                int len   = Mathf.Min(ChunkSize, total - offset);
-                var chunk = new byte[len];
-                Array.Copy(gz, offset, chunk, 0, len);
-                bool last = (offset + len) >= total;
-                StateSnapshotChunkClientRpc(chunk, seq, total, last);
-                offset += len;
-                seq++;
-                yield return null; // spread over frames
-            }
-
-            // Só libera o próximo round DEPOIS que o snapshot completo foi transmitido —
-            // senão um cliente poderia começar o round seguinte antes de aplicar a correção.
-            AdvanceRoundClientRpc();
-        }
-
-        /// <summary>Snapshot direcionado a UM cliente (reconexão). Serializa o estado canônico
-        /// do host e envia via RPC com TargetClientIds; no fim NÃO avança o round (o cliente que
-        /// voltou só precisa alinhar), em vez do AdvanceRoundClientRpc do resync de DESYNC.</summary>
-        public void SendStateSnapshotToClient(ulong targetClientId)
-        {
-            var snapshot = new StateSnapshot { roundNum = _currentRound, nextWallId = SpellResolver.NextWallId, growths = _round != null && _round.Grid != null ? new List<int>(_round.Grid.Growths) : new List<int>() };
-            foreach (var wb in SpellResolver.WallBlocks)
-                snapshot.walls.Add(wb.Clone());
-            FillTerrainBlocks(snapshot);
-            var sorted = new List<Unit>(_units);
-            sorted.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
-            foreach (var u in sorted)
-            {
-                if (u == null) continue;
-                snapshot.entries.Add(UnitStateEntry.From(u));
-            }
-            string json = JsonUtility.ToJson(snapshot);
-            byte[] gz   = NetCompression.GzipCompress(Encoding.UTF8.GetBytes(json));
-            StartCoroutine(SendSnapshotChunks(gz, new ClientRpcParams
-            {
-                Send = new ClientRpcSendParams { TargetClientIds = new[] { targetClientId } }
-            }, advanceRound: false));
-        }
-
-        /// <summary>Envia o snapshot (gz) em chunks; reusa a máquina de buffer do cliente.</summary>
-        private IEnumerator SendSnapshotChunks(byte[] gz, ClientRpcParams target, bool advanceRound)
-        {
-            int total  = gz.Length;
-            int offset = 0;
-            int seq    = 0;
-            while (offset < total)
-            {
-                int len   = Mathf.Min(ChunkSize, total - offset);
-                var chunk = new byte[len];
-                Array.Copy(gz, offset, chunk, 0, len);
-                bool last = (offset + len) >= total;
-                StateSnapshotChunkClientRpc(chunk, seq, total, last, target);
-                offset += len;
-                seq++;
-                yield return null;
-            }
-            if (advanceRound) AdvanceRoundClientRpc();
-        }
-
-        [ClientRpc]
-        private void StateSnapshotChunkClientRpc(byte[] chunk, int seq, int totalBytes, bool last, ClientRpcParams target = default)
-        {
-            if (IsServer) return; // host não precisa aplicar
-
-            if (seq == 0)
-            {
-                _snapshotBuffer = new byte[totalBytes];
-                _snapshotTotal  = 0;
-            }
-            if (_snapshotBuffer == null) return;
-
-            Array.Copy(chunk, 0, _snapshotBuffer, _snapshotTotal, chunk.Length);
-            _snapshotTotal += chunk.Length;
-
-            if (!last) return;
-
-            try
-            {
-                string json     = Encoding.UTF8.GetString(NetCompression.GzipDecompress(_snapshotBuffer));
-                var snapshot    = JsonUtility.FromJson<StateSnapshot>(json);
-                ApplySnapshot(snapshot);
-                Debug.Log("[Lockstep] Resync aplicado.");
-            }
-            catch (Exception e)
-            {
-                Debug.LogError($"[Lockstep] Falha ao aplicar snapshot: {e}");
-            }
-        }
-
-        /// <summary>
-        /// Cliente: compara o próprio estado com o do host (log de cada diferença), recria unidades
-        /// que faltam, remove as que o host não tem e copia o estado completo (HP, mana, stamina,
-        /// posição, morte e efeitos).
-        /// </summary>
-        /// <summary>Alinha as muralhas locais com as do host: ergue as que faltam, desmorona as que já caíram e copia o Hp.</summary>
-        private void FillTerrainBlocks(StateSnapshot snapshot)
-        {
-            var grid = _round != null ? _round.Grid : null;
-            if (grid == null) return;
-            foreach (var kv in grid.DamagedBlocks())
-                snapshot.terrainBlocks.Add(new TerrainBlockEntry { kind = (int)kv.Key.Kind, gx = kv.Key.Gx, gy = kv.Key.Gy, hp = kv.Value, burn = grid.BurnRoundsLeft(kv.Key) });
-        }
-
-        private void ApplyTerrain(StateSnapshot snapshot)
-        {
-            var grid = _round != null ? _round.Grid : null;
-            if (!MapExpansion.Replay(grid, snapshot.growths)) Debug.LogWarning("[Lockstep] snapshot: o mapa daqui cresceu diferente do host");
-            if (grid != null && snapshot.terrainBlocks != null)
-            {
-                int changed = grid.ApplyBlockStates(snapshot.terrainBlocks.ConvertAll(t => new KeyValuePair<BlockId, int>(new BlockId((BlockKind)t.kind, t.gx, t.gy), t.hp)));
-                grid.ApplyBurnStates(snapshot.terrainBlocks.ConvertAll(t => new KeyValuePair<BlockId, int>(new BlockId((BlockKind)t.kind, t.gx, t.gy), t.burn)));
-                if (changed > 0) Debug.Log($"[Lockstep] snapshot: terreno destrutível — {changed} bloco(s) alinhado(s) com o host");
-            }
-            if (grid == null || snapshot.walls == null) return;
-            var field = SpellField.Current;
-            int raised = 0, broken = 0;
-            SpellResolver.NextWallId = snapshot.nextWallId;
-            var gone = SpellResolver.WallBlocks.FindAll(m => !snapshot.walls.Exists(w => w.x == m.x && w.y == m.y)); broken = gone.Count;
-            SpellResolver.DropWalls(grid, field, gone, WallEnd.Silent);
-            var fresh = new List<SpellResolver.WallBlockData>();
-            foreach (var host in snapshot.walls)
-            {
-                var mine = SpellResolver.WallBlocks.Find(w => w.x == host.x && w.y == host.y);
-                if (mine == null) { fresh.Add(host); continue; }
-                mine.hp = host.hp; mine.hpMax = host.hpMax; mine.wallId = host.wallId; mine.caster = host.caster; mine.roundsLeft = host.roundsLeft; mine.spikes = host.spikes;
-                if (mine.zone != null) mine.zone.Hp = host.hp;
-            }
-            raised = fresh.Count; SpellResolver.RaiseWalls(grid, field, fresh, null);   // o dono é religado depois das unidades
-            int Order(SpellResolver.WallBlockData b) => snapshot.walls.FindIndex(w => w.x == b.x && w.y == b.y);
-            SpellResolver.WallBlocks.Sort((a, b) => Order(a).CompareTo(Order(b)));   // a mesma ordem do host
-            if (raised + broken > 0) Debug.Log($"[Lockstep] snapshot: Muralha — {raised} bloco(s) erguido(s), {broken} desmoronado(s)");
-        }
-
-        private void ApplySnapshot(StateSnapshot snapshot)
-        {
-            EnsureWired();
-            // 2026-12-06: quem reconecta/entra no meio nasce com _currentRound = 0 — sem isto os rascunhos dele iam
-            // com o round errado e o host os recusava até o próximo envelope. Nunca volta (pedaço atrasado).
-            if (snapshot.roundNum > _currentRound) _currentRound = snapshot.roundNum;
-            ApplyTerrain(snapshot);
-            var diff = new StringBuilder();
-            var hostIds = new HashSet<uint>();
-            foreach (var e in snapshot.entries)
-            {
-                hostIds.Add(e.unitId);
-                var unit = UnitRegistry.Get(e.unitId);
-                if (unit == null)
-                {
-                    if (PlacementSync.Instance != null && !string.IsNullOrEmpty(e.presetJson))
-                        unit = PlacementSync.Instance.CreateUnitLocally(e.unitId, e.owner, e.team, e.presetJson, e.anchorX, e.anchorY);
-                    diff.Append($"  uid={e.unitId}: FALTAVA aqui — {(unit != null ? "recriada" : "não deu para recriar")}\n");
-                    if (unit == null) continue;
-                    if (_units != null && !_units.Contains(unit)) _units.Add(unit);
-                }
-                else
-                {
-                    var mine = UnitStateEntry.From(unit);
-                    string d = mine.DiffTo(e);
-                    if (d.Length > 0) diff.Append($"  uid={e.unitId} {unit.unitName}: {d}\n");
-                }
-                e.ApplyTo(unit);
-            }
-            foreach (var b in SpellResolver.WallBlocks) if (b.zone != null && b.caster != 0) b.zone.Caster = UnitRegistry.Get(b.caster);   // dono da Muralha: a unidade pode ter sido recriada agora
-            if (_units != null)
-                foreach (var u in new List<Unit>(_units))
-                {
-                    if (u == null || hostIds.Contains(UnitRegistry.GetId(u))) continue;
-                    diff.Append($"  uid={UnitRegistry.GetId(u)} {u.unitName}: SOBRANDO aqui — removida\n");
-                    _units.Remove(u);
-                    PlacementSync.Instance?.RemoveUnitLocally(u);
-                }
-            if (diff.Length > 0) Debug.LogWarning($"[Lockstep] diferenças em relação ao host (round {_currentRound}):\n{diff}");
-            else Debug.Log("[Lockstep] snapshot igual ao estado local.");
         }
 
         // =========================================================================
@@ -1185,123 +1024,4 @@ namespace PangeaSkirmish
             if (rm != null) rm.OnIncrementWindowClosed(seq);
         }
     }
-
-    // ---- DTOs de snapshot -------------------------------------------------------
-
-    [Serializable]
-    public class UnitStateEntry
-    {
-        public uint unitId;
-        public int  hp;
-        public int  mana;
-        public int  stamina;
-        public int  physTaken, magicTaken;   // memória da IA das feras
-        public int  anchorX;
-        public int  anchorY;
-        public bool isDead;
-        public List<StatusEffect> effects = new List<StatusEffect>();
-        // 2026-12-06 (IA nova): estado que a simulação lê e que o presetJson não recria.
-        public int  posture;            // postura APLICADA (Posture como int)
-        public int  plannedPosture;
-        public int  defaultReaction;    // ReactionKind
-        public int  reactionMode;       // BeastReactionMode
-        public int  foresightPlans;     // Visão arcana no planejamento
-        public int  remainingReactions = 1;
-        public int  hasteRounds, hasteStep;   // Pressa (Passo do vento)
-        // Para recriar a unidade num cliente que não a tem.
-        public ulong  owner;
-        public int    team;
-        public string presetJson;
-
-        public static UnitStateEntry From(Unit u)
-        {
-            var e = new UnitStateEntry
-            {
-                unitId  = UnitRegistry.GetId(u),
-                hp      = u.currentHP,
-                mana    = u.currentMana,
-                stamina = u.currentStamina,
-                physTaken  = u.physDamageTaken,
-                magicTaken = u.magicDamageTaken,
-                anchorX = u.anchor.x,
-                anchorY = u.anchor.y,
-                isDead  = u.IsDead,
-                owner   = u.ownerId,
-                team    = u.teamId,
-                posture         = (int)u.posture,
-                plannedPosture  = (int)u.plannedPosture,
-                defaultReaction = (int)u.defaultReaction,
-                reactionMode    = (int)u.reactionMode,
-                foresightPlans  = u.foresightPlans,
-                remainingReactions = u.remainingReactions,
-                hasteRounds = u.hasteRounds, hasteStep = u.hasteStep,
-            };
-            foreach (var se in u.statusEffects) e.effects.Add(JsonUtility.FromJson<StatusEffect>(JsonUtility.ToJson(se)));
-            if (PlacementSync.Instance != null && PlacementSync.Instance.TryGetSpawnInfo(e.unitId, out _, out _, out var pj))
-                e.presetJson = pj;
-            return e;
-        }
-
-        public void ApplyTo(Unit u)
-        {
-            // Postura primeiro e SEM somar ganhos (o HP/Mana/Stamina atuais vêm do host logo abaixo).
-            u.SetPostureSilently((Posture)posture);
-            u.plannedPosture     = (Posture)plannedPosture;
-            u.defaultReaction    = (ReactionKind)defaultReaction;
-            u.reactionMode       = (BeastReactionMode)reactionMode;
-            u.foresightPlans     = foresightPlans;
-            u.remainingReactions = remainingReactions;
-            u.hasteRounds = hasteRounds; u.hasteStep = hasteStep;
-            u.currentHP      = hp;
-            u.currentMana    = mana;
-            u.currentStamina = stamina;
-            u.physDamageTaken  = physTaken;
-            u.magicDamageTaken = magicTaken;
-            u.anchor         = new Vector2Int(anchorX, anchorY);
-            u.statusEffects.Clear();
-            foreach (var se in effects) u.statusEffects.Add(se);
-            u.SnapToAnchor();
-            if (isDead && !u.IsDead) u.TakeDamage(u.currentHP + 1);
-        }
-
-        /// <summary>Texto com cada campo diferente: "HP 3→0, pos (57,49)→(55,49)". Vazio se igual.</summary>
-        public string DiffTo(UnitStateEntry host)
-        {
-            var sb = new StringBuilder();
-            void Add(string k, object a, object b) { if (!Equals(a, b)) sb.Append(sb.Length > 0 ? ", " : "").Append($"{k} {a}→{b}"); }
-            Add("HP", hp, host.hp);
-            Add("mana", mana, host.mana);
-            Add("stamina", stamina, host.stamina);
-            Add("pos", $"({anchorX},{anchorY})", $"({host.anchorX},{host.anchorY})");
-            Add("morto", isDead, host.isDead);
-            Add("efeitos", effects.Count, host.effects.Count);
-            Add("dano físico (IA)", physTaken, host.physTaken);
-            Add("dano mágico (IA)", magicTaken, host.magicTaken);
-            Add("dono", owner, host.owner);
-            Add("postura", (Posture)posture, (Posture)host.posture);
-            Add("visão (planos)", foresightPlans, host.foresightPlans);
-            Add("reações", remainingReactions, host.remainingReactions);
-            Add("Pressa", $"{hasteRounds}r +{hasteStep}", $"{host.hasteRounds}r +{host.hasteStep}");
-            return sb.ToString();
-        }
-    }
-
-    [Serializable]
-    public class StateSnapshot
-    {
-        public List<UnitStateEntry> entries = new List<UnitStateEntry>();
-        /// <summary>2026-12-06: último round executado no host (cliente que reconecta acerta o round dos rascunhos).</summary>
-        public int roundNum;
-        /// <summary>Muralhas vivas (posição, Hp, alturas originais): sem isso quem reconecta volta com o mapa original.</summary>
-        public List<SpellResolver.WallBlockData> walls = new List<SpellResolver.WallBlockData>();
-        /// <summary>Número da última parede erguida (SpellResolver.NextWallId).</summary>
-        public int nextWallId;
-        /// <summary>Como o mapa cresceu (GridManager.Growths): quem reconecta parte do mapa inicial.</summary>
-        public List<int> growths = new List<int>();
-        /// <summary>Blocos de terreno feridos/destruídos (árvores e cristas), em ordem total de id global.</summary>
-        public List<TerrainBlockEntry> terrainBlocks = new List<TerrainBlockEntry>();
-    }
-
-    [Serializable]
-    public class TerrainBlockEntry { public int kind, gx, gy, hp, burn; }
 }

@@ -285,3 +285,24 @@ Quinto elemento na qualidade do dash. Três gestos, sete posturas, cinco corpos 
 - **Rede:** `NetProtocol.Version` 11.
 - **Velocidade do jogo:** `SlowMotion.cs` é a única porta para `Time.timeScale` na batalha. Pausa do golpe, câmera lenta da Explosão, da trombada, da reação e da esquiva pedem uma velocidade e depois a soltam; vale a mais lenta, e sem nenhuma é 1. Antes, duas delas juntas podiam prender o jogo a 25%.
 - **IA:** fera sem como alcançar quem está no alto bate no que o sustenta (Muralha, parede do mapa ou objeto), por `GridManager.BreakAim`.
+
+## 19. Visão arcana (2026-12-27)
+
+A última magia do elemento Mágico, na qualidade do dash. Um gesto, sete posturas, cinco corpos (7 por corpo) e o urso.
+
+| Momento | O que acontece | Quando | Clipe |
+|---|---|---|---|
+| Preparo | a cabeça baixa e a luz corre para a testa | 0,14 s | `sight_` |
+| Terceiro olho | os braços se abrem, o corpo flutua sobre uma roda de runas, o olho se abre na testa e o olho gigante de runas se abre atrás | 0,34 s | |
+| Pulso | um anel de luz varre o chão; a pupila gigante percorre o campo e pisca | 0,62 s | |
+| Volta | o corpo pousa; fica um olho pequeno sobre a cabeça, que olha para quem está apontado ou agindo | 1,20 s | |
+
+**Escolhas do Marcus:** terceiro olho + grande olho arcano. Fantasma que encena, um em cada parada, rastro de vultos e destaque ao apontar, tudo junto. Violeta com a borda na cor do time. No round, um fantasma um passo à frente. Todos veem o olho sobre a cabeça, inclusive o das feras.
+
+- **Leitura do plano:** `Planning/GhostSteps.cs` lê o rascunho (`PlanDraft`) no planejamento e a fila de verdade no round, com as contas da prévia do próprio jogador (`PlanSimulator.Single`): Pressa, Teleguiado, empurrões e Muralha do próprio plano contam para o que vem depois. No round, os corpos entram onde vão estar quando a andada deste tick acabar. Golpe ou magia que a regra não deixaria sair (alvo longe, parede no caminho) não pinta casas. Não guarda nem muda nada.
+- **Desenho no campo:** `PlanGhosts.cs`. O fantasma que encena é uma cópia do corpo com as armas (`UnitModel3D.MakeGhost`), que toca os mesmos clipes; os parados e os vultos são malhas prontas, sem esqueleto. Quem age sem sair do lugar não ganha fantasma parado: o corpo de verdade já está lá.
+- **Dúvida da fera:** enquanto o rascunho não está travado, o fantasma treme em fatias, mais quanto menor a confiança. Rascunho com as mesmas ações não refaz o desenho.
+- **Quem vê:** `RoundManager.Sight.cs`. Só aparece para quem tem a visão, com as mesmas opções da sala que já valiam para a barra de ticks, e até `visionMaxRows` planos (os mais perto). No round vale também a opção `visionRevealsAllQueues`. No celular e na batalha dos exércitos não há vultos e só o apontado encena.
+- **Sombreadores:** `Pangea/PlanGhost` (corpo + contorno por casca) e `PangeaArcane.hlsl` (olho, runas e fio, na malha do `Pangea/Fire`).
+- **Regra:** `SightRule.cs` (Visão compartilhada e Premonição), igual no jogo e no simulador.
+- **Arquivos do gesto:** `MagoBlender/scripts/magico.py`, `UrsoBlender/scripts/clips.py`; poses em `<Corpo>_Magico.asset`; sons `sfx_sight_*` em `Tools/make_action_sfx.py`.

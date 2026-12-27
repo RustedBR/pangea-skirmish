@@ -188,6 +188,11 @@ som("sfx_wind_leap",[curto((0,grave(.36,140,40,0,3.)),(0,vento(.60,.10,380,5200,
 som("sfx_wind_land",[curto((0,grave(.50,110,30,2,2.8)),(0,grava("impact_soft_heavy_002",-6,-1,corta=.35,some=.2)),(0,vento(.95,.05,900,3800,260,0,.7,1.,1.1)),(.05,folhas(.8,20,-17)),d=1.05)],-15)
 som("sfx_wind_wave",[curto((0,vento(1.0,.16,200,2400,180,0,.7,1.,1.2)),(0,grave(.6,70,30,-1,1.6)),(.05,silvo(.6,900,420,-19)),d=1.1)],-17)
 
+# ---- Visao arcana (2026-12-27): a luz que corre para a testa e o olho que se abre
+R=np.random.default_rng(73)
+som("sfx_sight_gather",[junta((0,ao_contrario(sino(.42,(415,622,830,1245,1661),-3,3.4,.5))),(0,vento(.42,.36,500,3600,2400,-9,1.4,1.2)),(.02,sobe(.38,240,620,-12,1.4)))],-21)
+som("sfx_sight_open",[curto((0,sino(1.5,(207,311,415,622,830,1245),0,2.2,.6)),(0,grave(.70,96,38,-2,1.8)),(.02,vento(1.1,.16,300,3000,600,-8,1.2,1.,1.3)),(.10,sino(1.2,(1661,2489,3322),-13,3.2,.8)),(0,ao_contrario(sino(.20,(622,932),-8,5.))),d=1.55)],-18,.05)
+
 os.makedirs(OUT, exist_ok=True)
 import pyloudnorm
 with open(os.path.join(OUT, "marcos.txt"), "w") as m:

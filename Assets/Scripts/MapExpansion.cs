@@ -144,7 +144,9 @@ namespace PangeaSkirmish
                     u.plannedAnchor += off;
                     u.plannedBonusAnchor += off;
                     for (int i = 0; i < u.plannedPath.Count; i++) u.plannedPath[i] += off;
-                    foreach (var q in u.queue)
+                    var lines = new List<QueuedAction>(u.queue);
+                    if (u.PlanStart != null) lines.AddRange(u.PlanStart.Queue);   // a foto do começo do planejamento guarda os mesmos lugares
+                    foreach (var q in lines)
                     {   // a fila que atravessa rounds guarda lugares: andam junto (2026-12-26)
                         q.Dest += off; q.Attack.TargetTile += off; q.Spell.TargetTile += off;
                         if (q.Spell.PlanEnd.HasValue) q.Spell.PlanEnd = q.Spell.PlanEnd.Value + off;

@@ -3,8 +3,8 @@ using UnityEngine;
 
 namespace PangeaSkirmish
 {
-    /// <summary>As magias com gesto e efeito próprios: cinco de fogo e, desde 2026-12-26, quatro de água (DashFx.WaterSpells.cs) três de terra (DashFx.EarthSpells.cs) e duas de ar (DashFx.AirSpells.cs).</summary>
-    public enum FireKind { Snap, Burst, Boil, Magma, Lance, Jet, Cure, Mire, Tide, Shard, Sand, Wall, Gust, Step }
+    /// <summary>As magias com gesto e efeito próprios: cinco de fogo e, desde 2026-12-26, quatro de água (DashFx.WaterSpells.cs) três de terra (DashFx.EarthSpells.cs) duas de ar (DashFx.AirSpells.cs) e a Visão arcana (DashFx.Arcane.cs).</summary>
+    public enum FireKind { Snap, Burst, Boil, Magma, Lance, Jet, Cure, Mire, Tide, Shard, Sand, Wall, Gust, Step, Sight }
 
     /// <summary>
     /// Coreografia das magias de fogo (2026-12-26, escolhas do Marcus). Brasa = estalo de dedos: a faísca corre num risco fino e o alvo explode em
@@ -15,9 +15,9 @@ namespace PangeaSkirmish
     public sealed partial class DashFx
     {
         /// <summary>Segundos do gesto até a magia sair do corpo.</summary>
-        public static float FireLaunch(FireKind k) => k == FireKind.Snap ? 0.24f : k == FireKind.Burst ? 0.20f : k == FireKind.Boil ? 0.18f : k == FireKind.Magma ? 0.36f : k == FireKind.Lance ? 0.38f : k == FireKind.Jet ? 0.32f : k == FireKind.Cure ? 0.34f : k == FireKind.Mire ? 0.34f : k == FireKind.Tide ? 0.36f : k == FireKind.Shard ? 0.34f : k == FireKind.Sand || k == FireKind.Gust ? 0.42f : k == FireKind.Step ? SkyUp : 0.40f;
+        public static float FireLaunch(FireKind k) => k == FireKind.Snap ? 0.24f : k == FireKind.Burst ? 0.20f : k == FireKind.Boil ? 0.18f : k == FireKind.Magma ? 0.36f : k == FireKind.Lance ? 0.38f : k == FireKind.Jet ? 0.32f : k == FireKind.Cure ? 0.34f : k == FireKind.Mire ? 0.34f : k == FireKind.Tide ? 0.36f : k == FireKind.Shard ? 0.34f : k == FireKind.Sand || k == FireKind.Gust ? 0.42f : k == FireKind.Step ? SkyUp : k == FireKind.Sight ? 0.34f : 0.40f;
         /// <summary>Segundos do gesto até o efeito acontecer: é aqui que o jogo aplica o dano ou cria a zona.</summary>
-        public static float FireContact(FireKind k) => k == FireKind.Snap ? 0.45f : k == FireKind.Burst ? 0.64f : k == FireKind.Boil ? 0.78f : k == FireKind.Magma ? 0.66f : k == FireKind.Lance ? 0.47f : k == FireKind.Jet ? 0.42f : k == FireKind.Cure ? 0.92f : k == FireKind.Mire ? 0.64f : k == FireKind.Tide ? 0.62f : k == FireKind.Shard ? 0.70f : k == FireKind.Sand ? 0.80f : k == FireKind.Gust ? 0.56f : k == FireKind.Step ? SkyGone : 0.52f;
+        public static float FireContact(FireKind k) => k == FireKind.Snap ? 0.45f : k == FireKind.Burst ? 0.64f : k == FireKind.Boil ? 0.78f : k == FireKind.Magma ? 0.66f : k == FireKind.Lance ? 0.47f : k == FireKind.Jet ? 0.42f : k == FireKind.Cure ? 0.92f : k == FireKind.Mire ? 0.64f : k == FireKind.Tide ? 0.62f : k == FireKind.Shard ? 0.70f : k == FireKind.Sand ? 0.80f : k == FireKind.Gust ? 0.56f : k == FireKind.Step ? SkyGone : k == FireKind.Sight ? 0.62f : 0.52f;
 
         /// <summary>Uma magia acontecendo: relógio próprio, de onde sai e onde cai (lidos a cada quadro).</summary>
         public sealed class Cast
@@ -95,7 +95,7 @@ namespace PangeaSkirmish
                 case FireKind.Cure: Soothe(feet, mass); break;
                 case FireKind.Shard: Chip(feet + Vector3.up * mass * 0.48f, -dir.normalized, mass * grow, feet.y, true); Rift(feet, mass * 0.40f * grow, 1.8f); break;
                 case FireKind.Sand: SandBurst(feet, size, reach); break;
-                case FireKind.Wall: case FireKind.Step: break;
+                case FireKind.Wall: case FireKind.Step: case FireKind.Sight: break;
                 case FireKind.Gust: Gusted(feet, dir, mass * grow, mass); break;
                 default: Pierce(feet + Vector3.up * mass * 0.48f, dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward, mass * grow); break;
             }
@@ -117,7 +117,7 @@ namespace PangeaSkirmish
                 }
                 else c.T += dt * c.Rate * (!flying ? 1f : c.Bent ? (flown - go) / ActionFx.CurveSpellSeconds : 1f / Farness(c)); if (c.Hold) c.T = Mathf.Min(c.T, arrive - 0.03f);
                 bool on = c.Kind == FireKind.Snap ? StepSnap(c, dt, fwd) : c.Kind == FireKind.Burst ? StepBurst(c, dt, fwd) : c.Kind == FireKind.Boil ? StepBoil(c, dt, fwd) : c.Kind == FireKind.Magma ? StepMagma(c, dt, fwd) : c.Kind == FireKind.Lance ? StepLance(c, dt, fwd)
-                    : c.Kind == FireKind.Jet ? StepJet(c, dt, fwd) : c.Kind == FireKind.Cure ? StepCure(c, dt, fwd) : c.Kind == FireKind.Mire ? StepMire(c, dt, fwd) : c.Kind == FireKind.Tide ? StepTide(c, dt, fwd) : c.Kind == FireKind.Shard ? StepShard(c, dt, fwd) : c.Kind == FireKind.Sand ? StepSand(c, dt, fwd) : c.Kind == FireKind.Gust ? StepGust(c, dt, fwd) : c.Kind == FireKind.Step ? StepSky(c, dt, fwd) : StepWall(c, dt, fwd);
+                    : c.Kind == FireKind.Jet ? StepJet(c, dt, fwd) : c.Kind == FireKind.Cure ? StepCure(c, dt, fwd) : c.Kind == FireKind.Mire ? StepMire(c, dt, fwd) : c.Kind == FireKind.Tide ? StepTide(c, dt, fwd) : c.Kind == FireKind.Shard ? StepShard(c, dt, fwd) : c.Kind == FireKind.Sand ? StepSand(c, dt, fwd) : c.Kind == FireKind.Gust ? StepGust(c, dt, fwd) : c.Kind == FireKind.Step ? StepSky(c, dt, fwd) : c.Kind == FireKind.Sight ? StepSight(c, dt, fwd) : StepWall(c, dt, fwd);
                 if (!on) { c.End(); _casts.RemoveAt(i); }
             }
         }
