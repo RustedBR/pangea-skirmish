@@ -161,7 +161,7 @@ A primeira partida Coop jogada (sozinho, 1 contra 2) terminou com o jogador mort
 - Uma ação que custa **mais de 3 ações** prende o personagem nela por mais tempo.
 - **Só na exploração:** mexer no inventário, falar, abrir o baú e interagir com o ambiente.
 - Também dá para **descansar** e **subir de nível** na exploração. O jogo avisa quando o jogador já pode upar ao descansar.
-- **Ideia em aberto (não decidida):** um ciclo de dia e noite no jogo todo, inclusive na batalha, em que descansar passa cerca de 8 horas.
+- **Ciclo de dia e noite (em desenvolvimento, primeiro na exploração):** descansar passa cerca de 8 horas. Depois pode valer para o jogo todo, inclusive na batalha.
 
 ### 11.3 A cidade como hub de jogadores
 
@@ -177,4 +177,3 @@ Perguntas ainda sem resposta. Nada aqui está decidido.
 
 1. **Socialização na exploração e no hub:** quais formas entram? Sugestões a avaliar: troca de itens com os dois jogadores aceitando, emotes, balão de fala rápido e marcar um ponto no mapa.
 2. **Ação de mais de 3 custos na exploração:** por quanto tempo ela prende o personagem?
-3. **Ciclo de dia e noite:** entra no jogo todo, com o descanso passando cerca de 8 horas? Por enquanto é só ideia.
