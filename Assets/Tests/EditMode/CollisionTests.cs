@@ -188,8 +188,9 @@ public class CollisionTests
         bool grew = MapExpansion.ExpandIfNeeded(grid, units, null);
         Assert.IsTrue(grew);
         Assert.Greater(grid.width, 20);
-        Assert.AreEqual(2, grid.GetHeight(grid.width - 1, 5 + 9), "faixa nova não seguiu a altura da borda"); // grid 20x20 também cresce para baixo (+9)
-        Assert.AreEqual(new Vector2Int(10, 14), u.anchor, "unidade não foi deslocada junto com a faixa de baixo");
+        int strip = GridManager.ChunkSize;   // 2026-12-27: a faixa é um chunk inteiro
+        Assert.AreEqual(2, grid.GetHeight(grid.width - 1, 5 + strip), "faixa nova não seguiu a altura da borda"); // grid 20x20 também cresce para baixo (+1 chunk)
+        Assert.AreEqual(new Vector2Int(10, 5 + strip), u.anchor, "unidade não foi deslocada junto com a faixa de baixo");
         Object.DestroyImmediate(u.gameObject);
         Object.DestroyImmediate(grid.gameObject);
     }

@@ -102,6 +102,64 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
+        /// Mapa contínuo (2026-12-27): antes de cortar o mapa, os chunks que ficam inteiros fora de <paramref name="keep"/> (coordenada de
+        /// agora) saem da grade e afundam até sumir. Chamar ANTES do RebuildFromMap. Só visual.
+        /// </summary>
+        public void SinkChunksOutside(RectInt keep)
+        {
+            if (_chunkFilters == null) return;
+            Transform parent = _gridRig != null ? _gridRig : transform;
+            var sinking = new List<MeshFilter>();
+            for (int cx = 0; cx < _chunkFilters.GetLength(0); cx++)
+                for (int cy = 0; cy < _chunkFilters.GetLength(1); cy++)
+                {
+                    var f = _chunkFilters[cx, cy];
+                    if (f == null) continue;
+                    int x0 = cx * ChunkSize, y0 = cy * ChunkSize, x1 = Mathf.Min(width, x0 + ChunkSize), y1 = Mathf.Min(height, y0 + ChunkSize);
+                    bool outside = x1 <= keep.xMin || x0 >= keep.xMax || y1 <= keep.yMin || y0 >= keep.yMax;
+                    if (!outside) continue;
+                    _chunkFilters[cx, cy] = null;   // o rebuild não destrói: quem cuida agora é a rotina abaixo
+                    f.transform.SetParent(parent, true);
+                    var mr = f.GetComponent<MeshRenderer>();
+                    if (mr != null && _chunkMaterial != null)
+                    {   // material próprio: o da grade troca de tamanho no rebuild e a máscara de destaque não vale mais aqui
+                        var m = new Material(_chunkMaterial) { name = "TerrainChunkSinking" };
+                        m.SetTexture("_HighlightTex", Texture2D.blackTexture);
+                        mr.sharedMaterial = m;
+                    }
+                    sinking.Add(f);
+                }
+            if (sinking.Count == 0) return;
+            if (Application.isPlaying && isActiveAndEnabled) StartCoroutine(SinkRoutine(sinking));
+            else foreach (var f in sinking) DropSunkChunk(f);
+        }
+
+        private IEnumerator SinkRoutine(List<MeshFilter> chunks)
+        {
+            var start = new List<Vector3>(chunks.Count);
+            foreach (var f in chunks) start.Add(f != null ? f.transform.position : Vector3.zero);
+            float elapsed = 0f;
+            while (elapsed < ExpansionRiseSeconds)
+            {
+                float t = Mathf.Clamp01(elapsed / ExpansionRiseSeconds), k = t * t * (3f - 2f * t);
+                for (int i = 0; i < chunks.Count; i++)
+                    if (chunks[i] != null) chunks[i].transform.position = start[i] + Vector3.down * (ExpansionRiseFrom * 2f * k);
+                elapsed += Mathf.Min(Time.unscaledDeltaTime, ExpansionMaxFrameStep);
+                yield return null;
+            }
+            foreach (var f in chunks) DropSunkChunk(f);
+        }
+
+        private static void DropSunkChunk(MeshFilter f)
+        {
+            if (f == null) return;
+            var mr = f.GetComponent<MeshRenderer>();
+            if (mr != null && mr.sharedMaterial != null && mr.sharedMaterial.name == "TerrainChunkSinking") DestroyAsset(mr.sharedMaterial);
+            if (f.sharedMesh != null) DestroyAsset(f.sharedMesh);
+            DestroyGO(f.gameObject);
+        }
+
+        /// <summary>
         /// Centro do footprint já com a subida da expansão. Só para os ghosts de planejamento (GridAnchored):
         /// unidades continuam usando AnchorToWorldCenter, que é inalterado.
         /// </summary>

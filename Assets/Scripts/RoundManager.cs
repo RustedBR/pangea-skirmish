@@ -257,7 +257,7 @@ namespace PangeaSkirmish
                 }
                 while (sliding > 0) yield return null;
             }
-            if (_grid != null) MapExpansion.ExpandIfNeeded(_grid, _units, _tileFx);
+            if (_grid != null) MapExpansion.ExpandIfNeeded(_grid, _units, _tileFx, _round);   // 2026-12-27: só o 1º round respeita a entrada
             // GDD-028: sincroniza a colisão real (unidades vivas + muralhas) no início de cada round.
             if (_grid != null) UnitCollisionBridge.SyncAll(_grid);
             // Reações renovam por "round de ticks" (ver AdvanceGlobalTick), não por ponto de decisão.

@@ -923,7 +923,9 @@ namespace PangeaSkirmish
         /// </summary>
         public void CompensateExpansion(Vector2Int shift, int newW, int newH)
         {
-            if (shift == Vector2Int.zero) return;
+            // 2026-12-27: crescer só à direita/cima não desloca as células, mas com a vista girada (90/180/270) a fórmula física
+            // depende do tamanho do mapa, e o mundo inteiro pulava. Só não há o que corrigir quando nada muda.
+            if (shift == Vector2Int.zero && newW == width && newH == height) return;
             Vector2 oldP = PhysicalOf(0, 0, width, height);
             Vector2 newP = PhysicalOf(shift.x, shift.y, newW, newH);
             Vector2 oldW = new Vector2((oldP.x - oldP.y) * _halfW, -(oldP.x + oldP.y) * _halfH);

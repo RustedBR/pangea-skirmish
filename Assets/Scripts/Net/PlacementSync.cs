@@ -547,6 +547,9 @@ namespace PangeaSkirmish
             // Cartas (GDD-021 §7) saíram em 2026-11-30 (Marcus): a recompensa é o baú por votação.
             PrepareLayerClientRpc(layer, rest, _timeOfDay);
 
+            // Mapa contínuo (2026-12-27): ninguém escolhe lugar; o grupo segue de onde está e as feras entram quando o RPC acima rodar
+            // aqui (ContinueLayer), para não serem apagadas pela limpeza das feras mortas que ele faz.
+            if (ContinuousDescent) return;
             // Mapa novo e todo mundo escolhe de novo onde nascer (2026-12-24, Marcus). As feras só entram quando o último escolher.
             LoadLayerMap(layer);   // o host valida os cliques no mapa novo, mesmo que o RPC acima ainda não tenha rodado aqui
             _occupiedCells.Clear();
@@ -569,6 +572,8 @@ namespace PangeaSkirmish
         {
             if (_grid == null || _mapLayer == layer) return;
             _mapLayer = layer;
+            // Mapa contínuo (2026-12-27): a camada nova é o mesmo mapa, mais adiante. Quem reconecta recebe o crescimento pelo estado do host.
+            if (ContinuousDescent) return;
             _grid.LoadNewMap(GameBootstrap.LayerMap(layer));
             GameBootstrap.FrameMap(_grid, _camCtrl);
         }
@@ -1067,6 +1072,12 @@ namespace PangeaSkirmish
             if (_round != null) _round.EnterLayerPlacement(layer);
             LoadLayerMap(layer);
             _layerPlaced.Clear();
+            bool continuous = ContinuousDescent;
+            if (continuous)
+            {   // mapa contínuo: cada um continua onde terminou a luta (a cura não teleporta ninguém)
+                foreach (var u in _allUnits) if (u != null && !BeastAI.Controls(u)) u.spawnAnchor = u.anchor;
+            }
+            else
             // Enquanto escolhem, os personagens esperam lado a lado na primeira entrada do mapa novo.
             using (var spots = EntrySpots(AttributeStats.DefaultFootprint).GetEnumerator())
                 foreach (var u in _allUnits) if (u != null && !BeastAI.Controls(u)) u.spawnAnchor = spots.MoveNext() ? spots.Current : _grid.NearestFreeAnchor(new Vector2Int(_grid.width / 2, _grid.height / 2), u.stats.Footprint);
@@ -1085,6 +1096,7 @@ namespace PangeaSkirmish
                 else u.RestoreForNextLayer(LayerHealFraction, LayerManaFraction, LayerReviveFraction);
             }
             Debug.Log($"[PlacementSync] Coop: preparando camada {layer} ({_allUnits.Count} unidades de jogadores)");
+            if (continuous) { ContinueLayer(layer); return; }
 
             _choosingLayer = true;
             _placementDone = !_allUnits.Exists(u => u != null && u.ownerId == LocalId);   // quem só assiste não escolhe
@@ -1093,6 +1105,54 @@ namespace PangeaSkirmish
             if (_placementDone) { RefreshLayerWaiting(); return; }
             ShowPlacementZone();
             _hud?.SetWaitingText($"Camada {layer}: escolha onde nascer nas entradas destacadas");
+        }
+
+        // ── Mapa contínuo (2026-12-27, Marcus): as camadas viram trechos do mesmo mapa ──
+        /// <summary>A descida do cooperativo segue no mesmo mapa (GameTuning.coopContinuousMap).</summary>
+        private static bool ContinuousDescent => GameModes.IsCoop && Tuning.Get() != null && Tuning.Get().coopContinuousMap;
+        private int _continuedLayer;                  // toda máquina: última camada cujo encontro já cresceu o mapa
+        private Vector2Int? _encounter;               // centro das feras da camada que está entrando (coordenada do mapa atual)
+
+        /// <summary>
+        /// Toda máquina, dentro do PrepareLayerClientRpc: acha o encontro da camada adiante do grupo e faz o mapa crescer até ele. Mesmo
+        /// estado (posições depois da luta, semente da sala) = mesmo crescimento em todas; vai para GridManager.Growths como os outros.
+        /// No host, depois disso, as feras entram ali e a camada começa.
+        /// </summary>
+        private void ContinueLayer(int layer)
+        {
+            _choosingLayer = false; _placementDone = true;
+            _grid?.ClearHighlight();
+            _hud?.ShowWaitingForPlacement();
+            _hud?.SetWaitingText($"Camada {layer}: o grupo segue pela floresta...");
+            if (_grid == null || _continuedLayer == layer) return;
+            _continuedLayer = layer;
+            var bodies = new List<(Vector2Int, int)>();
+            foreach (var u in _allUnits) if (u != null && !BeastAI.Controls(u)) bodies.Add((u.anchor, u.stats.Footprint));
+            var party = MapExpansion.PartyCenter(bodies, new Vector2Int(_grid.width / 2, _grid.height / 2));
+            int seed = BattlePlan.LayerSeed(RuntimeMultiplayerSession.JoinCode, layer);
+            var t = Tuning.Get();
+            var center = MapExpansion.EncounterCenter(party, seed, layer, t != null ? t.coopEncounterDistance : 40);
+            var shift = MapExpansion.EnsureArea(_grid, MapExpansion.EncounterArea(center, t != null ? t.mapExpandTrigger : 9), _tileFx);
+            _encounter = center + shift;
+            Debug.Log($"[PlacementSync] Coop contínuo: camada {layer}, encontro em {_encounter} (grupo em {party + shift}, mapa {_grid.width}x{_grid.height})");
+            if (!IsServer) return;
+            // Host: lugares ocupados = os jogadores onde estão; as feras entram no encontro e a camada começa.
+            _occupiedCells.Clear();
+            int players = 0;
+            foreach (var u in _allUnits)
+                if (u != null && !BeastAI.Controls(u)) { players++; foreach (var c in FootprintCells(u.anchor, u.stats.Footprint)) _occupiedCells.Add(c); }
+            SpawnBeastsForCoop(players, layer);
+            _encounter = null;
+            StartLayerClientRpc(layer);
+        }
+
+        /// <summary>Lugares das feras em volta do encontro, em anéis de 2 em 2 casas (o resto do BeastSpots é a reserva).</summary>
+        private IEnumerable<Vector2Int> EncounterSpots(Vector2Int c, int fp)
+        {
+            for (int r = 0; r <= MapExpansion.EncounterHalf + 6; r += 2)
+                for (int dx = -r; dx <= r; dx += 2)
+                    for (int dy = -r; dy <= r; dy += 2)
+                        if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) == r) yield return new Vector2Int(c.x + dx - fp / 2, c.y + dy - fp / 2);
         }
 
         [ClientRpc]
@@ -1121,6 +1181,7 @@ namespace PangeaSkirmish
         private IEnumerable<Vector2Int> BeastSpots(int index, int fp)
         {
             int w = _grid.width, h = _grid.height;
+            if (_encounter.HasValue) foreach (var a in EncounterSpots(_encounter.Value, fp)) yield return a;   // mapa contínuo: adiante do grupo
             var dens = new List<RectInt>();
             foreach (var z in _grid.Spawns) if (z.team == BeastAI.TeamId) dens.Add(z.Rect);
             for (int i = 0; i < dens.Count; i++)

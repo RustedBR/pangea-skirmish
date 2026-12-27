@@ -4,6 +4,7 @@ using UnityEngine;
 namespace PangeaSkirmish
 {
     /// <summary>
+    /// Mapa contínuo (2026-12-27): além de crescer, o mapa corta chunks longe de tudo (Sides negativos); ver <see cref="PlanStream"/>.
     /// GDD-029 §5: o mapa começa em 90×90 e ganha uma faixa nova no lado de que uma unidade
     /// chegou a menos de <c>mapExpandTrigger</c> tiles. A faixa repete terreno e altura da borda
     /// vizinha (não cria parede artificial) e é determinística: mesmo mapa = mesma faixa em todos
@@ -12,15 +13,19 @@ namespace PangeaSkirmish
     /// </summary>
     public static class MapExpansion
     {
+        /// <summary>Quanto mexer em cada lado: positivo cresce, negativo corta (2026-12-27, mapa contínuo).</summary>
         public struct Sides
         {
             public int Left, Right, Down, Up;
-            public bool Any => Left > 0 || Right > 0 || Down > 0 || Up > 0;
+            public bool Any => Left != 0 || Right != 0 || Down != 0 || Up != 0;
+            public bool Grows => Left > 0 || Right > 0 || Down > 0 || Up > 0;
+            public bool Trims => Left < 0 || Right < 0 || Down < 0 || Up < 0;
         }
 
         /// <summary>Quanto crescer em cada lado (núcleo puro, testável).</summary>
         /// <summary>2026-11-29: só UMA unidade expande o mapa por round — a primeira da lista que estiver
-        /// perto da borda (jogadores vêm antes das feras na ordem de <see cref="ExpandIfNeeded"/>).</summary>
+        /// perto da borda (jogadores vêm antes das feras na ordem de <see cref="ExpandIfNeeded"/>).
+        /// Fica como estava para quem ainda usa; o jogo passou a usar <see cref="PlanStream"/>.</summary>
         public static Sides Plan(int width, int height, IEnumerable<(Vector2Int anchor, int size)> bodies, int trigger, int strip)
         {
             var s = new Sides();
@@ -36,7 +41,66 @@ namespace PangeaSkirmish
             return s;
         }
 
-        private const int PlanTrigger = 3;
+        /// <summary>
+        /// Mapa contínuo em chunks (2026-12-27, Marcus): o mapa é uma janela sobre a floresta infinita (a mesma semente gera qualquer
+        /// coordenada global). Cresce um chunk inteiro em TODO lado de que algum jogador chegou perto, e corta um chunk de cada lado
+        /// em que nada do jogo está a menos de <paramref name="trimDistance"/> casas. Núcleo puro: mesmo estado = mesmo resultado.
+        /// </summary>
+        /// <param name="growers">Corpos que puxam o mapa (jogadores vivos fora da entrada).</param>
+        /// <param name="keepers">Tudo que segura um pedaço do mapa (todas as unidades, vivas ou não, muralhas e zonas).</param>
+        /// <param name="trigger">Distância da borda que faz crescer.</param>
+        /// <param name="strip">Largura de cada crescimento ou corte (múltiplo do chunk).</param>
+        /// <param name="trimDistance">Distância mínima entre a faixa cortada e qualquer coisa que a segure (≤ 0 = nunca corta).</param>
+        /// <param name="minSide">O mapa nunca fica menor que isso em nenhum eixo por causa de corte.</param>
+        public static Sides PlanStream(int width, int height, IEnumerable<(Vector2Int anchor, int size)> growers,
+                                       IEnumerable<(Vector2Int anchor, int size)> keepers, int trigger, int strip, int trimDistance, int minSide)
+        {
+            var s = new Sides();
+            if (strip <= 0) return s;
+            if (growers != null)
+                foreach (var (a, size) in growers)
+                {
+                    if (a.x < trigger) s.Left = strip;
+                    if (width - (a.x + size) < trigger) s.Right = strip;
+                    if (a.y < trigger) s.Down = strip;
+                    if (height - (a.y + size) < trigger) s.Up = strip;
+                }
+            if (trimDistance <= 0) return s;
+
+            // Menor distância de cada borda a qualquer coisa que segure o mapa.
+            int left = int.MaxValue, right = int.MaxValue, down = int.MaxValue, up = int.MaxValue;
+            if (keepers != null)
+                foreach (var (a, size) in keepers)
+                {
+                    left = Mathf.Min(left, a.x); right = Mathf.Min(right, width - (a.x + size));
+                    down = Mathf.Min(down, a.y); up = Mathf.Min(up, height - (a.y + size));
+                }
+            int need = strip + trimDistance;
+            int w = width + Mathf.Max(0, s.Left) + Mathf.Max(0, s.Right), h = height + Mathf.Max(0, s.Down) + Mathf.Max(0, s.Up);
+            // Corta o lado mais folgado primeiro (empate: esquerda, direita, baixo, cima), um chunk por lado e por round.
+            if (s.Left == 0 && s.Right == 0)
+            {
+                bool l = left >= need && w - strip >= minSide, r = right >= need && w - strip >= minSide;
+                if (l && r && w - 2 * strip < minSide) { if (left >= right) r = false; else l = false; }
+                if (l) { s.Left = -strip; w -= strip; }
+                if (r) { s.Right = -strip; w -= strip; }
+            }
+            else if (s.Left == 0 && left >= need && w - strip >= minSide) s.Left = -strip;
+            else if (s.Right == 0 && right >= need && w - strip >= minSide) s.Right = -strip;
+            if (s.Down == 0 && s.Up == 0)
+            {
+                bool d = down >= need && h - strip >= minSide, u = up >= need && h - strip >= minSide;
+                if (d && u && h - 2 * strip < minSide) { if (down >= up) u = false; else d = false; }
+                if (d) s.Down = -strip;
+                if (u) s.Up = -strip;
+            }
+            else if (s.Down == 0 && down >= need && h - strip >= minSide) s.Down = -strip;
+            else if (s.Up == 0 && up >= need && h - strip >= minSide) s.Up = -strip;
+            return s;
+        }
+
+        /// <summary>Largura arredondada para cima em chunks inteiros: as faixas e os cortes caem sempre na grade dos chunks.</summary>
+        public static int ChunkStrip(int tiles) => Mathf.Max(1, (Mathf.Max(1, tiles) + GridManager.ChunkSize - 1) / GridManager.ChunkSize) * GridManager.ChunkSize;
 
         /// <summary>O personagem ainda está numa das entradas do mapa?</summary>
         public static bool AtEntry(GridManager grid, Vector2Int anchor)
@@ -45,25 +109,98 @@ namespace PangeaSkirmish
             return false;
         }
 
-        /// <summary>Expande o grid se alguma unidade viva está perto da borda. True se expandiu.</summary>
-        public static bool ExpandIfNeeded(GridManager grid, IList<Unit> units, TileEffectManager tileFx)
+        /// <summary>
+        /// Expande o grid se alguma unidade viva está perto da borda e corta chunks longe de tudo. True se mudou.
+        /// <paramref name="round"/>: round que começa. Só no primeiro a entrada segura o mapa (2026-12-27: antes ela segurava sempre,
+        /// e quem andava até a borda dentro da própria entrada, que encosta nas bordas SO e NO, nunca fazia o mapa crescer).
+        /// </summary>
+        public static bool ExpandIfNeeded(GridManager grid, IList<Unit> units, TileEffectManager tileFx, int round = 1)
         {
             if (grid == null || units == null || ArmyScenario.Running) return false;   // exércitos já nascem na borda de um mapa grande
             var t = Tuning.Get();
             int trigger = t != null ? t.mapExpandTrigger : 9;
-            int strip = t != null ? t.mapExpandWidth : 9;
-            // Mapa com planta (2026-12-24): os times nascem na borda. Quem ainda está na entrada não faz o mapa crescer, e fora dela só
-            // cresce para quem chega mesmo ao limite — antes todo mapa já ganhava uma faixa no primeiro round.
-            if (grid.GenPlan != 0) trigger = Mathf.Min(trigger, PlanTrigger);
+            int strip = ChunkStrip(t != null ? t.mapExpandWidth : GridManager.ChunkSize);
+            int trim = grid.Generated && t != null ? t.mapTrimDistance : 0;   // só a floresta gerada sabe refazer o que foi cortado
+            int minSide = t != null ? t.mapMinSide : BattlePlan.DefaultSize;
 
-            // Jogadores primeiro (depois feras); dentro de cada grupo, a ordem da lista (igual em todo cliente).
-            var bodies = new List<(Vector2Int, int)>();
-            foreach (var pass in new[] { false, true })
-                foreach (var u in units)
-                    if (u != null && !u.IsDead && (u.Grid == null || u.Grid == grid) && BeastAI.Controls(u) == pass && !AtEntry(grid, u.anchor))
-                        bodies.Add((u.anchor, u.stats.Footprint));
-            var s = Plan(grid.width, grid.height, bodies, trigger, strip);
+            var growers = new List<(Vector2Int, int)>();
+            var keepers = new List<(Vector2Int, int)>();
+            foreach (var u in units)
+            {
+                if (u == null || (u.Grid != null && u.Grid != grid)) continue;
+                keepers.Add((u.anchor, u.stats.Footprint));
+                if (u.IsDead || BeastAI.Controls(u)) continue;   // feras não puxam o mapa: só seguram o pedaço onde estão
+                if (round <= 1 && AtEntry(grid, u.anchor)) continue;   // nascer na borda não faz o mapa crescer
+                growers.Add((u.anchor, u.stats.Footprint));
+            }
+            if (trim > 0) AddKeepers(grid, keepers);
+            var s = PlanStream(grid.width, grid.height, growers, keepers, trigger, strip, trim, minSide);
             return s.Any && Grow(grid, s, tileFx);
+        }
+
+        /// <summary>Tudo além das unidades da lista que não pode cair fora do mapa: unidades registradas, muralhas e zonas de magia.</summary>
+        private static void AddKeepers(GridManager grid, List<(Vector2Int, int)> keepers)
+        {
+            foreach (var u in UnitRegistry.Tracked)
+                if (u != null && (u.Grid == null || u.Grid == grid)) keepers.Add((u.anchor, u.stats != null ? u.stats.Footprint : 1));
+            foreach (var b in SpellResolver.WallBlocks)
+                if (b.grid == grid) foreach (var c in SpellResolver.BlockCells(b.x, b.y)) keepers.Add((c, 1));
+            var field = SpellField.Current;
+            if (field != null) foreach (var z in field.Zones) foreach (var c in z.Cells) keepers.Add((c, 1));
+        }
+
+        /// <summary>
+        /// Garante que o retângulo <paramref name="area"/> (coordenada local de agora, pode sair do mapa) exista, crescendo em chunks
+        /// inteiros. Devolve quanto as células andaram (some ao retângulo para ter a coordenada nova). Mesmo estado = mesmo crescimento
+        /// em toda máquina, e fica em <see cref="GridManager.Growths"/> (quem reconecta refaz igual).
+        /// </summary>
+        public static Vector2Int EnsureArea(GridManager grid, RectInt area, TileEffectManager tileFx)
+        {
+            if (grid == null) return Vector2Int.zero;
+            var s = new Sides
+            {
+                Left = area.xMin < 0 ? ChunkStrip(-area.xMin) : 0,
+                Right = area.xMax > grid.width ? ChunkStrip(area.xMax - grid.width) : 0,
+                Down = area.yMin < 0 ? ChunkStrip(-area.yMin) : 0,
+                Up = area.yMax > grid.height ? ChunkStrip(area.yMax - grid.height) : 0,
+            };
+            if (!s.Any) return Vector2Int.zero;
+            Grow(grid, s, tileFx);
+            return new Vector2Int(s.Left, s.Down);
+        }
+
+        // ---------------- encontro da camada nova no cooperativo contínuo ----------------
+
+        /// <summary>Metade do lado da área onde as feras de uma camada aparecem.</summary>
+        public const int EncounterHalf = 10;
+
+        /// <summary>Centro (casa inteira) dos corpos do grupo; <paramref name="fallback"/> se não há ninguém. Soma inteira: igual em toda máquina.</summary>
+        public static Vector2Int PartyCenter(IEnumerable<(Vector2Int anchor, int size)> bodies, Vector2Int fallback)
+        {
+            long sx = 0, sy = 0; int n = 0;
+            foreach (var (a, size) in bodies) { sx += 2L * a.x + size; sy += 2L * a.y + size; n++; }
+            if (n == 0) return fallback;
+            return new Vector2Int((int)(sx / (2L * n)), (int)(sy / (2L * n)));
+        }
+
+        /// <summary>
+        /// Centro do encontro da camada <paramref name="layer"/>: <paramref name="distance"/> casas adiante do grupo, numa das 8 direções
+        /// sorteada pela semente da camada (diagonal com o mesmo comprimento, arredondado). Puro e inteiro.
+        /// </summary>
+        public static Vector2Int EncounterCenter(Vector2Int party, int layerSeed, int layer, int distance)
+        {
+            int dir = (int)(ForestGenerator.Hash(layerSeed + 7717, layer, 3) % 8u);
+            int dx = dir == 0 || dir == 1 || dir == 7 ? 1 : dir == 3 || dir == 4 || dir == 5 ? -1 : 0;
+            int dy = dir == 1 || dir == 2 || dir == 3 ? 1 : dir == 5 || dir == 6 || dir == 7 ? -1 : 0;
+            int d = dx != 0 && dy != 0 ? (distance * 7 + 5) / 10 : distance;
+            return new Vector2Int(party.x + dx * d, party.y + dy * d);
+        }
+
+        /// <summary>Área que precisa existir em volta do encontro: a das feras e uma folga para ninguém nascer colado na borda.</summary>
+        public static RectInt EncounterArea(Vector2Int center, int margin)
+        {
+            int r = EncounterHalf + Mathf.Max(0, margin);
+            return new RectInt(center.x - r, center.y - r, 2 * r, 2 * r);
         }
 
         /// <summary>
@@ -105,13 +242,20 @@ namespace PangeaSkirmish
                 map.objectNames[f] = "";
             }
 
-            map.props = grid.ExportProps(s.Left, s.Down);   // props do mapa antigo vão junto com o deslocamento
+            // Props do mapa antigo vão junto com o deslocamento; o que ficou fora (corte do mapa contínuo) sai inteiro.
+            map.props = grid.ExportProps(s.Left, s.Down);
+            if (s.Trims) map.props.RemoveAll(p => p.x < 0 || p.y < 0 || p.x + p.Size.x > nw || p.y + p.Size.y > nh);
             if (grid.Generated)
             {
                 // Floresta gerada (2026-12-19): a faixa nova sai do gerador pela coordenada global — relevo, rampas,
                 // chão e árvores continuam o mapa em vez de copiar a borda. Igual em todos os clientes (mesma semente).
                 map.generated = true; map.genSeed = grid.GenSeed; map.genPlan = grid.GenPlan;
-                foreach (var z in grid.Spawns) map.spawns.Add(new SpawnArea { team = z.team, x = z.x + s.Left, y = z.y + s.Down, w = z.w, h = z.h });
+                foreach (var z in grid.Spawns)
+                {   // entrada cortada some; meio cortada fica só com o que sobrou
+                    int x0 = Mathf.Max(0, z.x + s.Left), y0 = Mathf.Max(0, z.y + s.Down);
+                    int x1 = Mathf.Min(nw, z.x + s.Left + z.w), y1 = Mathf.Min(nh, z.y + s.Down + z.h);
+                    if (x1 > x0 && y1 > y0) map.spawns.Add(new SpawnArea { team = z.team, x = x0, y = y0, w = x1 - x0, h = y1 - y0 });
+                }
                 var origin = grid.GenOrigin - new Vector2Int(s.Left, s.Down);
                 map.genOriginX = origin.x; map.genOriginY = origin.y;
                 map.rampCells = new bool[nw * nh];
@@ -119,14 +263,18 @@ namespace PangeaSkirmish
                 for (int ox = 0; ox < ow; ox++)
                     for (int oy = 0; oy < oh; oy++)
                     {
-                        map.rampCells[map.Flat(ox + s.Left, oy + s.Down)] = grid.IsRamp(ox, oy);
-                        map.wallCells[map.Flat(ox + s.Left, oy + s.Down)] = grid.IsRidgeCell(ox, oy);   // identidade da crista segue o mapa velho
+                        int nx = ox + s.Left, ny = oy + s.Down;
+                        if (nx < 0 || ny < 0 || nx >= nw || ny >= nh) continue;   // cortado
+                        map.rampCells[map.Flat(nx, ny)] = grid.IsRamp(ox, oy);
+                        map.wallCells[map.Flat(nx, ny)] = grid.IsRidgeCell(ox, oy);   // identidade da crista segue o mapa velho
                     }
+                // Faixas novas só nos lados que crescem. Em x, o mapa antigo ocupa [ix0, ix1) do novo (o corte pode ter tirado um pedaço).
+                int ix0 = Mathf.Max(0, s.Left), ix1 = Mathf.Min(nw, s.Left + ow);
                 var strips = new List<RectInt>();
                 if (s.Left > 0)  strips.Add(new RectInt(0, 0, s.Left, nh));
                 if (s.Right > 0) strips.Add(new RectInt(s.Left + ow, 0, s.Right, nh));
-                if (s.Down > 0)  strips.Add(new RectInt(s.Left, 0, ow, s.Down));
-                if (s.Up > 0)    strips.Add(new RectInt(s.Left, s.Down + oh, ow, s.Up));
+                if (s.Down > 0 && ix1 > ix0) strips.Add(new RectInt(ix0, 0, ix1 - ix0, s.Down));
+                if (s.Up > 0 && ix1 > ix0)   strips.Add(new RectInt(ix0, s.Down + oh, ix1 - ix0, s.Up));
                 if (grid.GenPlan != 0) foreach (var r in strips) BattlePlan.FillStrip(map, (PlanKind)grid.GenPlan, grid.GenSeed, origin, r);
                 else foreach (var r in strips) ForestGenerator.FillRect(map, grid.GenSeed, origin, r.xMin, r.yMin, r.xMax, r.yMax);
                 grid.LowerDeadRidgesInto(map, origin, new RectInt(s.Left, s.Down, ow, oh));   // bloco caído que cruza a costura continua caído
@@ -160,11 +308,23 @@ namespace PangeaSkirmish
                 foreach (var b in SpellResolver.WallBlocks) if (b.grid == grid) { b.x += off.x; b.y += off.y; }
             }
 
+            if (s.Trims)
+            {   // nada do jogo fica no que foi cortado (PlanStream garante); por garantia, zona de magia não aponta para fora
+                var field = SpellField.Current;
+                if (field != null) foreach (var z in field.Zones) z.Cells.RemoveAll(c => c.x < 0 || c.y < 0 || c.x >= nw || c.y >= nh);
+                // Os chunks cortados afundam e somem (visual), em vez de sumir de uma vez.
+                int kx0 = Mathf.Max(0, -s.Left), ky0 = Mathf.Max(0, -s.Down);
+                int kx1 = ow - Mathf.Max(0, -s.Right), ky1 = oh - Mathf.Max(0, -s.Up);
+                grid.SinkChunksOutside(new RectInt(kx0, ky0, kx1 - kx0, ky1 - ky0));
+            }
+
             // A expansão é reindexação: o mundo visível não pode andar (senão tudo "teleporta" de uma vez).
             grid.CompensateExpansion(off, nw, nh);
             grid.RebuildFromMap(map);
             grid.AnimateExpansion(off, ow, oh);   // a faixa nova sobe do chão (visual); vale também para expansão só à direita/cima
-            if (off != Vector2Int.zero && tileFx != null) tileFx.RemapCells(c => c + off);
+            if (off != Vector2Int.zero && tileFx != null)
+                tileFx.RemapCells(c => { var n = c + off; return n.x >= 0 && n.y >= 0 && n.x < nw && n.y < nh ? n : new Vector2Int(-1, -1); });
+            GameBootstrap.FitPanBounds(grid, Object.FindAnyObjectByType<CameraController>());   // a câmera alcança o mapa novo
             // 2026-12-02: TODAS as unidades, inclusive mortas. A expansão desloca anchor/plannedPath
             // de todo mundo; pular as mortas deixava o corpo visual delas na posição antiga, sem
             // acompanhar a representação lógica (log #74, camada 5).
