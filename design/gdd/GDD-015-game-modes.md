@@ -170,3 +170,11 @@ A primeira partida Coop jogada (sozinho, 1 contra 2) terminou com o jogador mort
 - No menu, as pessoas andam por aí com seus personagens, parecido com o menu do Deadlock.
 - Continua **simples de usar**: as opções do jogo ficam acessíveis como num menu.
 - Ao mesmo tempo, tem a **socialização** de um hub: os jogadores se encontram ali.
+
+### 11.4 Em aberto
+
+Perguntas ainda sem resposta. Nada aqui está decidido.
+
+1. **Socialização na exploração e no hub:** quais formas entram? Sugestões a avaliar: troca de itens com os dois jogadores aceitando, emotes, balão de fala rápido e marcar um ponto no mapa.
+2. **Ação de mais de 3 custos na exploração:** por quanto tempo ela prende o personagem?
+3. **Ciclo de dia e noite:** entra no jogo todo, com o descanso passando cerca de 8 horas? Por enquanto é só ideia.
