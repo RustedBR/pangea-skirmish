@@ -40,7 +40,7 @@ namespace PangeaSkirmish
                 if (u == attacker || u.IsDead || !u.IsHostileTo(attacker)) continue;
                 int gap = GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint,
                                                    u.anchor, u.stats.Footprint);
-                if (gap <= attacker.EffectiveAttackRange && gap < bestGap)
+                if (gap < bestGap && gap <= attacker.RangeTo(attacker.anchor, u))
                 {
                     best    = u;
                     bestGap = gap;
@@ -61,7 +61,7 @@ namespace PangeaSkirmish
             {
                 var cells = CellsFor(attacker, atk.TargetTile);
                 foreach (var u in Sorted(all))
-                    if (u != attacker && !u.IsDead && u.IsHostileTo(attacker) && AttackShape.TilesOn(cells, u.anchor, u.stats.Footprint) > 0) { target = u; break; }
+                    if (u != attacker && !u.IsDead && u.IsHostileTo(attacker) && AttackShape.TilesOn(cells, u.anchor, u.stats.Footprint) > 0 && Catches(attacker, attacker.anchor, u.anchor, u.stats.Footprint)) { target = u; break; }
             }
             if (target == null || target.IsDead || GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, target.anchor, target.stats.Footprint) <= 1) return (null, false);
             var stop = ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint, target.anchor, target.stats.Footprint);
@@ -95,19 +95,34 @@ namespace PangeaSkirmish
         /// </summary>
         public static Vector2Int ClampAim(Unit attacker, Vector2Int center) => ClampAim(attacker, attacker.anchor, center);
 
-        public static Vector2Int ClampAim(Unit attacker, Vector2Int from, Vector2Int center)
+        public static Vector2Int ClampAim(Unit attacker, Vector2Int from, Vector2Int center) =>
+            HighGround.ClampAim(attacker.Grid, from, attacker.stats.Footprint, attacker.EffectiveAttackRange, attacker.IsRanged, center);   // cada célula com a altura dela
+
+        /// <summary>
+        /// Terreno alto na forma (2026-12-27, <see cref="HighGround.Catches"/>): quem está em outro patamar só é pego pela beirada se estiver ao alcance com a
+        /// altura contada. O alvo do clique não passa por aqui: o alcance até ele já foi medido. <paramref name="reach"/> 0 = a arma principal.
+        /// </summary>
+        public static bool Catches(Unit a, Vector2Int from, Vector2Int body, int fp, int reach = 0, bool? ranged = null) =>
+            HighGround.Catches(reach > 0 ? reach : a.EffectiveAttackRange, ranged ?? a.IsRanged, HighGround.Levels(a.Grid, from, a.stats.Footprint, body, fp), GridManager.FootprintGap(from, a.stats.Footprint, body, fp));
+
+        /// <summary>O golpe sai com alguém para acertar? (saiu do RoundManager para a regra, a tela e os testes usarem a mesma conta)</summary>
+        public static bool WillHit(Unit u, PlannedAttack atk, IEnumerable<Unit> all)
         {
-            int fp = attacker.stats.Footprint, reach = attacker.RangeTo(from, center);   // + terreno alto à distância
-            if (GridManager.FootprintGap(from, fp, center, 1) <= reach) return center;
-            var cc = AttackShape.Center(from, fp);
-            var d = center - cc;
-            int steps = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
-            for (int i = steps; i >= 0; i--)
-            {
-                var q = new Vector2Int(cc.x + d.x * i / steps, cc.y + d.y * i / steps);
-                if (GridManager.FootprintGap(from, fp, q, 1) <= reach) return q;
-            }
-            return cc;
+            if (atk.Mode == AttackMode.Auto) return FindTargetInRange(u, all) != null;
+            var t = atk.TargetUnit; int fp = u.stats.Footprint;
+            if (atk.Mode == AttackMode.Unit) return t != null && !t.IsDead && GridManager.FootprintGap(u.anchor, fp, t.anchor, t.stats.Footprint) <= u.RangeTo(u.anchor, t);
+            // Mira livre: no alcance e com algum inimigo dentro da forma.
+            return GridManager.FootprintGap(u.anchor, fp, atk.TargetTile, 1) <= u.AimRangeTo(u.anchor, atk.TargetTile) && Preview(u, u.anchor, atk.TargetTile, !atk.Clamped, all).Count > 0;
+        }
+
+        /// <summary>Dá para mirar o Hit Again nesta célula? Ao alcance, ou no corpo de um inimigo que está (como o clique na unidade).</summary>
+        public static bool CanAim(Unit a, Vector2Int aim, IEnumerable<Unit> all)
+        {
+            int fp = a.stats.Footprint; if (GridManager.FootprintGap(a.anchor, fp, aim, 1) <= a.AimRangeTo(a.anchor, aim)) return true;
+            if (all != null) foreach (var u in all)
+                if (u != null && u != a && !u.IsDead && u.IsHostileTo(a) && GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, aim, 1)
+                    && GridManager.FootprintGap(a.anchor, fp, u.anchor, u.stats.Footprint) <= a.RangeTo(a.anchor, u)) return true;
+            return false;
         }
 
         /// <summary>
@@ -135,7 +150,7 @@ namespace PangeaSkirmish
             if (atk.Mode != AttackMode.Unit || atk.TargetUnit == null || atk.TargetUnit.IsDead) return atk;
             var t = atk.TargetUnit;
             if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, t.anchor, t.stats.Footprint)
-                <= attacker.RangeTo(attacker.anchor, AttackShape.Center(t.anchor, t.stats.Footprint))) return atk;
+                <= attacker.RangeTo(attacker.anchor, t)) return atk;
             atk.Mode = AttackMode.Tile; atk.Clamped = true;
             atk.TargetTile = ClampAim(attacker, AttackShape.Center(t.anchor, t.stats.Footprint));
             return atk;
@@ -162,8 +177,9 @@ namespace PangeaSkirmish
                 aim = AttackShape.Center(t.anchor, t.stats.Footprint);
             }
             var T = Tuning.Get();
-            int reach = T.baseAttackRange + off.range;
-            if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > reach) return log;
+            int baseReach = T.baseAttackRange + off.range; bool offRanged = off.KindRange > 1;
+            int offLevels = attack.Mode == AttackMode.Tile ? HighGround.AimLevels(attacker.Grid, attacker.anchor, attacker.stats.Footprint, aim) : HighGround.TopLevels(attacker.Grid, attacker.anchor, attacker.stats.Footprint, aim);
+            if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > HighGround.Range(baseReach, offRanged, offLevels)) return log;
 
             var st = attacker.stats;
             int saveDmg = st.WeaponDamage, saveTiles = st.ShapeTiles, saveCells = st.ShapeCells; string saveW = attacker.weaponId;
@@ -174,7 +190,7 @@ namespace PangeaSkirmish
             st.ShapeTiles = AttackShape.CenteredTiles(off);
             st.ShapeCells = AttackShape.CellCount(off);
             string extra = null;
-            try { extra = Strike(attacker, aim, attack.Mode == AttackMode.Tile && !attack.Clamped, null, all, T.offhandDamageMult, null, null); }
+            try { extra = Strike(attacker, aim, attack.Mode == AttackMode.Tile && !attack.Clamped, null, all, T.offhandDamageMult, null, null, offReach: baseReach); }
             finally { attacker.weaponId = saveW; st.WeaponDamage = saveDmg; st.ShapeTiles = saveTiles; st.ShapeCells = saveCells; st.SplitStrike = saveSplit; st.AttrK = saveK; st.TileBonus = saveBonus; st.TileFloor = saveFloor; st.TileCap = saveCap; }
             var second = Last;
             main.Hit.AddRange(second.Hit); main.AnyHit |= second.AnyHit;
@@ -196,7 +212,7 @@ namespace PangeaSkirmish
                 case AttackMode.Tile:
                 {
                     var aim = attack.TargetTile;
-                    if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > attacker.RangeTo(attacker.anchor, aim))
+                    if (GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, aim, 1) > attacker.AimRangeTo(attacker.anchor, aim))
                         return $"<color=#6f6a5e>x</color> {attacker.unitName}: mira fora de alcance";
                     // Golpe limitado ao alcance: ainda é "no alvo" para a Curva (ela recentra nele e vira reação se errar).
                     // Fora de alcance o golpe cai no alcance máximo e erra de verdade (Marcus 2026-12-05): a Curva não o redireciona ao alvo;
@@ -208,7 +224,7 @@ namespace PangeaSkirmish
                 {
                     var t = attack.TargetUnit;
                     if (t == null || t.IsDead || GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint,
-                            t.anchor, t.stats.Footprint) > attacker.RangeTo(attacker.anchor, AttackShape.Center(t.anchor, t.stats.Footprint)))
+                            t.anchor, t.stats.Footprint) > attacker.RangeTo(attacker.anchor, t))
                         return $"<color=#6f6a5e>x</color> {attacker.unitName} nao alcancou {(t != null ? t.unitName : "alvo")}";
                     return Strike(attacker, AttackShape.Center(t.anchor, t.stats.Footprint), false, t, all, 1f, interceptor, protectedUnit);
                 }
@@ -232,9 +248,8 @@ namespace PangeaSkirmish
             // Teleguiado (2026-12-04): o re-tiro parte de onde o tiro errou, com alcance DEX+INT. Sem isso, o alcance normal.
             bool tele = attacker.teleguiadoOrigin.HasValue;
             var from = tele ? attacker.teleguiadoOrigin.Value : attacker.anchor;
-            int reach = tele ? Mathf.Max(1, Mathf.RoundToInt(attacker.stats.DEX + attacker.stats.INT)) : attacker.EffectiveAttackRange;
-            attacker.teleguiadoOrigin = null;
-            if (GridManager.FootprintGap(from, attacker.stats.Footprint, aim, 1) > reach)
+            attacker.teleguiadoOrigin = null;   // o re-tiro volta do ponto do erro: a altura não conta nele
+            if (tele ? GridManager.FootprintGap(from, attacker.stats.Footprint, aim, 1) > Mathf.Max(1, Mathf.RoundToInt(attacker.stats.DEX + attacker.stats.INT)) : !CanAim(attacker, aim, all))
                 return $"<color=#6f6a5e>x</color> {attacker.unitName}: Hit Again fora de alcance";
             string log = Strike(attacker, aim, true, null, all, 1f, null, null, null, forceHit: true, teleRetry: tele);
             return log != null ? "<color=#2456a8>◎ Hit Again</color> " + log : null;
@@ -244,9 +259,9 @@ namespace PangeaSkirmish
         public static List<Vector2Int> CellsFor(Unit attacker, Vector2Int aim) =>
             AttackShape.Cells(WeaponCatalog.Get(attacker.weaponId), AttackShape.Center(attacker.anchor, attacker.stats.Footprint), aim, attacker.swingVertical);
 
-        /// <summary>Prévia sem sorte (para a HUD): tiles e dano esperado por unidade inimiga atingida.</summary>
+        /// <summary>Prévia sem sorte (para a HUD): tiles e dano esperado por unidade inimiga atingida. <paramref name="primary"/> = o alvo do clique, que a altura não tira da forma.</summary>
         public static List<(Unit unit, int tiles, int damage)> Preview(Unit attacker, Vector2Int fromAnchor, Vector2Int aim,
-                                                                       bool freeAim, IEnumerable<Unit> all)
+                                                                       bool freeAim, IEnumerable<Unit> all, Unit primary = null)
         {
             var result = new List<(Unit, int, int)>();
             var w = WeaponCatalog.Get(attacker.weaponId);
@@ -256,12 +271,13 @@ namespace PangeaSkirmish
             {
                 if (u == attacker || u.IsDead || !u.IsHostileTo(attacker)) continue;
                 int tiles = AttackShape.TilesOn(cells, u.anchor, u.stats.Footprint);
-                if (tiles <= 0) continue;
+                if (tiles <= 0 || (u != primary && !Catches(attacker, fromAnchor, u.anchor, u.stats.Footprint))) continue;
                 // Atrás de prop alto, à distância: o tiro vai parar no tronco (a prévia avisa antes).
                 if (GridManager.FootprintGap(fromAnchor, attacker.stats.Footprint, u.anchor, u.stats.Footprint) > 1
                     && ShotLine.Blocked(attacker.Grid, fromAnchor, attacker.stats.Footprint, u.anchor, u.stats.Footprint).HasValue) continue;
                 tiles = EffectiveTiles(attacker, u, tiles);
-                int dmg = Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(attacker.stats.PerTileFor(tiles) * aimMult * tiles) - u.stats.PhysicalDefense);
+                int raw = HighGround.Damage(Mathf.RoundToInt(attacker.stats.PerTileFor(tiles) * aimMult * tiles), HighGround.Levels(attacker.Grid, fromAnchor, attacker.stats.Footprint, u.anchor, u.stats.Footprint));
+                int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - u.stats.PhysicalDefense);
                 result.Add((u, tiles, dmg));
             }
             return result;
@@ -337,7 +353,7 @@ namespace PangeaSkirmish
 
         private static string Strike(Unit attacker, Vector2Int aim, bool freeAim, Unit primary, IEnumerable<Unit> all,
                                      float dmgMult, Unit interceptor, Unit protectedUnit,
-                                     Unit onlyTarget = null, bool forceHit = false, bool opportunity = false, bool teleRetry = false)
+                                     Unit onlyTarget = null, bool forceHit = false, bool opportunity = false, bool teleRetry = false, int offReach = 0)
         {
             var T = Tuning.Get();
             var F = AttributeStats.Formulas;
@@ -357,6 +373,8 @@ namespace PangeaSkirmish
                 if (onlyTarget != null && u != onlyTarget) continue;
                 int n = AttackShape.TilesOn(cells, u.anchor, u.stats.Footprint);
                 if (n <= 0) continue;
+                // Outro patamar, fora do alcance com a altura: a beirada da forma não pega. O re-tiro do Teleguiado volta do ponto do erro e não mede.
+                if (!teleRetry && u != primary && !Catches(attacker, attacker.anchor, u.anchor, u.stats.Footprint, offReach)) continue;
                 n = EffectiveTiles(attacker, u, n);
                 tilesOf[u] = n; order.Add(u);
             }
@@ -365,7 +383,7 @@ namespace PangeaSkirmish
             if (interceptor != null && protectedUnit != null && GuardedFrom.HasValue && !protectedUnit.IsDead)
             {
                 int n0 = AttackShape.TilesOn(cells, GuardedFrom.Value, protectedUnit.stats.Footprint);
-                if (n0 > 0)
+                if (n0 > 0 && (protectedUnit == primary || Catches(attacker, attacker.anchor, GuardedFrom.Value, protectedUnit.stats.Footprint, offReach)))
                 {
                     tilesOf[protectedUnit] = EffectiveTiles(attacker, protectedUnit, n0);
                     if (!order.Contains(protectedUnit)) order.Add(protectedUnit);
@@ -385,6 +403,12 @@ namespace PangeaSkirmish
             float fury  = opportunity ? 0f : attacker.furyReady;
             bool furyBurn = fury > 0f && attacker.furyBurn;
             if (!opportunity) attacker.SpendFury();
+
+            // Patamar, distância e caminho são os de ANTES de os blocos caírem (2026-12-27): quem estava em cima muda de lugar com a queda. O simulador já conta assim.
+            var lineTarget = primary ?? (order.Count > 0 ? order[0] : null); Vector2Int strikeAt = attacker.anchor, lineAt = lineTarget != null ? lineTarget.anchor : strikeAt;
+            bool far = lineTarget != null && GridManager.FootprintGap(strikeAt, attacker.stats.Footprint, lineAt, lineTarget.stats.Footprint) > 1;
+            bool open = !far || !ShotLine.Blocked(attacker.Grid, strikeAt, attacker.stats.Footprint, lineAt, lineTarget.stats.Footprint).HasValue;
+            var levelsOf = new Dictionary<Unit, int>(); foreach (var u in order) levelsOf[u] = HighGround.Levels(attacker, u);
 
             // Golpe em tile (mira livre) também racha árvore e crista de terreno nas células atingidas (2026-12-20).
             if (freeAim && !opportunity && attacker.Grid != null)
@@ -409,13 +433,12 @@ namespace PangeaSkirmish
 
             // Muralha / Tempestade no caminho de golpes à distância (GDD-019 §3.2), contra o alvo do clique.
             var field = SpellField.Current;
-            var lineTarget = primary ?? order[0];
-            Last.Ranged = GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint) > 1;
+            Last.Ranged = far;
             bool ricochet = false, pastCover = false;
             if (curve && Last.Ranged)
             {
                 ricochet = attacker.curveRicochet;
-                pastCover = ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint).HasValue;
+                pastCover = !open;
                 attacker.SpendCurve();
                 BattleFeedback.Status(attacker, pastCover ? "Contornou a cobertura!" : "Curva!", new Color(0.55f, 0.85f, 1f));
             }
@@ -428,7 +451,7 @@ namespace PangeaSkirmish
             else curve = false;
             // Prop alto (tronco gigante, rocha) no caminho segura o tiro inteiro (2026-12-19, Marcus: cobertura "só bloqueia").
             // O re-tiro do Teleguiado volta do ponto do erro: a cobertura entre os dois não conta (2026-12-26).
-            if (!curve && !teleRetry && Last.Ranged && ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint,
+            if (!curve && !teleRetry && Last.Ranged && !open && ShotLine.Blocked(attacker.Grid, attacker.anchor, attacker.stats.Footprint,
                                                           lineTarget.anchor, lineTarget.stats.Footprint) is Vector2Int stopCell)
             {
                 BattleFeedback.Absorbed(lineTarget, "algo no caminho segurou o tiro");
@@ -437,9 +460,9 @@ namespace PangeaSkirmish
                 if (hr.Hit) extra = " — " + GridManager.Describe(hr, attacker.unitName);
                 return $"<color=#6f6a5e>x</color> {attacker.unitName}: o tiro parou no caminho de {lineTarget.unitName}{extra}";
             }
-            if (!curve && !teleRetry && field != null && GridManager.FootprintGap(attacker.anchor, attacker.stats.Footprint, lineTarget.anchor, lineTarget.stats.Footprint) > 1)
+            if (!curve && !teleRetry && field != null && far)
             {
-                if (field.SandstormOnLine(attacker.anchor, lineTarget.anchor) && BattleRng.Roll10000() < SpellResolver.SandstormMiss)
+                if (field.SandstormOnLine(strikeAt, lineAt) && BattleRng.Roll10000() < SpellResolver.SandstormMiss)
                 {
                     ActionFx.SandMiss(attacker, lineTarget, field);
                     BattleFeedback.Miss(lineTarget);
@@ -517,7 +540,7 @@ namespace PangeaSkirmish
 
                 int raw = Mathf.RoundToInt(attacker.stats.PerTileFor(tiles) * strikeMult * left) + aimDmg;
                 if (fury > 0f) raw += Mathf.RoundToInt((attacker.stats.STR + attacker.stats.VIT) * fury);   // Fúria (2026-12-04): +STR+VIT (× Potência) no golpe
-                if (Last.Ranged) raw += HighGround.Steps(attacker, t);   // terreno alto (2026-12-19): +1 por patamar acima do alvo
+                int levels = levelsOf[t]; raw = HighGround.Damage(raw, levels);   // terreno alto (2026-12-27): +1 por patamar em cima, −1 embaixo, qualquer arma
                 int gross = attacker.stats.RollGross(raw, t.stats);
                 if (res == HitResult.Critical) gross = Mathf.RoundToInt(gross * F.critDamageMul);
 
@@ -595,6 +618,7 @@ namespace PangeaSkirmish
                             + (power ? " <color=#8f5a0c>PODEROSO</color>" : "")
                             + (aimDmg > 0 ? $" <color=#2456a8>+MIRA({aimDmg})</color>" : "")
                             + (fury > 0f ? " <color=#a4541a>FÚRIA</color>" : "")
+                            + (levels > 0 ? $" <color=#2456a8>DO ALTO +{levels}</color>" : levels < 0 ? $" <color=#6f6a5e>DE BAIXO −{-levels}</color>" : "")
                             + (blockedAll ? " <color=#2456a8>BLOQUEADO</color>" : "")
                             + (removed > 0 ? $" <color=#2456a8>−{removed} esquiva</color>" : "");
                 lines.Add($"{icon} {attacker.unitName} -> {t.unitName}: {rolled} ({left} tile{(left == 1 ? "" : "s")}){tags}  ({hp})");

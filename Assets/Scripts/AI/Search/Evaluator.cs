@@ -30,7 +30,7 @@ namespace PangeaSkirmish
         private int wDeath, wHp, survMul, wDmg, wKill, wFocus, wTempo, wMana, wSta, wDull, wForm, wFlank, wControl;
         private int wShared, wIgnore, wPhys, wHeal, pIntScaling, pNeutral, wSwap, retreatPct, wApproach;
 
-        private int _cagedFor = -1; private bool _caged;
+        private int _cagedFor = -1, _perched = -1; private bool _caged, _under;
 
         public void Setup(SimState s, AiConfig cfg, TeamBlackboard bb, OpponentModel opp)
         {
@@ -124,7 +124,8 @@ namespace PangeaSkirmish
             }
             long tempo = 0;
             if (nAlly > 0 && nHost > 0) tempo = (long)wTempo * (allyFrac / nAlly - hostFrac / nHost) / 10;
-            if (_cagedFor != self) { _cagedFor = self; _caged = CandidateGen.Caged(s, self, s.Units[self].Anchor); }
+            if (_cagedFor != self) { _cagedFor = self; _caged = CandidateGen.Caged(s, self, s.Units[self].Anchor); _under = CandidateGen.Under(s, self, s.Units[self].Anchor, out _perched); }
+            if (_under) off += (long)wDmg * o.TopCut / 2;   // o inimigo está no alto e ninguém o alcança: rachar o que o sustenta é abrir caminho
             if (_caged) off += (long)wDmg * System.Math.Max(0, s.Field.BarrierHp() - o.WallHp) / 2;   // presa: tirar vida da parede é abrir caminho
             long score = surv * survMul / 100 + off + res + tempo + Position(o, self);
             return score;
@@ -147,7 +148,7 @@ namespace PangeaSkirmish
                 var ea = o.EndAnchor[i];
                 int g = SimRules.Gap(end, u.Fp, ea, e.Fp);
                 if (g < nearGap) { nearGap = g; nearIdx = i; }
-                if (e.Info.Melee && g <= e.AttackRange(c)) inMelee = true;
+                if (e.Info.Melee && g <= e.RangeFrom(c, s.Shared.Terrain, ea, end, u.Fp)) inMelee = true;
             }
             if (nearIdx < 0) return 0;
             v += Approach(o, self, end, role);
@@ -166,11 +167,11 @@ namespace PangeaSkirmish
             if (role == BeastRole.Caster || role == BeastRole.Support)
             {
                 if (inMelee) v -= wForm * 2;
-                else if (u.Info.BestDamageSpell != null && nearGap <= SimRules.SpellReach(c, u, s.Field, u.Info.BestDamageSpell) + 2) v += wForm;
+                else if (u.Info.BestDamageSpell != null && nearGap <= SimRules.SpellReachTo(c, u, s.Field, s.Shared.Terrain, u.Info.BestDamageSpell, end, o.EndAnchor[nearIdx], s.Units[nearIdx].Fp) + 2) v += wForm;
             }
             else
             {
-                if (nearGap <= u.AttackRange(c)) v += wForm;
+                if (nearGap <= u.RangeFrom(c, s.Shared.Terrain, end, o.EndAnchor[nearIdx], s.Units[nearIdx].Fp)) v += wForm;
                 // na frente das conjuradoras: mais perto da ameaça que elas
                 if (_bb.HasThreats)
                 {
@@ -217,7 +218,11 @@ namespace PangeaSkirmish
             if (_caged && _cagedFor == self)
             {   // presa pela Muralha: terminar o round do lado de fora vale mais do que qualquer golpe na pedra
                 int near = SimTerrain.Unreachable; for (int i = 0; i < s.Count; i++) if (!s.Units[i].IsDead && s.Shared.Hostile(self, i)) near = Mathf.Min(near, s.Shared.Terrain.GoalDist(end, s.Units[i].Anchor, s.Units[i].Fp, u.Fp));
-                return near < SimTerrain.Unreachable ? (long)wApproach * Mathf.Max(20, 60 - near) : 0;
+                if (near < SimTerrain.Unreachable) return (long)wApproach * Mathf.Max(20, 60 - near);
+                // Sem caminho nenhum (o alvo está no alto da parede): vale chegar perto, para bater na parede em que ele está.
+                int was = int.MaxValue, now = int.MaxValue;
+                for (int i = 0; i < s.Count; i++) if (!s.Units[i].IsDead && s.Shared.Hostile(self, i)) { was = Mathf.Min(was, SimRules.Gap(u.Anchor, u.Fp, s.Units[i].Anchor, s.Units[i].Fp)); now = Mathf.Min(now, SimRules.Gap(end, u.Fp, s.Units[i].Anchor, s.Units[i].Fp)); }
+                return (long)wApproach * (was - now);
             }
             if (role == BeastRole.Support) return 0;
             long maxC = Mathf.Max(1, u.S.MaxHp) * 100L;
@@ -227,6 +232,11 @@ namespace PangeaSkirmish
                 hold = Mathf.Max(hold, SimRules.SpellReach(c, u, s.Field, u.Info.BestDamageSpell));
             int holdSteps = Mathf.Max(0, hold - 1);
             var terrain = s.Shared.Terrain;
+            if (_under && _cagedFor == self)
+            {   // embaixo de quem está no alto: vale chegar até o que o sustenta ficar ao alcance da mira (o vão do pé até ele é de 2 ou 3 casas)
+                var up = s.Units[_perched]; int foot = Mathf.Max(0, u.AttackRange(c) - 3);
+                return (long)wApproach * (Mathf.Max(foot, terrain.GoalDist(u.Anchor, up.Anchor, up.Fp, u.Fp)) - Mathf.Max(foot, terrain.GoalDist(end, up.Anchor, up.Fp, u.Fp)));
+            }
             int d0 = int.MaxValue, d1 = int.MaxValue;
             for (int i = 0; i < s.Count; i++)
             {
@@ -313,6 +323,7 @@ namespace PangeaSkirmish
                             if (share == 0 && ++preps >= 2) v -= wDull;
                         }
                         v += Neutralize(d, self, at);
+                        if (d.effect == SpellEffect.Push && a.TargetIdx >= 0 && !s.Units[a.TargetIdx].IsDead) v += Wind(d, self, at, a.TargetIdx);
                         if (d.effect == SpellEffect.Foresight) v += wControl * 3;
                         if (d.effect == SpellEffect.ZoneMud || d.effect == SpellEffect.ZoneSteam || d.effect == SpellEffect.ZoneSandstorm) v += wControl;
                         if (d.effect == SpellEffect.Damage || d.effect == SpellEffect.Push || d.effect == SpellEffect.CancelMove || d.effect == SpellEffect.DrainMana
@@ -367,6 +378,21 @@ namespace PangeaSkirmish
                 if (drain ? foe.Caster : !foe.Fragile) return wControl * 3;
             }
             return -wControl * 3;
+        }
+
+        /// <summary>
+        /// O lugar em que a Rajada deixa o alvo (a batida já está no dano simulado). Afastar quem precisa chegar vale; afastar atirador ou conjurador dá a ele a
+        /// distância que quer. Puxar vale por aliada de corpo a corpo que passa a alcançá-lo, e custa a quem é frágil e o traz para si.
+        /// </summary>
+        private long Wind(SpellDef d, int self, Vector2Int at, int target)
+        {
+            var s = _s; var u = s.Units[self]; var e = s.Units[target]; var to = e.Anchor;
+            foreach (var m in SimPush.Moves(s, self, at, d, target)) if (m.Who == target) to = m.To;
+            if (to == e.Anchor) return 0;
+            if (d.BoostLevel(SpellBoosts.Pull) <= 0) return !e.Info.Melee || EnemyProfile.Of(s, target, self, at).Caster ? -wControl * 3 : wControl * 3;
+            var role = CandidateGen.RoleOf(u.Info); bool frail = role == BeastRole.Caster || role == BeastRole.Support || !u.Info.Melee;
+            bool hugs = frail && e.Info.Melee && SimRules.Gap(at, u.Fp, to, e.Fp) <= e.AttackRange(s.Consts) + Mathf.Max(1, e.MoveStep(s.Field));
+            return (long)wControl * 2 * CandidateGen.PullGain(s, self, at, target, to) / 60 - (hugs ? wForm * 4 : 0);
         }
 
         private static bool HasLaterAttack(SimPlan p, int k)

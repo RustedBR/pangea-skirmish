@@ -44,6 +44,12 @@ namespace PangeaSkirmish
             foreach (var z in Zones) if (z.Kind == kind && z.Touches(u)) return true;
             return false;
         }
+        /// <summary>O mesmo para um corpo que ainda vai estar em <paramref name="at"/> (planejamento).</summary>
+        public bool InZone(Vector2Int at, int fp, SpellEffect kind)
+        {
+            foreach (var z in Zones) if (z.Kind == kind) foreach (var c in z.Cells) if (GridManager.FootprintsOverlap(at, fp, c, 1)) return true;
+            return false;
+        }
 
         /// <summary>A linha cruza (ou começa/termina em) uma Tempestade de areia?</summary>
         public bool SandstormOnLine(Vector2Int from, Vector2Int to)
@@ -156,6 +162,7 @@ namespace PangeaSkirmish
                      .Replace("{reach}", u != null ? Reach(u, s).ToString() : s.range.ToString())
                      .Replace("{area}", $"{side}×{side}")
                      .Replace("{push}", s.pushTiles.ToString())
+                     .Replace("{gust}", s.effect == SpellEffect.Push ? GustText(u, s) : "")
                      .Replace("{mult}", s.multiplier.ToString("0.#"))
                      .Replace("{crit}", Mathf.RoundToInt(s.critBonus * 100).ToString())
                      .Replace("{wall}", (Mathf.Max(1, s.area) * AttributeStats.DefaultFootprint).ToString())
@@ -167,6 +174,11 @@ namespace PangeaSkirmish
                      .Replace("{skin}", Mathf.Max(1, T.ticksPerRound).ToString())
                      .Replace("{skinEx}", Mathf.RoundToInt(new AttributeStats { VIT = 5f }.PhysicalDefense * Mathf.Max(1f, s.multiplier)).ToString());
             return txt;
+        }
+        private static string GustText(Unit u, SpellDef s)
+        {
+            string n = u != null ? PushTilesFor(s, u.stats.INT).ToString() : "2, 4 ou 6";
+            return s.BoostLevel(SpellBoosts.Pull) > 0 ? $"puxa o alvo {n} casas, até encostar em você" : $"empurra {n} casas para longe";
         }
 
         /// <summary>Duração da magia em ticks: rounds × ticks por round (2026-11-14).</summary>
@@ -204,9 +216,11 @@ namespace PangeaSkirmish
         /// Alcance efetivo em células: base × spellRangeMult + INT × spellRangePerINT; o embotamento
         /// tira células. O Salto usa a andada × multiplicador.
         /// </summary>
-        public static int Reach(Unit u, SpellDef s)
+        public static int Reach(Unit u, SpellDef s) => Reach(u, s, s.effect == SpellEffect.Leap ? u.EffectiveMoveStep : 0);
+        /// <summary>O mesmo com a andada que a unidade vai ter na hora (só o Salto a lê): no plano, a Pressa da fila já conta.</summary>
+        public static int Reach(Unit u, SpellDef s, int moveStep)
         {
-            if (s.effect == SpellEffect.Leap) return Mathf.Max(1, Mathf.RoundToInt(u.EffectiveMoveStep * s.multiplier));
+            if (s.effect == SpellEffect.Leap) return Mathf.Max(1, Mathf.RoundToInt(moveStep * s.multiplier));
             if (s.range <= 0) return s.range;
             var T = Tuning.Get();
             var w = WeaponCatalog.Get(u.weaponId);
@@ -221,6 +235,11 @@ namespace PangeaSkirmish
             Mathf.Max(1, Mathf.CeilToInt(u.stats.MaxHP * Tuning.Get().spellInterruptHpFraction));
 
         public static List<string> Resolve(Unit caster, PlannedSpell ps, List<Unit> all, GridManager grid, SpellField field)
+        {
+            _spiked.Clear(); var log = Cast(caster, ps, all, grid, field); log.AddRange(LandSpikes()); return log;
+        }
+
+        private static List<string> Cast(Unit caster, PlannedSpell ps, List<Unit> all, GridManager grid, SpellField field)
         {
             var log = new List<string>();
             var s = ps.Def;
@@ -319,7 +338,10 @@ namespace PangeaSkirmish
             float potInt = caster.stats.INT;                 // limiares por INT (ex.: Rajada empurra +1 com INT ≥ 8)
             int amount = AmountFor(caster, ps);   // + bônus de mira livre (tile, sem trava)
             int radius = AreaRadius(s);
-
+            // Quem a magia pega, com quantos tiles e em que patamar, sai ANTES de os blocos caírem (2026-12-27): a Explosão derrubava a crista, tirava da
+            // área quem estava no alto e dava "sem alvo". O simulador já conta assim.
+            var targets = HostileTargets(caster, ps, all, center);
+            var tilesOf = targets.ConvertAll(u => s.area > 0 ? TilesInArea(u, center, radius) : u.stats.Footprint * u.stats.Footprint); var levelsOf = targets.ConvertAll(u => HighGround.Levels(caster, u));
             // Magia de dano em área racha árvore e crista de terreno dentro da área: 1 + INT por bloco, uma vez por magia. A lava também, ao cair (2026-12-26).
             if (HurtsObjects(s) && s.area > 0 && caster.Grid != null)
             {
@@ -341,24 +363,16 @@ namespace PangeaSkirmish
 
                 case SpellEffect.Teleport:
                 {
-                    var dest = ps.TargetTile;
-                    if (!FreeFor(caster, dest, all, grid, field))
-                    {
-                        // 2026-11-30: como o Salto — ponto ocupado reaparece no livre mais perto, dentro do alcance.
-                        int fpT = caster.stats.Footprint, reachT = Reach(caster, s); bool foundT = false;
-                        for (int r = 1; r <= 24 && !foundT; r++)
-                        for (int dy = -r; dy <= r && !foundT; dy++)
-                        for (int dx = -r; dx <= r && !foundT; dx++)
-                        {
-                            if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue;
-                            var c = ps.TargetTile + new Vector2Int(dx, dy);
-                            if (GridManager.FootprintGap(caster.anchor, fpT, c, fpT) > reachT || !FreeFor(caster, c, all, grid, field)) continue;
-                            dest = c; foundT = true;
-                        }
-                        if (!foundT) { log.Add($"{head}: <color=#6f6a5e>sem espaço para reaparecer</color>"); return log; }
+                    var land = WindLanding(caster, ps, all, grid);
+                    if (!land.HasValue) { log.Add($"{head}: <color=#6f6a5e>sem espaço para reaparecer</color>"); return log; }   // sem salto não há Pressa nem Onda
+                    caster.TeleportTo(land.Value); log.Add($"{head}: some e cai do céu, sem ataque de oportunidade");
+                    int haste = WindRule.HasteOf(s), wave = WindRule.WaveOf(s);
+                    if (haste > 0)
+                    {   // duas não somam: vale a maior, e o tempo recomeça. O round em que entra não conta: 1 = até o fim do próximo
+                        caster.hasteStep = Mathf.Max(caster.hasteRounds > 0 ? caster.hasteStep : 0, haste); caster.hasteRounds = 1; caster.freshBuffs |= Unit.RoundBuff.Haste;
+                        log.Add($"  ↳ Pressa: +{caster.hasteStep} casas por andada até o fim do próximo round");
                     }
-                    caster.TeleportTo(dest);
-                    log.Add($"{head}: some e reaparece, sem ataque de oportunidade");
+                    int swept = wave > 0 ? Wave(caster, wave, all, grid, field) : 0; if (swept > 0) log.Add($"  ↳ a onda empurra {swept} inimigo(s)");
                     return log;
                 }
 
@@ -407,7 +421,6 @@ namespace PangeaSkirmish
                 if (or.Hit) log.Add(GridManager.Describe(or, caster.unitName));
                 return log;
             }
-            var targets = HostileTargets(caster, ps, all, center);
             if (targets.Count == 0 && onObject) return log;   // a área já feriu o objeto
             if (targets.Count == 0)
             {
@@ -416,7 +429,7 @@ namespace PangeaSkirmish
                 string why = "sem alvo";
                 if (ps.TargetUnit != null && !ps.TargetUnit.IsDead)
                 {
-                    int gapT = GridManager.FootprintGap(caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint), reachT = Reach(caster, s);
+                    int gapT = GridManager.FootprintGap(caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint), reachT = ReachTo(caster, s, ps.TargetUnit);
                     if (gapT > reachT) why = $"{ps.TargetUnit.unitName} estava fora do alcance ({gapT} > {reachT}): a magia caiu num ponto vazio";
                 }
                 // 2026-12-04 (Teleguiado para magias): cair num ponto vazio é erro. Guarda o ponto para o re-lançamento de graça.
@@ -446,8 +459,10 @@ namespace PangeaSkirmish
                 { ActionFx.SandMiss(caster, t, field); BattleFeedback.Miss(t); log.Add($"{head}: <color=#6f6a5e>perdeu-se na tempestade de areia</color>"); return log; }
             }
 
-            foreach (var t in targets)
+            var after = new List<string>();   // os empurrões da Rajada: entram no histórico depois da linha do dano
+            for (int k = 0; k < targets.Count; k++)
             {
+                var t = targets[k];
                 if (s.effect == SpellEffect.DrainMana)
                 {
                     // Dreno não usa os multiplicadores de dano: senão esvaziava qualquer reserva num toque.
@@ -463,7 +478,7 @@ namespace PangeaSkirmish
                 // Dano por tile (GDD-020 §2): o valor da magia é o de pegar a unidade inteira (9 tiles);
                 // a área conta os tiles dela dentro do quadrado; alvo único pega todos. Esquivar tira tiles.
                 int full = t.stats.Footprint * t.stats.Footprint;
-                int tiles = s.area > 0 ? TilesInArea(t, center, radius) : full;
+                int tiles = tilesOf[k];
                 int dodged = 0;
                 if (t.perfectDodges > 0 && !NoDodge && t != caster)
                 {
@@ -491,7 +506,7 @@ namespace PangeaSkirmish
                 // corpo e a própria área: a área toda dentro do corpo = dano cheio; pegar só a ponta continua dando menos.
                 int whole = s.area > 0 ? Mathf.Max(1, Mathf.Min(full, (2 * radius + 1) * (2 * radius + 1))) : full;
                 int raw = Mathf.RoundToInt(amount * Mathf.Min(left, whole) / (float)whole);
-                if (s.range > 0) raw += HighGround.Steps(caster, t);   // terreno alto (2026-12-19): +1 por patamar acima do alvo
+                if (s.range > 0) raw = HighGround.Damage(raw, levelsOf[k]);   // terreno alto (2026-12-27): +1 por patamar em cima do alvo, −1 embaixo
                 int dmg = Mathf.Max(Tuning.Get().minDamageFloor, raw - def), shard = (dmg + 1) / 2;   // Estilhaços: metade, para cima
                 dmg = StoneSkin(t, dmg, physical: false);
                 if (t.magicShieldRounds > 0 && t.magicBarrier > 0)   // Escudo mágico (2026-12-04): barreira absorve antes da vida
@@ -528,7 +543,8 @@ namespace PangeaSkirmish
                     if (t.queue.Count > 0 && t.queue[0].Type == ActionType.Move) { t.queue.RemoveAt(0); any = true; }
                     if (any) { extra += " · movimento cancelado"; if (t.Model3D != null) t.Model3D.PinFeet(); BattleFeedback.Status(t, "Movimento cancelado", new Color(0.80f, 0.70f, 0.55f)); }
                 }
-                if (!t.IsDead && s.pushTiles > 0)
+                if (s.effect == SpellEffect.Push) Gust(caster, s, t, all, grid, after);   // mesmo com o alvo morto: o Furacão segue
+                else if (!t.IsDead && s.pushTiles > 0)
                 {
                     int pushN = PushTilesFor(s, potInt);
                     var from = s.area > 0 ? center - new Vector2Int(t.stats.Footprint / 2, t.stats.Footprint / 2) : caster.anchor;
@@ -538,6 +554,7 @@ namespace PangeaSkirmish
                 string tileTag = left < full ? $" ({left}/{full} tiles{(dodged > 0 ? $", −{dodged} esquiva" : "")})" : "";
                 log.Add($"{head} -> {t.unitName}: {dmg}{tileTag}{extra}  ({hp})");
             }
+            log.AddRange(after);
             return log;
         }
 
@@ -698,11 +715,21 @@ namespace PangeaSkirmish
         /// 2026-11-29: alvo fora do alcance → o ponto ao alcance mais próximo, na linha do conjurador até ele
         /// (passo inteiro, determinístico). Magias sem alcance (em si) não mudam.
         /// </summary>
-        public static Vector2Int ClampToReach(Unit caster, SpellDef s, Vector2Int c)
-        {
-            if (caster == null || s == null || s.range <= 0) return c;
-            return ClampAim(caster.anchor, caster.stats.Footprint, Reach(caster, s) + HighGround.Steps(caster, c), c);   // + terreno alto
-        }
+        public static Vector2Int ClampToReach(Unit caster, SpellDef s, Vector2Int c) => caster == null || s == null ? c : ClampFrom(caster, s, caster.anchor, c);
+        /// <summary>O mesmo, de onde o corpo vai estar (planejamento). Cada ponto do caminho é medido com a altura dele.</summary>
+        public static Vector2Int ClampFrom(Unit u, SpellDef s, Vector2Int from, Vector2Int c) =>
+            s.range <= 0 ? c : HighGround.ClampAim(UsesHeight(s) ? u.Grid : null, from, u.stats.Footprint, Reach(u, s), true, c);
+
+        // ---- terreno alto (2026-12-27): a magia mirada à distância é tiro
+        /// <summary>O alcance desta magia conta a altura? As miradas à distância, sim; em si, Muralha, Dash e Passo do vento, não.</summary>
+        public static bool UsesHeight(SpellDef s) => s != null && s.range > 0 && s.effect != SpellEffect.Barrier && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Leap;
+        /// <summary>Alcance até um corpo de tamanho <paramref name="fp"/> em <paramref name="at"/>: os pés dos dois.</summary>
+        public static int ReachTo(Unit u, SpellDef s, Vector2Int from, Vector2Int at, int fp) =>
+            UsesHeight(s) ? HighGround.Range(Reach(u, s), true, HighGround.Levels(u.Grid, from, u.stats.Footprint, at, fp)) : Reach(u, s);
+        public static int ReachTo(Unit u, SpellDef s, Unit t) => ReachTo(u, s, u.anchor, t.anchor, t.stats.Footprint);
+        /// <summary>Alcance de uma mira em célula: chão, ou Muralha, crista e objeto do pé ao topo.</summary>
+        public static int AimReachTo(Unit u, SpellDef s, Vector2Int from, Vector2Int cell) =>
+            UsesHeight(s) ? HighGround.Range(Reach(u, s), true, HighGround.AimLevels(u.Grid, from, u.stats.Footprint, cell)) : Reach(u, s);
 
         /// <summary>O ponto mais perto de <paramref name="c"/> que um corpo em <paramref name="from"/> alcança (a regra e a prévia do planejamento usam a mesma conta).</summary>
         public static Vector2Int ClampAim(Vector2Int from, int fp, int reach, Vector2Int c)
@@ -723,7 +750,7 @@ namespace PangeaSkirmish
         public static bool LockedInReach(Unit caster, PlannedSpell ps) =>
             caster != null && ps.Def != null && ps.TargetUnit != null && !ps.TargetUnit.IsDead &&
             GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
-                <= Reach(caster, ps.Def) + HighGround.Steps(caster, ps.TargetUnit);
+                <= ReachTo(caster, ps.Def, ps.TargetUnit);
 
         /// <summary>Esta magia sai teleguiada? (Teleguiado pronto e projétil mirado numa unidade: segue o alvo e contorna obstáculos)</summary>
         public static bool Homes(Unit caster, PlannedSpell ps)
@@ -766,7 +793,7 @@ namespace PangeaSkirmish
             if (NoDodge) return null;   // o re-lançamento do Teleguiado volta do ponto do erro: a cobertura não conta
             if (ObjectAim(caster, ps, out _, out var held)) return held;
             bool onUnit = ps.TargetUnit != null && !ps.TargetUnit.IsDead;
-            return ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, onUnit ? ps.TargetUnit.anchor : ps.TargetTile, onUnit ? ps.TargetUnit.stats.Footprint : 1);
+            return ShotLine.Blocked(grid, caster.anchor, caster.stats.Footprint, onUnit ? ps.TargetUnit.anchor : ps.TargetTile, onUnit ? ps.TargetUnit.stats.Footprint : 1, tile: !onUnit);
         }
 
         /// <summary>
@@ -898,12 +925,14 @@ namespace PangeaSkirmish
             return new Vector2Int(2 * ax < ay ? 0 : System.Math.Sign(d.x), 2 * ay < ax ? 0 : System.Math.Sign(d.y));
         }
 
-        /// <summary>Força do empurrão de uma magia com pushTiles, dada a INT de quem conjura. Rajada (Push): 1 com INT 0–7,
-        /// 2 com INT 8–15, 3 com INT 16+. As demais usam o pushTiles delas. Jogo e simulador usam esta mesma regra.</summary>
+        /// <summary>Rajada, em casas (2026-12-27): até 7 de INT, de 8 a 15, 16 ou mais; e quanto soma cada nível de Vento forte. Não são as do Dash, do Interpor e do Bloqueio.</summary>
+        public const int GustWeak = 2, GustMedium = 4, GustStrong = 6, GustMore = 2;
+
+        /// <summary>Força do empurrão de uma magia, dada a INT de quem conjura. Só a Rajada escala; as demais usam o pushTiles delas. Jogo, simulador e prévia usam esta mesma regra.</summary>
         public static int PushTilesFor(SpellDef s, float casterInt)
         {
             if (s.effect != SpellEffect.Push) return s.pushTiles;
-            return casterInt >= 16f ? PushStrong : casterInt >= 8f ? PushMedium : PushWeak;
+            return (casterInt >= 16f ? GustStrong : casterInt >= 8f ? GustMedium : GustWeak) + GustMore * s.BoostLevel(SpellBoosts.StrongWind);
         }
 
         /// <summary>
@@ -919,16 +948,21 @@ namespace PangeaSkirmish
             public Unit Unit, Pusher;
             public Vector2Int From, To, Dir;
             public bool Lunge;
+            public List<Vector2Int> Path;   // casas do caminho; null = reta
+            /// <summary>A dor, no contato. Hurt = batida da Rajada mais os espinhos da Muralha; StruckHurt são só as casas que faltavam, e é o que Struck também leva.</summary>
+            public int Hurt, StruckHurt; public Unit Struck;
         }
 
         public static readonly List<PushOrder> PendingPushes = new List<PushOrder>();
+        /// <summary>Onde a unidade vai estar quando os empurrões já decididos acabarem: quem é empurrado depois já a vê no lugar novo, como no simulador.</summary>
+        private static Vector2Int Where(Unit u) { for (int i = PendingPushes.Count - 1; i >= 0; i--) if (PendingPushes[i].Unit == u) return PendingPushes[i].To; return u.anchor; }
 
         /// <summary>Empurra 'victim' para longe de 'from' (bloqueio, golpe). Usa o mesmo empurrão das magias.</summary>
         public static int PushAway(Unit victim, Unit from, int cells, Unit pusher, List<Unit> all, GridManager grid, SpellField field)
         {
             if (victim == null || from == null) return 0;
             var dir = new Vector2Int(System.Math.Sign(victim.anchor.x - from.anchor.x), System.Math.Sign(victim.anchor.y - from.anchor.y));
-            return Shove(victim, dir, cells, pusher, all, grid, field);
+            int moved = Shove(victim, dir, cells, pusher, all, grid, field); LandSpikes(); return moved;
         }
 
         /// <summary>Inimigo em que o último Dash bateu (empurrado ou não). Só para a animação da trombada; null = passou livre.</summary>
@@ -1038,43 +1072,98 @@ namespace PangeaSkirmish
             return null;
         }
 
-        private static bool FreeFor(Unit mover, Vector2Int dest, List<Unit> all, GridManager grid, SpellField field)
+        /// <summary>Onde o Passo do vento cai agora (null = não há lugar). A regra, o desenho e a câmera perguntam aqui.</summary>
+        public static Vector2Int? WindLanding(Unit caster, PlannedSpell ps, List<Unit> all, GridManager grid)
         {
-            int fp = mover.stats.Footprint;
-            if (grid != null && !grid.IsAnchorInBounds(dest, fp)) return false;
-            foreach (var u in all)
-                if (u != mover && !u.IsDead && GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, dest, fp)) return false;
-            return grid == null || !grid.WallBars(mover.anchor, dest, fp);   // de fora ninguém entra na Muralha; quem está em cima anda nela
+            int fp = caster.stats.Footprint;
+            return WindRule.Landing(caster.anchor, ps.TargetTile, Reach(caster, ps.Def), a => (grid == null || grid.LandFits(a, fp)) && Vacant(caster, a, all), a => grid != null && grid.OnTop(a, fp));
+        }
+
+        /// <summary>Onda (incremento do Passo do vento): a queda empurra, sem dano, todo inimigo encostado, para longe de quem caiu. Devolve quantos saíram do lugar.</summary>
+        private static int Wave(Unit caster, int cells, List<Unit> all, GridManager grid, SpellField field)
+        {
+            int fp = caster.stats.Footprint, n = 0;
+            var near = all.FindAll(t => t != null && !t.IsDead && t.IsHostileTo(caster) && GridManager.FootprintGap(caster.anchor, fp, t.anchor, t.stats.Footprint) <= 1);
+            near.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
+            foreach (var t in near) if (Shove(t, WindRule.Away(caster.anchor, fp, t.anchor, t.stats.Footprint), cells, null, all, grid, field) > 0) n++;   // sem empurrador: quem caiu não avança em cada um
+            return n;
         }
 
         /// <summary>
         /// Depois de um empurrão (ou de ser tirado de uma Muralha), as andadas que já estavam na fila continuam valendo
         /// a partir do novo lugar: cada Dest anda o mesmo deslocamento. Passo que não cabe (fora do mapa, parede,
         /// degrau alto) fica no último ponto bom, e a unidade apenas não anda esse trecho.
+        /// Dash e Passo do vento miram um ponto fixo (2026-12-27): dali em diante a fila parte de onde eles caem e não se desloca, contando o que sai neste
+        /// mesmo tick e já deixou a fila. Antes a andada depois do salto era desviada, ou virava "volte para onde você estava".
         /// </summary>
         public static void ShiftQueuedMoves(Unit u, Vector2Int oldAnchor, GridManager grid)
         {
             var delta = u.anchor - oldAnchor;
-            if (delta == Vector2Int.zero || u.queue == null) return;
+            if (delta == Vector2Int.zero || u.queue == null || u.pendingLeapThisTick) return;
             var prev = u.anchor;
             // A andada que sai NESTE tick já foi tirada da fila (RoundManager, "a fila já não inclui este tick"): ela anda o mesmo
             // deslocamento, e as da fila seguem a partir do destino dela.
             if (u.pendingMoveThisTick && !u.moveCancelledThisTick)
             {
                 var pd = u.pendingMoveDest + delta;
-                bool pok = grid == null || (grid.IsAnchorInBounds(pd, u.stats.Footprint) && (pd == prev || grid.GetMoveRoute(prev, pd, u.stats.Footprint) != null));
+                bool pok = grid == null || (grid.Stands(pd, u.stats.Footprint) && (pd == prev || grid.GetMoveRoute(prev, pd, u.stats.Footprint) != null));
                 u.pendingMoveDest = pok ? pd : prev;
                 prev = u.pendingMoveDest;
             }
             foreach (var q in u.queue)
             {
+                if (q.Type == ActionType.Spell && Unit.SpellMoveDest(q.Spell).HasValue) break;
                 if (q.Type != ActionType.Move) continue;
                 var nd = q.Dest + delta;
                 // Recalcula a rota a partir do lugar novo: obstáculo, parede ou altura no meio a invalidam.
-                bool ok = grid == null || (grid.IsAnchorInBounds(nd, u.stats.Footprint) && (nd == prev || grid.GetMoveRoute(prev, nd, u.stats.Footprint) != null));
+                bool ok = grid == null || (grid.Stands(nd, u.stats.Footprint) && (nd == prev || grid.GetMoveRoute(prev, nd, u.stats.Footprint) != null));
                 q.Dest = ok ? nd : prev;
                 prev = q.Dest;
             }
+        }
+
+        // ---------------------------------------------------------------- Rajada (contas na PushRule)
+
+        /// <summary>Joga (ou puxa) o alvo; com Furacão, também quem está atrás dele na linha do vento. O dano da magia é só do alvo.</summary>
+        private static void Gust(Unit caster, SpellDef s, Unit t, List<Unit> all, GridManager grid, List<string> log)
+        {
+            var who = new List<Unit>(); foreach (var u in all) if (u != null && !u.IsDead) who.Add(u);
+            var bodies = who.ConvertAll(u => new PushBody { At = Where(u), Fp = u.stats.Footprint, Foe = u.IsHostileTo(caster), Id = UnitRegistry.GetId(u) });
+            int cells = PushTilesFor(s, caster.stats.INT), fp = t.stats.Footprint; bool pull = s.BoostLevel(SpellBoosts.Pull) > 0; var at = Where(t);
+            var hit = PushRule.Line(bodies, who.IndexOf(caster), caster.anchor, caster.stats.Footprint, who.IndexOf(t), at, fp, cells, pull, s.BoostLevel(SpellBoosts.Hurricane) > 0,
+                                    i => ShotLine.Blocked(grid, at, fp, bodies[i].At, bodies[i].Fp).HasValue);
+            Blow(caster, who, bodies, hit, cells, pull, grid, log);
+        }
+
+        /// <summary>Joga estes corpos com batida. Primeiro todos andam, depois todas as batidas. Com DeferPushes só agenda: o RoundManager anima e chama <see cref="Land"/> no contato.</summary>
+        private static void Blow(Unit caster, List<Unit> who, List<PushBody> bodies, List<int> hit, int cells, bool pull, GridManager grid, List<string> log)
+        {
+            var orders = new List<PushOrder>();
+            foreach (var m in PushRule.Blow(bodies, who.IndexOf(caster), caster.anchor, caster.stats.Footprint, hit, cells, pull, (start, a, b, n) => grid == null ? PushStep.Free : grid.PushStepAt(start, a, b, n)))
+            {
+                var u = who[m.Who]; int spikes = grid != null && grid.WallBars(m.From, m.Into, m.Fp) ? SpikesOn(u, m.To, grid) : 0;   // contra a Muralha com espinhos: soma no mesmo golpe
+                if (m.Cells > 0) BattleFeedback.Status(u, pull ? "Puxado" : "Empurrado", new Color(0.86f, 0.95f, 0.98f));
+                string moved = m.Cells > 0 ? $"{(pull ? "puxado" : "empurrado")} {m.Cells} casa(s)" : "", into = m.Crash <= 0 ? "" : $"bate contra {(m.Struck >= 0 ? who[m.Struck].unitName : grid != null ? grid.BumpName(m.To, m.Into, m.Fp) : "algo")} com {m.Crash} casa(s) por andar";
+                if (moved + into != "") log.Add($"  ↳ {u.unitName} {moved}{(moved != "" && into != "" ? " e " : "")}{into}");
+                if (m.Cells == 0 && m.Crash + spikes == 0) continue;
+                orders.Add(new PushOrder { Unit = u, Pusher = caster, From = m.From, To = m.To, Dir = m.Crash > 0 ? m.Into - m.To : m.To - m.From, Path = m.Path, Hurt = m.Crash + spikes, Struck = m.Struck >= 0 && bodies[m.Struck].Foe ? who[m.Struck] : null, StruckHurt = m.Crash });
+            }
+            if (DeferPushes) { PendingPushes.AddRange(orders); return; }
+            foreach (var o in orders) if (o.From != o.To) { o.Unit.TeleportTo(o.To); ShiftQueuedMoves(o.Unit, o.From, grid); }
+            foreach (var o in orders) log.AddRange(Land(o));
+        }
+
+        /// <summary>Espinhos de quem foi jogado na Muralha com o empurrão na hora (sem DeferPushes): doem no fim, depois de todos andarem, como na animação e no simulador.</summary>
+        private static readonly List<PushOrder> _spiked = new List<PushOrder>();
+        private static List<string> LandSpikes() { var log = new List<string>(); foreach (var o in _spiked) log.AddRange(Land(o)); _spiked.Clear(); return log; }
+
+        /// <summary>A batida, no contato. Dano fixo, sem defesa nem barreira, como o esmagamento da Muralha. Aliado de quem conjurou só segura: Struck é sempre inimigo dele.</summary>
+        public static List<string> Land(PushOrder o)
+        {
+            var log = new List<string>(); if (o.Hurt <= 0) return log; string what = o.StruckHurt > 0 ? "batida" : "espinhos";
+            if (o.Hurt > o.StruckHurt && o.Unit != null && !o.Unit.IsDead) BattleFeedback.Status(o.Unit, "Espinhos", WallTint);
+            void Hit(Unit u, int d) { if (u == null || u.IsDead || d <= 0) return; u.TakeDamage(d); log.Add($"  ↳ {what}: {u.unitName} −{d} ({(u.IsDead ? "MORTO" : $"{u.currentHP}/{u.stats.MaxHP} HP")})"); }
+            Hit(o.Unit, o.Hurt); Hit(o.Struck, o.StruckHurt); return log;
         }
 
         /// <summary>Empurra t para longe de 'from' até 'tiles' células, parando em obstáculo. Devolve quantas andou.</summary>
@@ -1085,7 +1174,7 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
-        /// O empurrão de todo mundo (Dash, magias): anda até 'cells' células na direção 'dir', parando antes de
+        /// O empurrão sem batida (Dash, bloqueio, Explosão, ondas): anda até 'cells' células na direção 'dir', parando antes de
         /// obstáculo, unidade ou borda. Com DeferPushes só agenda (o RoundManager anima); senão teleporta.
         /// Encostado (empurrador a 1 célula ou menos) = o empurrador entra um pouco no alvo ao empurrar.
         /// </summary>
@@ -1093,31 +1182,30 @@ namespace PangeaSkirmish
         {
             if (t == null || t.IsDead || dir == Vector2Int.zero || cells <= 0) return 0;
             dir = new Vector2Int(System.Math.Sign(dir.x), System.Math.Sign(dir.y));
-            var start = t.anchor;
-            var end = start; int spikes = 0;
+            var start = Where(t); int n = t.stats.Footprint, code = SqueezeRule.FitFull;
+            Vector2Int end = start, cur = start; int spikes = 0;
             for (int i = 0; i < cells; i++)
-            {
-                var next = end + dir;
-                if (!FreeFor(t, next, all, grid, field)) { if (grid != null && grid.WallBars(t.anchor, next, t.stats.Footprint)) spikes = SpikesOn(t, end, grid); break; }
-                if (grid != null && !grid.CanStepBetween(end, next)) break;   // o empurrão respeita altura/parede como uma andada
-                end = next;
+            {   // respeita altura e parede como uma andada; meio corpo na beira do alto só passa, não para
+                var next = cur + dir; int fit = grid == null ? SqueezeRule.FitFull : grid.PushFit(start, cur, code, next, n);
+                if (fit == SqueezeRule.FitNo || !Vacant(t, next, all)) { if (grid != null && grid.WallBars(start, next, n)) spikes = SpikesOn(t, end, grid); break; }
+                cur = next; code = fit; if (fit == SqueezeRule.FitFull) end = cur;
             }
             int moved = Mathf.Max(Mathf.Abs(end.x - start.x), Mathf.Abs(end.y - start.y));
-            if (spikes > 0)
-            {   // jogado contra a Muralha com espinhos: fura uma vez, mesmo sem ter andado
-                t.TakeDamage(spikes); BattleFeedback.Status(t, "Espinhos", WallTint); if (t.IsDead) return 0;
-            }
-            if (moved == 0) return 0;
+            if (moved == 0 && spikes == 0) return 0;
+            // Jogado contra a Muralha com espinhos: fura uma vez, no contato, mesmo sem ter andado (2026-12-27: antes sangrava com o corpo ainda no lugar).
+            var o = new PushOrder { Unit = t, Pusher = pusher, From = start, To = end, Dir = dir, Hurt = spikes };
             if (DeferPushes)
             {
-                bool lunge = pusher != null && GridManager.FootprintGap(pusher.anchor, pusher.stats.Footprint, start, t.stats.Footprint) <= 1;
-                PendingPushes.Add(new PushOrder { Unit = t, Pusher = pusher, From = start, To = end, Dir = dir, Lunge = lunge });
+                o.Lunge = moved > 0 && pusher != null && GridManager.FootprintGap(pusher.anchor, pusher.stats.Footprint, start, t.stats.Footprint) <= 1;
+                PendingPushes.Add(o);
+                return moved;
             }
-            else
+            if (moved > 0)
             {
                 t.TeleportTo(end);
                 ShiftQueuedMoves(t, start, grid);
             }
+            if (spikes > 0) _spiked.Add(o);
             return moved;
         }
     }

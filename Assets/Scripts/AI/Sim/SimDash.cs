@@ -36,7 +36,7 @@ namespace PangeaSkirmish
         }
 
         public bool CellFree(Vector2Int anchor, int fp) =>
-            _s.Shared.Terrain.InBounds(anchor, fp) && !_s.Shared.Terrain.WallBars(_from, anchor, fp) && !_s.Field.WallBars(_from, anchor, fp);
+            _s.Shared.Terrain.Stands(anchor, fp) && !_s.Shared.Terrain.TopBars(_from, anchor, fp) && !_s.Field.WallBars(_from, anchor, fp);
 
         public int AvgHeight(Vector2Int anchor, int fp) => _s.Shared.Terrain.AvgHeight(anchor, fp);
     }

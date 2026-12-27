@@ -513,7 +513,7 @@ namespace PangeaSkirmish
                 {
                     int lv = SpellBoosts.Level(b.Boosts, bb);
                     if (lv <= 0) continue;
-                    if (bb == SpellBoost.Element && sp == null) continue;
+                    if (sp == null && System.Array.IndexOf(SpellBoosts.Own, bb) >= 0) continue;
                     n += lv;
                     string nm = SpellBoosts.Name(sp, bb);
                     names.Add(lv > 1 ? $"{nm} {lv}" : nm);

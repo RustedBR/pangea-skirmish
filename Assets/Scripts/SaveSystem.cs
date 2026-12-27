@@ -277,7 +277,7 @@ namespace PangeaSkirmish
                         {
                             position = new Vector2Int(x, y),
                             tileId   = grid.GetTerrainName(x, y),
-                            height   = grid.GetHeight(x, y)
+                            height   = grid.GroundHeight(x, y)   // o chão: a Muralha não vira terreno do mapa salvo
                         });
                     }
                 }
@@ -343,7 +343,7 @@ namespace PangeaSkirmish
                     unit.team = unitState.team;
                 }
 
-                unit.anchor = unitState.anchor;
+                unit.anchor = unitState.anchor; unit.SnapToAnchor();   // na altura do que estiver embaixo dela
                 unit.currentHP = unitState.currentHP;
                 unit.currentMana = unitState.currentMana;
                 unit.remainingAP = unitState.remainingAP;

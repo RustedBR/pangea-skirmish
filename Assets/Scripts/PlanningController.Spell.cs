@@ -42,18 +42,24 @@ namespace PangeaSkirmish
                 { done.Add(b.wallId); _overlay.AddCells(OverlayLayer.Targets, SpellResolver.CellsOfPieces(SpellResolver.CellsAt(SpellResolver.WallsOf(_grid, b.wallId))), mine, Color.white); }
                 return;
             }
-            var T = Tuning.Get(); bool heals = s.effect == SpellEffect.Heal; var inside = edge; inside.a = 0.40f;
+            var T = Tuning.Get(); bool heals = s.effect == SpellEffect.Heal; var inside = edge; inside.a = 0.40f; var ahead = WhereAhead();
             foreach (var u in _allUnits)
             {
                 if (u == null || u.IsDead || u == _controlled || u.IsHostileTo(_controlled) == heals) continue;
-                bool ok = SpellGap(from, fp, u) <= SpellReachTo(s, from, fp, u);
-                _overlay.AddFootprint(OverlayLayer.Targets, u.anchor, u.stats.Footprint, ok ? inside : T.planTargetOutColor, ok ? Color.white : T.planWarnColor, !ok);
+                var at = ahead(u); bool ok = GridManager.FootprintGap(from, fp, at, u.stats.Footprint) <= SpellReachTo(s, from, at, u);
+                _overlay.AddFootprint(OverlayLayer.Targets, at, u.stats.Footprint, ok ? inside : T.planTargetOutColor, ok ? Color.white : T.planWarnColor, !ok);
             }
         }
 
-        private static int SpellGap(Vector2Int from, int fp, Unit u) => GridManager.FootprintGap(from, fp, u.anchor, u.stats.Footprint);
-        private int SpellReachTo(SpellDef s, Vector2Int from, int fp, Unit u) =>
-            SpellResolver.Reach(_controlled, s) + (s.range > 0 ? HighGround.Steps(_grid, from, fp, AttackShape.Center(u.anchor, u.stats.Footprint)) : 0);
+        /// <summary>Alcance da magia até <paramref name="u"/> no lugar em que ele vai estar (<paramref name="at"/>): é a altura de lá que conta, não a de onde ele está.</summary>
+        private int SpellReachTo(SpellDef s, Vector2Int from, Vector2Int at, Unit u) => SpellResolver.ReachTo(_controlled, s, from, at, u.stats.Footprint);
+
+        /// <summary>A nota de quem foi posto na fila fora do alcance, medida onde ele vai estar (<paramref name="at"/>); null = está ao alcance.</summary>
+        private string FarNote(SpellDef s, Vector2Int from, Vector2Int at, Unit u)
+        {
+            int gap = GridManager.FootprintGap(from, _controlled.stats.Footprint, at, u.stats.Footprint), reach = SpellReachTo(s, from, at, u);
+            return gap <= reach ? null : $"{s.displayName}: {u.unitName} está fora do alcance ({gap} > {reach}). A magia sai no ponto mais perto dele e só acerta se ele estiver lá.";
+        }
 
         /// <summary>Alvo sob o cursor: qualquer parte do corpo vale. A cura mira o seu time; as outras, o inimigo.</summary>
         private Unit SpellTarget(SpellDef s)
@@ -77,12 +83,12 @@ namespace PangeaSkirmish
             if (!tile.HasValue) { ShowSpellIdle(s); return; }
             if (over == null && !_attackable.Contains(tile.Value))
             {   // fora da área: mesma recusa do golpe
-                ShowOutOfSpellReach(tile.Value + new Vector2Int(fp / 2, fp / 2), 1);
-                if (AimClicked) _hud.ShowPlanNote($"{s.displayName}: fora do alcance ({SpellResolver.Reach(_controlled, s)} células a partir de onde você vai estar). Esc cancela.");
+                var mid = tile.Value + new Vector2Int(fp / 2, fp / 2); ShowOutOfSpellReach(mid, 1);
+                if (AimClicked) _hud.ShowPlanNote($"{s.displayName}: fora do alcance ({SpellResolver.AimReachTo(_controlled, s, from, mid)} células a partir de onde você vai estar). Esc cancela.");
                 return;
             }
 
-            var bodies = PlanPreview.Bodies(_allUnits, _controlled, out int me); int locked = -1;
+            var bodies = PlanSimulator.BodiesAhead(_controlled, _allUnits, out int me); int locked = -1;
             if (over == null)   // o chão embaixo de alguém trava nele, como CommitSpellTile
                 foreach (var u in _allUnits) if (u != null && !u.IsDead && u != _controlled && GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, tile.Value, fp)) { over = u; break; }
             if (over != null) { int i = 0; foreach (var u in _allUnits) { if (u == null || u.IsDead) continue; if (u == over) { locked = i; break; } i++; } }
@@ -127,11 +133,11 @@ namespace PangeaSkirmish
             if (!_spellObjects.Contains(cell))
             {
                 ShowOutOfSpellReach(cell, 1);
-                if (AimClicked) _hud.ShowPlanNote($"{s.displayName}: fora do alcance ({SpellResolver.Reach(_controlled, s)} células a partir de onde você vai estar). Esc cancela.");
+                if (AimClicked) _hud.ShowPlanNote($"{s.displayName}: fora do alcance ({SpellResolver.AimReachTo(_controlled, s, from, cell)} células a partir de onde você vai estar). Esc cancela.");
                 return;
             }
             var tile = cell - new Vector2Int(fp / 2, fp / 2);   // SpellResolver.AimCenter soma meio corpo
-            var p = PlanSimulator.SpellAim(s, _controlled, from, tile, -1, PlanPreview.Bodies(_allUnits, _controlled, out int me), me, false);
+            var p = PlanSimulator.SpellAim(s, _controlled, from, tile, -1, PlanSimulator.BodiesAhead(_controlled, _allUnits, out int me), me, false);
             DrawSpellShape(s, p, from, fp);
             if (!AimClicked) return;
             AppendSpell(s, null, tile);
@@ -149,17 +155,36 @@ namespace PangeaSkirmish
             Vector2Int min = p.Aim, max = p.Aim; var cells = new List<Vector2Int>();
             foreach (var c in p.Cells) { if (!IsAimableCell(c)) continue; cells.Add(c); min = Vector2Int.Min(min, c); max = Vector2Int.Max(max, c); }
             _overlay.Clear(OverlayLayer.Preview); _overlay.AddCells(OverlayLayer.Preview, cells, fill, edge, !p.Good);
+            if (p.Pushes != null) foreach (var m in p.Pushes) DrawPush(OverlayLayer.Preview, m, edge);
             if (Marks == null) return;
             Marks.ShowLine(from, p.Aim - new Vector2Int(fp / 2, fp / 2), fp, edge);
             int size = Mathf.Max(max.x - min.x, max.y - min.y) + 1;
             Marks.ShowTag(new Vector2Int((min.x + max.x + 1 - size) / 2, (min.y + max.y + 1 - size) / 2), size, p.Label, p.Good ? PlanFieldMarks.TagKind.Ok : PlanFieldMarks.TagKind.Warn);
         }
 
+        /// <summary>Para onde a Rajada ou a Onda leva um corpo: rastro fraco pelo caminho e a pegada tracejada onde ele para, vermelha quando ele bate em algo.</summary>
+        private void DrawPush(OverlayLayer layer, PushMove m, Color edge)
+        {
+            if (m.Cells == 0 && m.Crash == 0) return; if (m.Crash > 0) edge = Tuning.Get().planInvalidColor;
+            var trail = edge; trail.a = 0.12f; var line = edge; line.a = 0f; var foot = edge; foot.a = 0.24f;
+            if (m.Cells > 0) _overlay.AddCells(layer, PlanGeometry.FootprintUnion(m.Path, m.Fp), trail, line);
+            _overlay.AddFootprint(layer, m.To, m.Fp, foot, edge, true);
+        }
+
+        /// <summary>Onde cada um vai estar depois das Rajadas e Ondas da sua fila, até o passo <paramref name="upTo"/> (sem nenhuma, onde está agora).</summary>
+        private System.Func<Unit, Vector2Int> WhereAhead(int upTo = -1)
+        {
+            if (!PlanSimulator.HasPush(_controlled, upTo)) return u => u.anchor;
+            var bodies = PlanSimulator.BodiesAhead(_controlled, _allUnits, out _, upTo); var at = new Dictionary<Unit, Vector2Int>(); int i = 0;
+            foreach (var u in _allUnits) if (u != null && !u.IsDead) at[u] = bodies[i++].Anchor;
+            return u => at.TryGetValue(u, out var a) ? a : u.anchor;
+        }
+
         /// <summary>Ponto fora da área: célula vermelha e o porquê.</summary>
         private void ShowOutOfSpellReach(Vector2Int? cell, int size)
         {
             ClearPreview(); if (!cell.HasValue || !IsAimableCell(cell.Value)) return;
-            int fp = _controlled.stats.Footprint, reach = SpellResolver.Reach(_controlled, _pendingSpell);
+            int fp = _controlled.stats.Footprint, reach = SpellResolver.AimReachTo(_controlled, _pendingSpell, _controlled.plannedAnchor, cell.Value);
             AddPreviewFoot(cell.Value, size, Tuning.Get().planInvalidColor, 0.5f);
             Marks?.ShowTag(cell.Value, size, $"Fora do alcance da magia ({GridManager.FootprintGap(_controlled.plannedAnchor, fp, cell.Value, size)} de {reach})", PlanFieldMarks.TagKind.Bad);
         }
@@ -167,14 +192,14 @@ namespace PangeaSkirmish
         /// <summary>Cursor fora do campo: só a etiqueta de alcance no alvo mais perto.</summary>
         private void ShowSpellIdle(SpellDef s)
         {
-            ClearPreview(); var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint; Unit near = null; int best = int.MaxValue; bool heals = s.effect == SpellEffect.Heal;
+            ClearPreview(); var from = _controlled.plannedAnchor; int fp = _controlled.stats.Footprint; Unit near = null; int best = int.MaxValue; bool heals = s.effect == SpellEffect.Heal; var where = WhereAhead();
             foreach (var u in _allUnits)
             {
                 if (u == null || u.IsDead || u == _controlled || u.IsHostileTo(_controlled) == heals) continue;
-                int g = SpellGap(from, fp, u); if (g < best) { best = g; near = u; }
+                int g = GridManager.FootprintGap(from, fp, where(u), u.stats.Footprint); if (g < best) { best = g; near = u; }
             }
-            if (near == null) return; int reach = SpellReachTo(s, from, fp, near);
-            Marks?.ShowTag(near.anchor, near.stats.Footprint, PlanPreview.SpellRangeLabel(best, reach), best <= reach ? PlanFieldMarks.TagKind.Ok : PlanFieldMarks.TagKind.Warn);
+            if (near == null) return; int reach = SpellReachTo(s, from, where(near), near);
+            Marks?.ShowTag(where(near), near.stats.Footprint, PlanPreview.SpellRangeLabel(best, reach), best <= reach ? PlanFieldMarks.TagKind.Ok : PlanFieldMarks.TagKind.Warn);
         }
     }
 }

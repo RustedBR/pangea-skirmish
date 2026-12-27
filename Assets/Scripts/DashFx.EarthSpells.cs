@@ -188,7 +188,7 @@ namespace PangeaSkirmish
         {
             for (int i = _thorns.Count - 1; i >= 0; i--)
             {
-                var t = _thorns[i]; if ((t.Fed += dt) > 0.12f || t.At == null || t.At.Length == 0) { _thorns.RemoveAt(i); continue; } t.Jab = Mathf.MoveTowards(t.Jab, 0f, dt / 0.34f); float s = t.Size, out_ = t.Jab > 0f ? Mathf.Sin(Mathf.Clamp01((1f - t.Jab) / 0.22f) * 1.571f) * Mathf.Clamp01(t.Jab / 0.6f) : 0f; Vector3 mid = Vector3.zero; int n = 0; foreach (var b in t.At) if (b != null) { mid += b.position; n++; } if (n == 0) continue; mid /= n;
+                var t = _thorns[i]; if ((t.Fed += dt) > 0.12f || t.Level <= 0.01f || t.At == null || t.At.Length == 0) { _thorns.RemoveAt(i); continue; } t.Jab = Mathf.MoveTowards(t.Jab, 0f, dt / 0.34f); float s = t.Size, out_ = t.Jab > 0f ? Mathf.Sin(Mathf.Clamp01((1f - t.Jab) / 0.22f) * 1.571f) * Mathf.Clamp01(t.Jab / 0.6f) : 0f; Vector3 mid = Vector3.zero; int n = 0; foreach (var b in t.At) if (b != null) { mid += b.position; n++; } if (n == 0) continue; mid /= n;
                 Vector3 to = t.Toward - mid; to.y *= 0.3f; to = to.sqrMagnitude > 1e-4f ? to.normalized : Vector3.forward;
                 for (int j = 0; j < t.At.Length * 2; j++)
                 {

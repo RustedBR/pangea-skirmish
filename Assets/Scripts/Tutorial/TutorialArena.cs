@@ -189,6 +189,7 @@ namespace PangeaSkirmish
             u.trueAimCrit = 0f;
             u.burningTicks = 0;
             u.soakedRounds = 0;
+            u.hasteRounds = 0; u.hasteStep = 0;
             u.foresightRounds = 0;
             u.foresightPlans = 0;   // 2026-12-06: Visão arcana no planejamento também zera
             u.dodgeReactTiles = 0;

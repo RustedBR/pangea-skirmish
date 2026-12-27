@@ -61,7 +61,7 @@ namespace PangeaSkirmish
             var target = atk.Mode == AttackMode.Unit ? atk.TargetUnit : atk.Mode == AttackMode.Auto ? AttackResolver.FindTargetInRange(u, _units) : null;
             Add(target);
             var aim = atk.Mode == AttackMode.Tile ? atk.TargetTile : target != null ? AttackShape.Center(target.anchor, target.stats.Footprint) : AttackShape.Center(u.anchor, u.stats.Footprint);
-            foreach (var (hit, _, _) in AttackResolver.Preview(u, u.anchor, aim, atk.Mode == AttackMode.Tile && !atk.Clamped, _units))
+            foreach (var (hit, _, _) in AttackResolver.Preview(u, u.anchor, aim, atk.Mode == AttackMode.Tile && !atk.Clamped, _units, target))
             {
                 Add(hit);
                 // Quem vai se pôr na frente anda até lá: também faz parte do golpe.

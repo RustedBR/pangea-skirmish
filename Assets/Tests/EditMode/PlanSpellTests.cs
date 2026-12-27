@@ -54,6 +54,6 @@ public class PlanSpellTests
     public void ClampAim_IsTheSameForTheRuleAndThePreview([Values(3, 9, 17)] int x, [Values(0, 5)] int y)
     {
         var u = TestKit.Unit("P", footprint: 4); u.anchor = Vector2Int.zero; var s = S("Ember"); var c = new Vector2Int(x, y);
-        Assert.AreEqual(SpellResolver.ClampToReach(u, s, c), SpellResolver.ClampAim(u.anchor, 4, SpellResolver.Reach(u, s) + HighGround.Steps(u, c), c)); Object.DestroyImmediate(u.gameObject);
+        Assert.AreEqual(SpellResolver.ClampToReach(u, s, c), SpellResolver.ClampAim(u.anchor, 4, HighGround.Range(SpellResolver.Reach(u, s), true, HighGround.Levels(u, c)), c)); Object.DestroyImmediate(u.gameObject);
     }
 }

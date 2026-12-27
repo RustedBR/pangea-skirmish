@@ -51,6 +51,8 @@ namespace PangeaSkirmish
             if (ArmyScenario.Running) { SoldierAI.Plan(self, units, grid, self.remainingAP); return; }
             var target = NearestHostile(self, units, self.anchor);
             if (target == null) { self.ResetPlan(); return; } // sem alvo: fila vira "Esperar"
+            // O mais perto está no alto e a arma não o pega (2026-12-27): vai no mais perto que dá para alcançar. Só se não houver outro bate no que o sustenta.
+            if (SoldierAI.Above(self, self.anchor, target, grid)) target = NearestHostile(self, units.FindAll(u => u != null && !u.IsDead && !SoldierAI.Above(self, self.anchor, u, grid)), self.anchor) ?? target;
             // 2026-11-29: o round é planejado inteiro de uma vez, então 1 andada por round deixava a fera
             // parada. Agora ela persegue com todas as andadas que cabem até o alcance e enche o resto de golpes
             // (o golpe planejado fora do alcance espera o alvo entrar, até o fim do round).

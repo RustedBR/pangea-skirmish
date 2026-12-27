@@ -194,7 +194,7 @@ namespace PangeaSkirmish
                 StoneSkinRounds = u.stoneSkinRounds, PhysBarrier = u.physBarrier, Thorns = u.thornsDamage,
                 MagicShieldRounds = u.magicShieldRounds, MagicBarrier = u.magicBarrier, ShieldAbsorb = u.shieldAbsorb,
                 PerfectDodges = u.perfectDodges, PerfectRounds = u.perfectRounds, FlowDodgeBonus = u.flowDodgeBonus, FlowRounds = u.flowRounds,
-                BurnTicks = u.burningTicks, BurnDmg = u.burningDamage, SoakRounds = u.soakedRounds,
+                BurnTicks = u.burningTicks, BurnDmg = u.burningDamage, SoakRounds = u.soakedRounds, HasteRounds = u.hasteRounds, HasteStep = u.hasteStep,
                 ForesightRounds = u.foresightRounds, ForesightPlans = u.foresightPlans, FreshBuffs = u.freshBuffs,
                 ProvokeImmuneTick = u.provokeImmuneTick, PendingAutoDodgeFrom = -1,
             };
@@ -314,7 +314,7 @@ namespace PangeaSkirmish
                 {
                     var u = Units[i];
                     Mix((int)u.Info.Id); Mix(u.Anchor.x); Mix(u.Anchor.y); Mix((int)u.Posture); Mix(u.Hp); Mix(u.Mana); Mix(u.Sta);
-                    Mix(u.ReactionsLeft); Mix(u.CarriedTicks); Mix(u.BurnTicks); Mix(u.SoakRounds); Mix(u.PerfectDodges); Mix(u.PhysBarrier); Mix(u.MagicBarrier);
+                    Mix(u.ReactionsLeft); Mix(u.CarriedTicks); Mix(u.BurnTicks); Mix(u.SoakRounds); Mix(u.HasteRounds); Mix(u.HasteStep); Mix(u.PerfectDodges); Mix(u.PhysBarrier); Mix(u.MagicBarrier);
                     Mix(u.FuryPotency); Mix(u.CurveReady ? 1 : 0); Mix(u.QCount);
                     for (int k = 0; k < u.QCount; k++)
                     {

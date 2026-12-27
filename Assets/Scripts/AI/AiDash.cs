@@ -28,6 +28,8 @@ namespace PangeaSkirmish
         {
             public Vector2Int From, Aim;
             public int Fp, Reach, Range, Step;
+            /// <summary>Alcance da arma de uma âncora até o inimigo i, com o terreno alto. null = <see cref="Range"/> em todo lugar.</summary>
+            public Func<Vector2Int, int, int> RangeTo;
             /// <summary>Conjurador ou Suporte: o Dash dele é sempre fuga.</summary>
             public bool Frail;
             /// <summary>HP baixo: se a mira afasta do inimigo mais perto, é fuga.</summary>
@@ -61,12 +63,15 @@ namespace PangeaSkirmish
                                      Func<Vector2Int, int, int> far, out Vector2Int aim, out int foe)
         {
             aim = q.Aim; foe = -1;
+            var rangeTo = q.RangeTo; int range = q.Range, fp = q.Fp;
+            int Range(Vector2Int a, int i) => rangeTo != null ? rangeTo(a, i) : range;
+            bool Lands(Vector2Int a) { for (int i = 0; i < foes.Count; i++) if (SimRules.Gap(a, fp, foes[i].at, foes[i].fp) <= Range(a, i)) return true; return false; }
             int now = int.MaxValue, hit = -1, hitGap = int.MaxValue;
             for (int i = 0; i < foes.Count; i++)
             {
                 int g = SimRules.Gap(q.From, q.Fp, foes[i].at, foes[i].fp);
                 if (g < now) { now = g; foe = i; }
-                if (g <= q.Range && g < hitGap && (g <= 1 || !covered(i))) { hit = i; hitGap = g; }
+                if (g < hitGap && g <= Range(q.From, i) && (g <= 1 || !covered(i))) { hit = i; hitGap = g; }
             }
             var plan = DashRule.Trace(q.From, q.Aim, q.Fp, q.Reach, world);
             bool rams = plan.Blocker >= 0 && foeBody(plan.Blocker);
@@ -80,7 +85,7 @@ namespace PangeaSkirmish
             }
             if (q.Impact && rams) return DashUse.Keep;
             if (hit >= 0) { foe = hit; return q.Strikes ? DashUse.Strike : DashUse.Skip; }
-            if (plan.Moved && after <= q.Range) return DashUse.Keep;
+            if (plan.Moved && Lands(plan.End)) return DashUse.Keep;   // de onde ele para já alcança alguém
 
             // O plano ficou velho: a célula colada no inimigo mais perto que a reta alcança, com o menor trajeto.
             var f = foes[foe]; int bd = int.MaxValue, bm = 0; bool found = false; var best = q.From;
@@ -139,7 +144,7 @@ namespace PangeaSkirmish
             foreach (var o in _foeUnits) _foes.Add((o.anchor, o.stats.Footprint));
             var ask = new Ask
             {
-                From = u.anchor, Aim = q.Spell.TargetTile, Fp = fp, Reach = SpellResolver.Reach(u, s), Range = u.EffectiveAttackRange, Step = step,
+                From = u.anchor, Aim = q.Spell.TargetTile, Fp = fp, Reach = SpellResolver.Reach(u, s), Range = u.EffectiveAttackRange, RangeTo = (a, i) => u.RangeTo(a, _foes[i].at, _foes[i].fp), Step = step,
                 Frail = Frail(u.aiRole, u.stats.INT, u.stats.STR), Low = u.currentHP * 100 < u.stats.MaxHP * Tuning.Get().aiRetreatHpPct,
                 Impact = s.BoostLevel(SpellBoost.Impact) > 0, Strikes = StrikeFits(TickRules.Duration(u, ActionType.Attack, false), q.Duration, u.queue.FindIndex(1, a => a.Type == ActionType.Attack) >= 0, ticksLeft),
             };
@@ -162,7 +167,7 @@ namespace PangeaSkirmish
                     }
                     break;
                 case DashUse.Walk:
-                    bool Stands(Vector2Int a) => grid == null || (grid.IsAnchorInBounds(a, fp) && !grid.WallBars(u.anchor, a, fp));
+                    bool Stands(Vector2Int a) => grid == null || (grid.Stands(a, fp) && !grid.TopBars(u.anchor, a, fp));
                     var way = WalkRoute.Closest(u.anchor, foe.anchor, u.anchor, step, step, Stands, a => !Taken(units, u, a, fp), (a, b) => grid == null || grid.CanStepBetween(a, b),
                                                 a => Far(grid, a, fp, k));
                     if (way == null) { u.queue.RemoveAt(0); return DashUse.Skip; }

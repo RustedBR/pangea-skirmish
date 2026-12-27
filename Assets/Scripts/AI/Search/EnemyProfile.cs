@@ -29,7 +29,7 @@ namespace PangeaSkirmish
             {
                 var e = s.Units[i];
                 if (e.IsDead || !s.Shared.Hostile(self, i) || !Of(s, i, self, at).Caster) continue;
-                int g = SimRules.Gap(at, u.Fp, e.Anchor, e.Fp); if (g <= u.AttackRange(s.Consts) + 2 && (g <= 1 || !s.Shared.Terrain.ShotBlocked(at, u.Fp, e.Anchor, e.Fp))) return i;   // atrás de parede não é alvo
+                int g = SimRules.Gap(at, u.Fp, e.Anchor, e.Fp); if (g <= u.RangeFrom(s.Consts, s.Shared.Terrain, at, e.Anchor, e.Fp) + (CandidateGen.Above(s, self, i) ? 0 : 2) && (g <= 1 || !s.Shared.Terrain.ShotBlocked(at, u.Fp, e.Anchor, e.Fp))) return i;   // atrás de parede não é alvo
             }
             return -1;
         }
@@ -39,7 +39,8 @@ namespace PangeaSkirmish
             var e = s.Units[enemy]; var u = s.Units[self]; var c = s.Consts;
             bool caster = e.Info.BestDamageSpell != null && e.S.INT > e.S.STR && e.S.INT >= e.S.AGI;   // empate ou arqueiro ágil = físico
             int range = e.AttackRange(c);
-            int reach = caster ? Mathf.Max(range, SimRules.SpellReach(c, e, s.Field, e.Info.BestDamageSpell)) : range;
+            int reach = e.RangeFrom(c, s.Shared.Terrain, e.Anchor, selfAt, u.Fp);   // com o terreno alto
+            if (caster) reach = Mathf.Max(reach, SimRules.SpellReachTo(c, e, s.Field, s.Shared.Terrain, e.Info.BestDamageSpell, e.Anchor, selfAt, u.Fp));
             bool reaches = SimRules.Gap(selfAt, u.Fp, e.Anchor, e.Fp) <= reach + Mathf.Max(1, e.MoveStep(s.Field));
             return new EnemyProfile(range > 1, caster,
                                     caster ? 0 : Mathf.RoundToInt(e.S.STR + e.S.Curve.PerTile(e.S.Curve.Count(3)) * e.S.Curve.Count(3)),

@@ -117,8 +117,8 @@ namespace PangeaSkirmish
         /// <summary>Rota da andada planejada, atravessando vãos. Sem espremer ligado (ou corpo 1×1) é igual a <see cref="GetRoute"/>.</summary>
         public List<Vector2Int> GetMoveRoute(Vector2Int from, Vector2Int to, int n, int maxSteps = 0)
         {
-            if ((n < 2 || !SqueezeOn) && !AnyWall) return GetRoute(from, to, n, maxSteps);
-            return ReachSearch.PathFit(from, to, a => MoveFit(a, n), (a, ca, b, cb) => StepFit(a, ca, b, cb, n), maxSteps);
+            if ((n < 2 || !SqueezeOn) && !OnTop(from, n) && !AnyWall) return GetRoute(from, to, n, maxSteps);
+            WalkRules(from, n, out var fit, out var step); return ReachSearch.PathFit(from, to, fit, step, maxSteps);
         }
 
         /// <summary>Vãos da andada de from até to (−1 = sem rota). 0 para corpo 1×1 ou espremer desligado.</summary>
@@ -129,14 +129,14 @@ namespace PangeaSkirmish
             if (step > 0 && ReachSearch.Chebyshev(from, to) <= step && GetRoute(from, to, n, WalkRoute.Limit(step, n)) != null) return 0;
             var r = GetMoveRoute(from, to, n, SqueezeRule.CostSearchSteps);
             if (r == null) return -1;
-            return SqueezeRule.CountGaps(r, a => IsSqueezedAnchor(a, n));
+            return SqueezeRule.CountGaps(r, SqueezedOn(from, n));   // descer do alto de um objeto ou crista não é vão: não custa ação
         }
 
         /// <summary>Anchors alcançáveis (onde o corpo PODE parar) com os passos até cada um, atravessando vãos.</summary>
         public Dictionary<Vector2Int, int> GetMoveDistances(Vector2Int from, int budget, int n)
         {
-            if ((n < 2 || !SqueezeOn) && !AnyWall) return ReachSearch.Distances(from, budget, a => IsAnchorInBounds(a, n), CanStepBetween);
-            return ReachSearch.DistancesFit(from, budget, a => MoveFit(a, n), (a, ca, b, cb) => StepFit(a, ca, b, cb, n));
+            if ((n < 2 || !SqueezeOn) && !OnTop(from, n) && !AnyWall) return ReachSearch.Distances(from, budget, a => IsAnchorInBounds(a, n), CanStepBetween);
+            WalkRules(from, n, out var fit, out var step); return ReachSearch.DistancesFit(from, budget, fit, step);
         }
     }
 }

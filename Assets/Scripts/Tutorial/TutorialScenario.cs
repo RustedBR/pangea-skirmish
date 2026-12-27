@@ -26,6 +26,8 @@ namespace PangeaSkirmish
         /// <summary>Lado do corpo médio em células (os tutoriais usam unidades médias): colado = +Body, 1 tile de vão = +Body+3.</summary>
         private const int Body = AttributeStats.DefaultFootprint;
 
+        private static string Acoes(int n) => n == 1 ? "1 ação" : $"{n} ações";
+
         private static int Cheb(Vector2Int a, Vector2Int b) => Mathf.Max(Mathf.Abs(a.x - b.x), Mathf.Abs(a.y - b.y));
 
         /// <summary>Esvazia o plano do herói (lições que começam do zero).</summary>
@@ -630,12 +632,15 @@ namespace PangeaSkirmish
 
             Vector2Int windStart = Vector2Int.zero;
             var wind = new TutorialLesson("windstep", 6, "Teleporte: Passo do vento", "Teleporte",
-                "Passo do vento <b>teleporta quem conjura</b> para um tile livre até 5 células, sem provocar Contra-atacar. Veja você aparecer em outro lugar.", "Teleporte moveu a unidade.");
+                "", "Teleporte moveu a unidade.");
             wind.kind = TutorialLessonKind.Demo;
-            wind.demo = () => { if (d.PlayerUnit != null) { windStart = d.PlayerUnit.anchor; Cast(d, "WindStep", null, d.PlayerUnit.anchor + new Vector2Int(0, -12)); } };
+            // Alcance e duração saem da ficha do herói (INT e DEX): o texto fixo dizia 5 células e 1 ação, e a demonstração saltava 12.
+            var windDef = SpellCatalog.Get("WindStep"); int WindReach() => d.PlayerUnit != null ? SpellResolver.Reach(d.PlayerUnit, windDef) : 0;
+            wind.setup = () => wind.instruction = $"Com o Passo do vento <b>você some e cai do céu</b> num lugar livre a até <b>{WindReach()} células</b>, sem provocar Contra-atacar. Dá para cair <b>no alto</b> de Muralhas, paredes e pedregulhos: de cima, tiro e magia vão mais longe e doem mais. Veja você aparecer em outro lugar.";
+            wind.demo = () => { if (d.PlayerUnit != null) { windStart = d.PlayerUnit.anchor; Cast(d, "WindStep", null, d.PlayerUnit.anchor + new Vector2Int(0, -WindReach())); } };
             wind.gate = () => d.PlayerUnit != null && d.PlayerUnit.anchor != windStart;
             wind.assertion = () => wind.gate() ? null : "teleporte não moveu";
-            wind.feedbackFn = () => d.PlayerUnit != null ? $"Você foi de <b>{windStart.x},{windStart.y}</b> para <b>{d.PlayerUnit.anchor.x},{d.PlayerUnit.anchor.y}</b> em 1 ação, ignorando o caminho entre os dois pontos." : null;
+            wind.feedbackFn = () => d.PlayerUnit != null ? $"Você foi de <b>{windStart.x},{windStart.y}</b> para <b>{d.PlayerUnit.anchor.x},{d.PlayerUnit.anchor.y}</b>: <b>{Cheb(windStart, d.PlayerUnit.anchor)} células</b> em <b>{Acoes(TickRules.Duration(d.PlayerUnit, ActionType.Spell, false, windDef))}</b>, ignorando o caminho entre os dois pontos." : null;
             L.Add(wind);
 
             // ── Capítulo 7: Magia Física (preparos resolvidos + verificados) ─────

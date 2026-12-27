@@ -1468,6 +1468,7 @@ namespace PangeaSkirmish
                 pitch += Mathf.Cos(leapT * Mathf.PI) * -18f;
             }
             _root.position = transform.position + leapOffset;
+            SkyPose();   // depois do lugar e do relógio deste quadro: antes a linha de cima desfazia a subida
             if (_beast != null)
             {   // o clipe já faz tudo com o corpo
                 _model.localPosition = new Vector3(0f, -_groundOffset, 0f);
@@ -1564,7 +1565,7 @@ namespace PangeaSkirmish
             }
             DashEffects();
             PrepEffects(dt);
-            FireEffects(dt); WaterEffects(dt); EarthEffects(dt);
+            FireEffects(dt); WaterEffects(dt); EarthEffects(dt); AirEffects(dt);
         }
         private float _prepW;
 

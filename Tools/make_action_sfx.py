@@ -175,6 +175,19 @@ som("sfx_wall_crack",[junta((0,grava(f"impact_plank_medium_00{i}",-6,-3,300,None
 som("sfx_wall_fall",[curto((0,grave(1.1,90,24,2,2.2)),(0,grava("impact_mining_003",-10,0,corta=.9,some=.4)),(.08,grava("impact_mining_000",-7,-1,corta=.7,some=.3)),(.18,grava("impact_mining_004",-4,-3,corta=.6,some=.3)),(.02,pedrinhas(1.25,44,-2,180,2200,1.3)),(.0,vento(1.3,.10,130,1100,170,-5,.7,1.,1.8)),d=1.5)],-14)
 som("sfx_wall_push",[curto((0,grave(.80,42,54,1,.6)),(0,vento(.80,.25,80,520,220,-1,.7,1.)),(0,pedrinhas(.80,40,-3,200,1600,1.0)),d=1.0)],-16)
 
+# ---- magias de ar (2026-12-27): Rajada, batida e Passo do vento
+R=np.random.default_rng(61)
+def silvo(d,f0,f1,db):      # assobio fino do vento entre folhas
+    n=int(d*SR);t=np.arange(n)/SR;f=np.linspace(f0,f1,n)*(1+.03*np.sin(2*np.pi*5.5*t));return np.sin(2*np.pi*np.cumsum(f)/SR)*np.sin(np.pi*t/d)**1.5*10**(db/20)
+def folhas(d,n,db):return pedrinhas(d,n,db,2600,9000,1.1)
+som("sfx_wind_gather",[junta((0,vento(.40,.33,300,3400,2600,0,.9,1.2)),(0,vento(.40,.34,120,900,700,-5,.9,1.3)),(.05,silvo(.32,620,1280,-17)),(.02,folhas(.34,10,-20)))],-20)
+som("sfx_wind_burst",[curto((0,grave(.34,190,44,0,3.2)),(0,vento(.40,.015,2600,5200,420,0,.8,1.1)),(0,grava("impact_soft_heavy_001",-3,-4,corta=.25,some=.14)),(.03,vento(.50,.06,240,1300,200,-5,.8,1.)),d=.7)],-15)
+som("sfx_wind_hit",[curto((0,grave(.30,150,48,-1,3.)),(0,grava("impact_punch_medium_001",-3,-3,corta=.22,some=.12)),(0,vento(.75,.10,500,3000,300,0,.8,1.1,1.1)),(.06,silvo(.45,1500,720,-18)),(.04,folhas(.6,16,-17)),d=.95)],-16)
+som("sfx_wind_slam",[curto((0,grave(.46,120,34,1,3.)),(0,grava("impact_soft_heavy_003",-5,0,corta=.4,some=.2)),(0,grava("impact_plank_medium_002",-6,-6,corta=.3,some=.18)),(.03,pedrinhas(.5,12,-12)),(.05,folhas(.9,30,-13)),d=1.0)],-15)
+som("sfx_wind_leap",[curto((0,grave(.36,140,40,0,3.)),(0,vento(.60,.10,380,5200,2600,0,.7,1.1)),(.04,silvo(.46,700,2300,-15)),(0,vento(.40,.03,160,900,200,-4,.9,1.)),(.05,folhas(.5,14,-18)),d=.8)],-16)
+som("sfx_wind_land",[curto((0,grave(.50,110,30,2,2.8)),(0,grava("impact_soft_heavy_002",-6,-1,corta=.35,some=.2)),(0,vento(.95,.05,900,3800,260,0,.7,1.,1.1)),(.05,folhas(.8,20,-17)),d=1.05)],-15)
+som("sfx_wind_wave",[curto((0,vento(1.0,.16,200,2400,180,0,.7,1.,1.2)),(0,grave(.6,70,30,-1,1.6)),(.05,silvo(.6,900,420,-19)),d=1.1)],-17)
+
 os.makedirs(OUT, exist_ok=True)
 import pyloudnorm
 with open(os.path.join(OUT, "marcos.txt"), "w") as m:

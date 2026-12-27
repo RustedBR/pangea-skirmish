@@ -105,8 +105,8 @@ namespace PangeaSkirmish
         {
             bs = bs.FindAll(b => WallBlocks.Contains(b)); if (bs.Count == 0) return; var was = WallFx.WhoIsOn(grid, bs);
             foreach (var b in bs) { var z = b.zone; b.zone = null; if (z != null) { z.OnBroken = null; field?.Remove(z); } }
-            if (grid != null) grid.LowerWalls(bs, true); else foreach (var b in bs) WallBlocks.Remove(b);
-            WallFx.Gone(bs, was, how);
+            if (grid == null) { foreach (var b in bs) WallBlocks.Remove(b); WallFx.Gone(bs, was, how); return; }
+            grid.LowerWalls(bs, true); grid.AfterFall(() => WallFx.Gone(bs, was, how));   // o desenho parte de onde o corpo ficou
         }
 
         // ------------------------------------------------------------------ a magia
@@ -238,7 +238,7 @@ namespace PangeaSkirmish
         /// <summary>Nenhum destes corpos vivos ocupa o lugar?</summary>
         private static bool Vacant(Unit u, Vector2Int a, List<Unit> others)
         {
-            int fp = u.stats.Footprint; foreach (var o in others) if (o != u && !o.IsDead && GridManager.FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) return false;
+            int fp = u.stats.Footprint; foreach (var o in others) if (o != u && !o.IsDead && GridManager.FootprintsOverlap(a, fp, Where(o), o.stats.Footprint)) return false;
             return true;
         }
 

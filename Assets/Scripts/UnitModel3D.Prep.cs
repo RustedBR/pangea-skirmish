@@ -112,20 +112,20 @@ namespace PangeaSkirmish
 
             PaintMetal(size);
             var fury = _auras[(int)PrepKind.Fury];
-            if (fury.Level > 0.5f && (_crackle -= dt) <= 0f && WeaponLine(out var wa, out var wb))
+            if (fury.Level > 0.5f && !InSky && (_crackle -= dt) <= 0f && WeaponLine(out var wa, out var wb))
             {
                 _crackle = Mathf.Lerp(0.34f, 0.05f, fury.Flash) * (0.7f + 0.6f * Mathf.Abs(Mathf.Sin(_idleClock * 7.3f)));
                 fx.Crackle(wa, wb, size, fury.Flash);
             }
             float tide = _auras[(int)PrepKind.Flow].Level * Mathf.Lerp(0.22f, 0.75f, _auras[(int)PrepKind.Flow].Flash);
             if (_prepT >= 0f && _prepKind == PrepKind.Flow) tide = Mathf.Max(tide, Mathf.Clamp01(Mathf.Min((_prepT - 0.06f) / 0.14f, (0.92f - _prepT) / 0.26f)));
-            if (tide > 0.01f) fx.KeepTide(transform, size, tide);
+            if (tide > 0.01f) fx.KeepTide(transform, size, OnBody(tide));
             var aim = _auras[(int)PrepKind.Aim]; bool blowing = _prepT >= 0f && _prepKind == PrepKind.Aim;
             if ((aim.Level > 0f || blowing) && ShaftLine(out var sa, out var sb))
             {   // no sopro a espiral nasce na ponta e corre até a mão; depois fica fraca, enrolada
                 float grow = blowing ? Mathf.Clamp01((_prepT - 0.30f) / 0.24f) : 1f, force = Mathf.Max(aim.Level * 0.30f, blowing && _prepT > 0.30f ? Mathf.Clamp01((1.0f - _prepT) / 0.35f) : 0f, aim.Flash * aim.Level);
                 if (_attackT >= 0f && _arrowSeen != null && _arrowSeen.Length > 0 && !_arrowSeen[0].enabled) force = 0f;   // a flecha já saiu: o vento foi com ela
-                fx.KeepWrap(this, sb, sa, size, force, grow);
+                fx.KeepWrap(this, sb, sa, size, OnBody(force), grow);
             }
             if (_pushWait >= 0f && ((_pushWait -= dt) < 0f || _moveSpeed > 1f)) { _pushWait = -1f; fx.Push(transform, _dodgeDir, size); }
         }

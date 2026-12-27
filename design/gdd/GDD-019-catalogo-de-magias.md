@@ -67,7 +67,7 @@ Cada magia mostra **de que foi montada** (os elementos), para abrir combinação
 | 1 | **Brasa** | Fogo | 1 | 1 | 6 + INT | 0 | Dano `1 + INT` de Fogo. Aplica **Queimando**: 1 de dano por ação, por 1 round (4 ticks). |
 | 2 | **Jato d'água** | Água | 1 | 1 | 6 + INT | 0 | Dano `1 + INT`. Aplica **Encharcado**: −1 tile de andada por 1 round. Apaga Queimando. Empurra 1 tile só com o incremento **Onda** (+1 por nível). |
 | 3 | **Lasca de pedra** | Terra | 1 | 1 | 6 + INT | 0 | Dano `1 + INT`. Se o alvo estava se movendo neste tick, **cancela** o movimento restante. Incremento Estilhaços: cada inimigo colado no alvo leva metade do dano (para cima), sem perder o passo. |
-| 4 | **Rajada** | Ar | 1 | 1 | 6 + INT | 0 | Dano `1 + INT`. **Empurra** o alvo por INT: 1 tile com INT 0-7, 2 com INT 8-15, 3 com INT 16+ (`SpellResolver.cs:673`). |
+| 4 | **Rajada** | Ar | 1 | 1 | 6 + INT | 0 | Dano `1 + INT`. **Empurra** o alvo por INT: 2 casas com INT 0-7, 4 com INT 8-15, 6 com INT 16+, em linha reta de centro a centro. **Batida:** quem não anda tudo porque topou em árvore, rocha, parede, Muralha, borda do mapa ou outro corpo leva 1 de dano por casa que faltava, sem defesa; contra outro inimigo, os dois levam. Incrementos: Furacão (segue em linha e empurra também quem está atrás), Puxar (traz até encostar), Vento forte (+2 casas por nível, até 2). *(Marcus, 2026-12-27)* |
 | 5 | **Visão arcana** | Mágico | 1 | 1 | — | — | Por 1 round (4 ticks): vê as filas inimigas **2 ações** à frente e, na próxima fase de planejamento, os rascunhos dos outros jogadores e as feras. |
 
 ### 3.2 Pares (10)
@@ -83,7 +83,7 @@ Cada magia mostra **de que foi montada** (os elementos), para abrir combinação
 | 12 | **Chama arcana** | Fogo + Mágico | 1 | 2 | 6 + INT | 0 | Dano `1 + INT` de Fogo que ignora metade da defesa mágica (WIS). Sem Queimando. |
 | 13 | **Maré mental** | Água + Mágico | 1 | 2 | 6 + INT | 0 | **Drena** até `1 + INT` de Mana do alvo e devolve metade ao conjurador. |
 | 14 | **Muralha** | Terra + Mágico | 1 | 3 | 18 + INT | 3 a 15 blocos 4×4 | Ergue, por 2 rounds, uma parede em linha, anel ou pilares: três quartos de `3 + INT` blocos de `20 + 4 × INT` de vida, da altura de um corpo. Aliado sobe junto e anda em cima; inimigo sai para o lado e leva `2 + INT`. Usada de novo numa parede sua: empurra 3 células ou explode (`2 + INT` em quem está encostado). Ar tira o triplo, Terra conserta, Fogo e Água no mesmo round racham. Incrementos: Potência (vida), Duração, Alcance, Mais blocos, Espinhos na parede. *(redesenho do Marcus, 2026-12-26)* |
-| 15 | **Passo do vento** | Ar + Mágico | 1 | 2 | 6 + INT | 0 | **Teleporta quem conjura** (não um aliado) para um tile livre até `6 + INT` células. Sem limite de altura. Sem ataque de oportunidade ao chegar. |
+| 15 | **Passo do vento** | Ar + Mágico | 1 | 2 | 6 + INT | 0 | **Teleporta quem conjura** (não um aliado) para um lugar livre até `6 + INT` células: no chão, em cima de qualquer Muralha, no alto das paredes do mapa ou de objeto de topo firme onde couber inteiro (pedregulho e toco até corpo 4; árvores, rocha, tronco e raízes até corpo 3; pedra até corpo 2). Sem ataque de oportunidade ao chegar. Incrementos: Pressa (+3 casas de andada por nível até o fim do próximo round, até 2) e Onda (a queda empurra 2 casas por nível cada inimigo encostado, até 2). *(Marcus, 2026-12-27)* |
 
 ---
 

@@ -9,7 +9,7 @@ namespace PangeaSkirmish
     /// </summary>
     public partial class UnitModel3D
     {
-        private static readonly string[] FireClips = { "snap", "burst", "boil", "magma", "lance", "jet", "cure", "mire", "tide", "shard", "sand", "wall" };
+        private static readonly string[] FireClips = { "snap", "burst", "boil", "magma", "lance", "jet", "cure", "mire", "tide", "shard", "sand", "wall", "gust", "step" };
         private FireKind _fireKind; private float _fireT = -1f, _fireW, _fireBeat, _fireRate = 1f; private PoseBank.Clip _fireClip; private string _fireBeast; private DashFx.Cast _fireCast;
         private static readonly List<Renderer> _parts = new List<Renderer>(); private static readonly List<Material> _mats = new List<Material>();   // reaproveitadas: pintar o corpo não gera lixo a cada quadro
         private float _burn, _burnFlash, _arm, _blade; private int _burnHp; private bool _burnOn; private Transform[] _burnBones; private Transform _burnModel;
@@ -17,8 +17,9 @@ namespace PangeaSkirmish
         /// <summary>Que magia de fogo é esta (pela combinação de elementos), se for uma.</summary>
         public static bool TryFire(SpellDef s, out FireKind kind)
         {
-            kind = FireKind.Snap; if (s == null || s.IsPhysical || (s.PrimaryElement != SpellElement.Fire && s.PrimaryElement != SpellElement.Water && s.PrimaryElement != SpellElement.Earth)) return false;
+            kind = FireKind.Snap; if (s == null || s.IsPhysical || (s.PrimaryElement != SpellElement.Fire && s.PrimaryElement != SpellElement.Water && s.PrimaryElement != SpellElement.Earth && s.PrimaryElement != SpellElement.Air)) return false;
             var with = s.IsPair ? s.elements[1] : SpellElement.None;
+            if (s.PrimaryElement == SpellElement.Air) { kind = with == SpellElement.Magic ? FireKind.Step : FireKind.Gust; return true; }
             if (s.PrimaryElement == SpellElement.Earth) { kind = with == SpellElement.Air ? FireKind.Sand : with == SpellElement.Magic ? FireKind.Wall : FireKind.Shard; return true; }
             if (s.PrimaryElement == SpellElement.Water) { kind = with == SpellElement.Earth ? FireKind.Cure : with == SpellElement.Air ? FireKind.Mire : with == SpellElement.Magic ? FireKind.Tide : FireKind.Jet; return true; }
             kind = with == SpellElement.Air ? FireKind.Burst : with == SpellElement.Water ? FireKind.Boil : with == SpellElement.Earth ? FireKind.Magma : with == SpellElement.Magic ? FireKind.Lance : FireKind.Snap; return true;
@@ -32,9 +33,9 @@ namespace PangeaSkirmish
         {
             if (_deathT >= 0f) return null;
             _attackT = _hitT = _blockT = _dodgeT = _releaseT = _flexT = _pushT = _victoryT = _prepT = -1f;
-            _fireKind = kind; _fireT = 0f; _fireRate = DashFx.FireRate(grow); _fireBeat = DashFx.FireContact(kind) + 0.12f; string name = FireClips[(int)kind];
+            _fireKind = kind; _fireT = 0f; _fireRate = DashFx.FireRate(grow); _fireBeat = DashFx.FireContact(kind) + 0.12f; string name = kind == FireKind.Gust && (extra & DashFx.GustPull) != 0 ? "pull" : FireClips[(int)kind];
             _fireBeast = _beast != null && _beast.Length(name) > 0f ? name : null; _fireClip = _beast == null && UsesOwnClips ? _own.GetFire(name, _hasShield, _hasOffWeapon, TwoHandStaff, TwoHandAxe, Style == AttackStyle.Shoot, Unarmed) : null;
-            if (_fireClip == null && _fireBeast == null) { _releaseT = 0f; _castColor = kind <= FireKind.Lance ? DashFx.Flames.Outer : kind == FireKind.Tide ? DashFx.Mana.Outer : kind == FireKind.Mire ? DashFx.Mire.Outer : kind >= FireKind.Shard ? DashFx.Grit.Outer : DashFx.Sea.Outer; }
+            if (_fireClip == null && _fireBeast == null) { _releaseT = 0f; _castColor = kind <= FireKind.Lance ? DashFx.Flames.Outer : kind == FireKind.Tide ? DashFx.Mana.Outer : kind == FireKind.Mire ? DashFx.Mire.Outer : kind >= FireKind.Gust ? DashFx.Gusty.Outer : kind >= FireKind.Shard ? DashFx.Grit.Outer : DashFx.Sea.Outer; }
             float size = _scale > 0f ? _scale : 1f; return _fireCast = Application.isPlaying || DashFxInEditor ? DashFx.Runner.CastFire(kind, this, () => FireHand(kind), feet, size, mass > 0f ? mass : size, reach, grow, extra, () => WaterRod(kind), folk) : null;
         }
         /// <summary>Há um gesto de magia de fogo tocando? (testes)</summary>
@@ -63,6 +64,7 @@ namespace PangeaSkirmish
         {
             if (_fireT < 0f) return 0f;
             bool leaving = _fireT > _fireBeat && (_moveSpeed > 0.2f || _attackT >= 0f || _releaseT >= 0f || _prepT >= 0f || IsChanneling); _fireT += leaving ? dt * 3f : dt * _fireRate;
+            if (_fireKind == FireKind.Step && _fireCast != null && _fireCast.Clock < DashFx.SkyDown) _fireT = _fireCast.Clock;   // no salto o corpo e o vento andam no mesmo relógio
             if (_fireCast != null && _fireCast.Hold) _fireT = Mathf.Min(_fireT, _fireCast.Waits);   // o braço espera junto com a magia
             float len = _fireClip != null ? _fireClip.length : _fireBeast != null ? _beast.Length(_fireBeast) : 1f; if (_fireT >= len) { _fireT = -1f; return 0f; }
             return Mathf.Clamp01(Mathf.Min(_fireT / 0.05f, (len - _fireT) / 0.12f));
@@ -77,10 +79,10 @@ namespace PangeaSkirmish
             _burnHp = u.currentHP; _burn = Mathf.MoveTowards(_burn, burning ? 1f : 0f, dt * (burning ? 9f : 2.2f)); _burnFlash = Mathf.MoveTowards(_burnFlash, 0f, dt / 0.42f);
             // Magma: a lava sobe da mão pelo braço, segura no soco e esfria soltando fumaça.
             float want = _fireT >= 0f && _fireKind == FireKind.Magma && _fireT < 0.56f ? Mathf.Clamp01((_fireT - 0.04f) / 0.20f) : 0f; _arm = Mathf.MoveTowards(_arm, want, dt * (want > _arm ? 12f : 2.2f));
-            if (_burn > 0.01f && burning) DashFx.Runner.KeepBurn(this, BurnBones(), size, _burn, hurt);
+            if (_burn > 0.01f && burning) DashFx.Runner.KeepBurn(this, BurnBones(), size, OnBody(_burn), hurt);
             // Lâmina em brasa: a Fúria que queima. A arma fica incandescente, com chamas; no golpe, um arco de fogo.
             bool lit = Holds(PrepKind.Fury) && u.furyBurn && !(_prepT >= 0f && _prepKind == PrepKind.Fury && _prepT < FuryCoat); _blade = Mathf.MoveTowards(_blade, lit ? 1f : 0f, dt * (lit ? 5f : 2.6f));
-            if (_blade > 0.01f) { bool swing = _attackT >= 0f; if (Style == AttackStyle.Shoot ? ShaftLine(out var a, out var b) : WeaponLine(out a, out b)) DashFx.Runner.KeepBlade((this, 0), a, b, size, _blade, swing && Style != AttackStyle.Shoot); if (_offWeaponT != null && OffLine(out a, out b)) DashFx.Runner.KeepBlade((this, 1), a, b, size, _blade, swing); }
+            if (_blade > 0.01f) { bool swing = _attackT >= 0f; if (Style == AttackStyle.Shoot ? ShaftLine(out var a, out var b) : WeaponLine(out a, out b)) DashFx.Runner.KeepBlade((this, 0), a, b, size, OnBody(_blade), swing && Style != AttackStyle.Shoot); if (_offWeaponT != null && OffLine(out a, out b)) DashFx.Runner.KeepBlade((this, 1), a, b, size, OnBody(_blade), swing); }
             if (_burn <= 0f && _arm <= 0f && _blade <= 0f) { if (_burnOn) PaintBurn(size, false); return; }
             PaintBurn(size, true);
         }

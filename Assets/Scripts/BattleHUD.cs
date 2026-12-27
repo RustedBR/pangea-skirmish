@@ -634,7 +634,7 @@ namespace PangeaSkirmish
             if (compactPhone) combat.style.display = DisplayStyle.None;
             var w = WeaponCatalog.Get(u.weaponId);
             combat.Add(Chip("dmg", $"{s.PhysicalDamage}", s.SplitStrike ? $"Golpe cheio: {s.PhysicalDamage} (arma + atributo), repartido pelos {s.ShapeCells} tiles da forma ({AttackShape.Describe(w)}); cada unidade tocada recebe a parte que caiu nela." : $"Golpe num alvo inteiro: {s.PhysicalDamage} = atributo ×{s.AttrK} + {s.TileBonus} por tile que pega o alvo, contando de {s.TileFloor} a {(s.TileCap > 0 ? s.TileCap.ToString() : "∞")} tiles ({AttackShape.Describe(w)})."));
-            combat.Add(Chip("range", $"{u.EffectiveAttackRange}", "Alcance da arma em células (uma unidade ocupa 3)."));
+            combat.Add(Chip("range", $"{u.EffectiveAttackRange}", "Alcance da arma em células (uma unidade ocupa 3). Cada patamar de altura (3 níveis) tira 2 casas do corpo a corpo; tiro e magia ganham 1 de cima e perdem 1 de baixo. O dano também: +1 de cima, −1 de baixo."));
             combat.Add(Chip("hit", $"{u.EffectiveHitChance * 100:0}%", "Chance de acertar (DEX)."));
             combat.Add(Chip("dodge", $"{s.DodgeChance * 100:0}%", $"Chance de esquiva (AGI); a esquiva tira {AttackResolver.DodgeFrac(u) * 100:0}% dos tiles do golpe."));
             combat.Add(Chip("def", $"{s.PhysicalDefense}", $"Defesa física fixa por golpe (VIT × {F.armorPerVIT:0.##} + armadura). Bloquear soma {RoundManager.BlockAmount(u)}."));
@@ -704,6 +704,7 @@ namespace PangeaSkirmish
             void St(string icon, string name, string tip) => states.Add(Chip(icon, name, tip, "bh-ichip bh-ichip--state"));
             if (u.burningTicks > 0) St("burn", $"{u.burningTicks}t", $"Queimando: −{u.burningDamage} por ação.");
             if (u.soakedRounds > 0) St("soaked", $"{u.soakedRounds}r", "Encharcado: −1 tile de andada. Apaga Queimando.");
+            if (u.hasteRounds > 0) St("boots", $"{u.hasteRounds}r", $"Pressa: +{u.hasteStep} casas por andada.");
             if (u.stoneSkinRounds > 0) St("stone", $"{u.stoneSkinRounds}r", $"Pele de pedra: barreira de {u.physBarrier} contra dano físico.");
             if (u.furyReady > 0f) St("fury", "Fúria", $"Próximo golpe ×{u.furyReady:0.#}.");
             if (u.curveReady) St("eye", "Curva", "Próximo ataque à distância segue o alvo e contorna obstáculos.");
@@ -1256,7 +1257,7 @@ namespace PangeaSkirmish
                 var reach = new List<string>();
                 foreach (var o in _tlUnits)
                     if (o != null && !o.IsDead && !seen.Contains(o) && o.IsHostileTo(me)
-                        && GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint) <= o.EffectiveAttackRange)
+                        && GridManager.FootprintGap(me.anchor, me.stats.Footprint, o.anchor, o.stats.Footprint) <= o.RangeTo(o.anchor, me))
                         reach.Add(o.unitName);
                 if (reach.Count > 0) AddHint($"{string.Join(", ", reach)}: {(reach.Count == 1 ? "alcança" : "alcançam")} você de onde {(reach.Count == 1 ? "está" : "estão")}", danger);
             }

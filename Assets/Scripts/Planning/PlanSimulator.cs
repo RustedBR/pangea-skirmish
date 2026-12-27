@@ -19,29 +19,68 @@ namespace PangeaSkirmish
         public bool Warn => Warning != null;
         public bool Blocked;              // do jeito que está, a ação não sai (os outros avisos só alertam)
         public List<Vector2Int> Route;    // andada com Muralha na fila: o caminho no campo previsto (null = o de sempre)
+        public List<PushMove> Pushes;     // Rajada ou Onda: para onde ela leva cada um (null = nada)
         public int Gaps;                  // andada: vãos estreitos que ela atravessa (+1 ação cada; espremer)
     }
 
     /// <summary>
     /// Percorre a fila planejada de uma unidade sem mexer em nada (redesenho 2026-12-13, etapa 5): de onde cada passo
-    /// parte, onde para, o que o golpe pega e o que merece aviso. Os outros corpos ficam no anchor ATUAL, então é uma
-    /// estimativa, como as prévias de hover.
+    /// parte, onde para, o que o golpe pega e o que merece aviso. Os outros corpos ficam no anchor ATUAL, ou onde uma Rajada ou
+    /// Onda da própria fila os põe, então é uma estimativa, como as prévias de hover.
     /// </summary>
     public static class PlanSimulator
     {
-        /// <param name="canWalk">(de, até) = a andada ainda alcança o destino (BFS do grid). null = só a distância.</param>
-        public static List<PlanStep> Run(Unit me, IEnumerable<Unit> all, Func<Vector2Int, Vector2Int, bool> canWalk = null)
+        /// <param name="canWalk">(de, até, casas da andada) = ela ainda alcança o destino (BFS do grid). null = só a distância.</param>
+        public static List<PlanStep> Run(Unit me, IEnumerable<Unit> all, Func<Vector2Int, Vector2Int, int, bool> canWalk = null) => Run(me, all, canWalk, -1, false, out _, out _);
+
+        /// <summary>
+        /// Os outros corpos onde as Rajadas e Ondas da sua fila vão deixá-los: é dali que as miras das próximas ações contam. Sem nenhuma na fila é o
+        /// <see cref="PlanPreview.Bodies"/> de sempre. <paramref name="upTo"/>: só o que vem antes deste passo (trocar o destino de um que já está na fila); −1 = todos.
+        /// </summary>
+        public static List<PlanBody> BodiesAhead(Unit me, IEnumerable<Unit> all, out int myIndex, int upTo = -1)
         {
-            var steps = new List<PlanStep>();
+            if (!HasPush(me, upTo)) return PlanPreview.Bodies(all, me, out myIndex);
+            Run(me, all, null, upTo, true, out var bodies, out myIndex); return bodies;
+        }
+        /// <summary>A fila empurra alguém (Rajada ou Onda) antes do passo <paramref name="upTo"/>? (−1 = em qualquer passo)</summary>
+        public static bool HasPush(Unit me, int upTo = -1)
+        {
+            if (me == null) return false; int n = upTo < 0 ? me.actionSequence.Count : Mathf.Min(upTo, me.actionSequence.Count);
+            for (int i = 0; i < n; i++) { var a = me.actionSequence[i]; if (a.Type == ActionType.Spell && a.Index >= 0 && a.Index < me.plannedSpells.Count && me.plannedSpells[a.Index].Def is SpellDef d && (d.effect == SpellEffect.Push || WindRule.WaveOf(d) > 0)) return true; }
+            return false;
+        }
+
+        /// <summary>
+        /// Atualiza a parada (PlanEnd) de cada Dash e Passo do vento da fila para onde a regra os deixaria agora. Tirar ou trocar a ordem dos passos muda de
+        /// onde eles partem: sem isto o resto do plano contava de um lugar onde você nunca ia estar. A parada que o jogador viu fica em Seen, para o aviso.
+        /// </summary>
+        public static void Settle(Unit me, IEnumerable<Unit> all)
+        {
+            if (me == null || !me.plannedSpells.Exists(sp => Unit.SpellMoveDest(sp).HasValue)) return;
+            foreach (var s in Run(me, all, null, -1, true, out _, out _))
+            {
+                if (s.Type != ActionType.Spell || !s.Moves) continue;
+                int k = me.actionSequence[s.Index].Index; var sp = me.plannedSpells[k];
+                sp.Seen = sp.Seen ?? Unit.SpellMoveDest(sp); sp.PlanEnd = s.Pos == sp.TargetTile ? (Vector2Int?)null : s.Pos; me.plannedSpells[k] = sp;
+            }
+            me.RecomputePlannedAnchor();
+        }
+
+        /// <param name="upTo">Para antes deste passo (−1 = a fila inteira).</param>
+        /// <param name="quick">Só importa onde os corpos param: pula as rotas, que são caras e a mira refaz a cada quadro.</param>
+        private static List<PlanStep> Run(Unit me, IEnumerable<Unit> all, Func<Vector2Int, Vector2Int, int, bool> canWalk, int upTo, bool quick, out List<PlanBody> bodies, out int myIndex)
+        {
+            var steps = new List<PlanStep>(); bodies = new List<PlanBody>(); myIndex = -1;
             if (me == null) return steps;
             var units = new List<Unit>();
             if (all != null) units.AddRange(all);
-            var bodies = PlanPreview.Bodies(units, me, out int myIndex);
+            bodies = PlanPreview.Bodies(units, me, out myIndex);
             var pos = me.PlanStartAnchor; bool walls = me.Grid != null && HasWall(me);
             using var field = walls ? me.Grid.DreamWalls() : null;   // com Muralha na fila, cada passo é conferido no campo que ele vai encontrar
-            int fp = me.stats.Footprint, lastMove = -1; bool curve = me.curveReady;
+            int fp = me.stats.Footprint, lastMove = -1, count = upTo < 0 ? me.actionSequence.Count : Mathf.Min(upTo, me.actionSequence.Count); bool curve = me.curveReady, pushed = false;
+            var standing = bodies; Vector2Int Where(Unit u) { int k = 0; foreach (var o in units) { if (o == null || o.IsDead) continue; if (o == u) return standing[k].Anchor; k++; } return u.anchor; }
 
-            for (int i = 0; i < me.actionSequence.Count; i++)
+            for (int i = 0; i < count; i++)
             {
                 var a = me.actionSequence[i];
                 var step = new PlanStep { Index = i, Type = a.Type, At = pos, Pos = pos };
@@ -51,22 +90,27 @@ namespace PangeaSkirmish
                     step.Moves = true;
                     step.Pos = to;
                     step.Gaps = a.IsBonus || a.Carried ? 0 : Mathf.Max(0, a.SqueezeExtra);
-                    // Reordenar pode deixar a andada longe demais; a que veio do round anterior já está em curso.
-                    if (!a.IsBonus && !a.Carried && to != pos)
+                    // Reordenar pode deixar a andada longe demais.
+                    if (a.Carried && !a.IsBonus && to != pos)
                     {
-                        if (ReachSearch.Chebyshev(pos, to) > me.EffectiveMoveStep)
-                            step.Warning = $"Longe demais daqui ({ReachSearch.Chebyshev(pos, to)} de {me.EffectiveMoveStep})";
-                        else if (canWalk != null && !canWalk(pos, to))
+                        if (!quick) step.Warning = CarriedWarning(me, pos, to, me.PlannedMoveStep(i, pos), units, Where);
+                        step.Blocked = step.Warning != null;
+                    }
+                    else if (!a.IsBonus && to != pos)
+                    {
+                        int walk = me.PlannedMoveStep(i, pos);   // com a Pressa de um Passo do vento que vem antes na fila
+                        if (ReachSearch.Chebyshev(pos, to) > walk)
+                            step.Warning = $"Longe demais daqui ({ReachSearch.Chebyshev(pos, to)} de {walk})";
+                        else if (canWalk != null && !canWalk(pos, to, walk))
                             step.Warning = "Caminho bloqueado daqui (altura ou parede)";
-                        step.Blocked = step.Warning != null; if (walls && step.Warning == null) step.Route = WalkRoute.Preview(me, pos, to, units, me.Grid);
+                        step.Blocked = step.Warning != null; if ((walls || pushed) && !quick && step.Warning == null) step.Route = WalkRoute.Preview(me, pos, to, units, me.Grid, walk, Where);
                     }
                 }
                 else if (a.Type == ActionType.Spell && a.Index < me.plannedSpells.Count)
                 {
                     var sp = me.plannedSpells[a.Index];
                     step.Spell = sp.Def;
-                    var dst = Unit.SpellMoveDest(sp);
-                    if (dst.HasValue) { step.Moves = true; step.Pos = dst.Value; if (walls) step.Warning = LandsAsPlanned(me, step.Spell, pos, sp, dst.Value); }
+                    if (Unit.SpellMoveDest(sp).HasValue) Jump(ref step, me, bodies, myIndex, sp, me.PlannedMoveStep(i, pos), walls);
                     else if (step.Spell != null && step.Spell.effect == SpellEffect.Barrier) Wall(ref step, me, sp, field);
                     else if (step.Spell != null && step.Spell.range > 0) Cast(ref step, me, units, bodies, myIndex, sp, curve);
                     if (step.Spell != null && step.Spell.effect == SpellEffect.PrepCurve) curve = true;
@@ -75,7 +119,7 @@ namespace PangeaSkirmish
                 else if (a.Type == ActionType.Attack && a.Index < me.plannedAttacks.Count)
                     Strike(ref step, me, units, bodies, myIndex, me.plannedAttacks[a.Index]);
 
-                pos = step.Pos;
+                pos = step.Pos; pushed |= step.Pushes != null;
                 if (step.Moves) lastMove = i;
                 steps.Add(step);
             }
@@ -95,13 +139,76 @@ namespace PangeaSkirmish
             return steps;
         }
 
-        /// <summary>Dash e Passo do vento com uma Muralha da própria fila no caminho: o aviso, ou null se chegam onde foi planejado.</summary>
-        private static string LandsAsPlanned(Unit me, SpellDef s, Vector2Int from, PlannedSpell sp, Vector2Int planned)
+        /// <summary>
+        /// Andada que veio do round anterior: a de agora ainda dá conta dela? Planejada com a Pressa, ela pode ter ficado longe demais, e a regra não anda nada
+        /// (RoundManager.LimitOverlap). Contorna obstáculos como a regra, então uma um pouco mais longa que a andada ainda sai. null = sai.
+        /// </summary>
+        private static string CarriedWarning(Unit me, Vector2Int from, Vector2Int to, int walk, List<Unit> units, Func<Unit, Vector2Int> where)
         {
-            var g = me.Grid; int fp = me.stats.Footprint; if (s == null || from == planned) return null;
-            if (s.effect != SpellEffect.Leap) return g.IsAnchorInBounds(planned, fp) && !g.WallBars(from, planned, fp) ? null : "A sua Muralha vai estar neste lugar";
-            var end = DashRule.Trace(from, sp.TargetTile, fp, SpellResolver.Reach(me, s), new GameDashWorld(me, null, g, null, from)).End; return ReachSearch.Chebyshev(from, end) + 1 < ReachSearch.Chebyshev(from, planned) ? "A sua Muralha vai parar o Dash" : null;
+            int far = ReachSearch.Chebyshev(from, to), fp = me.stats.Footprint;
+            if (me.Grid != null ? WalkRoute.Preview(me, from, to, units, me.Grid, walk, where) != null : far <= WalkRoute.Limit(walk, fp)) return null;
+            if (far <= walk) return "Caminho bloqueado daqui (altura ou parede)";
+            return $"Longe demais daqui ({far} de {walk})" + (me.hasteRounds <= 0 && far > me.stats.MoveStep + 1 ? ": a Pressa acabou" : "");   // +1: a Esquiva perfeita
         }
+
+        /// <summary>
+        /// Dash e Passo do vento vistos de onde você vai estar: onde a regra deixa o corpo, quem a Onda leva e o aviso quando não é o que você mirou (a fila mudou
+        /// antes dele). Com os corpos onde a fila já os levou e o campo com as Muralhas dela.
+        /// </summary>
+        private static void Jump(ref PlanStep step, Unit me, List<PlanBody> bodies, int myIndex, PlannedSpell sp, int walk, bool walls)
+        {
+            var s = step.Spell; var g = me.Grid; var from = step.At; var aim = sp.TargetTile; int fp = me.stats.Footprint, reach = SpellResolver.Reach(me, s, walk), far = ReachSearch.Chebyshev(from, aim);
+            var seen = sp.Seen ?? sp.PlanEnd ?? aim; string tooFar = far > reach ? $"Longe demais daqui ({far} de {reach})" : null; step.Moves = true;
+            if (s.effect == SpellEffect.Leap)
+            {
+                var t = PlanPreview.DashEnd(from, aim, fp, reach, bodies, myIndex, a => g == null || (g.Stands(a, fp) && !g.TopBars(from, a, fp)), a => g == null ? 0 : g.AvgHeight(a, fp), Tuning.Get().maxStepClimb);
+                step.Pos = t.End; step.Blocked = !t.Moved && (t.Blocker < 0 || !bodies[t.Blocker].Hostile);
+                step.Warning = tooFar ?? (t.End == seen ? null : t.Blocker >= 0 ? $"{bodies[t.Blocker].Name} vai estar no caminho: o Dash para aqui"
+                             : walls && (t.Stop == DashStop.Blocked || t.Stop == DashStop.Step) ? "A sua Muralha vai parar o Dash" : t.Moved ? "Daqui o Dash para em outro lugar" : "Sem espaço para o Dash daqui");
+                return;
+            }
+            int Over(Vector2Int a) { for (int i = 0; i < bodies.Count; i++) if (i != myIndex && GridManager.FootprintsOverlap(bodies[i].Anchor, bodies[i].Size, a, fp)) return i; return -1; }
+            var land = WindRule.Landing(from, aim, reach, a => (g == null || g.LandFits(a, fp)) && Over(a) < 0, a => g != null && g.OnTop(a, fp));
+            step.Pos = land ?? from; step.Blocked = !land.HasValue;
+            step.Warning = tooFar ?? (!land.HasValue ? "Sem espaço para reaparecer daqui" : land.Value == seen ? null : g != null && walls && !g.LandFits(seen, fp) ? "A sua Muralha vai estar neste lugar"   // inteiro sobre ela, cai em cima
+                         : Over(seen) is int o && o >= 0 ? $"{bodies[o].Name} vai estar neste lugar: você cai ao lado" : "Daqui você cai em outro lugar");
+            if (!land.HasValue) return;
+            var wave = Wave(s, me, land.Value, bodies, myIndex); if (wave == null || wave.Count == 0) return;
+            step.Pushes = wave; foreach (var m in wave) { var b = bodies[m.Who]; b.Anchor = m.To; bodies[m.Who] = b; }   // o golpe seguinte já os vê no lugar novo
+        }
+
+        /// <summary>
+        /// Onda do Passo do vento, caindo em <paramref name="land"/>: para onde vai cada inimigo encostado. A mesma conta de SpellResolver.Wave e Shove (WindRule.Away e
+        /// PushFit, em ordem de id, cada um já vendo o anterior no lugar novo). Ninguém "bate": só os espinhos de uma Muralha ferem. null = a magia não tem Onda; não mexe em <paramref name="bodies"/>.
+        /// </summary>
+        public static List<PushMove> Wave(SpellDef s, Unit me, Vector2Int land, List<PlanBody> bodies, int myIndex)
+        {
+            int cells = WindRule.WaveOf(s), fp = me.stats.Footprint; if (cells <= 0) return null;
+            var g = me.Grid; var at = bodies.ConvertAll(b => b.Anchor); if (myIndex >= 0) at[myIndex] = land;
+            var near = new List<int>(); for (int i = 0; i < bodies.Count; i++) if (i != myIndex && bodies[i].Hostile && GridManager.FootprintGap(land, fp, at[i], bodies[i].Size) <= 1) near.Add(i);
+            near.Sort((x, y) => bodies[x].Id != bodies[y].Id ? bodies[x].Id.CompareTo(bodies[y].Id) : x.CompareTo(y));
+            var moves = new List<PushMove>();
+            foreach (int i in near)
+            {
+                int n = bodies[i].Size, code = SqueezeRule.FitFull; Vector2Int start = at[i], cur = start, end = start, into = start, dir = WindRule.Away(land, fp, start, n); var path = new List<Vector2Int>();
+                bool Taken(Vector2Int a) { for (int o = 0; o < at.Count; o++) if (o != i && GridManager.FootprintsOverlap(at[o], bodies[o].Size, a, n)) return true; return false; }
+                for (int k = 0; k < cells && dir != Vector2Int.zero; k++)
+                {
+                    var next = cur + dir; int fit = g == null ? SqueezeRule.FitFull : g.PushFit(start, cur, code, next, n);
+                    if (fit == SqueezeRule.FitNo || Taken(next)) { into = next; break; }
+                    cur = next; code = fit; path.Add(cur); if (fit == SqueezeRule.FitFull) end = cur;   // meio corpo na beira só passa, não para
+                }
+                path.RemoveRange(ReachSearch.Chebyshev(start, end), path.Count - ReachSearch.Chebyshev(start, end));
+                at[i] = end; moves.Add(new PushMove { Who = i, Struck = -1, Fp = n, From = start, To = end, Into = into, Path = path });
+            }
+            return moves;
+        }
+
+        /// <summary>A Onda na etiqueta da mira ("a Onda empurra Fera 4 casas"); "" sem Onda.</summary>
+        public static string WaveNote(Unit me, List<PushMove> wave, List<PlanBody> bodies) => PlanPreview.WaveLabel(wave, bodies, m => me.Grid == null ? null : me.Grid.TopName(m.From, m.To, m.Fp), m => Spikes(me.Grid, bodies, m));
+
+        /// <summary>Espinhos da Muralha em que este empurrão termina: somam no dano de quem foi jogado nela.</summary>
+        private static int Spikes(GridManager grid, List<PlanBody> bodies, PushMove m) => grid != null && grid.WallBars(m.From, m.Into, m.Fp) && UnitRegistry.Get(bodies[m.Who].Id) is Unit u ? SpellResolver.SpikesOn(u, m.To, grid) : 0;
 
         /// <summary>
         /// Passo da Muralha visto de onde você vai estar: os blocos que sobem mesmo, ou para onde a parede vai. O campo previsto muda junto, então o resto
@@ -175,8 +282,9 @@ namespace PangeaSkirmish
                 else { int idx = 0; foreach (var u in units) { if (u == null || u.IsDead) continue; if (u == sp.TargetUnit) { locked = idx; break; } idx++; } }
             }
             var p = SpellAim(s, me, step.At, sp.TargetTile, locked, bodies, myIndex, curve);
-            step.HasAim = true; step.Aim = p.Aim; step.Cells = p.Cells;
+            step.HasAim = true; step.Aim = p.Aim; step.Cells = p.Cells; step.Pushes = p.Pushes;
             if (step.Warning == null && !p.Good) { step.Warning = p.Label; step.Blocked = p.Held; }
+            if (p.Pushes != null) foreach (var m in p.Pushes) { var b = bodies[m.Who]; b.Anchor = m.To; bodies[m.Who] = b; }   // "Puxar e depois bater": o resto da fila já os vê no lugar novo
         }
 
         /// <summary>A prévia de uma magia com o terreno de verdade: terreno alto e parede no caminho. Mira (hover) e fila usam esta.</summary>
@@ -191,11 +299,27 @@ namespace PangeaSkirmish
                 if (s.area <= 0) { o.Cells = me.Grid.BlockCells(block); o.Hits.Clear(); }
                 return WithBlocks(s, me, o);
             }
-            int reach = SpellResolver.Reach(me, s) + (s.range > 0 && me.Grid != null ? HighGround.Steps(me.Grid, from, fp, center) : 0);
+            int reach = on ? SpellResolver.ReachTo(me, s, from, target, size) : SpellResolver.Reach(me, s);   // o alcance só conta na unidade travada
             bool homes = curve && on && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);   // SpellResolver.Homes
-            bool held = !homes && locked != myIndex && me.Grid != null && ShotLine.Blocked(me.Grid, from, fp, target, size).HasValue;
-            var p = PlanPreview.Spell(s, from, fp, reach, tile, on ? locked : -1, bodies, myIndex, held);
-            return s.area > 0 ? WithBlocks(s, me, p) : p;
+            bool held = !homes && locked != myIndex && me.Grid != null && ShotLine.Blocked(me.Grid, from, fp, target, size, tile: !on).HasValue;
+            var p = PlanPreview.Spell(s, from, fp, reach, tile, on ? locked : -1, bodies, myIndex, held, on ? SpellResolver.ClampFrom(me, s, from, center) : (Vector2Int?)null);
+            p = s.effect == SpellEffect.Push ? WithPush(s, me, from, p, on ? locked : -1, bodies, myIndex) : s.area > 0 ? WithBlocks(s, me, p) : p;
+            if (on && locked != myIndex && !held && SpellResolver.UsesHeight(s))
+                p.Label += HighGround.Note(true, HighGround.Levels(me.Grid, from, fp, target, size), s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
+            return p;
+        }
+
+        /// <summary>Rajada: para onde vai cada um e em que bate, pela conta da regra (PushRule), com você conjurando de <paramref name="from"/>. Lê o campo previsto, então já conta com a Muralha da fila.</summary>
+        private static SpellPreview WithPush(SpellDef s, Unit me, Vector2Int from, SpellPreview p, int locked, List<PlanBody> bodies, int myIndex)
+        {
+            if (p.Held || p.Hits.Count == 0) return p;
+            var grid = me.Grid; int main = locked >= 0 && p.GapShort == 0 && bodies[locked].Hostile ? locked : p.Hits[0].Index, fp = me.stats.Footprint, cells = SpellResolver.PushTilesFor(s, me.stats.INT); bool pull = s.BoostLevel(SpellBoosts.Pull) > 0; var t = bodies[main];
+            var b = bodies.ConvertAll(o => new PushBody { At = o.Anchor, Fp = o.Size, Foe = o.Hostile, Id = o.Id }); if (myIndex >= 0) { var mine = b[myIndex]; mine.At = from; b[myIndex] = mine; }
+            var hit = PushRule.Line(b, myIndex, from, fp, main, t.Anchor, t.Size, cells, pull, s.BoostLevel(SpellBoosts.Hurricane) > 0, i => ShotLine.Blocked(grid, t.Anchor, t.Size, b[i].At, b[i].Fp).HasValue);
+            p.Pushes = PushRule.Blow(b, myIndex, from, fp, hit, cells, pull, (start, a, c, n) => grid == null ? PushStep.Free : grid.PushStepAt(start, a, c, n));
+            p.Label = PlanPreview.PushLabel(p, bodies, main, from, fp, pull, m => grid == null ? "algo" : grid.BumpName(m.To, m.Into, m.Fp), m => grid == null ? null : grid.TopName(m.From, m.To, m.Fp),
+                                            m => Spikes(grid, bodies, m));
+            return p;
         }
 
         /// <summary>Os objetos dentro das células da magia, com o dano que a resolução vai dar.</summary>
@@ -206,7 +330,8 @@ namespace PangeaSkirmish
                                    PlannedAttack atk)
         {
             var weapon = WeaponCatalog.Get(me.weaponId);
-            int fp = me.stats.Footprint, reach = me.EffectiveAttackRange;
+            int fp = me.stats.Footprint, blade = me.EffectiveAttackRange; var at = step.At; bool ranged = me.IsRanged;
+            bool Caught(int i) => AttackResolver.Catches(me, at, bodies[i].Anchor, bodies[i].Size, blade, ranged);
             AttackPreview p;
             if (atk.Mode == AttackMode.Unit)
             {
@@ -224,21 +349,23 @@ namespace PangeaSkirmish
                     idx++;
                 }
                 if (idx >= bodies.Count) return;
-                p = PlanPreview.AttackUnit(weapon, step.At, fp, reach, atk.Vertical, bodies, myIndex, idx, me.stats.ShapeTiles);
+                int reach = me.RangeTo(step.At, bodies[idx].Anchor, bodies[idx].Size);
+                p = PlanPreview.AttackUnit(weapon, step.At, fp, reach, atk.Vertical, bodies, myIndex, idx, me.stats.ShapeTiles,
+                                           AttackResolver.ClampAim(me, step.At, AttackShape.Center(bodies[idx].Anchor, bodies[idx].Size)), Caught);
                 // Alvo de unidade fora do alcance: a resolução nem dá o golpe (AttackResolver, AttackMode.Unit).
-                if (GridManager.FootprintGap(step.At, fp, atk.TargetUnit.anchor, atk.TargetUnit.stats.Footprint) > reach)
+                if (GridManager.FootprintGap(step.At, fp, bodies[idx].Anchor, bodies[idx].Size) > reach)
                 {
-                    step.Warning = $"{atk.TargetUnit.unitName} fora do alcance daqui: o golpe não sai";
+                    step.Warning = $"{atk.TargetUnit.unitName} fora do alcance daqui: o golpe não sai" + HighGround.Note(ranged, HighGround.Levels(me.Grid, step.At, fp, bodies[idx].Anchor, bodies[idx].Size), false);
                     step.Blocked = true;
                 }
             }
             else if (atk.Mode == AttackMode.Tile)
             {
-                p = PlanPreview.Attack(weapon, step.At, fp, atk.TargetTile, atk.Vertical, false, bodies, myIndex, me.stats.ShapeTiles);
+                p = PlanPreview.Attack(weapon, step.At, fp, atk.TargetTile, atk.Vertical, false, bodies, myIndex, me.stats.ShapeTiles, Caught);
                 // A resolução recusa a mira fora do alcance (AttackResolver.ResolveMainHand, AttackMode.Tile).
-                if (GridManager.FootprintGap(step.At, fp, atk.TargetTile, 1) > reach)
+                if (GridManager.FootprintGap(step.At, fp, atk.TargetTile, 1) > me.AimRangeTo(step.At, atk.TargetTile))
                 {
-                    step.Warning = "Mira fora do alcance daqui: o golpe não sai";
+                    step.Warning = "Mira fora do alcance daqui: o golpe não sai" + HighGround.Note(ranged, HighGround.AimLevels(me.Grid, step.At, fp, atk.TargetTile), false);
                     step.Blocked = true;
                 }
             }

@@ -53,6 +53,8 @@ Pangea Skirmish uses an **isometric 2D grid** with per-cell elevation, a footpri
 - **Height levels**: 0–3 per cell
 - **Visual**: Side faces rendered with darker colors for depth
 - **Altura**: `CanStepBetween` bloqueia degrau acima de `maxStepClimb` (2). O Dash no planejamento bloqueia subida acima de `maxStepClimb × 2` (`PlanningController.cs:1426`). *(heightCostMultiplier não existe no código; 2026-12-12.)*
+- **Terreno alto** (Marcus, 2026-12-27; `Map/HighGround.cs`): cada 3 níveis de diferença é 1 patamar, medido pelos pés dos dois corpos (`GridManager.FeetLevel`). Tiro e magia: +1 casa de alcance por patamar para quem está em cima, −1 para quem está embaixo. Corpo a corpo: −2 casas por patamar nos dois sentidos, mínimo 1. Dano de golpe, tiro e magia: +1 por patamar em cima, −1 embaixo, mínimo 1. Muralha e crista contam do pé ao topo para quem mira nelas.
+- **Em cima das coisas** (`GridManager.Tops.cs`): o Passo do vento põe um corpo no alto de Muralha, de parede do mapa ou de objeto de topo firme. Dali ele anda no mesmo topo e desce para qualquer lado sem dano; ninguém sobe andando. Pedregulho, árvore, rocha e tronco valem 2 patamares; toco, pedra e raízes, 1. Se o objeto quebra, quem está em cima desce sem dano.
 - **Cliff faces**: Auto-generated cliff sprites at plateau edges
 
 ### Tile Effects

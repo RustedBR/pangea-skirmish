@@ -448,6 +448,8 @@ namespace PangeaSkirmish
         public int WallAct, WallId, WallDir;
         /// <summary>Planejamento: onde quem conjura para, quando difere de TargetTile (Dash que empurra). Não vai pela rede.</summary>
         public Vector2Int? PlanEnd;
+        /// <summary>Planejamento: a parada que o jogador viu ao mirar (null = ainda é o PlanEnd). A fila muda, o PlanEnd acompanha, e o aviso compara com esta. Fica nesta máquina.</summary>
+        public Vector2Int? Seen;
         public SpellDef   Def => SpellBoosts.Apply(SpellCatalog.Get(SpellId), Boosts);
         /// <summary>Nome na fila e no histórico: a Muralha diz o formato ou o uso.</summary>
         public string     Name { get { var d = SpellCatalog.Get(SpellId); return d == null ? "Magia" : d.effect != SpellEffect.Barrier ? d.displayName : WallAct == (int)PangeaSkirmish.WallAct.Push ? "Empurrar a Muralha" : WallAct == (int)PangeaSkirmish.WallAct.Burst ? "Explodir a Muralha" : d.displayName + " em " + WallPlan.FormName(WallAct); } }

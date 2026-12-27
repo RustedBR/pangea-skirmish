@@ -119,9 +119,11 @@ namespace PangeaSkirmish
             var r = new DestructResult { Hit = true, Id = id, Name = d.id, HpMax = d.hp, Pos = cell, Cured = signed < 0, Healed = signed < 0 ? left - cur : 0 };
             if (left <= 0)
             {
+                var under = d.standFp > 0 ? BlockCells(id) : null;   // antes de sair do mapa
                 _hp[id] = 0; r.Destroyed = true; r.HpLeft = 0;
                 _burn.Remove(id);
                 RemoveProp(p);
+                if (under != null) RelocateUnitsOn(under, true);   // quem estava em cima desce com o objeto, sem dano
             }
             else { _hp[id] = left; r.HpLeft = left; }
             BattleFeedback.Terrain(CellTopCorner(cell, cell.x + 0.5f, cell.y + 0.5f) + Vector3.up * 1.2f, d.Label, r.HpLeft, r.HpMax, r.Destroyed, d.fell, signed < 0);
@@ -246,13 +248,27 @@ namespace PangeaSkirmish
                     if (!first.ContainsKey(id) || c.x < first[id].x || (c.x == first[id].x && c.y < first[id].y)) first[id] = c;
                 }
             var ids = new List<BlockId>(count.Keys); ids.Sort();
-            foreach (var id in ids)
+            // Quem estava em cima só é realocado depois de TODOS os blocos do golpe (2026-12-27): no primeiro bloco o corpo ficava meio no alto e era jogado longe.
+            var fall = _fall = new Dictionary<Vector2Int, bool>(); _afterFall.Clear();
+            try
             {
-                var r = Hit(first[id], perBlockFlat ? perCell : perCell * count[id], elements);
-                if (r.Hit) res.Add(r);
+                foreach (var id in ids)
+                {
+                    var r = Hit(first[id], perBlockFlat ? perCell : perCell * count[id], elements);
+                    if (r.Hit) res.Add(r);
+                }
             }
+            finally { _fall = null; RelocateUnits(fall); }
+            foreach (var act in _afterFall) act();
+            _afterFall.Clear();
             return res;
         }
+
+        // Golpe em vários blocos: as células que já caíram (true = o corpo não pode ir para o alto de uma parede) e o que espera a realocação. Null = cada queda realoca na hora.
+        private Dictionary<Vector2Int, bool> _fall;
+        private readonly List<Action> _afterFall = new List<Action>();
+        /// <summary>Roda depois que quem estava em cima já desceu: na hora, ou no fim do golpe em vários blocos.</summary>
+        internal void AfterFall(Action act) { if (_fall != null) _afterFall.Add(act); else act(); }
 
         /// <summary>Todas as células do bloco, em ordem x, y.</summary>
         public List<Vector2Int> BlockCells(BlockId id)
@@ -459,21 +475,28 @@ namespace PangeaSkirmish
         /// <summary>Unidades vivas cujo corpo cobre uma célula alterada: acompanham o chão; corpo inválido vai para a âncora livre mais perto.</summary>
         private void RelocateUnitsOn(List<Vector2Int> cells, bool notOnRidge = false)
         {
+            var map = _fall ?? new Dictionary<Vector2Int, bool>();
+            foreach (var c in cells) map[c] = notOnRidge || (map.TryGetValue(c, out bool was) && was);
+            if (_fall == null) RelocateUnits(map);
+        }
+
+        private void RelocateUnits(Dictionary<Vector2Int, bool> cells)
+        {
+            if (cells.Count == 0) return;
             var hit = new List<Unit>();
             foreach (var u in UnitRegistry.Tracked)
             {
                 if (u == null || u.IsDead || (u.Grid != null && u.Grid != this)) continue;
-                int fp = u.stats.Footprint;
-                foreach (var c in cells)
-                    if (c.x >= u.anchor.x && c.y >= u.anchor.y && c.x < u.anchor.x + fp && c.y < u.anchor.y + fp) { hit.Add(u); break; }
+                foreach (var c in FootprintCellsOf(u.anchor, u.stats.Footprint)) if (cells.ContainsKey(c)) { hit.Add(u); break; }
             }
             hit.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
             foreach (var u in hit)
             {
                 int fp = u.stats.Footprint;
-                if (!IsAnchorInBounds(u.anchor, fp))
+                if (!Stands(u.anchor, fp))
                 {
                     bool Empty(Vector2Int a) { foreach (var o in UnitRegistry.Tracked) if (o != null && o != u && !o.IsDead && (o.Grid == null || o.Grid == this) && FootprintsOverlap(a, fp, o.anchor, o.stats.Footprint)) return false; return true; }
+                    bool notOnRidge = FootprintCellsOf(u.anchor, fp).Exists(c => cells.TryGetValue(c, out bool low) && low);
                     var to = NearestFreeAnchor(u.anchor, fp, notOnRidge, Empty);
                     var before = u.anchor;
                     u.TeleportTo(to);

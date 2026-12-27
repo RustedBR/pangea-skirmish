@@ -53,20 +53,22 @@ namespace PangeaSkirmish
             int At(Vector2Int c) => (c.x - from.x + maxSteps) * side + (c.y - from.y + maxSteps);
             // Por casa: 0 = não vista, −1 = não cabe, senão custo de entrar + 1. E de quais inimigos ela está ao alcance (bits).
             var enter = new int[n]; var reach = new int[n];
-            var near = new List<(Unit u, Vector2Int a)>(); var foes = new List<(Vector2Int a, int fp, int r)>();
+            var near = new List<(Unit u, Vector2Int a)>(); var foes = new List<(Vector2Int a, int fp, int r, int feet)>();
             foreach (var (o, oa) in others)
             {
                 if (o == null || o == u || o.IsDead) continue;
                 int ofp = o.stats.Footprint, gap = GridManager.FootprintGap(from, fp, oa, ofp);
                 if (gap > maxSteps + 1 + Mathf.Max(0, o.OpportunityRange)) continue;
                 if (gap <= maxSteps + 1 && (soft == null || !soft(o))) near.Add((o, oa));
-                if (foes.Count < 31 && o.IsHostileTo(u) && RoundManager.CanCounterWith(o) && o.CanReact(ReactionKind.CounterAttack)) foes.Add((oa, ofp, o.OpportunityRange));
+                if (foes.Count < 31 && o.IsHostileTo(u) && RoundManager.CanCounterWith(o) && o.CanReact(ReactionKind.CounterAttack)) foes.Add((oa, ofp, o.OpportunityRange, grid.FeetLevel(oa, ofp)));
             }
+            int FoeGap(Vector2Int c, int i) => GridManager.FootprintGap(c, fp, foes[i].a, foes[i].fp);
             int Enter(Vector2Int c, int k)
             {
                 if (enter[k] != 0) return enter[k];
                 if (!grid.IsAnchorInBounds(c, fp) || (blocked != null && blocked(c))) return enter[k] = -1;
-                int mask = 0; for (int i = 0; i < foes.Count; i++) if (GridManager.FootprintGap(c, fp, foes[i].a, foes[i].fp) <= foes[i].r) mask |= 1 << i;
+                int mask = 0, feet = foes.Count > 0 ? grid.FeetLevel(c, fp) : 0;   // Unit.OpportunityRangeTo: em outro patamar a ameaça é mais curta
+                for (int i = 0; i < foes.Count; i++) if (FoeGap(c, i) <= HighGround.Range(foes[i].r, false, HighGround.Levels(foes[i].feet, feet))) mask |= 1 << i;
                 reach[k] = mask;
                 return enter[k] = 1 + (Fits(u, c, from, near) ? 0 : Body);
             }
@@ -92,7 +94,7 @@ namespace PangeaSkirmish
                         int k = At(c), e = Enter(c, k);
                         if (e < 0) continue;
                         int leaving = reach[ck] & ~reach[k], g = cc + Step + (dx != 0 && dy != 0 ? Diagonal : 0) + e - 1;
-                        for (; leaving != 0; leaving &= leaving - 1) g += Threat;
+                        for (int i = 0; leaving != 0; i++, leaving >>= 1) if ((leaving & 1) != 0 && FoeGap(c, i) >= FoeGap(cur, i)) g += Threat;   // quem chega mais perto não provoca (HighGround.Leaves)
                         if (g >= next[k] || g >= best || !grid.CanStepBetween(cur, c) || grid.WallBars(cur, c, fp)) continue;
                         if (next[k] == int.MaxValue) fresh.Add(c);
                         next[k] = g; par[k] = ck;
@@ -209,12 +211,14 @@ namespace PangeaSkirmish
         }
 
         /// <summary>A rota que a unidade vai fazer se o campo ficar como está (prévia do planejamento). Se espreme só quando não há outro jeito.</summary>
-        public static List<Vector2Int> Preview(Unit u, Vector2Int from, Vector2Int to, List<Unit> units, GridManager grid)
+        /// <param name="step">Casas da andada na hora (com a Pressa que está na fila); 0 = a de agora.</param>
+        /// <param name="where">Onde cada um vai estar (depois das Rajadas e Ondas da fila); null = onde está.</param>
+        public static List<Vector2Int> Preview(Unit u, Vector2Int from, Vector2Int to, List<Unit> units, GridManager grid, int step = 0, Func<Unit, Vector2Int> where = null)
         {
-            if (u == null || grid == null || from == to) return null;
+            if (u == null || grid == null || from == to) return null; if (step <= 0) step = u.EffectiveMoveStep;
             var others = new List<(Unit u, Vector2Int a)>();
-            foreach (var o in units) if (o != null && o != u && !o.IsDead) others.Add((o, o.anchor));
-            return Best(u, from, to, Limit(u.EffectiveMoveStep, u.stats.Footprint), grid, others) ?? grid.GetMoveRoute(from, to, u.stats.Footprint, u.EffectiveMoveStep);
+            foreach (var o in units) if (o != null && o != u && !o.IsDead) others.Add((o, where != null ? where(o) : o.anchor));
+            return Best(u, from, to, Limit(step, u.stats.Footprint), grid, others) ?? grid.GetMoveRoute(from, to, u.stats.Footprint, step);
         }
     }
 }

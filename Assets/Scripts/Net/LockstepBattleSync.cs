@@ -661,6 +661,7 @@ namespace PangeaSkirmish
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)u.magicDamageTaken);
                 // 2026-12-06: postura aplicada (feras trocam todo round) — divergência aparece já, não depois pelo HP.
                 hash = FnvMix(hash, FnvPrime, (ulong)(uint)(int)u.posture);
+                hash = FnvMix(hash, FnvPrime, (ulong)(uint)(u.hasteRounds * 64 + u.hasteStep));   // Pressa: muda até onde ele anda no round seguinte
             }
             // 2026-12-20: terreno destrutível — blocos feridos/mortos em ordem total (id global + vida).
             if (grid != null) hash = grid.MixTerrainHash(hash, FnvPrime);
@@ -1206,6 +1207,7 @@ namespace PangeaSkirmish
         public int  reactionMode;       // BeastReactionMode
         public int  foresightPlans;     // Visão arcana no planejamento
         public int  remainingReactions = 1;
+        public int  hasteRounds, hasteStep;   // Pressa (Passo do vento)
         // Para recriar a unidade num cliente que não a tem.
         public ulong  owner;
         public int    team;
@@ -1232,6 +1234,7 @@ namespace PangeaSkirmish
                 reactionMode    = (int)u.reactionMode,
                 foresightPlans  = u.foresightPlans,
                 remainingReactions = u.remainingReactions,
+                hasteRounds = u.hasteRounds, hasteStep = u.hasteStep,
             };
             foreach (var se in u.statusEffects) e.effects.Add(JsonUtility.FromJson<StatusEffect>(JsonUtility.ToJson(se)));
             if (PlacementSync.Instance != null && PlacementSync.Instance.TryGetSpawnInfo(e.unitId, out _, out _, out var pj))
@@ -1248,6 +1251,7 @@ namespace PangeaSkirmish
             u.reactionMode       = (BeastReactionMode)reactionMode;
             u.foresightPlans     = foresightPlans;
             u.remainingReactions = remainingReactions;
+            u.hasteRounds = hasteRounds; u.hasteStep = hasteStep;
             u.currentHP      = hp;
             u.currentMana    = mana;
             u.currentStamina = stamina;
@@ -1277,6 +1281,7 @@ namespace PangeaSkirmish
             Add("postura", (Posture)posture, (Posture)host.posture);
             Add("visão (planos)", foresightPlans, host.foresightPlans);
             Add("reações", remainingReactions, host.remainingReactions);
+            Add("Pressa", $"{hasteRounds}r +{hasteStep}", $"{host.hasteRounds}r +{host.hasteStep}");
             return sb.ToString();
         }
     }

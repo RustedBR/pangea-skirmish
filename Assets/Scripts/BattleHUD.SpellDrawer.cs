@@ -178,7 +178,7 @@ namespace PangeaSkirmish
                     var tex = IconTex(SpellBoosts.IconName(def, bo)); if (tex != null) ic.style.backgroundImage = new StyleBackground(tex);
                     var txt = new VisualElement(); txt.AddToClassList("bh-sd-boost-txt");
                     var nameL = new Label(SpellBoosts.Name(def, bo)); nameL.AddToClassList("bh-sd-boost-name");
-                    if (bo == SpellBoost.Element) nameL.style.color = Color.Lerp(ElementInfo.Color(SpellBoosts.ElementOf(def).element), Color.white, 0.3f);
+                    if (SpellBoosts.ElementOf(def, bo) is ElementBoost own) nameL.style.color = Color.Lerp(ElementInfo.Color(own.element), Color.white, 0.3f);
                     var descL = new Label(SpellBoosts.Desc(def, bo)); descL.AddToClassList("bh-sd-boost-desc");
                     txt.Add(nameL); txt.Add(descL);
                     var pips = new VisualElement { pickingMode = PickingMode.Ignore }; pips.AddToClassList("bh-sd-pips");

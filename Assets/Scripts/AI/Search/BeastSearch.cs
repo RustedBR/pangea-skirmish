@@ -187,27 +187,28 @@ namespace PangeaSkirmish
             if (target < 0) { if (p.Count == 0 && p.CanAddWait()) p.AddWait(1); return p; }
             int caster = EnemyProfile.CasterInReach(s, self, p.ProjAnchor);
             if (caster >= 0) target = caster;
+            target = CandidateGen.OnFoot(s, self, p.ProjAnchor, target); bool above = CandidateGen.Above(s, self, target);
             var t = s.Units[target];
-            int range = u.AttackRange(c);
+            int Short(Vector2Int a) => SimRules.Gap(a, u.Fp, t.Anchor, t.Fp) - u.RangeFrom(c, s.Shared.Terrain, a, t.Anchor, t.Fp);   // quanto falta para bater dali, com o terreno alto
             int atk = SimRules.ActionTicks(c, u.Info, u.Info.P[(int)p.Posture], ActionType.Attack, false, null);
             int moveT = Mathf.Max(1, c.TicksMove);
             for (int guard = 0; guard < 8 && p.TicksLeft - atk >= moveT; guard++)
             {
-                int here = SimRules.Gap(p.ProjAnchor, u.Fp, t.Anchor, t.Fp);
-                if (here <= range) break;
+                int here = Short(p.ProjAnchor);
+                if (here <= 0) break;
                 var r = s.Shared.Terrain.ReachableMove(p.ProjAnchor, p.ProjMoveStep(), u.Fp);
                 Vector2Int best = p.ProjAnchor; int bg = here;
                 for (int i = 0; i < r.Length; i++)
                 {
                     var a = r[i];
                     if (bb != null && (bb.CellConflict(self, a, u.Fp, p.StartTicks + p.TicksUsed, TeamBlackboard.Forever) || bb.HazardAt(self, a, u.Fp, p.StartTicks + p.TicksUsed) > 0)) continue;
-                    int g = SimRules.Gap(a, u.Fp, t.Anchor, t.Fp);
+                    int g = Short(a);
                     if (g < bg || (g == bg && best != p.ProjAnchor && (a.x < best.x || (a.x == best.x && a.y < best.y)))) { bg = g; best = a; }
                 }
                 if (best == p.ProjAnchor || !p.CanAddMove(best)) break;
                 p.AddMove(best);
             }
-            if (SimRules.Gap(p.ProjAnchor, u.Fp, t.Anchor, t.Fp) <= range + 1)
+            if (Short(p.ProjAnchor) <= (above ? 0 : 1))   // quem está no alto não vem até a arma: esperar por ele é bater no vazio
             {
                 for (int guard = 0; guard < 8 && p.CanAddAttack(AttackMode.Unit, target, false, false); guard++)
                     p.AddAttack(AttackMode.Unit, target, t.Anchor, false, false, false);
@@ -217,16 +218,18 @@ namespace PangeaSkirmish
                 for (int guard = 0; guard < 8 && p.TicksLeft >= moveT; guard++)
                 {
                     var r = s.Shared.Terrain.ReachableMove(p.ProjAnchor, p.ProjMoveStep(), u.Fp);
-                    Vector2Int best = p.ProjAnchor; int bg = SimRules.Gap(p.ProjAnchor, u.Fp, t.Anchor, t.Fp);
+                    Vector2Int best = p.ProjAnchor; int bg = Short(p.ProjAnchor);
                     for (int i = 0; i < r.Length; i++)
                     {
-                        int g = SimRules.Gap(r[i], u.Fp, t.Anchor, t.Fp);
+                        int g = Short(r[i]);
                         if (bb != null && (bb.CellConflict(self, r[i], u.Fp, p.StartTicks + p.TicksUsed, TeamBlackboard.Forever) || bb.HazardAt(self, r[i], u.Fp, p.StartTicks + p.TicksUsed) > 0)) continue;
                         if (g < bg) { bg = g; best = r[i]; }
                     }
                     if (best == p.ProjAnchor || !p.CanAddMove(best)) break;
                     p.AddMove(best);
                 }
+                for (int guard = 0; above && guard < 8 && p.CanAddAttack(AttackMode.Tile, -1, false, false) && CandidateGen.PerchToBreak(s, p, self, target, out var stone); guard++)
+                    p.AddAttack(AttackMode.Tile, -1, stone, false, false, false);
             }
             if (p.Count == 0 && p.CanAddWait()) p.AddWait(1);
             return p;

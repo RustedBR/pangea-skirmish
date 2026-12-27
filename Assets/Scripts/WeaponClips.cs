@@ -35,6 +35,7 @@ namespace PangeaSkirmish
         public PoseBank Fire;
         [Tooltip("Gestos das magias de água (2026-12-26).")] public PoseBank Water;
         [Tooltip("Gestos das magias de terra (2026-12-26).")] public PoseBank Earth;
+        [Tooltip("Gestos das magias de ar (2026-12-26).")] public PoseBank Air;
         [Tooltip("Quanto o corpo avança numa volta da andada, em unidades do modelo (casa o pé com o chão).")]
         public float WalkStride = 1f;
         [Tooltip("Quanto o corpo avança numa volta da corrida, em unidades do modelo.")]
@@ -67,7 +68,7 @@ namespace PangeaSkirmish
         /// <summary>Procura um gesto de magia nos arquivos de poses de todos os elementos e diz em qual deles está.</summary>
         public PoseBank.Clip Find(string clip, out PoseBank bank)
         {
-            foreach (var b in new[] { Fire, Water, Earth }) { var c = b != null ? b.Get(clip) : null; if (c != null) { bank = b; return c; } }
+            foreach (var b in new[] { Fire, Water, Earth, Air }) { var c = b != null ? b.Get(clip) : null; if (c != null) { bank = b; return c; } }
             bank = null; return null;
         }
 

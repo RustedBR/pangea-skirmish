@@ -158,12 +158,12 @@ public class WallTests
     }
 
     [Test]
-    public void NobodyEnters_ByDash_Wind_Shove_OrFromATableAtTheSameHeight()
+    public void NobodyEnters_ByDash_Shove_OrFromATableAtTheSameHeight_OnlyFromTheSky()
     {
         Map(m => { for (int y = 0; y < H; y++) for (int x = 30; x < W; x++) m.heights[m.Flat(x, y)] = 11; }); var me = Put("maga", V(16, 20), Team.Player, 8); var high = Put("mesa", V(30, 20), Team.Player); Raise(me, WallAct.Line, V(22, 20), V(26, 20)); int top = _grid.GetHeight(26, 20); Assert.LessOrEqual(Mathf.Abs(top - 11), 2);
         Assert.IsTrue(_grid.WallBars(V(30, 20), V(29, 20), 4)); foreach (var a in _grid.GetMoveDistances(V(30, 20), 8, 4).Keys) Assert.AreEqual(0, _grid.WallUnder(a, 4)); foreach (var a in _grid.GetReachableAnchors(V(30, 20), 8, 4, null)) Assert.AreEqual(0, _grid.WallUnder(a, 4));
         var world = new GameDashWorld(me, _units, _grid, _field); Assert.IsFalse(world.CellFree(V(22, 20), 4)); Assert.IsTrue(new GameDashWorld(high, _units, _grid, _field).CellFree(V(32, 20), 4));
-        Cast(me, new PlannedSpell { SpellId = "WindStep", TargetTile = V(22, 20) }); Assert.AreEqual(0, _grid.WallUnder(me.anchor, 4), "o Passo do vento cai ao lado");
+        Cast(me, new PlannedSpell { SpellId = "WindStep", TargetTile = V(22, 20) }); Assert.AreEqual(V(22, 20), me.anchor); Assert.AreEqual(16, _grid.WallUnder(me.anchor, 4), "o Passo do vento cai em cima");
     }
 
     // ------------------------------------------------------------------ empurrar
@@ -253,7 +253,7 @@ public class WallTests
     {
         Map(); var me = Put("maga", V(12, 20), Team.Player, 8); RaiseWith(me, WallAct.Line, Boost(SpellBoost.Element, 2), V(20, 20), V(24, 20)); var glued = Put("colada", V(22, 24), Team.Enemy); var ally = Put("aliada", V(22, 16), Team.Player); var far = Put("longe", V(30, 20), Team.Enemy); int g = glued.currentHP, a = ally.currentHP, f = far.currentHP;
         SpellResolver.EndRoundWalls(_units, _grid, _field); Assert.AreEqual(2, g - glued.currentHP, "uma vez, mesmo nos dois blocos"); Assert.AreEqual(a, ally.currentHP); Assert.AreEqual(f, far.currentHP);
-        far.TeleportTo(V(29, 20)); f = far.currentHP; var wind = Put("vento", V(38, 20), Team.Player, 9); int hp = SpellResolver.WallBlocks[1].hp; string log = Cast(wind, new PlannedSpell { SpellId = "Gust", TargetUnit = far, TargetTile = far.anchor }); int hurt = f - far.currentHP; Assert.AreEqual(V(28, 20), far.anchor, log); far.currentHP = 999; far.anchor = V(28, 20); int again = far.currentHP; Cast(wind, new PlannedSpell { SpellId = "Gust", TargetUnit = far, TargetTile = far.anchor }); Assert.AreEqual(hurt, again - far.currentHP, "sem andar nada também fura");
+        far.TeleportTo(V(29, 20)); f = far.currentHP; var wind = Put("vento", V(38, 20), Team.Player, 9); int hp = SpellResolver.WallBlocks[1].hp; string log = Cast(wind, new PlannedSpell { SpellId = "Gust", TargetUnit = far, TargetTile = far.anchor }); int hurt = f - far.currentHP; Assert.AreEqual(V(28, 20), far.anchor, log); far.currentHP = 999; far.anchor = V(28, 20); int again = far.currentHP; Cast(wind, new PlannedSpell { SpellId = "Gust", TargetUnit = far, TargetTile = far.anchor }); Assert.AreEqual(hurt + 1, again - far.currentHP, "sem andar nada também fura, e falta mais uma casa para a batida");
     }
 
     // ------------------------------------------------------------------ mapa, rede e fila
@@ -273,7 +273,7 @@ public class WallTests
         var got = to.plannedSpells[0]; Assert.AreEqual((3, 7, 2, V(5, 6)), (got.WallAct, got.WallId, got.WallDir, got.TargetTile)); me.plannedSpells.Clear();
         int none = Hash(); Raise(me, WallAct.Line, V(20, 20), V(24, 20), V(28, 20)); int up = Hash(); Assert.AreNotEqual(none, up); SpellResolver.WallBlocks.Reverse(); Assert.AreEqual(up, Hash(), "a ordem da lista não conta"); SpellResolver.WallBlocks.Reverse(); SpellResolver.WallBlocks[1].roundsLeft--; Assert.AreNotEqual(up, Hash()); SpellResolver.WallBlocks[1].roundsLeft++;
         var snap = new StateSnapshot { nextWallId = SpellResolver.NextWallId }; foreach (var b in SpellResolver.WallBlocks) snap.walls.Add(b.Clone()); var back = JsonUtility.FromJson<StateSnapshot>(JsonUtility.ToJson(snap)); SpellResolver.DropWalls(_grid, _field, new List<SpellResolver.WallBlockData>(SpellResolver.WallBlocks)); Assert.AreEqual(none, Hash()); SpellResolver.RaiseWalls(_grid, _field, back.walls, null); Assert.AreEqual(up, Hash(), "quem volta tem a mesma parede"); Assert.AreEqual(1, back.nextWallId);
-        Assert.IsTrue(SpellResolver.OwnsWall(me, SpellResolver.WallBlocks[0]), "dono pelo registro"); Assert.IsFalse(SpellResolver.OwnsWall(to, SpellResolver.WallBlocks[0])); Assert.AreEqual(10, NetProtocol.Version);
+        Assert.IsTrue(SpellResolver.OwnsWall(me, SpellResolver.WallBlocks[0]), "dono pelo registro"); Assert.IsFalse(SpellResolver.OwnsWall(to, SpellResolver.WallBlocks[0])); Assert.AreEqual(11, NetProtocol.Version);
     }
 
     [Test]
@@ -291,7 +291,7 @@ public class WallTests
             me.plannedSpells.Clear(); me.plannedPath.Clear(); me.actionSequence.Clear();
             foreach (var a in acts) if (a is PlannedSpell ps) { me.plannedSpells.Add(ps); me.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = me.plannedSpells.Count - 1 }); } else { me.plannedPath.Add((Vector2Int)a); me.actionSequence.Add(new ScheduledAction { Type = ActionType.Move, Index = me.plannedPath.Count - 1 }); }
         }
-        List<PlanStep> Run() => PlanSimulator.Run(me, _units, (a, b) => _grid.GetMoveRoute(a, b, 4, me.EffectiveMoveStep) != null); PlannedSpell Up(params Vector2Int[] at) => new PlannedSpell { SpellId = "Rampart", TargetTile = at[0], Pieces = at.ToList() };
+        List<PlanStep> Run() => PlanSimulator.Run(me, _units, (a, b, step) => _grid.GetMoveRoute(a, b, 4, step) != null); PlannedSpell Up(params Vector2Int[] at) => new PlannedSpell { SpellId = "Rampart", TargetTile = at[0], Pieces = at.ToList() };
         Plan(Up(V(18, 16), V(18, 20), V(18, 24)), V(23, 20)); var s = Run(); Assert.IsNull(s[0].Warning); Assert.AreEqual(48, s[0].Cells.Count); StringAssert.Contains("bloqueado", s[1].Warning); Assert.IsTrue(s[1].Blocked); Plan(Up(V(18, 20)), V(18, 21)); Assert.IsTrue(Run()[1].Blocked);
         Plan(Up(V(12, 20)), V(16, 20)); Assert.IsNull(Run()[1].Warning, "em cima da própria parede: desce andando"); Plan(Up(V(51, 43))); Assert.IsTrue(Run()[0].Blocked);
         Raise(me, WallAct.Line, V(18, 12), V(18, 16), V(18, 20), V(18, 24), V(18, 28)); int id = SpellResolver.NextWallId; Plan(V(24, 20)); Assert.IsTrue(Run()[0].Blocked); Plan(Again(WallAct.Burst, id), V(24, 20)); Assert.IsNull(Run()[0].Warning); Assert.IsNull(Run()[1].Warning, "explode e anda pelo buraco"); Plan(Again(WallAct.Burst, id), Again(WallAct.Push, id, 0)); StringAssert.Contains("já caiu", Run()[1].Warning); Plan(Again(WallAct.Burst, 55)); Assert.IsTrue(Run()[0].Blocked); StringAssert.Contains("já caiu", Run()[0].Warning);

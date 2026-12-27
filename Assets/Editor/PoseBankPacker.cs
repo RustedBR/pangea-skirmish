@@ -10,9 +10,9 @@ namespace PangeaSkirmish.EditorTools
     {
         public static readonly string[] Bodies = { "Aventureiro", "Mago", "Guerreiro", "Tanque", "Arqueira" };
         /// <summary>Um arquivo por elemento: o nome no FBX e o campo em <see cref="WeaponClips"/>.</summary>
-        public static readonly string[] Elements = { "Fogo", "Agua", "Terra" };
-        public static PoseBank BankOf(WeaponClips c, string element) => element == "Fogo" ? c.Fire : element == "Agua" ? c.Water : c.Earth;
-        private static void SetBank(WeaponClips c, string element, PoseBank b) { if (element == "Fogo") c.Fire = b; else if (element == "Agua") c.Water = b; else c.Earth = b; }
+        public static readonly string[] Elements = { "Fogo", "Agua", "Terra", "Ar" };
+        public static PoseBank BankOf(WeaponClips c, string element) => element == "Fogo" ? c.Fire : element == "Agua" ? c.Water : element == "Terra" ? c.Earth : c.Air;
+        private static void SetBank(WeaponClips c, string element, PoseBank b) { if (element == "Fogo") c.Fire = b; else if (element == "Agua") c.Water = b; else if (element == "Terra") c.Earth = b; else c.Air = b; }
         public static string Source(string body, string element = "Fogo") => $"Assets/Art/Characters/{body}/{body}_{element}.fbx";
         public static string Target(string body, string element = "Fogo") => $"Assets/Art/Characters/{body}/{body}_{element}.asset";
         public static AnimationClip[] ClipsOf(string body, string element = "Fogo") => AssetDatabase.LoadAllAssetsAtPath(Source(body, element)).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")).OrderBy(c => c.name, System.StringComparer.Ordinal).ToArray();

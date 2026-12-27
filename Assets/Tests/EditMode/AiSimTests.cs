@@ -485,12 +485,12 @@ public class AiSimTests
 
     // ------------------------------------------------------------------ Rajada: força pela INT (SpellResolver.PushTilesFor)
 
-    [TestCase(7, 1)]
-    [TestCase(8, 2)]
-    [TestCase(16, 3)]
+    [TestCase(7, 2)]
+    [TestCase(8, 4)]
+    [TestCase(16, 6)]
     public void Gust_PushesByIntLikeTheGame(int intel, int cells)
     {
-        // Rajada empurra 1, 2 ou 3 células conforme a INT de quem conjura (limiares 8 e 16). Jogo e simulador usam a mesma regra.
+        // Rajada empurra 2, 4 ou 6 células conforme a INT de quem conjura (limiares 8 e 16). Jogo e simulador usam a mesma regra.
         var caster = Make("Caster", new Vector2Int(5, 5), Team.Enemy, 1, beast: true, fp: 1, intel: intel);
         var target = Make("Alvo", new Vector2Int(8, 5), Team.Player, 2, fp: 1, agi: 1);   // 2 células: fora do alcance corpo a corpo dele
         target.remainingReactions = 0;   // reação do round já gasta: o alvo não esquiva nem bloqueia, então o empurrão é o único movimento

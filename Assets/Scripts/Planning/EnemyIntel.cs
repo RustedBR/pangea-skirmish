@@ -117,9 +117,10 @@ namespace PangeaSkirmish
         private static int WeaponHit(Unit enemy, Unit me, AttributeStats mine, Vector2Int? tile)
         {
             var aim = tile ?? AttackShape.Center(me.anchor, me.stats.Footprint);
-            foreach (var hit in AttackResolver.Preview(enemy, enemy.anchor, aim, tile.HasValue, new[] { me }))
+            foreach (var hit in AttackResolver.Preview(enemy, enemy.anchor, aim, tile.HasValue, new[] { me }, tile.HasValue ? null : me))
             {
-                return Mathf.Max(Tuning.Get().minDamageFloor, Mathf.RoundToInt(enemy.stats.PerTileFor(hit.tiles) * (tile.HasValue ? Tuning.Get().freeAimDamageMult : 1f) * hit.tiles) - mine.PhysicalDefense);
+                int raw = HighGround.Damage(Mathf.RoundToInt(enemy.stats.PerTileFor(hit.tiles) * (tile.HasValue ? Tuning.Get().freeAimDamageMult : 1f) * hit.tiles), HighGround.Levels(enemy, me));
+                return Mathf.Max(Tuning.Get().minDamageFloor, raw - mine.PhysicalDefense);
             }
             return 0;
         }
@@ -136,7 +137,7 @@ namespace PangeaSkirmish
                           && GridManager.FootprintGap(me.anchor, me.stats.Footprint, tile.Value, 1) <= SpellResolver.AreaRadius(def);
             if (!atMe && !onTile) return 0;
             int defense = def.IsPhysical ? mine.PhysicalDefense : mine.MagicDefense;
-            return Mathf.Max(Tuning.Get().minDamageFloor, SpellResolver.Amount(enemy, def) - defense);
+            return Mathf.Max(Tuning.Get().minDamageFloor, HighGround.Damage(SpellResolver.Amount(enemy, def), def.range > 0 ? HighGround.Levels(enemy, me) : 0) - defense);
         }
 
         public static List<IntelStep> KnownSteps(Unit enemy, int columns, bool seeCurrent, bool seeAll)

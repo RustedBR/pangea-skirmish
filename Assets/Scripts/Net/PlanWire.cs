@@ -31,6 +31,7 @@ namespace PangeaSkirmish
         public int    targetTileY;
         public List<int> pieces = new List<int>();   // Muralha: x,y,x,y...
         public int wallAct, wallId, wallDir;         // Muralha: formato ou uso, parede e lado
+        public bool hasEnd; public int endX, endY;   // Dash e Passo do vento: onde o corpo para, se não é o ponto mirado (os vãos da andada seguinte contam dali)
     }
 
     [Serializable]
@@ -132,6 +133,7 @@ namespace PangeaSkirmish
                     targetTileY  = sp.TargetTile.y,
                     pieces       = RoundPlansWire.PackPieces(sp.Pieces),
                     wallAct = sp.WallAct, wallId = sp.WallId, wallDir = sp.WallDir,
+                    hasEnd = sp.PlanEnd.HasValue, endX = sp.PlanEnd.GetValueOrDefault().x, endY = sp.PlanEnd.GetValueOrDefault().y,
                 });
             }
 
@@ -206,6 +208,7 @@ namespace PangeaSkirmish
                         TargetTile = new Vector2Int(sw.targetTileX, sw.targetTileY),
                         Pieces     = RoundPlansWire.UnpackPieces(sw.pieces),
                         WallAct = sw.wallAct, WallId = sw.wallId, WallDir = sw.wallDir,
+                        PlanEnd = sw.hasEnd ? new Vector2Int(sw.endX, sw.endY) : (Vector2Int?)null,
                     });
 
             u.actionSequence.Clear();

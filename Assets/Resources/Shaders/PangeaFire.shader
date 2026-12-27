@@ -1,4 +1,4 @@
-// Efeitos das magias de fogo e de água (2026-12-26; a água está em PangeaWater.hlsl e a terra em PangeaEarth.hlsl): labareda, bola de fogo, fumaça, clarão, círculo mágico, lava, rastro, gota, fuligem,
+// Efeitos das magias de fogo e de água (2026-12-26; a água está em PangeaWater.hlsl, a terra em PangeaEarth.hlsl e o ar em PangeaAir.hlsl): labareda, bola de fogo, fumaça, clarão, círculo mágico, lava, rastro, gota, fuligem,
 // casca da explosão, lança e faísca, todos num sombreador só e numa malha só (DashFx.Fire.cs). O desenho sai de ruído, sem textura.
 // uv0 = (x, y de -1 a 1; tipo; semente)  uv1 = (vida 0..1; segundos; calor; proporção)  uv2 = (cor do miolo; extra). Cor do vértice = borda, já em linear.
 // Mistura pré-multiplicada: alfa 0 = soma luz; alfa 1 = cobre.
@@ -30,6 +30,7 @@ Shader "Pangea/Fire"
             Varyings vert(Attributes v) { Varyings o; o.positionCS = TransformObjectToHClip(v.positionOS.xyz); o.color = v.color; o.uv0 = v.uv0; o.uv1 = v.uv1; o.uv2 = v.uv2; return o; }
 
             float Cut(float v) { return smoothstep(0, max(fwidth(v) * 1.4, 0.015), v); }
+            #include "PangeaAir.hlsl"
             half4 Over(half3 c, float a) { return half4(c * a, a); }
             half4 Add(half3 c, float a) { return half4(c * a, 0); }
 
@@ -183,6 +184,10 @@ Shader "Pangea/Fire"
                 if (kind == 20) return PeDune(p, seed, k, t, heat, asp, o, c, a);
                 if (kind == 21) return PeCrack(p, seed, k, t, heat, asp, o, c, a);
                 if (kind == 22) return PeDust(p, seed, k, t, o, c, a);
+                if (kind == 23) return PaWind(p, seed, k, t, heat, asp, o, c, a);
+                if (kind == 24) return PaLeaf(p, seed, heat, o, c, a);
+                if (kind == 25) return PaFeather(p, seed, k, t, o, c, a);
+                if (kind == 26) return PaWarp(p, seed, k, t, heat, o, c, a);
                 float v = 1 - length(p); half3 hot = lerp(c, half3(1, 1, 1), 0.6 * heat); half4 s = Over(lerp(o, hot, smoothstep(0.18, 0.62, v)), Cut(v) * a); return s;      // faísca
             }
             ENDHLSL
