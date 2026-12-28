@@ -244,12 +244,12 @@ namespace PangeaSkirmish
         /// <summary>Ficha de uma fera híbrida para a camada/grupo dados (GDD-015 §3.3 + tamanhos + papéis 2026-12-06).</summary>
         /// <param name="count">Total de feras da camada (para o papel; 0 = desconhecido).</param>
         public static CharacterPreset BuildPreset(int index, int layer, int attributeBudget,
-                                                  BeastSize? size = null, int footprintOverride = 0, int count = 0)
+                                                  BeastSize? size = null, int footprintOverride = 0, int count = 0, BeastRole role = BeastRole.None)
         {
             var sz = size ?? BeastSize.Medium;
             int fp = footprintOverride > 0 ? footprintOverride : FootprintOf(sz);
             var T = Tuning.Get();
-            var role = RoleFor(index, count, layer);
+            if (role == BeastRole.None) role = RoleFor(index, count, layer);
             int r = (int)role;
             int pts = PointsFor(layer, attributeBudget);
             int[] a = SplitPoints(pts, RolePermille[r], RolePriority[r]);

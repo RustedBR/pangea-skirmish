@@ -1082,6 +1082,7 @@ namespace PangeaSkirmish
                         Unit spTrig = su;
                         foreach (var o in _units) if (o != null && !o.IsDead && o != su && o.anchor == spOrigin) { spTrig = o; break; }
                         _reactionAttacker = null; _hitAgainTarget = null;
+                        _hitAgainEmptyAim = SpellAgainAim(su, sp, spOrigin);   // sem clique (fera, tempo esgotado) ela volta no alvo. Antes ia para a célula (0,0)
                         _reAimSpell = sp; _reAimOrigin = spOrigin;   // a mira mostra a área da magia já na escolha
                         yield return React(su, new List<ReactionKind> { ReactionKind.HitAgain }, spTrig);
                         _reAimSpell = null;
@@ -1091,7 +1092,7 @@ namespace PangeaSkirmish
                             int spReach = Mathf.Max(1, Mathf.RoundToInt(su.stats.DEX + su.stats.INT));
                             if (GridManager.FootprintGap(spOrigin, 1, spAim, 1) <= spReach)
                             {
-                                var ps2 = sp; ps2.TargetTile = spAim; ps2.TargetUnit = null;
+                                var ps2 = WithTarget(su, sp, spAim);
                                 // Mira com a forma da magia (2026-12-04): a área que ela vai cobrir, não só uma célula.
                                 ActionFx.GroundFlash(_grid, SpellResolver.PreviewCells(su, ps2), ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air), 0.8f, 0.6f);
                                 yield return FlyBack(su, "SpellOrb", spOrigin, spAim, ElementInfo.Color(ps2.Def != null ? ps2.Def.PrimaryElement : SpellElement.Air));
@@ -1112,7 +1113,7 @@ namespace PangeaSkirmish
                             }
                             else _hud.LogAction($"<color=#6f6a5e>x</color> {su.unitName}: re-lançamento fora de alcance (DEX+INT)", su);
                         }
-                        _hitAgainAim = null;
+                        _hitAgainAim = _hitAgainEmptyAim = null;
                     }
                     su.teleguiadoOrigin = null;   // o Teleguiado vale só para esta magia
                     var sdef = sp.Def;
@@ -1353,12 +1354,18 @@ namespace PangeaSkirmish
         /// <summary>Em rede: a luta acabou com quem está vivo agora? Mostra o fim (ou a camada vencida) e devolve true.</summary>
         private bool MpBattleDecided()
         {
+            if (SandboxMatch.Active)
+            {
+                if (!SandboxMatch.Decide(this, _units, out bool cleared, out string over)) return false;
+                if (cleared) LayerCleared(); else GameOver(over);
+                return true;
+            }
             if (GameModes.IsCoop)
             {
                 int alive = CountAliveTeams(out int survivingTeam);
-                if (alive == 0) { AwardCoop(cleared: false); GameOver($"Derrota! Ninguém saiu vivo da camada {Layer}."); return true; }
+                if (alive == 0) { AwardCoop(cleared: false); GameOver($"Derrota! Ninguém saiu vivo do node {Layer}."); return true; }
                 if (alive > 1) return false;
-                if (survivingTeam == BeastAI.TeamId) { AwardCoop(cleared: false); GameOver($"Derrota! As feras venceram na camada {Layer}."); }
+                if (survivingTeam == BeastAI.TeamId) { AwardCoop(cleared: false); GameOver($"Derrota! As feras venceram no node {Layer}."); }
                 else LayerCleared();
                 return true;
             }
@@ -1395,9 +1402,9 @@ namespace PangeaSkirmish
                 PlayerPrefs.SetInt(DeepestLayerKey, Layer);
                 PlayerPrefs.Save();
             }
-            _hud.SetPhase($"Camada {Layer} vencida");
+            _hud.SetPhase($"Node {Layer} vencido");
             AwardCoop(cleared: true);
-            _hud.Log($"<color=#227446>✦ Camada {Layer} vencida.</color> Descer tem peso; recuar não tem nenhum.");
+            _hud.Log($"<color=#227446>✦ Node {Layer} vencido.</color> Avançar tem peso; recuar não tem nenhum.");
 
             // Loot (GDD-024 etapa B): o host gera drops + baú e manda para todos.
             if (RuntimeMultiplayerSession.IsHost && PlacementSync.Instance != null) PlacementSync.Instance.HostGenerateLoot(Layer);
@@ -1426,7 +1433,7 @@ namespace PangeaSkirmish
         private int _awardedLayer = -1;
         private void AwardCoop(bool cleared)
         {
-            if (!GameModes.IsCoop || _awardedLayer == Layer) return;   // uma vez por camada, mesmo se a ressincronia trocar o fim dela
+            if (!GameModes.IsCoop || _awardedLayer == Layer || SandboxMatch.Active) return;   // uma vez por camada, mesmo se a ressincronia trocar o fim dela
             _awardedLayer = Layer;
             int killed = 0;
             foreach (var u in _units) if (BeastAI.Controls(u) && u.IsDead) killed++;
@@ -1479,76 +1486,13 @@ namespace PangeaSkirmish
             else _hud.Log($"<color=#8f5a0c>⬢</color> {what}");
             _hud.RefreshUnitInfo();
             var ps = PlacementSync.Instance;
-            // O baú pode chegar depois de a camada já estar vencida aqui (esta máquina terminou antes, ou recebeu o resultado pronto): a votação ainda tem de abrir.
-            if (_awaitingDescent && !_rollsVisible && !_restedThisLayer && ps != null && ps.Rolls.Exists(r => !r.Done) && (_rollsLayer != Layer || !_rollsSeen)) { _invVisible = false; _hud.HideInventory(); ShowLootMenu(); return; }
-            if (_rollsVisible) ShowLootRolls();
-            else if (_invVisible) ShowInventory();
+            if (_invVisible) ShowInventory();
         }
 
         private void ShowLootMenu()
         {
-            var ps = PlacementSync.Instance;
-            if (ps != null && ps.Rolls.Count > 0 && (_rollsLayer != Layer || !_rollsSeen)) { ShowLootRolls(); return; }
             if (_exploring) { RefreshExplore(); return; }   // pós-batalha: o inventário abre pela barra (I) ou no baú do mapa
             ShowLootMenu(LootView.List);
-        }
-
-        // ── Votação do baú (2026-11-30): Preciso / Quero / Passo em cards; depois o baú de trocas de sempre ──
-        private bool _rollsVisible, _rollsSeen;
-        private int _rollsLayer = -1;
-
-        /// <summary>Alguém votou (aqui ou em outra máquina): redesenha os cards.</summary>
-        public void OnLootVotesChanged() { if (_rollsVisible) ShowLootRolls(); }
-
-        private static string VoteName(LootVote v) => v == LootVote.Need ? "Preciso" : v == LootVote.Greed ? "Quero" : v == LootVote.Pass ? "Passo" : "—";
-
-        private void ShowLootRolls()
-        {
-            var ps = PlacementSync.Instance;
-            var mine = LocalPlayerUnit();
-            if (ps == null || mine == null || !_awaitingDescent) { _rollsVisible = false; _hud.HideLootRolls(); return; }
-            if (_rollsLayer != Layer) { _rollsLayer = Layer; _rollsSeen = false; }
-            _rollsVisible = true;
-            _hud.HideReactionMenu();
-            uint myId = UnitRegistry.GetId(mine);
-            var views = new List<BattleHUD.LootRollView>();
-            for (int i = 0; i < ps.Rolls.Count; i++)
-            {
-                var r = ps.Rolls[i]; int idx = i;
-                string rid = r.ItemId;
-                var votes = new List<string>();
-                foreach (var kv in r.Votes) { var vu = UnitRegistry.Get(kv.Key); votes.Add($"{(vu != null ? vu.unitName : "?")}: {VoteName(kv.Value)}"); }
-                string result = null;
-                if (r.Done)
-                {
-                    var wu = UnitRegistry.Get(r.Winner);
-                    result = r.Winner == 0 ? $"Ninguém quis: +{Loot.SellPrice(rid)} moedas para cada um"
-                           : $"Levou: {(wu != null ? wu.unitName : "?")}";
-                }
-                r.Votes.TryGetValue(myId, out var myVote);
-                views.Add(new BattleHUD.LootRollView
-                {
-                    Name = Loot.NameOf(rid),
-                    Rarity = RarityLabel((Rarity)Loot.RarityIndex(rid)),
-                    RarityColor = RarityColor((Rarity)Loot.RarityIndex(rid)),
-                    Slot = Loot.KindLabel(rid),
-                    Details = DetailsOf(mine, rid),
-                    Votes = votes.Count > 0 ? string.Join(" · ", votes) : "Ninguém votou ainda",
-                    Result = result, Done = r.Done,
-                    CanNeed = Loot.CanNeed(mine, rid),
-                    Mine = myVote,
-                    Vote = v => ps.LootVoteServerRpc(myId, idx, (int)v),
-                });
-            }
-            int killed = 0;
-            foreach (var u in _units) if (BeastAI.Controls(u) && u.IsDead) killed++;
-            var (xp, gold) = CoopReward(Layer, killed, true);
-            { int pl = 0; foreach (var u in _units) if (!BeastAI.Controls(u)) pl++; gold = Mathf.CeilToInt(gold / (float)Mathf.Max(1, pl)); }
-            _hud.ShowLootRolls("Baú do grupo",
-                $"Camada {Layer} vencida · {killed} fera{(killed == 1 ? "" : "s")} · +{xp} XP, +{gold} moedas · {PlayerProfile.Gold} moedas",
-                views, () => ps.RollsCloseAt - Time.realtimeSinceStartup,
-                () => { _rollsVisible = false; _rollsSeen = true; _hud.HideLootRolls(); if (_exploring) RefreshExplore(); else ShowLootMenu(LootView.List); },
-                ps.RollsOpen ? "Continuar (não votados = Passo)" : "Continuar");
         }
 
         // ── Inventário (2026-11-30): mochila + baú do grupo + descida por votação, num painel só ──
@@ -1571,7 +1515,7 @@ namespace PangeaSkirmish
         {
             if (string.IsNullOrEmpty(id) || (!Loot.IsBagItem(id) && !Loot.AppliesOnWin(id))) return null;
             var r = (Rarity)Loot.RarityIndex(id);
-            return new BattleHUD.InvItem { Name = Loot.NameOf(id), Rarity = RarityLabel(r), Slot = Loot.KindLabel(id), RarityColor = RarityColor(r) };
+            return new BattleHUD.InvItem { Icon = LootIcon(id), Name = Loot.NameOf(id), Rarity = RarityLabel(r), Slot = Loot.KindLabel(id), RarityColor = RarityColor(r) };
         }
 
         /// <summary>Texto de detalhe com a comparação ao que a unidade usa (cores claras para o painel escuro).</summary>
@@ -1595,7 +1539,7 @@ namespace PangeaSkirmish
         }
 
         private static string WeaponLine(WeaponDef x)
-            => $"Dano {x.damage} · alcance {x.range} · {x.attackTicks} {(x.attackTicks == 1 ? "ação" : "ações")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
+            => $"{(x.damage > 0 ? $"Dano {x.damage} · " : "")}{(x.range > 0 ? $"alcance {x.range} · " : "")}{x.attackTicks} {(x.attackTicks == 1 ? "ação" : "ações")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
 
         private static string WeaponDetails(WeaponDef w, WeaponDef cur)
         {
@@ -1620,27 +1564,30 @@ namespace PangeaSkirmish
             _invVisible = true; _lootView = LootView.List;
             _hud.HideReactionMenu();
             uint id = UnitRegistry.GetId(mine);
+            if (_exploring && _invTab == 1) { ShowChest(ps, mine, id); RefreshExplore(); return; }
+            if (_exploring) _invTab = 0;
             var v = new BattleHUD.InventoryView
             {
                 Title = "Inventário",
-                Sub = $"{mine.unitName} · <color=#f2b544>{PlayerProfile.Gold} moedas</color> · itens valem só nesta descida",
+                Sub = $"{mine.unitName} · <color=#f2b544>{PlayerProfile.Gold} moedas</color> · itens valem só nesta expedição",
             };
             var eqSlots = new[] { ItemSlot.Head, ItemSlot.Torso, ItemSlot.Legs, ItemSlot.RightHand, ItemSlot.LeftHand };
             foreach (var slot in eqSlots)
             {
-                string cid = Loot.Current(mine, slot); var sl = slot;
+                string cid = Loot.Current(mine, slot);
                 string label = Equipment.SlotName(slot) + (slot == ItemSlot.RightHand && Equipment.IsTwoHanded(cid) ? " (2 mãos)" : "");
-                v.Equipped.Add((label, InvItemOfId(cid),
-                    Loot.IsBagItem(cid) && Loot.BagHasRoom(mine) ? (System.Action)(() => ps.InvServerRpc(id, (int)PlacementSync.InvAction.Unequip, (int)sl, cid, 0)) : null));
+                v.Equipped.Add((label, InvItemOfId(cid)));
             }
             if (_invEqSel >= eqSlots.Length || (_invEqSel >= 0 && string.IsNullOrEmpty(Loot.Current(mine, eqSlots[_invEqSel])))) _invEqSel = -1;
 
             var list = _invTab == 0 ? mine.backpack : ps.Stash;
             if (_invSel >= list.Count) _invSel = -1;
-            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Mochila ({mine.backpack.Count}/{Unit.BackpackSize})", On = _invTab == 0, Act = () => { _invTab = 0; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
-            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Baú do grupo ({ps.Stash.Count})", On = _invTab == 1, Act = () => { _invTab = 1; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
-            v.GridSub = _invTab == 0 ? "Seus itens. Toque num item para comparar, equipar, vender, dar ou largar."
-                                     : "Itens que sobraram ou que alguém largou. Qualquer um pode pegar.";
+            v.GridTitle = $"Mochila ({mine.backpack.Count}/{Unit.BackpackSize})";
+            // Na exploração o baú é o do mapa, com tela própria: aqui fica só o que é seu.
+            if (!_exploring) v.Tabs.Add(new BattleHUD.InvButton { Label = $"Mochila ({mine.backpack.Count}/{Unit.BackpackSize})", On = _invTab == 0, Act = () => { _invTab = 0; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
+            if (!_exploring) v.Tabs.Add(new BattleHUD.InvButton { Label = $"Baú do grupo ({ps.Stash.Count})", On = _invTab == 1, Act = () => { _invTab = 1; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
+            v.GridSub = _invTab == 0 ? "Escolha um item para comparar, equipar, vender ou dar."
+                                     : "As recompensas do node e o que alguém largou. Qualquer um pode pegar.";
             v.GridSize = _invTab == 0 ? Unit.BackpackSize : Mathf.Max(4, ps.Stash.Count);
             foreach (var itemId in list) v.Grid.Add(InvItemOfId(itemId) ?? new BattleHUD.InvItem { Name = itemId, RarityColor = Color.gray });
             v.Selected = _invSel;
@@ -1658,6 +1605,12 @@ namespace PangeaSkirmish
                 v.DetailRarity = $"EQUIPADO · {RarityLabel(rr).ToUpperInvariant()} · {Loot.KindLabel(eqId)}";
                 v.DetailColor = RarityColor(rr);
                 v.DetailText = EquippedDetails(eqId);
+                if (Loot.IsBagItem(eqId))
+                {
+                    int slotAt = (int)eqSlots[_invEqSel]; bool room = Loot.BagHasRoom(mine);
+                    v.Actions.Add(new BattleHUD.InvButton { Label = room ? "Guardar na mochila" : "Mochila cheia", Enabled = room, On = true,
+                        Act = () => { _invEqSel = -1; ps.InvServerRpc(id, (int)PlacementSync.InvAction.Unequip, slotAt, eqId, 0); } });
+                }
             }
             else if (_invSel >= 0)
             {
@@ -1666,7 +1619,7 @@ namespace PangeaSkirmish
                 v.DetailTitle = Loot.NameOf(itemId);
                 v.DetailRarity = $"{RarityLabel(rr).ToUpperInvariant()} · {Loot.KindLabel(itemId)}";
                 v.DetailColor = RarityColor(rr);
-                v.DetailText = DetailsOf(mine, itemId);
+                v.DetailText = DetailsOf(mine, itemId).Replace("<size=12>", "<size=15>");
                 if (_invTab == 0)
                 {
                     if (Loot.IsPotion(itemId))
@@ -1680,7 +1633,7 @@ namespace PangeaSkirmish
                     }
                     v.Actions.Add(new BattleHUD.InvButton { Label = $"Vender +{Loot.SellPrice(itemId)}",
                         Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Sell, idx, itemId, 0); _invSel = -1; } });
-                    v.Actions.Add(new BattleHUD.InvButton { Label = "Largar no baú",
+                    if (!_exploring) v.Actions.Add(new BattleHUD.InvButton { Label = "Largar no baú",
                         Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Drop, idx, itemId, 0); _invSel = -1; } });
                     foreach (var ally in _units)
                     {
@@ -1692,24 +1645,66 @@ namespace PangeaSkirmish
                 }
                 else
                 {
-                    v.Actions.Add(new BattleHUD.InvButton { Label = Loot.BagHasRoom(mine) ? "Pegar para a mochila" : "Mochila cheia",
-                        Enabled = Loot.BagHasRoom(mine), On = true,
+                    v.Actions.Add(new BattleHUD.InvButton { Label = Loot.AppliesOnWin(itemId) ? "Usar em mim" : Loot.BagHasRoom(mine) ? "Pegar para a mochila" : "Mochila cheia",
+                        Enabled = Loot.AppliesOnWin(itemId) ? !mine.IsDead : Loot.BagHasRoom(mine), On = true,
                         Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Take, idx, itemId, 0); _invSel = -1; } });
                 }
             }
 
             // Descida por votação: cada um escolhe; quando todos escolheram, a maioria decide (a mesma da barra do pós-batalha).
-            v.Status = FillDescentVote(ps, id, v.Descent);
+            if (!_exploring) v.Status = FillDescentVote(ps, id, v.Descent);
             if (_exploring) { v.Close = CloseInventoryToMap; v.Side = true; }   // exploração: de lado, sem travar o mapa
             _hud.ShowInventory(v);
             RefreshExplore();   // o botão da barra vira "Fechar inventário"
         }
 
+        /// <summary>O baú aberto no mapa: pegar e largar, com o que cada item muda em você.</summary>
+        private void ShowChest(PlacementSync ps, Unit mine, uint id)
+        {
+            var v = new BattleHUD.ChestView { Sub = "Quem pegar primeiro leva", BagTitle = $"Sua mochila ({mine.backpack.Count}/{Unit.BackpackSize})", Close = CloseInventoryToMap };
+            if (_invSel >= ps.Stash.Count) _invSel = -1;
+            BattleHUD.ChestRow Row(string item, int at, bool bag)
+            {
+                int key = bag ? -10 - at : at;   // uma linha aberta por vez, de um lado ou do outro
+                return new BattleHUD.ChestRow
+                {
+                    Item = InvItemOfId(item) ?? new BattleHUD.InvItem { Name = item, Icon = "act_bag", RarityColor = Color.gray },
+                    Kind = $"{RarityLabel((Rarity)Loot.RarityIndex(item))} · {Loot.KindLabel(item)}", Details = DetailsOf(mine, item).Replace("<size=12>", "<size=15>"), Open = _invSel == key,
+                    Pick = () => { _invSel = _invSel == key ? -1 : key; ShowInventory(); },
+                };
+            }
+            for (int i = 0; i < ps.Stash.Count; i++)
+            {
+                int at = i; string item = ps.Stash[i]; bool use = Loot.AppliesOnWin(item), ok = use ? !mine.IsDead : Loot.BagHasRoom(mine); var row = Row(item, i, false);
+                row.Move = new BattleHUD.InvButton { Label = use ? "Usar" : ok ? "Pegar" : "Cheia", Enabled = ok, On = true, Act = () => { _invSel = -1; ps.InvServerRpc(id, (int)PlacementSync.InvAction.Take, at, item, 0); } };
+                v.Chest.Add(row);
+            }
+            for (int i = 0; i < mine.backpack.Count; i++)
+            {
+                int at = i; string item = mine.backpack[i]; var row = Row(item, i, true);
+                row.Move = new BattleHUD.InvButton { Label = "Largar", Act = () => { _invSel = -1; ps.InvServerRpc(id, (int)PlacementSync.InvAction.Drop, at, item, 0); } };
+                v.Bag.Add(row);
+            }
+            _hud.ShowChest(v);
+        }
+
+        /// <summary>Ícone de um prêmio: a parte do corpo, a arma, a poção ou o atributo.</summary>
+        private static string LootIcon(string id)
+        {
+            if (Loot.IsPotion(id)) return "act_potion";
+            if (Loot.AppliesOnWin(id)) { string k = id.Split(':')[1].ToLowerInvariant(); return Loot.IsAttr(id) ? k : k == "mana" ? "mana" : k == "stamina" ? "stamina" : "hp"; }
+            var it = ItemCatalog.Get(id); if (it != null && it.isShield) return "shield";
+            var s = Loot.SlotOf(id); return s == ItemSlot.Head ? "helm" : s == ItemSlot.Torso ? "chest" : s == ItemSlot.Legs ? "boots" : "act_attack";
+        }
+
         private static string DescentName(PlacementSync.DescentChoice c) =>
-            c == PlacementSync.DescentChoice.Descend ? "Descer" : c == PlacementSync.DescentChoice.Rest ? "Descansar" : c == PlacementSync.DescentChoice.Retreat ? "Recuar" : "—";
+            c == PlacementSync.DescentChoice.Descend ? "Avançar" : c == PlacementSync.DescentChoice.Rest ? "Acampar" : c == PlacementSync.DescentChoice.Retreat ? "Recuar" : "—";
 
         // ── Descanso (2026-11-14): cada um soma os pontos de nível na ficha, na unidade e no perfil ──
         private bool _restedThisLayer;
+
+        /// <summary>Quem reconecta depois de o grupo acampar: o estado do anfitrião diz que já foi.</summary>
+        public void AdoptRested() => _restedThisLayer = true;
 
         /// <summary>Todas as máquinas: o grupo descansou. Abre a ficha DESCANSO de quem joga aqui.</summary>
         public void OnRested(int layer)
@@ -1774,7 +1769,7 @@ namespace PangeaSkirmish
                 if (_exploring) { _hud.HideReactionMenu(); RefreshExplore(); return; }
                 ShowInventory(); return;
             }
-            _hud.ShowChoice($"Camada {Layer} vencida. Aguardando o grupo decidir...");
+            _hud.ShowChoice($"Node {Layer} vencido. Aguardando o grupo decidir...");
         }
 
         /// <summary>Todas as máquinas: fecha as telas da camada vencida; o mapa novo entra e cada um escolhe a entrada (PlacementSync).</summary>
@@ -1785,9 +1780,9 @@ namespace PangeaSkirmish
             Layer = layer;
             _awaitingDescent = false; _choosingSpawn = true; _waitingHost = false;
             _lootView = LootView.Closed;
-            _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
+            _invVisible = false; _hud.HideInventory();
             _hud.HideReactionMenu();
-            _hud.SetPhase($"Camada {layer}: escolha onde nascer");
+            _hud.SetPhase($"Node {layer}: escolha onde nascer");
         }
 
         /// <summary>Quem reconecta no meio da descida: em que camada o grupo está.</summary>
@@ -1804,9 +1799,9 @@ namespace PangeaSkirmish
             _spellField.ClearTimed();   // garantia: camada nova começa sem zona da anterior
             _lootView = LootView.Closed;
             _restedThisLayer = false;
-            _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
+            _invVisible = false; _hud.HideInventory();
             _hud.HideReactionMenu();
-            _hud.Log($"<color=#a4541a>▼ Camada {Layer}</color> — o Inferno está mais perto. {DayNight.Label(DayNight.Hour)}.");
+            _hud.Log($"<color=#a4541a>▶ Node {Layer}</color> — o Inferno está mais perto. {DayNight.Label(DayNight.Hour)}.");
             StartCoroutine(StartRound());
         }
 
@@ -1816,9 +1811,9 @@ namespace PangeaSkirmish
             EndExplore();
             _awaitingDescent = false;
             KeepLoadout();
-            _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
+            _invVisible = false; _hud.HideInventory();
             _hud.HideReactionMenu();
-            GameOver($"Vitória! O grupo recuou depois de vencer {layersCleared} camada{(layersCleared > 1 ? "s" : "")}.");
+            GameOver($"Vitória! O grupo recuou depois de vencer {layersCleared} node{(layersCleared > 1 ? "s" : "")}.");
         }
 
         // -------------------- JANELA DE INCREMENTO ENTRE TICKS --------------------
@@ -2281,7 +2276,7 @@ namespace PangeaSkirmish
             if (fire.Head != null && !_together)
             {
                 while (!fire.Flying && !fire.Landed && Time.time < limit) yield return null;   // o relógio é o da magia: ela já andou enquanto alguém escolhia
-                if (ShotLine.Blocked(_grid, su.anchor, su.stats.Footprint, sp.TargetUnit.anchor, sp.TargetUnit.stats.Footprint).HasValue && ActionFx.FollowFire()) yield return WatchHomingSpell(su, sp.TargetUnit, fire);
+                if (SpellResolver.StopCell(su, sp, _grid).HasValue && ActionFx.FollowFire()) yield return WatchHomingSpell(su, sp.TargetUnit, fire);
             }
             while (!fire.Landed && Time.time < limit) yield return null;
         }
@@ -3948,7 +3943,18 @@ namespace PangeaSkirmish
 
         /// <summary>Um quadro da mira do Hit Again: pinta a forma sob o cursor; true no clique válido.</summary>
         /// <summary>Re-lançamento de magia (Teleguiado, 2026-12-04): a mira usa a área da magia e o alcance DEX+INT do ponto do erro.</summary>
-        private static PlannedSpell WithTarget(PlannedSpell p, Vector2Int cell) { p.TargetTile = cell; p.TargetUnit = null; return p; }
+        /// A célula clicada é o MEIO da magia, como na mira do planejamento (2026-12-27): antes ela era o canto do corpo, e a área saía 2 células fora do cursor.
+        private static PlannedSpell WithTarget(Unit u, PlannedSpell p, Vector2Int cell) { int h = u.stats.Footprint / 2; p.TargetTile = cell - new Vector2Int(h, h); p.TargetUnit = null; return p; }
+
+        /// <summary>Mira do re-lançamento quando ninguém clica: o meio do alvo da magia, ou a célula do corpo dele mais perto do ponto do erro; sem alvo, o próprio ponto.</summary>
+        private static Vector2Int SpellAgainAim(Unit u, PlannedSpell p, Vector2Int origin)
+        {
+            var t = p.TargetUnit;
+            if (t == null || t.IsDead || !t.IsHostileTo(u)) return origin;
+            int fp = t.stats.Footprint, reach = Mathf.Max(1, Mathf.RoundToInt(u.stats.DEX + u.stats.INT)); var mid = AttackShape.Center(t.anchor, fp);
+            return GridManager.FootprintGap(origin, 1, mid, 1) <= reach ? mid
+                : new Vector2Int(Mathf.Clamp(origin.x, t.anchor.x, t.anchor.x + fp - 1), Mathf.Clamp(origin.y, t.anchor.y, t.anchor.y + fp - 1));
+        }
         private PlannedSpell? _reAimSpell;
         private Vector2Int _reAimOrigin;
 
@@ -3971,7 +3977,7 @@ namespace PangeaSkirmish
                 var hitCol = spellAim && _reAimSpell.Value.Def != null ? ElementInfo.Color(_reAimSpell.Value.Def.PrimaryElement) : new Color(0.33f, 0.80f, 1f);
                 var col = inRange ? new Color(hitCol.r, hitCol.g, hitCol.b, 0.6f) : new Color(0.6f, 0.6f, 0.6f, 0.35f);
                 var shape = spellAim
-                    ? SpellResolver.PreviewCells(u, WithTarget(_reAimSpell.Value, cell))   // a área da magia (2026-12-04)
+                    ? SpellResolver.PreviewCells(u, WithTarget(u, _reAimSpell.Value, cell))   // a área da magia (2026-12-04)
                     : AttackResolver.CellsFor(u, cell);
                 marks.AddRange(ActionFx.HoldMarks(_grid, shape, col));
             }
@@ -4464,7 +4470,7 @@ namespace PangeaSkirmish
         /// "rodada 9, camada 2" em partidas já na camada 3 (#86-#88).
         /// </summary>
         public string LeaveResult()
-            => $"Saiu no meio da partida (rodada {_round}" + (GameModes.IsCoop ? $", camada {Layer})" : ")");
+            => $"Saiu no meio da partida (rodada {_round}" + (GameModes.IsCoop ? $", node {Layer})" : ")");
 
         /// <summary>Sai da sala direito (encerra a rede) e volta ao menu.</summary>
         public void LeaveToMenu()
@@ -4539,6 +4545,7 @@ namespace PangeaSkirmish
         private bool CheckAnyFactionAlive()
         {
             if (ArmyScenario.Running) return ArmyScenario.AliveArmies(_units, out _) >= 2;   // sem jogador: antes o round acabava na 1ª ação
+            if (SandboxMatch.Active && SandboxMatch.Mode != SandboxMode.Coop) return _units.Exists(u => u != null && u.isPlayerCharacter && !u.IsDead);   // sozinho na sala o round também roda inteiro
             if (RuntimeMultiplayerSession.IsMultiplayer)
             {
                 if (GameModes.IsTeamBased)

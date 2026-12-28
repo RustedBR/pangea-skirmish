@@ -273,7 +273,7 @@ public class WallTests
         var got = to.plannedSpells[0]; Assert.AreEqual((3, 7, 2, V(5, 6)), (got.WallAct, got.WallId, got.WallDir, got.TargetTile)); me.plannedSpells.Clear();
         int none = Hash(); Raise(me, WallAct.Line, V(20, 20), V(24, 20), V(28, 20)); int up = Hash(); Assert.AreNotEqual(none, up); SpellResolver.WallBlocks.Reverse(); Assert.AreEqual(up, Hash(), "a ordem da lista não conta"); SpellResolver.WallBlocks.Reverse(); SpellResolver.WallBlocks[1].roundsLeft--; Assert.AreNotEqual(up, Hash()); SpellResolver.WallBlocks[1].roundsLeft++;
         var snap = new StateSnapshot { nextWallId = SpellResolver.NextWallId }; foreach (var b in SpellResolver.WallBlocks) snap.walls.Add(b.Clone()); var back = JsonUtility.FromJson<StateSnapshot>(JsonUtility.ToJson(snap)); SpellResolver.DropWalls(_grid, _field, new List<SpellResolver.WallBlockData>(SpellResolver.WallBlocks)); Assert.AreEqual(none, Hash()); SpellResolver.RaiseWalls(_grid, _field, back.walls, null); Assert.AreEqual(up, Hash(), "quem volta tem a mesma parede"); Assert.AreEqual(1, back.nextWallId);
-        Assert.IsTrue(SpellResolver.OwnsWall(me, SpellResolver.WallBlocks[0]), "dono pelo registro"); Assert.IsFalse(SpellResolver.OwnsWall(to, SpellResolver.WallBlocks[0])); Assert.AreEqual(12, NetProtocol.Version);
+        Assert.IsTrue(SpellResolver.OwnsWall(me, SpellResolver.WallBlocks[0]), "dono pelo registro"); Assert.IsFalse(SpellResolver.OwnsWall(to, SpellResolver.WallBlocks[0])); Assert.AreEqual(15, NetProtocol.Version);
     }
 
     [Test]

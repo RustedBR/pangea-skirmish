@@ -67,20 +67,10 @@ public class NetworkMatchTest
 
             // Baú do grupo: pegar (troca com o equipado), deixar e vender.
             ps.HostGenerateLoot(1);
-            // Desde 2026-11-30 o baú abre em votação: 1 por personagem + 1 itens em disputa; o ganho vai para a mochila.
-            yield return WaitFor(() => ps.Rolls.Count >= 2, 3f, "baú com 1 por personagem + 1 em votação");
-            for (int r = 0; r < ps.Rolls.Count; r++) ps.LootVoteServerRpc(myId, r, (int)LootVote.Need);
-            yield return WaitFor(() => !ps.RollsOpen, 3f, "votação encerrada (único votante)");
-            // O que foi para a mochila vai para o baú do grupo (Deixar), volta (Pegar), é equipado e vendido.
-            int won = mine.backpack.Count;
-            Assume.That(won >= 1, "a votação rendeu itens de mochila");
-            while (mine.backpack.Count > 0)
-            {
-                int before = ps.Stash.Count;
-                ps.InvServerRpc(myId, (int)PlacementSync.InvAction.Drop, 0, mine.backpack[0], 0);
-                yield return WaitFor(() => ps.Stash.Count > before, 3f, "item da mochila deixado no baú");
-            }
-            Assert.AreEqual(won, ps.Stash.Count);
+            // Desde 2026-12-28 as recompensas caem direto no baú do grupo, sem votação. O que se aplica na hora (atributo) fica de fora daqui.
+            yield return WaitFor(() => ps.Stash.Count >= 2, 3f, "recompensas no baú");
+            ps.Stash.RemoveAll(Loot.AppliesOnWin); int won = ps.Stash.Count;
+            Assume.That(won >= 1, "o node rendeu itens de mochila");
             ps.InvServerRpc(myId, (int)PlacementSync.InvAction.Take, 0, ps.Stash[0], 0);
             yield return WaitFor(() => mine.backpack.Count == 1 && ps.Stash.Count == won - 1, 3f, "item pego do baú");
             string bagId = mine.backpack[0];

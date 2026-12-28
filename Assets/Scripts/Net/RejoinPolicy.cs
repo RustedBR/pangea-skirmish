@@ -15,6 +15,9 @@ namespace PangeaSkirmish
         /// <summary>Tempo que a vaga de quem caiu fica reservada (Marcus, 2026-12-05: 5 minutos).</summary>
         public const int GraceSeconds = 300;
 
+        /// <summary>Montagem do time: quanto a partida espera quem caiu sem ter posicionado (2026-12-27). Cobre a volta pelo menu e uma segunda tentativa.</summary>
+        public const int PlacementSeconds = 60;
+
         /// <summary>Quem entra numa sala: chave de quem caiu e ainda no prazo reassume; em partida, o resto assiste.</summary>
         public static RejoinDecision Decide(string playerKey, bool inBattle, IReadOnlyDictionary<string, long> expireAtByKey, long nowUnix)
         {

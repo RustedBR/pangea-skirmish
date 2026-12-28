@@ -467,8 +467,8 @@ namespace PangeaSkirmish
             LastFire = model.PlayFire(kind, () => onBody && foe != null ? foe.transform.position : feet, mass, reach, grow, extra, folk); Spawned++; LastModel = kind.ToString();
             if (LastFire == null || !SpellResolver.Homes(caster, ps)) return;
             // Teleguiado: o vento vai junto e, com cobertura no caminho, a magia faz a curva (mesma conta da flecha)
-            var up = Vector3.up * 0.45f * mass; Vector3 from = model.SpellWorld, turn = from, via = from; int fp = caster.stats.Footprint;
-            bool bent = !ArmyScenario.Running && ShotLine.Blocked(grid, caster.anchor, fp, foe.anchor, foe.stats.Footprint) is Vector2Int wall && Bend(grid, from, grid.AnchorToWorldCenter(wall, 1) + up, feet + up, wall, out turn, out via);
+            var up = Vector3.up * 0.45f * mass; Vector3 from = model.SpellWorld, turn = from, via = from;
+            bool bent = !ArmyScenario.Running && SpellResolver.StopCell(caster, ps, grid) is Vector2Int wall && Bend(grid, from, grid.AnchorToWorldCenter(wall, 1) + up, feet + up, wall, out turn, out via);
             DashFx.Runner.Home(LastFire, bent, turn, via);
         }
         private static bool Bend(GridManager grid, Vector3 from, Vector3 wrong, Vector3 to, Vector2Int wall, out Vector3 turn, out Vector3 via) { (turn, via) = RoundManager.HomingWay(grid, from, wrong, to, wall); return true; }
@@ -542,7 +542,7 @@ namespace PangeaSkirmish
                 if (second != null) Burst(second, at + Vector3.up * 0.3f * sc, 0.55f, second == "SpellOrb" ? col : (Color?)null, sc * 1.4f * area, 0.5f * sc);
             }
             bool homing = SpellResolver.Homes(caster, ps);
-            if (homing && !ArmyScenario.Running && ShotLine.Blocked(grid, caster.anchor, fp, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint) is Vector2Int wall)
+            if (homing && !ArmyScenario.Running && SpellResolver.StopCell(caster, ps, grid) is Vector2Int wall)
             {   // Teleguiado com cobertura no caminho: a magia ia bater nela, faz a curva e chega no alvo, como a flecha
                 var up = Vector3.up * 0.45f * sc; var (turn, via) = RoundManager.HomingWay(grid, muzzle, grid.AnchorToWorldCenter(wall, 1) + up, target + up, wall); var foe = ps.TargetUnit;
                 bool follows = SpellResolver.LockedInReach(caster, ps);   // alvo que já saiu do alcance: a magia cai onde a regra diz, não no corpo dele

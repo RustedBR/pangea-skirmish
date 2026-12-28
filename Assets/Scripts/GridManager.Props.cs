@@ -130,6 +130,14 @@ namespace PangeaSkirmish
         /// <summary>Prop na célula barra a passagem (Alto ou Baixo)?</summary>
         public bool IsPropBlocked(int x, int y) => PropBlockAt(x, y) != PropBlock.None;
 
+        /// <summary>O que dá para examinar na célula: um objeto do mapa ou o nome de objeto dos mapas feitos à mão. null = nada.</summary>
+        public string ObjectIdAt(int x, int y)
+        {
+            if (x < 0 || y < 0 || x >= width || y >= height) return null;
+            var p = PropAt(x, y); if (p != null) return p.id;
+            string n = GetObjectName(x, y); return string.IsNullOrEmpty(n) ? null : n;
+        }
+
         /// <summary>Prop Alto na célula: segura o tiro inteiro.</summary>
         public bool BlocksShot(Vector2Int cell) => PropBlockAt(cell.x, cell.y) == PropBlock.High;
 
@@ -193,6 +201,34 @@ namespace PangeaSkirmish
             var l = new List<PropPlacement>(_props.Count);
             foreach (var p in _props) l.Add(p.Shifted(dx, dy));
             return l;
+        }
+
+        /// <summary>Os objetos de pé em coordenada global, para o estado do anfitrião (StateSnapshot.props).</summary>
+        public void ExportPropState(List<string> ids, List<int> data)
+        {
+            foreach (var p in _props)
+            {
+                int k = ids.IndexOf(p.id); if (k < 0) { k = ids.Count; ids.Add(p.id); }
+                data.Add(k); data.Add(p.x + GenOrigin.x); data.Add(p.y + GenOrigin.y); data.Add(p.rot);
+            }
+        }
+
+        /// <summary>Deixa os objetos iguais aos do anfitrião. Devolve quantos saíram ou entraram.</summary>
+        public int AlignProps(List<string> ids, List<int> data)
+        {
+            if (ids == null || data == null) return 0;
+            var host = new Dictionary<(string, int, int, int), PropPlacement>();
+            for (int i = 0; i + 3 < data.Count; i += 4)
+            {
+                var p = new PropPlacement(ids[data[i]], data[i + 1] - GenOrigin.x, data[i + 2] - GenOrigin.y, data[i + 3]);
+                host[(p.id, p.x, p.y, p.rot)] = p;
+            }
+            int n = 0;
+            foreach (var mine in new List<PropPlacement>(_props))
+                if (!host.Remove((mine.id, mine.x, mine.y, mine.rot))) { RemoveProp(mine); n++; }
+            foreach (var p in host.Values) if (AddProp(p)) n++;
+            if (n > 0) TerrainVersion++;
+            return n;
         }
 
         /// <summary>Recria os modelos de todos os props (build, rebuild, rotação de vista).</summary>

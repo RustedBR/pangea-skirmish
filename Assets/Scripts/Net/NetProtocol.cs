@@ -19,9 +19,14 @@ namespace PangeaSkirmish
         /// 10 = Terra nova: a Muralha tem formato, uso e dono no plano, no hash e no snapshot; paredes sofrem com Ar e choque térmico; Alcance dá +2 células;
         /// 11 = Ar novo: Rajada com batida, Furacão, Puxar e Vento forte; Passo do vento cai no alto das coisas, com Pressa e Onda; terreno alto muda alcance e dano nos dois sentidos; Dash e Compartilhar olham o lado de verdade no todos contra todos;
         /// o estado do anfitrião vai completo (escudos, efeitos, zonas, fila que atravessou o round, equipamento), só com ele planejando ou com o round resolvido, e o cliente pode pedir.
-        /// 12 = fera com ação que veio do round anterior planeja o que sobra do round, e a fila nova entra depois dela em toda máquina.
+        /// 12 = fera com ação que veio do round anterior planeja o que sobra do round, e a fila nova entra depois dela em toda máquina;
+        /// 13 = o mapa da descida segue e cresce em blocos, o grupo explora em tempo real depois da camada vencida, há relógio de dia e noite, e o estado
+        /// do anfitrião leva a lista de objetos do mapa e onde cada corpo vai parar; o Rastro de fogo da Explosão fica no centro dela.
+        /// 14 = o anfitrião avisa quem caiu (a votação de descida e o relógio do descanso não esperam por ele) e manda a votação aberta no estado.
+        /// 15 = a partida não trava na montagem do time: quem cai antes de posicionar é esperado por 1 minuto e volta com nome, time e personagem, quem entra sem personagem só assiste, e o clique recusado avisa quem clicou;
+        /// o Teleguiado de uma carga refaz a magia que errou, a partir de onde ela caiu, e sem clique ela volta no alvo; magia mirada no chão também contorna e gasta a carga; e, na exploração, o aperto de mão, a magia com incrementos e as recompensas direto no baú; e a planta do node seguinte encaixada ao lado do mapa.
         /// </summary>
-        public const int Version = 12;
+        public const int Version = 15;
 
         /// <summary>Chave pública do lobby com a versão do host.</summary>
         public const string LobbyKey = "proto";

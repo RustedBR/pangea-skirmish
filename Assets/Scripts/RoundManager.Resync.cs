@@ -84,6 +84,8 @@ namespace PangeaSkirmish
 
             // 3) O estado.
             var report = align();
+            // Fora da exploração o destino das ações cortadas não vale mais: fechar o pós-batalha não pode puxar ninguém para ele.
+            if (stage != HostStage.BetweenLayers) _exploreLastDest.Clear();
             _round = s.battleRound; _globalTick = s.globalTick; CurrentGlobalTick = _globalTick;
             Layer = s.layer;
             if (s.clock >= 0f) DayNight.SetHour(s.clock);
@@ -100,6 +102,8 @@ namespace PangeaSkirmish
             {
                 if (stage == HostStage.Round) { if (endedHere) BackToBattle(); _phase = RoundPhase.Resolving; }   // o próximo round vem no aviso logo atrás
                 else EndLikeHost(stage, (SyncReason)s.reason == SyncReason.Rejoin);
+                // Camada vencida: cada um vai direto ao fim da ação cortada, onde o anfitrião também vai parar.
+                if (stage == HostStage.BetweenLayers) { AdoptExplore(s); PlacementSync.Instance?.AdoptVotes(s); SettleExplore(); if (_grid != null) UnitCollisionBridge.SyncAll(_grid); }
                 LogTimeline();
                 return report;
             }
@@ -140,9 +144,12 @@ namespace PangeaSkirmish
         /// </summary>
         private void CutLocalAction()
         {
-            bool moving = _acting || _starting;
+            bool moving = _acting || _starting || _exploreWalkers.Count > 0;
             StopAllCoroutines();
             _acting = _starting = _waitingHost = false; _advances.Clear();
+            // As rotinas da exploração morreram junto: sem esquecê-las, a unidade não começaria mais nenhuma ação aqui.
+            _exploreWalkers.Clear(); _exploreRuns.Clear(); DropAllHands(); _myCurrent = null; _exploreResolving = 0;
+            _exploreHealed.Clear();   // o estado que chega manda na vida: um aviso de descanso depois dele tem de curar de novo
 
             SlowMotion.Reset();
             Music(MusicState.ReacaoFim);
@@ -189,7 +196,7 @@ namespace PangeaSkirmish
             EndExplore();   // pós-batalha que só esta máquina via: fecha (LayerCleared abre de novo se o host ainda está nele)
             _awaitingDescent = _choosingSpawn = false;
             _lootView = LootView.Closed;
-            _rollsVisible = false; _hud.HideLootRolls(); _invVisible = false; _hud.HideInventory();
+            _invVisible = false; _hud.HideInventory();
             _hud.HideReactionMenu();
         }
     }

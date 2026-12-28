@@ -81,7 +81,7 @@ public class LobbyMatchStateTests
     [Test] public void Badge_OnlyInMatch()
     {
         Assert.AreEqual("", LobbyMatchState.BadgeText(false, 2, 5));
-        Assert.AreEqual("Em partida · Camada 2 · Round 5", LobbyMatchState.BadgeText(true, 2, 5));
+        Assert.AreEqual("Em partida · Node 2 · Round 5", LobbyMatchState.BadgeText(true, 2, 5));
     }
 
     [Test] public void OpenText_ShowsCountdown_AndDropsExpired() =>

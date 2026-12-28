@@ -267,6 +267,23 @@ namespace PangeaSkirmish
         public List<ZoneWire> zones = new List<ZoneWire>();
         /// <summary>Como o mapa cresceu (GridManager.Growths): quem reconecta parte do mapa inicial.</summary>
         public List<int> growths = new List<int>();
+        /// <summary>
+        /// Os objetos de pé no anfitrião, só quando o mapa cresceu: o que é plantado numa faixa nova depende do que estava de pé na hora, e quem
+        /// reconecta plantaria outra coisa. 4 números por objeto: índice em <see cref="propIds"/>, x e y globais e o giro.
+        /// </summary>
+        public List<string> propIds = new List<string>();
+        public List<int> props = new List<int>();
+        /// <summary>O anfitrião mandou a lista de objetos (vazia também vale: não sobrou nenhum).</summary>
+        public bool hasProps;
+        /// <summary>Exploração: unidades e onde cada corpo está ou vai parar (x, y por unidade).</summary>
+        public List<uint> exploreUnits = new List<uint>();
+        public List<int> exploreXY = new List<int>();
+        /// <summary>Exploração: quem já descansou nesta camada.</summary>
+        public List<uint> exploreRested = new List<uint>();
+        public List<uint> voteUnits = new List<uint>();       // votação de descida aberta: quem já escolheu...
+        public List<int> voteChoices = new List<int>();       // ...o quê, na mesma ordem
+        public List<uint> absentUnits = new List<uint>();     // unidades de quem caiu
+        public bool camped;                                   // o grupo já acampou nesta camada
         /// <summary>Blocos de terreno feridos/destruídos (árvores e cristas), em ordem total de id global.</summary>
         public List<TerrainBlockEntry> terrainBlocks = new List<TerrainBlockEntry>();
 
@@ -304,7 +321,7 @@ namespace PangeaSkirmish
         public static StateSnapshot Capture(IEnumerable<Unit> units, GridManager grid, SpellField field)
         {
             var s = new StateSnapshot { nextWallId = SpellResolver.NextWallId, hour = DayNight.Current, clock = DayNight.Hour };
-            if (grid != null) { s.growths.AddRange(grid.Growths); s.terrainBlocks = Blocks(grid); }
+            if (grid != null) { s.growths.AddRange(grid.Growths); s.terrainBlocks = Blocks(grid); grid.ExportPropState(s.propIds, s.props); s.hasProps = true; }
             var walls = WallsHere(grid);
             foreach (var w in walls) s.walls.Add(w.Clone());
             if (field != null) foreach (var z in field.Zones) if (z != null) s.zones.Add(ZoneWire.From(z, walls.FindIndex(w => w.zone == z)));
@@ -339,6 +356,11 @@ namespace PangeaSkirmish
             var r = new SnapshotReport();
             var blocks = s.terrainBlocks ?? new List<TerrainBlockEntry>();
             if (grid != null) AlignMap(s, blocks, grid, field, r);
+            if (grid != null && s.hasProps)
+            {
+                int moved = grid.AlignProps(s.propIds, s.props);
+                if (moved > 0) r.Add($"objetos do mapa: {moved}", moved);
+            }
             // A foto desta máquina sai com o mapa no tamanho certo e antes de mexer nos blocos (quem está em cima de um que cai muda de lugar).
             var mine = new Dictionary<uint, UnitStateEntry>();
             foreach (var u in Sorted(units)) mine[UnitRegistry.GetId(u)] = UnitStateEntry.From(u);

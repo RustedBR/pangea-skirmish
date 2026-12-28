@@ -1007,21 +1007,80 @@
 .bh-root .bh-loot-btn, .bh-root .bh-inv-btn--small { font-size: 15px; }
 .bh-root .bh-loot-done, .bh-root .bh-inv-btn--descent { font-size: 16px; }
 
-/* PÓS-BATALHA EM TEMPO REAL (2026-12-27): barra no pé da tela com a fila de duas ações e a votação do grupo.
-   Não cobre o mapa: o grupo anda enquanto decide. Cores do inventário (handout). */
-.bh-explore { position: absolute; left: 18%; right: 18%; bottom: 2%; padding: 10px 14px; flex-direction: column;
-  background-color: rgba(27, 20, 8, 0.92); border-width: 1px; border-color: rgb(124, 98, 54); border-radius: 10px; }
-.bh-explore-row { flex-direction: row; justify-content: space-between; align-items: center; }
-.bh-explore-title { font-size: 16px; -unity-font-style: bold; color: rgb(201, 164, 92); white-space: normal; flex-shrink: 1; flex-grow: 1; }
-.bh-explore-clock { font-size: 16px; -unity-font-style: bold; color: rgb(246, 231, 194); margin-right: 10px; padding: 1px 8px;
-  border-radius: 6px; background-color: rgba(0, 0, 0, 0.35); flex-shrink: 0; }
-.bh-explore-btns { flex-direction: row; }
-.bh-explore-btns .bh-inv-btn { margin-left: 6px; padding: 0 10px; }
-.bh-explore-queue { font-size: 14px; color: rgb(246, 231, 194); margin: 6px 0 2px 0; white-space: normal; }
-.bh-explore .bh-inv-status { max-width: 55%; }
-.bh-mobile .bh-explore { left: 2%; right: 2%; }
-.bh-explore-btns { flex-wrap: wrap; justify-content: flex-end; }
-.bh-explore-btns .bh-inv-btn { margin-bottom: 4px; }
+/* EXPLORAÇÃO (2026-12-28): a barra usa a doca da batalha (bh-dock-*); aqui só o que ela não tem: voto do grupo e fila de duas ações. */
+.bh-ex .bh-dock-main { align-items: stretch; }
+.bh-ex-chip { display: flex; -unity-text-align: middle-center; background-color: rgb(44, 30, 16); border-color: rgb(124, 98, 54); }
+.bh-ex-cancel { background-color: rgb(24, 74, 74); border-color: rgb(90, 170, 165); }
+.bh-ex-danger { background-color: rgb(60, 20, 22); border-color: rgb(140, 66, 61); }
+.bh-ex-mid { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; flex-direction: column; justify-content: center; }
+.bh-ex-row { flex-direction: row; align-items: stretch; flex-shrink: 0; }
+.bh-ex-name { width: 16%; flex-shrink: 0; margin: 0; padding: 0; font-size: 18px; -unity-font-style: bold; color: rgb(201, 164, 92); -unity-text-align: middle-left; white-space: nowrap; }
+.bh-ex-name--group { color: rgb(143, 184, 255); -unity-font-style: normal; }
+.bh-ex-votes { height: 24%; min-height: 40px; margin-bottom: 4px; }
+.bh-ex-head { height: 19%; min-height: 30px; margin-bottom: 3px; }
+.bh-ex-mine { flex-grow: 1; min-height: 52px; max-height: 96px; }
+.bh-ex-th { flex-grow: 1; flex-basis: 0; margin: 0; padding: 0; font-size: 19px; -unity-font-style: bold; color: rgb(246, 231, 194); -unity-text-align: middle-center;
+  background-color: rgb(44, 30, 16); border-bottom-width: 1px; border-bottom-color: rgb(92, 73, 41); }
+.bh-ex-cell { flex-grow: 1; flex-basis: 0; min-width: 0; flex-direction: row; align-items: center; justify-content: center; overflow: hidden;
+  background-color: rgb(44, 28, 16); border-right-width: 2px; border-right-color: rgb(201, 164, 92); }
+.bh-ex-cell--group { background-color: rgb(53, 38, 22); }
+.bh-ex-vote { margin: 0 0 0 6px; padding: 0; font-size: 18px; color: rgb(246, 231, 194); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+.bh-ex-seg { position: absolute; left: 3px; right: 3px; top: 3px; bottom: 3px; flex-direction: row; align-items: center; padding-left: 10px; border-radius: 4px; background-color: rgb(47, 109, 181); }
+.bh-ex .bh-seg-name { color: rgb(255, 255, 255); }
+.bh-ex-left { margin: 0 0 0 8px; padding: 0; font-size: 16px; color: rgb(214, 228, 248); white-space: nowrap; }
+.bh-ex-acts { justify-content: center; }
+.bh-root .bh-ex-acts .bh-actbtn { white-space: normal; padding: 0; }
+.bh-root .bh-ex-acts .bh-act-confirm { height: 80px; font-size: 25px; padding-bottom: 4px; }
+.bh-root .bh-ex-acts .bh-dock-actions-row .bh-actbtn { height: 50px; font-size: 17px; }
+.bh-mobile .bh-ex .bh-dock-actions .bh-actbtn { font-size: 15px; padding-bottom: 2px; }
+.bh-mobile .bh-ex .bh-dock-actions .bh-act-confirm { font-size: 18px; }
+.bh-ex-acts .bh-act-undo { flex-grow: 1.4; }
+/* o meu voto: aro dourado, como o "armado" dos slots */
+.bh-root .bh-ex-acts .bh-actbtn.bh-ex-chosen { border-width: 2px; border-left-width: 2px; border-right-width: 2px; border-top-width: 2px; border-bottom-width: 2px; border-color: rgb(255, 214, 110); border-radius: 3px; }
+.bh-mobile .bh-ex .bh-dock-status-row { min-height: 26px; }
+.bh-mobile .bh-ex .bh-dock-status { font-size: 14px; }
+.bh-mobile .bh-ex .bh-ex-chip { position: relative; visibility: visible; font-size: 13px; }
+.bh-mobile .bh-ex-name { font-size: 13px; width: 17%; }
+.bh-mobile .bh-ex-th { font-size: 12px; }
+.bh-mobile .bh-ex-head { min-height: 18px; }
+.bh-mobile .bh-ex-votes { min-height: 24px; margin-bottom: 2px; }
+.bh-mobile .bh-ex-vote, .bh-mobile .bh-ex-left { font-size: 13px; }
+.bh-mobile .bh-ex-mine { min-height: 44px; }
+/* no celular Recuar continua à vista: aqui ele é uma das três escolhas, não um "Limpar" */
+.bh-mobile .bh-ex .bh-dock-actions { width: 34%; }
+.bh-mobile .bh-ex .bh-dock-actions .bh-act-confirm { width: 48%; min-height: 56px; }
+.bh-mobile .bh-ex .bh-dock-actions-row { width: 50%; }
+.bh-mobile .bh-ex .bh-dock-actions .bh-ex-back { position: relative; visibility: visible; }
 /* Inventário na exploração: de lado, o mapa continua clicável (2026-12-27). */
 .bh-inv.bh-inv--side { left: auto; right: 1%; width: 46%; top: 5%; bottom: 26%; }
 .bh-mobile .bh-inv.bh-inv--side { left: 2%; right: 2%; width: auto; bottom: 34%; }
+
+/* BAÚ E INVENTÁRIO NA EXPLORAÇÃO (2026-12-28): linhas com ícone e botão, equipado sem rolagem, barra de rolagem fina. */
+.bh-inv-slottext { flex-grow: 1; flex-shrink: 1; min-width: 0; margin-left: 8px; }
+.bh-root .bh-inv--side .bh-inv-col--eq { width: 30%; }
+.bh-root .bh-inv--side .bh-inv-col--det { width: 32%; }
+.bh-root .bh-inv--side .bh-inv-slot { padding: 1% 3%; margin-bottom: 1.5%; min-height: 15%; flex-shrink: 1; }
+.bh-root .bh-inv--side .bh-inv-slot .bh-inv-muted { font-size: 12px; letter-spacing: 1px; white-space: nowrap; margin: 0; padding: 0; }
+.bh-root .bh-inv--side .bh-inv-slot .bh-inv-name { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; padding: 0; }
+.bh-root .bh-inv--side .bh-inv-btn--small { margin: 0; padding: 0 18px; }
+.bh-root .bh-inv--side .bh-inv-acts .bh-inv-btn { flex-basis: 100%; margin: 0 0 2% 0; }
+.bh-chest-col { width: 50%; flex-shrink: 1; flex-grow: 1; flex-basis: 0; }
+.bh-inv--chest .bh-inv-body > .bh-chest-col:last-child { margin-right: 0; }
+.bh-chest-row { flex-direction: column; flex-shrink: 0; margin-bottom: 6px; padding: 6px 8px; background-color: rgb(14, 17, 23); border-width: 1px; border-left-width: 3px; border-color: rgba(200, 160, 88, 0.26); }
+.bh-chest-row:hover { background-color: rgb(29, 34, 44); }
+.bh-chest-row--open { background-color: rgb(34, 31, 25); border-top-color: rgb(240, 216, 160); border-right-color: rgb(240, 216, 160); border-bottom-color: rgb(240, 216, 160); }
+.bh-chest-top { flex-direction: row; align-items: center; }
+.bh-chest-kind { font-size: 14px; margin: 0; padding: 0; }
+.bh-chest-row .bh-inv-name { margin: 0; padding: 0; white-space: normal; }
+.bh-root .bh-chest-row .bh-inv-text { margin: 6px 0 0 0; font-size: 16px; }
+.bh-root .bh-inv-btn.bh-chest-go { flex-grow: 0; flex-shrink: 0; flex-basis: auto; width: 26%; min-width: 74px; min-height: 36px; margin: 0 0 0 8px; padding: 0; font-size: 15px; }
+.bh-chest-empty { flex-grow: 1; font-size: 17px; color: rgb(176, 166, 140); -unity-text-align: middle-center; white-space: normal; }
+.bh-mobile .bh-inv .bh-chest-go { min-height: 44px; }
+.bh-inv .unity-scroller--vertical { width: 8px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.bh-inv .unity-scroller--vertical > .unity-scroller__low-button, .bh-inv .unity-scroller--vertical > .unity-scroller__high-button { display: none; }
+.bh-inv .unity-scroller--vertical > .unity-scroller__slider { margin: 0; width: 8px; }
+.bh-inv .unity-scroller--vertical .unity-base-slider__tracker { background-color: rgb(14, 17, 23); border-width: 0; }
+.bh-inv .unity-scroller--vertical .unity-base-slider__dragger { background-color: rgb(124, 98, 54); border-width: 0; width: 8px; left: 0; border-radius: 4px; }
+.bh-root .bh-inv--side .bh-inv-cell { width: 31%; height: 78px; padding: 2px; }
+.bh-root .bh-inv--side .bh-inv-cellname { font-size: 13px; margin: 2px 0 0 0; padding: 0; }
+.bh-root .bh-inv--side .bh-inv-gridsub { font-size: 14px; letter-spacing: 0; -unity-font-definition: url("../PangeaDark/Fonts/EBGaramond-Variable.ttf"); color: rgb(176, 166, 140); }

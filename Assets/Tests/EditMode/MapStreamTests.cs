@@ -155,6 +155,38 @@ public class MapStreamTests
         Assert.AreEqual(Vector2Int.zero, MapExpansion.EnsureArea(g, moved, null), "já cabe: nada muda");
     }
 
+    // ------------------------------------------------------------------ a planta do node seguinte encaixada
+
+    [Test]
+    public void Dock_LaysAWholePlan_WithATrailFromTheParty_AndReplays()
+    {
+        TestKit.LoadTuning(); int size = BattlePlan.DefaultSize; float wild = 0f, laid = 0f; int n = 0;
+        for (int seed = 1; seed <= 16; seed++)
+        {
+            var first = BattlePlan.CoopPlans[seed % BattlePlan.CoopPlans.Length]; var next = BattlePlan.CoopPlans[(seed * 5 + 1) % BattlePlan.CoopPlans.Length];
+            var m = BattlePlan.Generate(first, seed); var g = Grid(m); string what = $"{first} → {next}, semente {seed}";
+            var z = g.Spawns[seed % g.Spawns.Count]; var party = V(z.x + z.w / 2, z.y + z.h / 2);
+            Assert.IsTrue(MapExpansion.Dock(g, next, seed * 77, party, 40, null, out var shift, out var there), what); party += shift;
+            Assert.AreEqual(2 * size * size, g.width * g.height, what + ": dois mapas lado a lado"); Assert.AreEqual((int)next, g.GenPlan);
+            Assert.GreaterOrEqual(Mathf.Max(Mathf.Abs(there.x - party.x), Mathf.Abs(there.y - party.y)), 20, what + ": as feras não nascem em cima do grupo");
+            foreach (int fp in new[] { 4, 5 })
+                Assert.IsNotNull(g.GetMoveRoute(party - V(fp / 2, fp / 2), there - V(fp / 2, fp / 2), fp), $"{what}: corpo {fp} chega de {party} a {there}");
+            // quem reconecta parte do mapa do começo
+            var c = Grid(m, "c"); Assert.IsTrue(MapExpansion.Replay(c, g.Growths), what); CollectionAssert.AreEqual(g.Growths, c.Growths, what);
+            for (int x = 0; x < g.width; x++) for (int y = 0; y < g.height; y++) Assert.AreEqual(g.GetHeight(x, y), c.GetHeight(x, y), $"{what} ({x},{y})");
+            Assert.AreEqual(g.Props.Count, c.Props.Count, what);
+            // outro node por cima: o mapa não cresce sem fim
+            MapExpansion.Dock(g, first, seed * 91, there, 40, null, out var s2, out var t2);
+            Assert.LessOrEqual(g.width * g.height, 3 * size * size, what + ": o terceiro node");
+            Assert.IsNotNull(g.GetMoveRoute(there + s2 - V(2, 2), t2 - V(2, 2), 4), what + ": e do segundo ao terceiro");
+            var strip = MapData.CreateEmpty(size, size); BattlePlan.FillStrip(strip, next, seed, V(200, 200), new RectInt(0, 0, size, size)); BattlePlan.PlantStrip(strip, seed, V(200, 200), new RectInt(0, 0, size, size));
+            wild += Trees(strip); laid += Trees(BattlePlan.Generate(next, seed)); n++;
+            Object.DestroyImmediate(g.gameObject); Object.DestroyImmediate(c.gameObject);
+        }
+        Debug.Log($"[Encaixe] árvores por mapa: faixa {wild / n:0}, planta {laid / n:0}"); Assert.Less(wild, laid * 1.5f, "a mata da borda não é mais fechada que a da planta");
+    }
+    private static int Trees(MapData m) => m.props.FindAll(p => p.id == "GiantTree" || p.id == "HollowTree").Count;
+
     private static GridManager Grid(MapData m, string name = "g")
     {
         var g = new GameObject(name).AddComponent<GridManager>();

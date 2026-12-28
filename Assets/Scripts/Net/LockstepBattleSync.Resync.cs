@@ -31,7 +31,7 @@ namespace PangeaSkirmish
 
         private static float Clock => Time.realtimeSinceStartup;
 
-        private bool IsReachable(ulong id)
+        internal bool IsReachable(ulong id)
         {
             if (ReachableOverride != null) return ReachableOverride(id);
             return !_left.Contains(id) && NetworkManager != null && NetworkManager.ConnectedClients.ContainsKey(id);
@@ -85,12 +85,41 @@ namespace PangeaSkirmish
             var stage = _round.Stage;
             var answer = _desk.Ask(client, reason, stage, Clock);
             MpDiag.Log("Resync", $"pedido de {client} ({reason}), anfitrião em {stage}: {answer}");
-            if (answer == ResyncDesk.Answer.Now) { Serve(client, stage); SendState(new[] { client }, reason); }
+            if (answer == ResyncDesk.Answer.Now)
+            {
+                if (stage == HostStage.BetweenLayers && _round.ExploreResolving) StartCoroutine(SendSettled(client, reason));
+                else { Serve(client, stage); SendState(new[] { client }, reason); }
+            }
             else if (answer == ResyncDesk.Answer.Later && StateSink == null && IsReachable(client))
                 ResyncLaterClientRpc(new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { client } } });
             // Quem espera o estado não segura mais o round: se só faltava o hash dele, fecha já.
             if (answer == ResyncDesk.Answer.Later) TrySettle(_currentRound);
             return answer;
+        }
+
+        /// <summary>Pedidos de estado esperando uma magia ou um golpe da exploração fazer efeito.</summary>
+        private readonly List<(ulong client, SyncReason reason)> _settling = new List<(ulong, SyncReason)>();
+
+        /// <summary>Na exploração, uma magia ou um golpe que começou e ainda não fez efeito se perderia no corte: o estado sai logo depois.</summary>
+        private System.Collections.IEnumerator SendSettled(ulong client, SyncReason reason)
+        {
+            var ask = (client, reason); _settling.Add(ask);
+            for (float t = 3f; t > 0f && _round != null && _round.ExploreResolving; t -= Time.unscaledDeltaTime) yield return null;
+            if (_settling.Remove(ask)) SendOwed(client, reason);
+        }
+
+        /// <summary>Host: o grupo vai descer. Quem ainda espera o estado recebe agora, antes da camada nova; a descida corta o que estava pendente.</summary>
+        public void HostFlushSettling()
+        {
+            if (!IsServer) return;
+            foreach (var (client, reason) in _settling) SendOwed(client, reason);
+            _settling.Clear();
+        }
+
+        private void SendOwed(ulong client, SyncReason reason)
+        {
+            if (_round == null || !IsReachable(client)) return;
+            var stage = _round.Stage; Serve(client, stage); SendState(new[] { client }, reason);
         }
 
         /// <summary>Host: um cliente caiu. Ninguém espera pelo hash dele.</summary>
@@ -99,6 +128,7 @@ namespace PangeaSkirmish
             if (!IsServer) return;
             _left.Add(client); _desk.Forget(client);
             TrySettle(_currentRound);
+            PlacementSync.Instance?.HostVoterGone();   // nem a votação de descida nem as horas do descanso
         }
 
         /// <summary>O planejamento abriu no anfitrião, ou a luta acabou: o estado está bom de novo, e quem esperava recebe.</summary>
@@ -123,7 +153,7 @@ namespace PangeaSkirmish
             foreach (var id in _receivedPlans.Keys) s.submitted.Add(id);
             s.timeLeft = ResyncRules.TimeLeft(_round != null ? _round.planningTime : 0f, Time.time - _collectionStart, 0f);
             _round?.StampState(s);
-            if (PlacementSync.Instance != null) s.stash.AddRange(PlacementSync.Instance.Stash);
+            if (PlacementSync.Instance != null) { s.stash.AddRange(PlacementSync.Instance.Stash); PlacementSync.Instance.StampExplore(s); PlacementSync.Instance.StampVotes(s); }
             return s;
         }
 

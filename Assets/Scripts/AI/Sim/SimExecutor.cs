@@ -1380,7 +1380,7 @@ namespace PangeaSkirmish
             int stone = 1 + Mathf.RoundToInt(cu.S.INT);   // SpellResolver.ObjectDamage
             if (s.range > 0 && s.effect != SpellEffect.Teleport && s.effect != SpellEffect.Barrier && it.TargetIdx != ci)
             {   // Linha de visão, como no jogo (SpellResolver.StopCell): área, zona e cura também param na parede. O Teleguiado contorna.
-                bool on = it.TargetIdx >= 0 && !S.Units[it.TargetIdx].IsDead, homes = cu.CurveReady && on && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
+                bool on = it.TargetIdx >= 0 && !S.Units[it.TargetIdx].IsDead, homes = cu.CurveReady && it.TargetIdx >= 0 && SpellResolver.Follows(s);
                 var to = on ? S.Units[it.TargetIdx].Anchor : it.TargetTile; int tfp = on ? S.Units[it.TargetIdx].Fp : 1;
                 if (!homes)
                 {
@@ -1388,13 +1388,12 @@ namespace PangeaSkirmish
                     if (at.HasValue || w >= 0) { if (SpellResolver.HurtsObjects(s)) S.Field.DamageWall(w, stone, s.elements); return; }
                 }
             }
-            if (s.id == "Explosion" && s.BoostLevel(SpellBoost.Element) > 0)
-                S.Field.Add(new SimZone { Kind = SpellEffect.ZoneLava, X0 = it.TargetTile.x, Y0 = it.TargetTile.y, X1 = it.TargetTile.x, Y1 = it.TargetTile.y, TicksLeft = c.TicksPerRound, TickDamage = 1, CasterIdx = ci });
             bool locked = it.TargetIdx >= 0 && !S.Units[it.TargetIdx].IsDead;
-            bool curved = cu.CurveReady && s.range > 0 && locked
-                          && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
-            if (curved) { it.TargetTile = S.Units[it.TargetIdx].Anchor; cu.SpendCurve(); }
+            bool curved = cu.CurveReady && it.TargetIdx >= 0 && SpellResolver.Follows(s);   // alvo que já caiu: vale o chão mirado, como no jogo
+            if (curved) { if (locked) it.TargetTile = S.Units[it.TargetIdx].Anchor; cu.SpendCurve(); }
             var center = AimCenter(ci, it);
+            if (s.id == "Explosion" && s.BoostLevel(SpellBoost.Element) > 0)
+                S.Field.Add(new SimZone { Kind = SpellEffect.ZoneLava, X0 = center.x, Y0 = center.y, X1 = center.x, Y1 = center.y, TicksLeft = c.TicksPerRound, TickDamage = 1, CasterIdx = ci });
             int amount = SimRules.SpellAmountFor(c, cu.Info, cu.S, s, it.TargetIdx >= 0);
             int radius = SimRules.AreaRadius(c, s);
             if (SpellResolver.HurtsObjects(s) && s.area > 0) S.Field.DamageWallsInRect(center.x - radius, center.y - radius, center.x + radius, center.y + radius, stone, s.elements);

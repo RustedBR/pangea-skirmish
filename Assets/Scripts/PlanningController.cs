@@ -987,18 +987,8 @@ namespace PangeaSkirmish
         private void WarnAttack(AttackPreview p) =>
             _hud.ShowPlanNote($"Posto na fila, mas atenção: {char.ToLowerInvariant(p.Label[0])}{p.Label.Substring(1)}.");
 
-        /// <summary>A Curva está pronta agora ou já está na fila antes deste ataque?</summary>
-        private bool CurveFreeAim()
-        {
-            if (_controlled == null) return false;
-            if (_controlled.curveReady) return true;
-            foreach (var ps in _controlled.plannedSpells)
-            {
-                var d = ps.Def;
-                if (d != null && d.effect == SpellEffect.PrepCurve) return true;
-            }
-            return false;
-        }
+        /// <summary>O próximo ataque da fila sai teleguiado? Desconta as cargas que a própria fila já vai gastar.</summary>
+        private bool CurveFreeAim() => _controlled != null && PlanSimulator.CurvesAhead(_controlled) > 0;
 
         private void CommitAttackUnit(Unit target)
         {
@@ -1100,7 +1090,7 @@ namespace PangeaSkirmish
         // ------------------------------------------------------------------ PONTEIRO
 
         /// <summary>O Esc tem dono aqui (janela aberta ou algo armado)? O menu da Sandbox não abre junto.</summary>
-        public bool ConsumesBack => IsPicking || (_hud != null && _hud.HasOpenPopup);
+        public bool ConsumesBack => IsPicking || ExploreAiming || (_hud != null && _hud.HasOpenPopup);
 
         /// <summary>Esc, nesta ordem: fecha a janela, desarma o que estiver armado; sem nada disso, quem responde é o menu do jogo. Não desfaz.</summary>
         private void HandleBack()
@@ -1301,8 +1291,7 @@ namespace PangeaSkirmish
             if (target == null)
             {
                 if (!_attackable.Contains(anchor)) return;
-                foreach (var o in _allUnits)
-                    if (o != null && !o.IsDead && o != _controlled && GridManager.FootprintsOverlap(o.anchor, o.stats.Footprint, anchor, _controlled.stats.Footprint)) { target = o; break; }
+                target = SpellResolver.UnderAim(s, _controlled, _allUnits, anchor, _controlled.stats.Footprint);
             }
             var there = target != null ? WhereAhead()(target) : default;   // antes de entrar na fila: a própria Rajada já o levaria embora
             // Dash e Passo do vento têm o próprio caminho (CommitMoveSpell), com a prévia.
@@ -1318,6 +1307,7 @@ namespace PangeaSkirmish
                                  Vector2Int? planEnd = null, int wallAct = 0, int wallId = 0, int wallDir = 0)
         {
             var ps = new PlannedSpell { SpellId = s.id, Boosts = s.boosts, TargetUnit = target, TargetTile = tile, Pieces = pieces, PlanEnd = planEnd, WallAct = wallAct, WallId = wallId, WallDir = wallDir };
+            if (_exploreCast != null) { ExploreCommit(ps); return; }
             _controlled.plannedSpells.Add(ps);
             _controlled.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = _controlled.plannedSpells.Count - 1 });
             _controlled.RecomputePlannedAnchor();   // Salto/Passo do vento: o resto do plano parte do destino
@@ -1477,6 +1467,7 @@ namespace PangeaSkirmish
             UpdatePickDebug();
             // Ação armada (andar, atacar, mirar, magia): no toque, UM toque no alvo já confirma (2026-11-14).
             // Celular (2026-11-15): com ação armada, o toque no alvo mostra a prévia e o ✓ confirma.
+            if (ExploreAiming) { RefreshTouchBar(); ExploreAimStep(); return; }
             ArmedForTouch = _active && _mode != PlanMode.Idle;
             AimingAttacker = _active && _mode == PlanMode.AttackUnitPicking ? _controlled : null;
             RefreshTouchBar();

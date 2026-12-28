@@ -27,6 +27,8 @@ namespace PangeaSkirmish
         // ---- Referências injetadas pelo PlacementSync / RoundManager ----
         private RoundManager  _round;
         private List<Unit>    _units;
+        /// <summary>A batalha já entregou as unidades a este objeto?</summary>
+        public bool HasUnits => _units != null && _units.Count > 0;
 
         // ---- Coleta de planos no host ----
         private readonly Dictionary<ulong, byte[]> _receivedPlans = new Dictionary<ulong, byte[]>();

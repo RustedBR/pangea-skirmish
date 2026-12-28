@@ -20,6 +20,9 @@ namespace PangeaSkirmish
             z.Visuals.Add(g); return true;
         }
 
+        /// <summary>O mapa cresceu: a área anda junto com as células da zona.</summary>
+        public void Shift(Vector2Int off) => _min += off;
+
         /// <summary>Centro e meios lados da área no mundo, na orientação da vista de agora (Q/E giram o mapa).</summary>
         public static void Frame(GridManager grid, Vector2Int min, int w, int h, out Vector3 at, out Vector3 x, out Vector3 y)
         {
