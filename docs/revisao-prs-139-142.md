@@ -131,6 +131,15 @@ repositório e `ZzVotoTests.cs` na cópia de teste (queda antes, durante e depoi
 - Interagir: baú (abre o do grupo), outro jogador (estende a mão; se ele também interagir, os dois apertam) e objetos do mapa.
   A mão espera 10 s e se recolhe se um dos dois fizer outra coisa. Pose em `UnitModel3D.Greet.cs`, regra em `PlacementSync.Explore.cs`.
 
+## Duas máquinas de verdade (2026-12-28)
+
+Duas Unitys ligadas pela rede local, cada uma no seu processo. `TwoMachinesHostTests` / `TwoMachinesClientTests` (no repositório) e
+`ZzDuasHostTests` / `ZzDuasClientTests` (na cópia de teste) passam: queda e volta na montagem, na luta e no node 2; aperto de mão; magia com
+incremento; pegar do baú; troca de node. O estado das duas é comparado em cada ponto.
+
+- Achado e corrigido: quem voltava na montagem do time ficava sem área de entrada, porque o mapa ficava pronto antes da lista de jogadores.
+- Fora do alcance deste teste: internet (lobby e Relay), a volta automática pelo menu, web e celular. Isso fica para jogadores reais.
+
 ## Baú e inventário na exploração (2026-12-28)
 
 - O baú do grupo tem tela própria (`BattleHUD.Chest.cs`): baú de um lado, mochila do outro, com pegar, usar e largar em cada linha. Só abre no baú do mapa.

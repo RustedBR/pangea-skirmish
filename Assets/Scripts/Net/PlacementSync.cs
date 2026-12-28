@@ -208,12 +208,8 @@ namespace PangeaSkirmish
             _tuning  = tuning;
             _gridReady = true;
 
-            ShowPlacementZone();
-            _hud?.SetWaitingText(_myZoneHighlights.Count > 0
-                ? (PointerInput.IsTouch || MobileHUD.Active
-                    ? "Toque numa célula destacada para ver onde fica; toque de novo no mesmo lugar para posicionar"
-                    : "Clique numa célula destacada para posicionar seu personagem")
-                : "ERRO: sem zona de posicionamento (veja o console)");
+            InvitePlacement();
+            if (RoomManager.Instance != null) { RoomManager.Instance.OnSlotsChanged -= RezoneOnSlots; RoomManager.Instance.OnSlotsChanged += RezoneOnSlots; }
             Debug.Log($"[PlacementSync] OnGridReady: LocalClientId={LocalId}, grid {_grid.width}x{_grid.height}, zona local = {_myZoneHighlights.Count} celulas");
 
             // Escutar StartBattle
@@ -396,6 +392,32 @@ namespace PangeaSkirmish
                 : "Você posicionou. Aguardando o início da batalha...");
         }
 
+        /// <summary>Pinta a área de entrada e diz o que fazer.</summary>
+        private void InvitePlacement()
+        {
+            ShowPlacementZone();
+            _hud?.SetWaitingText(_myZoneHighlights.Count > 0
+                ? (PointerInput.IsTouch || MobileHUD.Active
+                    ? "Toque numa célula destacada para ver onde fica; toque de novo no mesmo lugar para posicionar"
+                    : "Clique numa célula destacada para posicionar seu personagem")
+                : RoomManager.Instance != null && RoomManager.Instance.Slots.Count > 0 && HasMySlot() ? "ERRO: sem zona de posicionamento (veja o console)" : "Entrando na partida...");
+        }
+
+        private bool HasMySlot() { foreach (var s in RoomManager.Instance.Slots) if (s.ClientId == LocalId) return true; return false; }
+
+        /// <summary>
+        /// Quem volta na montagem do time pode ter o mapa pronto antes de a lista de jogadores chegar, e o time dele ainda muda quando o anfitrião o
+        /// reconhece (2026-12-28, visto com duas máquinas): a área ficava vazia ou no lugar errado, e ele não tinha onde clicar.
+        /// </summary>
+        private void RezoneOnSlots()
+        {
+            if (!_gridReady || _grid == null || _placementDone || _battleJoined || _choosingLayer || RuntimeMultiplayerSession.IsSpectator) return;
+            if (RoomManager.Instance == null || RoomManager.Instance.CurrentPhase != RoomPhase.Placement || !HasMySlot()) return;
+            var zone = GetMyZone();
+            if (zone.Count == _myZoneHighlights.Count && (zone.Count == 0 || zone[0] == _myZoneHighlights[0])) return;
+            InvitePlacement();
+        }
+
         /// <summary>O lugar deste jogador está definido: tira a zona da tela e mostra quem ainda falta, atualizando a cada mudança.</summary>
         private void WaitForOthers()
         {
@@ -426,7 +448,10 @@ namespace PangeaSkirmish
             if (!ApplicationQuitTracker.IsQuitting)
             {
                 if (RoomManager.Instance != null)
+                {
                     RoomManager.Instance.OnBattleStart -= OnBattleStart;
+                    RoomManager.Instance.OnSlotsChanged -= RezoneOnSlots; RoomManager.Instance.OnSlotsChanged -= RefreshPlacementWaiting;
+                }
                 if (_chatRoom != null) _chatRoom.OnChatMessage -= HandleChatMessage;
             }
             base.OnDestroy();
