@@ -381,7 +381,7 @@ namespace PangeaSkirmish
                 for (int ly = ForestGenerator.FloorDiv(a.yMin, TreeStep); ly <= ForestGenerator.FloorDiv(a.yMax, TreeStep); ly++)
                 {
                     var dice = new Dice(seed + 4049, lx, ly);
-                    if (dice.Next(100) >= 95) continue;
+                    if (dice.Next(100) >= (d == null ? 20 : 95)) continue;   // sem planta não há clareira nem trilha: com a mesma conta, a faixa virava mata fechada (2026-12-28)
                     for (int k = 0; k < 10; k++)
                     {
                         int gx = lx * TreeStep + dice.Next(TreeStep), gy = ly * TreeStep + dice.Next(TreeStep), rot = dice.Next(4);
@@ -411,7 +411,7 @@ namespace PangeaSkirmish
                 for (int ly = ForestGenerator.FloorDiv(a.yMin, LitterStep); ly <= ForestGenerator.FloorDiv(a.yMax, LitterStep); ly++)
                 {
                     var dice = new Dice(seed + 7321, lx, ly);
-                    if (dice.Next(100) >= 55) continue;
+                    if (dice.Next(100) >= (d == null ? 25 : 55)) continue;
                     for (int k = 0; k < 6; k++)
                     {
                         int gx = lx * LitterStep + dice.Next(LitterStep), gy = ly * LitterStep + dice.Next(LitterStep), rot = dice.Next(4); string id = Litter[dice.Next(Litter.Length)];

@@ -1054,3 +1054,33 @@
 /* Inventário na exploração: de lado, o mapa continua clicável (2026-12-27). */
 .bh-inv.bh-inv--side { left: auto; right: 1%; width: 46%; top: 5%; bottom: 26%; }
 .bh-mobile .bh-inv.bh-inv--side { left: 2%; right: 2%; width: auto; bottom: 34%; }
+
+/* BAÚ E INVENTÁRIO NA EXPLORAÇÃO (2026-12-28): linhas com ícone e botão, equipado sem rolagem, barra de rolagem fina. */
+.bh-inv-slottext { flex-grow: 1; flex-shrink: 1; min-width: 0; margin-left: 8px; }
+.bh-root .bh-inv--side .bh-inv-col--eq { width: 30%; }
+.bh-root .bh-inv--side .bh-inv-col--det { width: 32%; }
+.bh-root .bh-inv--side .bh-inv-slot { padding: 1% 3%; margin-bottom: 1.5%; min-height: 15%; flex-shrink: 1; }
+.bh-root .bh-inv--side .bh-inv-slot .bh-inv-muted { font-size: 12px; letter-spacing: 1px; white-space: nowrap; margin: 0; padding: 0; }
+.bh-root .bh-inv--side .bh-inv-slot .bh-inv-name { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; padding: 0; }
+.bh-root .bh-inv--side .bh-inv-btn--small { margin: 0; padding: 0 18px; }
+.bh-root .bh-inv--side .bh-inv-acts .bh-inv-btn { flex-basis: 100%; margin: 0 0 2% 0; }
+.bh-chest-col { width: 50%; flex-shrink: 1; flex-grow: 1; flex-basis: 0; }
+.bh-inv--chest .bh-inv-body > .bh-chest-col:last-child { margin-right: 0; }
+.bh-chest-row { flex-direction: column; flex-shrink: 0; margin-bottom: 6px; padding: 6px 8px; background-color: rgb(14, 17, 23); border-width: 1px; border-left-width: 3px; border-color: rgba(200, 160, 88, 0.26); }
+.bh-chest-row:hover { background-color: rgb(29, 34, 44); }
+.bh-chest-row--open { background-color: rgb(34, 31, 25); border-top-color: rgb(240, 216, 160); border-right-color: rgb(240, 216, 160); border-bottom-color: rgb(240, 216, 160); }
+.bh-chest-top { flex-direction: row; align-items: center; }
+.bh-chest-kind { font-size: 14px; margin: 0; padding: 0; }
+.bh-chest-row .bh-inv-name { margin: 0; padding: 0; white-space: normal; }
+.bh-root .bh-chest-row .bh-inv-text { margin: 6px 0 0 0; font-size: 16px; }
+.bh-root .bh-inv-btn.bh-chest-go { flex-grow: 0; flex-shrink: 0; flex-basis: auto; width: 26%; min-width: 74px; min-height: 36px; margin: 0 0 0 8px; padding: 0; font-size: 15px; }
+.bh-chest-empty { flex-grow: 1; font-size: 17px; color: rgb(176, 166, 140); -unity-text-align: middle-center; white-space: normal; }
+.bh-mobile .bh-inv .bh-chest-go { min-height: 44px; }
+.bh-inv .unity-scroller--vertical { width: 8px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.bh-inv .unity-scroller--vertical > .unity-scroller__low-button, .bh-inv .unity-scroller--vertical > .unity-scroller__high-button { display: none; }
+.bh-inv .unity-scroller--vertical > .unity-scroller__slider { margin: 0; width: 8px; }
+.bh-inv .unity-scroller--vertical .unity-base-slider__tracker { background-color: rgb(14, 17, 23); border-width: 0; }
+.bh-inv .unity-scroller--vertical .unity-base-slider__dragger { background-color: rgb(124, 98, 54); border-width: 0; width: 8px; left: 0; border-radius: 4px; }
+.bh-root .bh-inv--side .bh-inv-cell { width: 31%; height: 78px; padding: 2px; }
+.bh-root .bh-inv--side .bh-inv-cellname { font-size: 13px; margin: 2px 0 0 0; padding: 0; }
+.bh-root .bh-inv--side .bh-inv-gridsub { font-size: 14px; letter-spacing: 0; -unity-font-definition: url("../PangeaDark/Fonts/EBGaramond-Variable.ttf"); color: rgb(176, 166, 140); }

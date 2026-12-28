@@ -1515,7 +1515,7 @@ namespace PangeaSkirmish
         {
             if (string.IsNullOrEmpty(id) || (!Loot.IsBagItem(id) && !Loot.AppliesOnWin(id))) return null;
             var r = (Rarity)Loot.RarityIndex(id);
-            return new BattleHUD.InvItem { Name = Loot.NameOf(id), Rarity = RarityLabel(r), Slot = Loot.KindLabel(id), RarityColor = RarityColor(r) };
+            return new BattleHUD.InvItem { Icon = LootIcon(id), Name = Loot.NameOf(id), Rarity = RarityLabel(r), Slot = Loot.KindLabel(id), RarityColor = RarityColor(r) };
         }
 
         /// <summary>Texto de detalhe com a comparação ao que a unidade usa (cores claras para o painel escuro).</summary>
@@ -1539,7 +1539,7 @@ namespace PangeaSkirmish
         }
 
         private static string WeaponLine(WeaponDef x)
-            => $"Dano {x.damage} · alcance {x.range} · {x.attackTicks} {(x.attackTicks == 1 ? "ação" : "ações")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
+            => $"{(x.damage > 0 ? $"Dano {x.damage} · " : "")}{(x.range > 0 ? $"alcance {x.range} · " : "")}{x.attackTicks} {(x.attackTicks == 1 ? "ação" : "ações")} · {(Equipment.IsTwoHanded(x) ? "2 mãos" : "1 mão")} · forma {AttackShape.Describe(x)}";
 
         private static string WeaponDetails(WeaponDef w, WeaponDef cur)
         {
@@ -1564,6 +1564,8 @@ namespace PangeaSkirmish
             _invVisible = true; _lootView = LootView.List;
             _hud.HideReactionMenu();
             uint id = UnitRegistry.GetId(mine);
+            if (_exploring && _invTab == 1) { ShowChest(ps, mine, id); RefreshExplore(); return; }
+            if (_exploring) _invTab = 0;
             var v = new BattleHUD.InventoryView
             {
                 Title = "Inventário",
@@ -1572,18 +1574,19 @@ namespace PangeaSkirmish
             var eqSlots = new[] { ItemSlot.Head, ItemSlot.Torso, ItemSlot.Legs, ItemSlot.RightHand, ItemSlot.LeftHand };
             foreach (var slot in eqSlots)
             {
-                string cid = Loot.Current(mine, slot); var sl = slot;
+                string cid = Loot.Current(mine, slot);
                 string label = Equipment.SlotName(slot) + (slot == ItemSlot.RightHand && Equipment.IsTwoHanded(cid) ? " (2 mãos)" : "");
-                v.Equipped.Add((label, InvItemOfId(cid),
-                    Loot.IsBagItem(cid) && Loot.BagHasRoom(mine) ? (System.Action)(() => ps.InvServerRpc(id, (int)PlacementSync.InvAction.Unequip, (int)sl, cid, 0)) : null));
+                v.Equipped.Add((label, InvItemOfId(cid)));
             }
             if (_invEqSel >= eqSlots.Length || (_invEqSel >= 0 && string.IsNullOrEmpty(Loot.Current(mine, eqSlots[_invEqSel])))) _invEqSel = -1;
 
             var list = _invTab == 0 ? mine.backpack : ps.Stash;
             if (_invSel >= list.Count) _invSel = -1;
-            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Mochila ({mine.backpack.Count}/{Unit.BackpackSize})", On = _invTab == 0, Act = () => { _invTab = 0; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
-            v.Tabs.Add(new BattleHUD.InvButton { Label = $"Baú do grupo ({ps.Stash.Count})", On = _invTab == 1, Act = () => { _invTab = 1; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
-            v.GridSub = _invTab == 0 ? "Seus itens. Toque num item para comparar, equipar, vender, dar ou largar."
+            v.GridTitle = $"Mochila ({mine.backpack.Count}/{Unit.BackpackSize})";
+            // Na exploração o baú é o do mapa, com tela própria: aqui fica só o que é seu.
+            if (!_exploring) v.Tabs.Add(new BattleHUD.InvButton { Label = $"Mochila ({mine.backpack.Count}/{Unit.BackpackSize})", On = _invTab == 0, Act = () => { _invTab = 0; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
+            if (!_exploring) v.Tabs.Add(new BattleHUD.InvButton { Label = $"Baú do grupo ({ps.Stash.Count})", On = _invTab == 1, Act = () => { _invTab = 1; _invSel = -1; _invEqSel = -1; ShowInventory(); } });
+            v.GridSub = _invTab == 0 ? "Escolha um item para comparar, equipar, vender ou dar."
                                      : "As recompensas do node e o que alguém largou. Qualquer um pode pegar.";
             v.GridSize = _invTab == 0 ? Unit.BackpackSize : Mathf.Max(4, ps.Stash.Count);
             foreach (var itemId in list) v.Grid.Add(InvItemOfId(itemId) ?? new BattleHUD.InvItem { Name = itemId, RarityColor = Color.gray });
@@ -1602,6 +1605,12 @@ namespace PangeaSkirmish
                 v.DetailRarity = $"EQUIPADO · {RarityLabel(rr).ToUpperInvariant()} · {Loot.KindLabel(eqId)}";
                 v.DetailColor = RarityColor(rr);
                 v.DetailText = EquippedDetails(eqId);
+                if (Loot.IsBagItem(eqId))
+                {
+                    int slotAt = (int)eqSlots[_invEqSel]; bool room = Loot.BagHasRoom(mine);
+                    v.Actions.Add(new BattleHUD.InvButton { Label = room ? "Guardar na mochila" : "Mochila cheia", Enabled = room, On = true,
+                        Act = () => { _invEqSel = -1; ps.InvServerRpc(id, (int)PlacementSync.InvAction.Unequip, slotAt, eqId, 0); } });
+                }
             }
             else if (_invSel >= 0)
             {
@@ -1610,7 +1619,7 @@ namespace PangeaSkirmish
                 v.DetailTitle = Loot.NameOf(itemId);
                 v.DetailRarity = $"{RarityLabel(rr).ToUpperInvariant()} · {Loot.KindLabel(itemId)}";
                 v.DetailColor = RarityColor(rr);
-                v.DetailText = DetailsOf(mine, itemId);
+                v.DetailText = DetailsOf(mine, itemId).Replace("<size=12>", "<size=15>");
                 if (_invTab == 0)
                 {
                     if (Loot.IsPotion(itemId))
@@ -1624,7 +1633,7 @@ namespace PangeaSkirmish
                     }
                     v.Actions.Add(new BattleHUD.InvButton { Label = $"Vender +{Loot.SellPrice(itemId)}",
                         Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Sell, idx, itemId, 0); _invSel = -1; } });
-                    v.Actions.Add(new BattleHUD.InvButton { Label = "Largar no baú",
+                    if (!_exploring) v.Actions.Add(new BattleHUD.InvButton { Label = "Largar no baú",
                         Act = () => { ps.InvServerRpc(id, (int)PlacementSync.InvAction.Drop, idx, itemId, 0); _invSel = -1; } });
                     foreach (var ally in _units)
                     {
@@ -1643,10 +1652,49 @@ namespace PangeaSkirmish
             }
 
             // Descida por votação: cada um escolhe; quando todos escolheram, a maioria decide (a mesma da barra do pós-batalha).
-            v.Status = FillDescentVote(ps, id, v.Descent);
+            if (!_exploring) v.Status = FillDescentVote(ps, id, v.Descent);
             if (_exploring) { v.Close = CloseInventoryToMap; v.Side = true; }   // exploração: de lado, sem travar o mapa
             _hud.ShowInventory(v);
             RefreshExplore();   // o botão da barra vira "Fechar inventário"
+        }
+
+        /// <summary>O baú aberto no mapa: pegar e largar, com o que cada item muda em você.</summary>
+        private void ShowChest(PlacementSync ps, Unit mine, uint id)
+        {
+            var v = new BattleHUD.ChestView { Sub = "Quem pegar primeiro leva", BagTitle = $"Sua mochila ({mine.backpack.Count}/{Unit.BackpackSize})", Close = CloseInventoryToMap };
+            if (_invSel >= ps.Stash.Count) _invSel = -1;
+            BattleHUD.ChestRow Row(string item, int at, bool bag)
+            {
+                int key = bag ? -10 - at : at;   // uma linha aberta por vez, de um lado ou do outro
+                return new BattleHUD.ChestRow
+                {
+                    Item = InvItemOfId(item) ?? new BattleHUD.InvItem { Name = item, Icon = "act_bag", RarityColor = Color.gray },
+                    Kind = $"{RarityLabel((Rarity)Loot.RarityIndex(item))} · {Loot.KindLabel(item)}", Details = DetailsOf(mine, item).Replace("<size=12>", "<size=15>"), Open = _invSel == key,
+                    Pick = () => { _invSel = _invSel == key ? -1 : key; ShowInventory(); },
+                };
+            }
+            for (int i = 0; i < ps.Stash.Count; i++)
+            {
+                int at = i; string item = ps.Stash[i]; bool use = Loot.AppliesOnWin(item), ok = use ? !mine.IsDead : Loot.BagHasRoom(mine); var row = Row(item, i, false);
+                row.Move = new BattleHUD.InvButton { Label = use ? "Usar" : ok ? "Pegar" : "Cheia", Enabled = ok, On = true, Act = () => { _invSel = -1; ps.InvServerRpc(id, (int)PlacementSync.InvAction.Take, at, item, 0); } };
+                v.Chest.Add(row);
+            }
+            for (int i = 0; i < mine.backpack.Count; i++)
+            {
+                int at = i; string item = mine.backpack[i]; var row = Row(item, i, true);
+                row.Move = new BattleHUD.InvButton { Label = "Largar", Act = () => { _invSel = -1; ps.InvServerRpc(id, (int)PlacementSync.InvAction.Drop, at, item, 0); } };
+                v.Bag.Add(row);
+            }
+            _hud.ShowChest(v);
+        }
+
+        /// <summary>Ícone de um prêmio: a parte do corpo, a arma, a poção ou o atributo.</summary>
+        private static string LootIcon(string id)
+        {
+            if (Loot.IsPotion(id)) return "act_potion";
+            if (Loot.AppliesOnWin(id)) { string k = id.Split(':')[1].ToLowerInvariant(); return Loot.IsAttr(id) ? k : k == "mana" ? "mana" : k == "stamina" ? "stamina" : "hp"; }
+            var it = ItemCatalog.Get(id); if (it != null && it.isShield) return "shield";
+            var s = Loot.SlotOf(id); return s == ItemSlot.Head ? "helm" : s == ItemSlot.Torso ? "chest" : s == ItemSlot.Legs ? "boots" : "act_attack";
         }
 
         private static string DescentName(PlacementSync.DescentChoice c) =>

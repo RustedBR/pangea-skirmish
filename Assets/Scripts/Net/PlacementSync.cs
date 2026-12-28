@@ -1133,9 +1133,14 @@ namespace PangeaSkirmish
             var party = MapExpansion.PartyCenter(bodies, new Vector2Int(_grid.width / 2, _grid.height / 2));
             int seed = BattlePlan.LayerSeed(RuntimeMultiplayerSession.JoinCode, layer);
             var t = Tuning.Get();
-            var center = MapExpansion.EncounterCenter(party, seed, layer, t != null ? t.coopEncounterDistance : 40);
-            var shift = MapExpansion.EnsureArea(_grid, MapExpansion.EncounterArea(center, t != null ? t.mapExpandTrigger : 9), _tileFx);
-            _encounter = center + shift;
+            int distance = t != null ? t.coopEncounterDistance : 40;
+            // A planta do node entra inteira ao lado do grupo (2026-12-28). Só um mapa que não veio do gerador ainda cresce em faixas.
+            if (!MapExpansion.Dock(_grid, BattlePlan.PickLayer(RuntimeMultiplayerSession.JoinCode, layer), seed, party, distance, _tileFx, out var shift, out var there))
+            {
+                var center = MapExpansion.EncounterCenter(party, seed, layer, distance);
+                shift = MapExpansion.EnsureArea(_grid, MapExpansion.EncounterArea(center, t != null ? t.mapExpandTrigger : 9), _tileFx); there = center + shift;
+            }
+            _encounter = there;
             Debug.Log($"[PlacementSync] Coop contínuo: camada {layer}, encontro em {_encounter} (grupo em {party + shift}, mapa {_grid.width}x{_grid.height})");
             if (!IsServer) return;
             // Host: lugares ocupados = os jogadores onde estão; as feras entram no encontro e a camada começa.

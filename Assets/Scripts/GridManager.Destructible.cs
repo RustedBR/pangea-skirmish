@@ -84,6 +84,12 @@ namespace PangeaSkirmish
             return false;
         }
 
+        /// <summary>Esquece a vida e o fogo dos blocos deste retângulo global: outro terreno vai entrar ali.</summary>
+        public void ForgetBlocks(RectInt area)
+        {
+            foreach (var kv in DamagedBlocks()) if (area.Contains(new Vector2Int(kv.Key.Gx, kv.Key.Gy))) { _hp.Remove(kv.Key); _burn.Remove(kv.Key); }
+        }
+
         /// <summary>Quente e molhado são do round: quem foi cancelado no meio dele começa o próximo sem marca nenhuma.</summary>
         public void ClearHeat() => _heat.Clear();
 

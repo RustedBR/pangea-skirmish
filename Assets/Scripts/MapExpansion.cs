@@ -11,7 +11,7 @@ namespace PangeaSkirmish
     /// os clientes (lockstep).
     /// Roda só na entrada do planejamento, nunca no meio da ação.
     /// </summary>
-    public static class MapExpansion
+    public static partial class MapExpansion
     {
         /// <summary>Quanto mexer em cada lado: positivo cresce, negativo corta (2026-12-27, mapa contínuo).</summary>
         public struct Sides
@@ -211,13 +211,18 @@ namespace PangeaSkirmish
         {
             if (grid == null || host == null) return true;
             for (int i = 0; i < grid.Growths.Count; i++) if (i >= host.Count || host[i] != grid.Growths[i]) return false;
-            for (int i = grid.Growths.Count; i + 3 < host.Count; i += 4) Grow(grid, new Sides { Left = host[i], Right = host[i + 1], Down = host[i + 2], Up = host[i + 3] }, null);
+            Docking dock = null;
+            for (int i = grid.Growths.Count; i + 3 < host.Count; i += 4)
+            {
+                if (host[i] == DockMark) { dock = new Docking { Kind = (PlanKind)host[i + 1], Seed = host[i + 2], Along = host[i + 3] }; continue; }
+                if (host[i] == TrailMark) { for (int k = 1; k < 4; k++) if (host[i + k] != NoPoint) dock?.Trail.Add(Unpack(host[i + k])); continue; }
+                Grow(grid, new Sides { Left = host[i], Right = host[i + 1], Down = host[i + 2], Up = host[i + 3] }, null, dock); dock = null;
+            }
             return true;
         }
 
-        private static bool Grow(GridManager grid, Sides s, TileEffectManager tileFx)
+        private static bool Grow(GridManager grid, Sides s, TileEffectManager tileFx, Docking dock = null)
         {
-            grid.Growths.Add(s.Left); grid.Growths.Add(s.Right); grid.Growths.Add(s.Down); grid.Growths.Add(s.Up);
             int ow = grid.width, oh = grid.height;
             int nw = ow + s.Left + s.Right, nh = oh + s.Down + s.Up;
             var map = MapData.CreateEmpty(nw, nh);
@@ -249,7 +254,7 @@ namespace PangeaSkirmish
             {
                 // Floresta gerada (2026-12-19): a faixa nova sai do gerador pela coordenada global — relevo, rampas,
                 // chão e árvores continuam o mapa em vez de copiar a borda. Igual em todos os clientes (mesma semente).
-                map.generated = true; map.genSeed = grid.GenSeed; map.genPlan = grid.GenPlan;
+                map.generated = true; map.genSeed = dock != null ? dock.Seed : grid.GenSeed; map.genPlan = dock != null ? (int)dock.Kind : grid.GenPlan;
                 foreach (var z in grid.Spawns)
                 {   // entrada cortada some; meio cortada fica só com o que sobrou
                     int x0 = Mathf.Max(0, z.x + s.Left), y0 = Mathf.Max(0, z.y + s.Down);
@@ -275,12 +280,40 @@ namespace PangeaSkirmish
                 if (s.Right > 0) strips.Add(new RectInt(s.Left + ow, 0, s.Right, nh));
                 if (s.Down > 0 && ix1 > ix0) strips.Add(new RectInt(ix0, 0, ix1 - ix0, s.Down));
                 if (s.Up > 0 && ix1 > ix0)   strips.Add(new RectInt(ix0, s.Down + oh, ix1 - ix0, s.Up));
-                if (grid.GenPlan != 0) foreach (var r in strips) BattlePlan.FillStrip(map, (PlanKind)grid.GenPlan, grid.GenSeed, origin, r);
+                var plan = dock != null ? BattlePlan.Generate(dock.Kind, dock.Seed) : null; var dockAt = Vector2Int.zero;
+                if (plan != null)
+                {   // a planta cobre a faixa nova; se o mapa antigo era mais largo que ela, a mata preenche só a sobra
+                    dockAt = DockAt(s, dock.Along, ow, oh, plan.width); var hole = new RectInt(dockAt.x, dockAt.y, plan.width, plan.height); var rest = new List<RectInt>();
+                    foreach (var r in strips)
+                    {
+                        if (!r.Overlaps(hole)) { rest.Add(r); continue; }
+                        if (hole.yMin > r.yMin) rest.Add(new RectInt(r.xMin, r.yMin, r.width, hole.yMin - r.yMin));
+                        if (hole.yMax < r.yMax) rest.Add(new RectInt(r.xMin, hole.yMax, r.width, r.yMax - hole.yMax));
+                        if (hole.xMin > r.xMin) rest.Add(new RectInt(r.xMin, hole.yMin, hole.xMin - r.xMin, hole.height));
+                        if (hole.xMax < r.xMax) rest.Add(new RectInt(hole.xMax, hole.yMin, r.xMax - hole.xMax, hole.height));
+                    }
+                    strips = rest;
+                    grid.ForgetBlocks(new RectInt(hole.position + origin, hole.size));   // objeto novo na coordenada de um que já caiu: nasce inteiro
+                }
+                if (grid.GenPlan != 0) foreach (var r in strips) BattlePlan.FillStrip(map, (PlanKind)map.genPlan, map.genSeed, origin, r);
                 else foreach (var r in strips) ForestGenerator.FillRect(map, grid.GenSeed, origin, r.xMin, r.yMin, r.xMax, r.yMax);
                 grid.LowerDeadRidgesInto(map, origin, new RectInt(s.Left, s.Down, ow, oh));   // bloco caído que cruza a costura continua caído
-                if (grid.GenPlan != 0) foreach (var r in strips) BattlePlan.PlantStrip(map, grid.GenSeed, origin, r);
+                if (grid.GenPlan != 0) foreach (var r in strips) BattlePlan.PlantStrip(map, map.genSeed, origin, r);
                 else foreach (var r in strips) ForestGenerator.PlaceProps(map, grid.GenSeed, origin, r.xMin, r.yMin, r.xMax, r.yMax);
+                if (plan != null)
+                {
+                    Lay(map, plan, dockAt);
+                    if (dock.Trail.Count == 0) dock.Trail.AddRange(FindTrail(map, dock.From + new Vector2Int(s.Left, s.Down)).ConvertAll(p => p + origin));
+                    OpenTrail(map, dock.Trail.ConvertAll(p => p - origin));
+                    grid.Growths.AddRange(new[] { DockMark, (int)dock.Kind, dock.Seed, dock.Along });
+                    for (int i = 0; i < dock.Trail.Count; i += 3)
+                    {
+                        grid.Growths.Add(TrailMark);
+                        for (int k = i; k < i + 3; k++) grid.Growths.Add(k < dock.Trail.Count ? Pack(dock.Trail[k]) : NoPoint);
+                    }
+                }
             }
+            grid.Growths.Add(s.Left); grid.Growths.Add(s.Right); grid.Growths.Add(s.Down); grid.Growths.Add(s.Up);
             var off = new Vector2Int(s.Left, s.Down);
             if (off != Vector2Int.zero)
             {

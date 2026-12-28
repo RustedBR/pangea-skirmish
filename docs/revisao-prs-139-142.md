@@ -131,6 +131,19 @@ repositório e `ZzVotoTests.cs` na cópia de teste (queda antes, durante e depoi
 - Interagir: baú (abre o do grupo), outro jogador (estende a mão; se ele também interagir, os dois apertam) e objetos do mapa.
   A mão espera 10 s e se recolhe se um dos dois fizer outra coisa. Pose em `UnitModel3D.Greet.cs`, regra em `PlacementSync.Explore.cs`.
 
+## Baú e inventário na exploração (2026-12-28)
+
+- O baú do grupo tem tela própria (`BattleHUD.Chest.cs`): baú de um lado, mochila do outro, com pegar, usar e largar em cada linha. Só abre no baú do mapa.
+- O inventário ficou só com o que é do jogador; o voto mora na barra de baixo.
+
+## Mapa na troca de node (2026-12-28)
+
+- Ao avançar, a planta inteira do node seguinte (Covil, Portão, Ilhas...) encaixa na borda mais perto do grupo, com uma trilha de 7 casas aberta
+  até ela (`MapExpansion.Dock.cs`). Antes o mapa crescia em faixas de mata fechada e a luta caía no meio das árvores.
+- O mapa antigo fica ao lado e o que está longe do grupo é cortado: nunca passa de três plantas de tamanho.
+- A mata que nasce na borda durante a luta tem a mesma quantidade de árvores de uma planta (eram mais que o dobro).
+- O encaixe vai em `GridManager.Growths`, então quem reconecta refaz igual.
+
 ## Magia e recompensas da exploração (2026-12-28)
 
 - Magia: a gaveta, os incrementos, a área de alcance e a prévia do combate (`PlanningController.Explore.cs`). A lista antiga saiu, e com ela os

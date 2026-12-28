@@ -2681,7 +2681,7 @@ namespace PangeaSkirmish
 
         /// <summary>Janela de escolha no canto inferior esquerdo, com título próprio (ex.: INCREMENTAR).</summary>
         // ── Inventário do coop (2026-11-30): equipado · mochila/baú · detalhe · descida ──
-        public class InvItem { public string Name, Rarity, Slot; public Color RarityColor; }
+        public class InvItem { public string Icon; public string Name, Rarity, Slot; public Color RarityColor; }
         public class InvButton
         {
             public string Label; public System.Action Act; public bool Enabled = true, On;
@@ -2694,7 +2694,7 @@ namespace PangeaSkirmish
         {
             public string Title, Sub, GridTitle, GridSub, DetailTitle, DetailRarity, DetailText, Status;
             public Color DetailColor;
-            public List<(string slot, InvItem item, System.Action unequip)> Equipped = new List<(string, InvItem, System.Action)>();
+            public List<(string slot, InvItem item)> Equipped = new List<(string, InvItem)>();
             public List<InvButton> Tabs = new List<InvButton>();
             public List<InvItem> Grid = new List<InvItem>();
             public int GridSize, Selected = -1;
@@ -2732,7 +2732,7 @@ namespace PangeaSkirmish
                 (Root.Q<VisualElement>("root") ?? Root).Add(_invPanel);
             }
             _invPanel.Clear();
-            _invPanel.EnableInClassList("bh-inv--side", v.Side);
+            _invPanel.EnableInClassList("bh-inv--side", v.Side); _invPanel.RemoveFromClassList("bh-inv--chest");
             var head = new VisualElement(); head.AddToClassList("bh-inv-head");
             head.Add(L2(v.Title, "bh-inv-title")); head.Add(L2(v.Sub, "bh-inv-muted", true));
             if (v.Close != null) head.Add(InvBtn(new InvButton { Label = "Voltar ao mapa (I)", Act = v.Close }, "bh-inv-btn--small"));
@@ -2747,23 +2747,22 @@ namespace PangeaSkirmish
             eq.Add(eqList);
             for (int ei = 0; ei < v.Equipped.Count; ei++)
             {
-                var (slot, item, unequip) = v.Equipped[ei];
+                var (slot, item) = v.Equipped[ei];
                 int eqIdx = ei;
                 var row = new VisualElement(); row.AddToClassList("bh-inv-slot");
                 if (item != null) row.style.borderLeftColor = item.RarityColor;   // raridade na barra da esquerda; o resto é o filete do handout (2026-12-24)
                 if (eqIdx == v.EquippedSelected) row.AddToClassList("bh-inv-slot--sel");
-                var txt = new VisualElement(); txt.style.flexGrow = 1;
+                if (item != null) row.Add(IconImage(item.Icon, 26));
+                var txt = new VisualElement(); txt.AddToClassList("bh-inv-slottext");
                 txt.Add(L2(slot.ToUpperInvariant(), "bh-inv-muted"));
                 txt.Add(L2(item != null ? item.Name : "—", "bh-inv-name"));
                 if (item != null && v.SelectEquipped != null)
                 {
-                    // O texto (que ocupa quase toda a linha) é a área clicável; o botão Guardar continua agindo só nele.
-                    txt.tooltip = "Clique para ver o que este item faz.";
+                    row.tooltip = "Clique para ver o que este item faz.";
                     int picked = eqIdx;
-                    txt.RegisterCallback<ClickEvent>(_ => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); v.SelectEquipped(picked); });
+                    row.RegisterCallback<ClickEvent>(_ => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); v.SelectEquipped(picked); });
                 }
                 row.Add(txt);
-                if (unequip != null) row.Add(InvBtn(new InvButton { Label = "Guardar", Act = unequip }, "bh-inv-btn--small"));
                 eqList.Add(row);
             }
             body.Add(eq);
@@ -2772,7 +2771,7 @@ namespace PangeaSkirmish
             var mid = new VisualElement(); mid.AddToClassList("bh-inv-col"); mid.AddToClassList("bh-inv-col--grid");
             var tabs = new VisualElement(); tabs.AddToClassList("bh-inv-tabs");
             foreach (var t in v.Tabs) tabs.Add(InvBtn(t, "bh-inv-tab"));
-            mid.Add(tabs);
+            if (v.Tabs.Count > 0) mid.Add(tabs); else mid.Add(L2(v.GridTitle, "bh-inv-h2"));
             var gsub = L2(v.GridSub, "bh-inv-muted"); gsub.AddToClassList("bh-inv-gridsub"); mid.Add(gsub);
             var grid = new VisualElement(); grid.AddToClassList("bh-inv-grid");
             for (int i = 0; i < Mathf.Max(v.GridSize, v.Grid.Count); i++)
@@ -2784,7 +2783,7 @@ namespace PangeaSkirmish
                     cell.clicked += () => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); v.Select?.Invoke(idx); };
                     cell.style.borderLeftColor = it.RarityColor;   // raridade na barra da esquerda (2026-12-24)
                     if (i == v.Selected) cell.AddToClassList("bh-inv-cell--sel");
-                    var sw = new VisualElement(); sw.AddToClassList("bh-inv-swatch"); sw.style.backgroundColor = it.RarityColor; cell.Add(sw);
+                    cell.Add(IconImage(it.Icon, 34));
                     cell.Add(L2(it.Name, "bh-inv-cellname"));
                 }
                 else { cell.AddToClassList("bh-inv-cell--empty"); cell.SetEnabled(false); }
@@ -2816,7 +2815,7 @@ namespace PangeaSkirmish
             var fb = new VisualElement(); fb.AddToClassList("bh-inv-footbtns");
             foreach (var d in v.Descent) fb.Add(InvBtn(d, "bh-inv-btn--descent"));
             foot.Add(fb);
-            _invPanel.Add(foot);
+            if (v.Descent.Count > 0) _invPanel.Add(foot);   // na exploração o voto mora na barra de baixo
 
             _invPanel.style.display = DisplayStyle.Flex;
             _invPanel.BringToFront();
