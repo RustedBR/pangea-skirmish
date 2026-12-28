@@ -31,7 +31,7 @@ namespace PangeaSkirmish
 
         private static float Clock => Time.realtimeSinceStartup;
 
-        private bool IsReachable(ulong id)
+        internal bool IsReachable(ulong id)
         {
             if (ReachableOverride != null) return ReachableOverride(id);
             return !_left.Contains(id) && NetworkManager != null && NetworkManager.ConnectedClients.ContainsKey(id);
@@ -128,6 +128,7 @@ namespace PangeaSkirmish
             if (!IsServer) return;
             _left.Add(client); _desk.Forget(client);
             TrySettle(_currentRound);
+            PlacementSync.Instance?.HostVoterGone();   // nem a votação de descida nem as horas do descanso
         }
 
         /// <summary>O planejamento abriu no anfitrião, ou a luta acabou: o estado está bom de novo, e quem esperava recebe.</summary>
@@ -152,7 +153,7 @@ namespace PangeaSkirmish
             foreach (var id in _receivedPlans.Keys) s.submitted.Add(id);
             s.timeLeft = ResyncRules.TimeLeft(_round != null ? _round.planningTime : 0f, Time.time - _collectionStart, 0f);
             _round?.StampState(s);
-            if (PlacementSync.Instance != null) { s.stash.AddRange(PlacementSync.Instance.Stash); PlacementSync.Instance.StampExplore(s); }
+            if (PlacementSync.Instance != null) { s.stash.AddRange(PlacementSync.Instance.Stash); PlacementSync.Instance.StampExplore(s); PlacementSync.Instance.StampVotes(s); }
             return s;
         }
 

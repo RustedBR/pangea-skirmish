@@ -35,6 +35,21 @@ public class ExploreFixTests
         Assert.AreEqual(cell, ExploreRules.SpellClicked(ExploreRules.SpellTarget(cell, fp, moves), fp, moves));
     }
 
+    private const PlacementSync.DescentChoice Down = PlacementSync.DescentChoice.Descend, Camp = PlacementSync.DescentChoice.Rest,
+        Back = PlacementSync.DescentChoice.Retreat, Waiting = PlacementSync.DescentChoice.None;
+
+    [Test]
+    public void DescentVote_WaitsForEveryonePresent_AndTheMajorityDecides()
+    {
+        Assert.AreEqual(Waiting, ExploreRules.DescentTally(new[] { Back, Waiting }), "falta um presente");
+        Assert.AreEqual(Waiting, ExploreRules.DescentTally(new PlacementSync.DescentChoice[0]), "ninguém presente: nada se decide");
+        Assert.AreEqual(Back, ExploreRules.DescentTally(new[] { Back }), "quem ficou decide sozinho");
+        Assert.AreEqual(Back, ExploreRules.DescentTally(new[] { Back, Back, Down }));
+        Assert.AreEqual(Camp, ExploreRules.DescentTally(new[] { Camp, Back }), "empate: acampar antes de recuar");
+        Assert.AreEqual(Down, ExploreRules.DescentTally(new[] { Down, Back }), "empate: descer antes de tudo");
+        Assert.AreEqual(Down, ExploreRules.DescentTally(new[] { Down, Camp, Back }));
+    }
+
     [Test]
     public void DashClickedOnTheEdge_AimsInsideTheMap()
     {

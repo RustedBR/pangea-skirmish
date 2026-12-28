@@ -90,7 +90,7 @@ namespace PangeaSkirmish
 
             var bodies = PlanSimulator.BodiesAhead(_controlled, _allUnits, out int me); int locked = -1;
             if (over == null)   // o chão embaixo de alguém trava nele, como CommitSpellTile
-                foreach (var u in _allUnits) if (u != null && !u.IsDead && u != _controlled && GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, tile.Value, fp)) { over = u; break; }
+                over = SpellResolver.UnderAim(s, _controlled, _allUnits, tile.Value, fp);
             if (over != null) { int i = 0; foreach (var u in _allUnits) { if (u == null || u.IsDead) continue; if (u == over) { locked = i; break; } i++; } }
             var p = PlanSimulator.SpellAim(s, _controlled, from, tile.Value, locked, bodies, me, CurveFreeAim());
             DrawSpellShape(s, p, from, fp);

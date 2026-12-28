@@ -767,7 +767,7 @@ namespace PangeaSkirmish
                 TutorialHeroEditor.Editor != null && TutorialHeroEditor.Editor.Document != null
                     ? UQueryExtensions.Q<VisualElement>(TutorialHeroEditor.Editor.Document.rootVisualElement, name) : null;
             var budget = new TutorialLesson("budget", 8, "Nível dá pontos", "Orçamento de pontos por nível",
-                "O XP vem de vencer camadas no Coop. Seu herói está no <b>nível 5</b>. Abra <b>Editar personagem</b> (clique ou toque) e veja os <b>Pontos</b> no topo.", "");
+                "O XP vem de vencer nodes no Coop. Seu herói está no <b>nível 5</b>. Abra <b>Editar personagem</b> (clique ou toque) e veja os <b>Pontos</b> no topo.", "");
             budget.actionLabel = "Editar personagem";
             budget.setup = () => TutorialHeroEditor.ResetHero(d.PlayerUnit);
             budget.action = () => TutorialHeroEditor.Open(d);
@@ -865,12 +865,12 @@ namespace PangeaSkirmish
             L.Add(save);
 
             var rest = new TutorialLesson("rest", 9, "Descanso", "Descanso do grupo",
-                "Entre camadas o grupo pode <b>descansar</b>: Vida e Mana voltam cheias e os caídos levantam. Descansar é grátis, mas só uma vez por camada. Veja o descanso acontecer.", "Descanso aplicado.");
+                "Entre um node e outro o grupo pode <b>acampar</b>: Vida e Mana voltam cheias e os caídos levantam. Acampar é grátis, mas só uma vez por node. Veja o descanso acontecer.", "Descanso aplicado.");
             rest.kind = TutorialLessonKind.Demo;
             rest.demo = () => { if (d.PlayerUnit != null) { d.PlayerUnit.currentHP = Mathf.Max(1, d.PlayerUnit.stats.MaxHP / 3); d.PlayerUnit.currentMana = 0; } d.Round?.OnRested(1); };
             rest.gate = () => d.Round != null && d.Round.RestedThisLayer;
             rest.assertion = () => d.Round != null && d.Round.RestedThisLayer ? null : "descanso não aplicado";
-            rest.feedbackFn = () => d.PlayerUnit != null ? $"Descanso aplicado: vida <b>{d.PlayerUnit.currentHP}/{d.PlayerUnit.stats.MaxHP}</b> e Mana <b>{d.PlayerUnit.currentMana}/{d.PlayerUnit.stats.MaxMana}</b>. Só uma vez por camada." : null;
+            rest.feedbackFn = () => d.PlayerUnit != null ? $"Descanso aplicado: vida <b>{d.PlayerUnit.currentHP}/{d.PlayerUnit.stats.MaxHP}</b> e Mana <b>{d.PlayerUnit.currentMana}/{d.PlayerUnit.stats.MaxMana}</b>. Só uma vez por node." : null;
             L.Add(rest);
 
             // ── Capítulo 9: Coop (descida de camada, via API real) ───────────────
@@ -926,7 +926,7 @@ namespace PangeaSkirmish
                 d.Hud?.ShowChoiceTitled("ITENS DO GRUPO", $"{Loot.Describe(it)}\n{Loot.Details(it, cur)}", opts.ToArray());
             };
             var chest = new TutorialLesson("chest", 9, "O baú do grupo", "Baú de itens (Loot)",
-                "Vencer uma camada abre o <b>baú do grupo</b>. Escolha um item e <b>equipe</b> ou <b>venda</b> (clique, toque ou teclas 1..n). Trocar devolve o seu item antigo ao baú.", "");
+                "Vencer um node abre o <b>baú do grupo</b>. Escolha um item e <b>equipe</b> ou <b>venda</b> (clique, toque ou teclas 1..n). Trocar devolve o seu item antigo ao baú.", "");
             chest.setup = () =>
             {
                 chestRestore();
@@ -955,9 +955,9 @@ namespace PangeaSkirmish
             chest.feedbackFn = () => chestMsg;
             L.Add(chest);
 
-            var layer = new TutorialLesson("layer", 9, "Coop: descer camada", "Coop descida de camada",
-                "No Coop, o grupo desce camadas rumo ao Inferno. Cada camada é mais difícil; recuar é livre. Veja a descida para a camada 2.",
-                "Camada avançada (descida).");
+            var layer = new TutorialLesson("layer", 9, "Coop: próximo node", "Coop avanço de node",
+                "No Coop, o grupo avança de node em node rumo ao Inferno. Cada node é mais difícil; recuar é livre. Veja o grupo avançar para o próximo node.",
+                "O grupo avançou para o próximo node.");
             layer.kind = TutorialLessonKind.Demo;
             layer.demo = () => { if (d.Round != null) d.Round.BeginNextLayer(2); };
             layer.gate = () => d.Round != null && d.Round.Layer >= 2;
@@ -971,8 +971,8 @@ namespace PangeaSkirmish
                 float frac = Tuning.Get().beastBudgetFrac;
                 return (frac + 0.10f * (ly - 1)) / frac;
             };
-            var layer2 = new TutorialLesson("layer2", 9, "Camada 2: a fera mais forte", "Coop: camada 2 jogável",
-                "Você desceu para a <b>camada 2</b>. A fera está colada em você, mais forte, e vai revidar. <b>Ataque</b> (tecla 2 ou toque) nela e <b>Confirme</b> (Enter). Quando a janela REAGIR abrir, reaja ou escolha <b>Não reagir</b>.", "", "abtn-attack");
+            var layer2 = new TutorialLesson("layer2", 9, "Node 2: a fera mais forte", "Coop: node 2 jogável",
+                "Você avançou para o <b>node 2</b>. A fera está colada em você, mais forte, e vai revidar. <b>Ataque</b> (tecla 2 ou toque) nela e <b>Confirme</b> (Enter). Quando a janela REAGIR abrir, reaja ou escolha <b>Não reagir</b>.", "", "abtn-attack");
             layer2.setup = () =>
             {
                 var f = d.Fera; var h = d.PlayerUnit; if (f == null || h == null || d.Round == null) return;
@@ -1003,7 +1003,7 @@ namespace PangeaSkirmish
             layer2.feedbackFn = () =>
             {
                 if (d.Fera == null || feraBase == null) return null;
-                return $"Camada 2: a fera foi de STR <b>{feraBase.STR:0}</b> e VIT <b>{feraBase.VIT:0}</b> para STR <b>{d.Fera.stats.STR:0}</b> e VIT <b>{d.Fera.stats.VIT:0}</b> (orçamento ×{beastRatio(2):0.##}). Seu golpe tirou <b>{layer2Hp0 - d.Fera.currentHP}</b> de vida: {d.Fera.currentHP}/{d.Fera.stats.MaxHP}. Cada camada fica mais difícil.";
+                return $"Node 2: a fera foi de STR <b>{feraBase.STR:0}</b> e VIT <b>{feraBase.VIT:0}</b> para STR <b>{d.Fera.stats.STR:0}</b> e VIT <b>{d.Fera.stats.VIT:0}</b> (orçamento ×{beastRatio(2):0.##}). Seu golpe tirou <b>{layer2Hp0 - d.Fera.currentHP}</b> de vida: {d.Fera.currentHP}/{d.Fera.stats.MaxHP}. Cada node fica mais difícil.";
             };
             L.Add(layer2);
 

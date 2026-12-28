@@ -38,6 +38,8 @@ namespace PangeaSkirmish
         private const float DelayBetweenAttempts = 6f;
         private const float ElementRejoinTimeout = 4f;
         private const float ConnectWaitTimeout = 20f;
+        private const float AttemptTimeout = 45f;       // entrar no lobby e no Relay não tem prazo próprio
+        private const float SceneReadyTimeout = 30f;    // conectado, mas a cena da partida ainda carregando (celular, web)
         private static readonly string[] Scenes = { "MainMenu", "Lobby", "Room", "Battle" };
 
         private bool _active;
@@ -128,7 +130,9 @@ namespace PangeaSkirmish
                 MpDiag.Log("Reconnect", $"Tentativa {_attempts}/{MaxAttempts}...");
                 StatusText = $"Reconectando… tentativa {_attempts}/{MaxAttempts}";
                 _rejoining = true;
-                yield return TryRejoin();
+                // A corrotina não espera um Task: sem este laço, "a sala acabou" só era lido depois de 20 s e duas tentativas podiam correr juntas.
+                var attempt = TryRejoin();
+                for (float ran = 0f; _active && !attempt.IsCompleted && ran < AttemptTimeout; ran += Time.unscaledDeltaTime) yield return null;
                 _rejoining = false;
 
                 if (!_active) yield break;          // conseguiu ou cancelado
@@ -156,7 +160,11 @@ namespace PangeaSkirmish
                 {
                     MpDiag.Log("Reconnect", "NGO reconectado; aguardando elementos da cena...");
                     yield return new WaitForSecondsRealtime(ElementRejoinTimeout);
-                    if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsConnectedClient) { FinishReconnect(); yield break; }
+                    // A cena da partida carrega depois da conexão. Sem o RoomManager o pedido de reentrada não saía, e a volta era dada como concluída.
+                    for (float w = 0f; _active && w < SceneReadyTimeout && RoomManager.Instance == null
+                         && NetworkManager.Singleton != null && NetworkManager.Singleton.IsConnectedClient; w += Time.unscaledDeltaTime) yield return null;
+                    if (!_active) yield break;
+                    if (RoomManager.Instance != null && NetworkManager.Singleton != null && NetworkManager.Singleton.IsConnectedClient) { FinishReconnect(); yield break; }
                 }
 
                 // A vaga do Relay do cliente que caiu pode demorar a liberar: avisa e conta até a próxima tentativa.
@@ -207,6 +215,15 @@ namespace PangeaSkirmish
                     while (nm0 != null && nm0.ShutdownInProgress && sd < 5f) { await Task.Yield(); sd += Time.unscaledDeltaTime; }
                 }
 
+                // Queda dentro da batalha: o cliente continua na cena e o NGO não religa o jogo sozinho.
+                // Leva ao menu, como o "Voltar à partida" manual, e refaz a entrada a partir de lá.
+                if (Application.CanStreamedLevelBeLoaded("MainMenu") && SceneManager.GetActiveScene().name != "MainMenu")
+                {
+                    MpDiag.Log("Reconnect", "Levando ao menu antes de religar a partida.");
+                    SceneManager.LoadScene("MainMenu");
+                    await Task.Yield();
+                }
+
                 string playerName = RuntimeMultiplayerSession.PlayerName;
                 await bootstrap.InitUgsAsync(playerName);
 
@@ -231,6 +248,7 @@ namespace PangeaSkirmish
 
                 if (string.IsNullOrEmpty(code)) { MpDiag.Log("Reconnect", "Sem relay code — abortando tentativa."); return; }
 
+                if (!_active) return;   // cancelado enquanto entrava no lobby: não deixa uma conexão órfã na sala
                 await bootstrap.JoinRelayAsync(code);
                 MpDiag.Log("Reconnect", "JoinRelayAsync ok — aguardando NGO conexão.");
             }

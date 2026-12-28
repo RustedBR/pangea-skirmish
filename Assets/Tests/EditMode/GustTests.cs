@@ -433,6 +433,6 @@ public class GustTests
         foreach (var s in SpellCatalog.All()) foreach (var b in SpellBoosts.All) if (SpellBoosts.MaxLevel(s, b) > 0) { Assert.IsNotEmpty(SpellBoosts.Name(s, b), s.id); Assert.IsNotNull(Resources.Load<Texture2D>("UI/Icons/" + SpellBoosts.IconName(s, b)), $"{s.id}: {SpellBoosts.IconName(s, b)}"); }
         foreach (var id in new[] { "Fury", "StoneSkin", "Curve", "MagicShield", "Flow", "Explosion", "WaterJet", "StoneShard", "Rampart" }) Assert.IsNotNull(SpellBoosts.ElementOf(SpellCatalog.Get(id)), id);
         Map(); var me = Put("maga", V(4, 20), Team.Player); var foe = Put("Fera", V(10, 20), Team.Enemy); me.plannedSpells.Add(At(foe, all)); me.actionSequence.Add(new ScheduledAction { Type = ActionType.Spell, Index = 0 }); var to = Put("cópia", V(30, 30), Team.Player); UnitPlanWire.ApplyToUnit(JsonUtility.FromJson<UnitPlanWire>(JsonUtility.ToJson(UnitPlanWire.FromUnit(me))), to); Assert.AreEqual(all, to.plannedSpells[0].Boosts);
-        Assert.AreEqual(all, DraftWire.ToDraft(JsonUtility.FromJson<DraftWire>(JsonUtility.ToJson(DraftWire.FromDraft(PlanDraft.FromUnit(me)))), 1).Blocks[0].Boosts); Assert.AreEqual(13, NetProtocol.Version);
+        Assert.AreEqual(all, DraftWire.ToDraft(JsonUtility.FromJson<DraftWire>(JsonUtility.ToJson(DraftWire.FromDraft(PlanDraft.FromUnit(me)))), 1).Blocks[0].Boosts); Assert.AreEqual(15, NetProtocol.Version);
     }
 }

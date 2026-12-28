@@ -33,15 +33,22 @@ namespace PangeaSkirmish
 
         private void ClearHostRestClock() { _hostRestFinished.Clear(); _hostRestClockPassed = false; }
 
-        /// <summary>Host: alguém terminou o "Descansar" da exploração. Se todos os vivos já descansaram, passam as 8 horas.</summary>
+        /// <summary>Host: alguém terminou o "Descansar" da exploração.</summary>
         private void HostRestFinished(uint unitId)
         {
-            if (!IsServer || _hostRestClockPassed) return;
+            if (!IsServer) return;
             _hostRestFinished.Add(unitId);
+            HostTryRestClock();
+        }
+
+        /// <summary>Host: se todos os vivos presentes já descansaram, passam as 8 horas.</summary>
+        private void HostTryRestClock()
+        {
+            if (_hostRestClockPassed || _hostRestFinished.Count == 0) return;
             foreach (var id in Voters())
             {
                 var v = UnitRegistry.Get(id);
-                if (v != null && !v.IsDead && !_hostRestFinished.Contains(id)) return;   // ainda falta alguém
+                if (v != null && !v.IsDead && Present(id) && !_hostRestFinished.Contains(id)) return;   // ainda falta alguém
             }
             _hostRestClockPassed = true;
             RestClockClientRpc(DayNight.Wrap(DayNight.Hour + ExploreRules.RestHours));

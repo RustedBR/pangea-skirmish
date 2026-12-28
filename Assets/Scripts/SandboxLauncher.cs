@@ -24,12 +24,30 @@ namespace PangeaSkirmish
         public static void Start()
         {
             TutorialLauncher.Deactivate();
+            if (!Scenario) { Active = false; SandboxMatch.Begin(SandboxMatch.Mode); return; }
+            SandboxMatch.Stop();
             Active = true;
             RuntimeMultiplayerSession.IsMultiplayer = false;   // só loopback
             SceneManager.LoadScene("Battle", LoadSceneMode.Single);
         }
 
-        public static void Deactivate() { Active = false; BattleScenario.Stop(); ArmyScenario.Stop(); }
+        /// <summary>Muda o modo da sala.</summary>
+        public static void Pick(SandboxMode mode) { TutorialLauncher.Deactivate(); Active = false; SandboxMatch.Begin(mode); }
+
+        /// <summary>Um cenário de depuração do editor foi pedido: ele usa a sala antiga, sem rede.</summary>
+        private static bool Scenario
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return ArmyScenario.Pending || BattleScenario.Pending || LeapScenario.Pending || DefenseScenario.Pending || WallScenario.Pending;
+#else
+                return false;
+#endif
+            }
+        }
+
+        public static void Deactivate() { Active = false; SandboxMatch.Stop(); BattleScenario.Stop(); ArmyScenario.Stop(); }
 
         /// <summary>O tutorial rápido terminou: a sala atual passa a ser o Sandbox (round de 30 s, sem derrota).</summary>
         public static void BeginFromQuickTutorial() { Active = true; }
@@ -162,7 +180,7 @@ namespace PangeaSkirmish
 
             _panel = new VisualElement();
             _panel.AddToClassList("pg-panel"); _panel.AddToClassList("kit-box");
-            _panel.style.width = Length.Percent(BattleHUD.Phone ? 46 : 28); _panel.style.minWidth = 240;   // no celular a letra é maior: "Ressincronizar com o anfitrião" não cabia
+            _panel.style.width = Length.Percent(BattleHUD.Phone ? 60 : 32); _panel.style.minWidth = 240; _panel.style.maxHeight = Length.Percent(96);   // no celular a letra é maior: "Ressincronizar com o anfitrião" não cabia
             _overlay.Add(_panel);
             root.Add(_overlay);
             ShowMain();
@@ -182,9 +200,12 @@ namespace PangeaSkirmish
             return b;
         }
 
+        /// <summary>Página com muitos botões: no celular o painel ocupa quase a tela toda.</summary>
+        private void Wide(bool on) => _panel.style.width = Length.Percent(BattleHUD.Phone ? (on ? 94 : 60) : 32);
+
         private void Header(string title, string info)
         {
-            _panel.Clear();
+            _panel.Clear(); Wide(false);
             var t = new Label(title); t.AddToClassList("kit-title2"); _panel.Add(t);
             if (string.IsNullOrEmpty(info)) return;
             var l = new Label(info); l.AddToClassList("kit-text"); l.style.whiteSpace = WhiteSpace.Normal; l.style.marginBottom = 10;
@@ -194,7 +215,7 @@ namespace PangeaSkirmish
         /// <summary>Página principal do menu do Esc.</summary>
         private void ShowMain()
         {
-            if (RuntimeMultiplayerSession.IsMultiplayer)
+            if (RuntimeMultiplayerSession.IsMultiplayer && !SandboxMatch.Active)
             {
                 Header("MENU", "A partida continua enquanto este menu está aberto.\nF1, F2 e F3 mudam o que aparece na tela.");
                 Btn("Continuar", Toggle);
@@ -203,14 +224,74 @@ namespace PangeaSkirmish
                 Btn("Sair da partida", () => { SetOpen(false); Object.FindAnyObjectByType<BattleHUD>()?.AskLeave(); }, "pg-button--danger");
                 return;
             }
-            var c = PlayerProfile.Selected;
-            Header("SANDBOX", $"Sem inimigos e sem limite de rounds. O round passa a cada {SandboxLauncher.RoundSeconds:0} s." +
-                              (c != null ? $"\nPersonagem: {c.presetName}" : "") + $"\nMapa: {BattlePlan.Name(CurrentPlan)}\nF1, F2 e F3 mudam o que aparece na tela.");
+            var c = PlayerProfile.Selected; bool match = SandboxMatch.Active;
+            int allies = SandboxMatch.Extras.FindAll(e => e.Ally).Count, foes = SandboxMatch.Extras.Count - allies;
+            Header("SANDBOX", (match ? $"<b>{SandboxMatch.Name(SandboxMatch.Mode)}</b>: {SandboxMatch.About(SandboxMatch.Mode)}" : $"Sem inimigos e sem limite de rounds. O round passa a cada {SandboxLauncher.RoundSeconds:0} s.") +
+                              (c != null ? $"\nPersonagem: {c.presetName}" : "") + $"\nMapa: {BattlePlan.Name(CurrentPlan)}" + (match ? $"\nAdicionados: {allies} aliado{(allies == 1 ? "" : "s")}, {foes} inimigo{(foes == 1 ? "" : "s")}" : "") +
+                              "\nF1, F2 e F3 mudam o que aparece na tela.");
             Btn("Continuar", Toggle);
+            Btn("Mudar modo", ShowModes);
+            if (match)
+            {
+                Btn("Adicionar inimigos e aliados", ShowAdd, "pg-button--primary");
+                if (SandboxMatch.CanSkip) Btn("Vencer e ir para a exploração", () => { SetOpen(false); SandboxMatch.SkipToExplore(); });
+                Btn("Recomeçar a sala", SandboxLauncher.Start);
+            }
             Btn("Trocar mapa", ShowMaps);
             Btn("Trocar personagem", ShowCharacters);
-            Btn("Criar personagem", OpenEditor);
             Btn("Sair da sala", SandboxLauncher.ReturnToMenu, "pg-button--danger");
+        }
+
+        /// <summary>Os modos: escolher um recomeça a sala com as regras dele e as unidades que você já pôs.</summary>
+        private void ShowModes()
+        {
+            Header("MUDAR MODO", "A sala recomeça. As unidades que você adicionou continuam.");
+            foreach (SandboxMode m in System.Enum.GetValues(typeof(SandboxMode)))
+            {
+                var mode = m; bool cur = SandboxMatch.Active && SandboxMatch.Mode == m;
+                Btn((cur ? "✔ " : "") + SandboxMatch.Name(m), () => { SandboxLauncher.Pick(mode); }, cur ? "pg-button--primary" : null).style.marginBottom = 0;
+                var l = new Label(SandboxMatch.About(m)); l.AddToClassList("kit-text"); l.style.whiteSpace = WhiteSpace.Normal; l.style.marginBottom = 10; _panel.Add(l);
+            }
+            Btn("Voltar", ShowMain);
+        }
+
+        // O que o próximo clique em "Adicionar" põe na sala: fica lembrado enquanto o menu existir.
+        private static bool _addAlly; private static BeastAI.BeastSize _addSize = BeastAI.BeastSize.Medium; private static int _addLevel = 1;
+
+        private void Choice(string label, params (string text, bool on, System.Action act)[] opts)
+        {
+            var row = new VisualElement(); row.style.flexDirection = FlexDirection.Row; row.style.alignItems = Align.Center; row.style.marginBottom = 6;
+            var l = new Label(label); l.AddToClassList("kit-text"); l.style.width = Length.Percent(22); row.Add(l);
+            foreach (var o in opts)
+            {
+                var act = o.act; var b = new Button(() => { act(); ShowAdd(); }) { text = o.text }; b.AddToClassList("pg-button"); if (o.on) b.AddToClassList("pg-button--primary");
+                b.style.flexGrow = 1; b.style.flexBasis = 0; b.style.height = 38; if (BattleHUD.Phone) b.style.fontSize = 14; b.style.marginLeft = 2; b.style.marginRight = 2; b.style.paddingLeft = b.style.paddingRight = 2; row.Add(b);
+            }
+            _panel.Add(row);
+        }
+
+        /// <summary>Cada clique numa fera ou num herói põe mais um na sala, no próximo planejamento.</summary>
+        private void ShowAdd()
+        {
+            int n = SandboxMatch.Extras.Count, wait = SandboxMatch.Waiting;
+            Header("ADICIONAR", $"Cada clique põe mais um perto de você ({n} de {SandboxMatch.MaxExtras})." + (wait > 0 ? $" {wait} entra{(wait == 1 ? "" : "m")} ao fechar o menu, no planejamento." : ""));
+            Wide(true); bool phone = BattleHUD.Phone;
+            Choice("Lado", ("Inimigo", !_addAlly, () => _addAlly = false), ("Aliado", _addAlly, () => _addAlly = true));
+            var lv = new (string, bool, System.Action)[5]; for (int i = 0; i < 5; i++) { int k = i + 1; lv[i] = (k.ToString(), _addLevel == k, () => _addLevel = k); }
+            Choice("Força", lv);
+            Choice("Fera", ("Pequena", _addSize == BeastAI.BeastSize.Small, () => _addSize = BeastAI.BeastSize.Small), ("Média", _addSize == BeastAI.BeastSize.Medium, () => _addSize = BeastAI.BeastSize.Medium), ("Grande", _addSize == BeastAI.BeastSize.Large, () => _addSize = BeastAI.BeastSize.Large));
+            var grid = new VisualElement { name = "sandbox-add" }; grid.style.flexDirection = FlexDirection.Row; grid.style.flexWrap = Wrap.Wrap; grid.style.marginBottom = 8; _panel.Add(grid);
+            void Put(string text, SandboxMatch.Extra e)
+            {
+                var b = new Button(() => { e.Ally = _addAlly; e.Level = _addLevel; e.Size = _addSize; SandboxMatch.Add(e); ShowAdd(); }) { text = "+ " + text };
+                b.AddToClassList("pg-button"); b.style.width = Length.Percent(phone ? 24f : 49f); b.style.marginRight = Length.Percent(1); b.style.height = phone ? 40 : 36; if (phone) b.style.fontSize = 13; b.style.marginBottom = 4; b.style.marginLeft = 0; b.style.paddingLeft = b.style.paddingRight = 4;
+                b.SetEnabled(n < SandboxMatch.MaxExtras); grid.Add(b);
+            }
+            Put("Fera bruta", new SandboxMatch.Extra { Role = BeastRole.Brute }); Put("Fera conjuradora", new SandboxMatch.Extra { Role = BeastRole.Caster });
+            Put("Fera suporte", new SandboxMatch.Extra { Role = BeastRole.Support }); Put("Fera escaramuçadora", new SandboxMatch.Extra { Role = BeastRole.Skirmisher });
+            for (int i = 0; i < QuickBuilds.All.Length; i++) Put(QuickBuilds.All[i].Name, new SandboxMatch.Extra { Hero = i });
+            if (n > 0) Btn(phone ? "Tirar todos" : "Tirar todos (recomeça a sala)", () => { SandboxMatch.Extras.Clear(); SandboxLauncher.Start(); }, "pg-button--danger");
+            Btn("Voltar", ShowMain);
         }
 
         /// <summary>A planta do mapa em jogo.</summary>

@@ -146,7 +146,15 @@ namespace PangeaSkirmish
             if (PlacementSync.Instance != null)
                 PlacementSync.Instance.OnGridReady(grid, hud, cam, camCtrl, round, planner, tileFx, tuning);
             else
-                Debug.LogError("[GameBootstrap] MP: PlacementSync.Instance NULL na cena Battle — o objeto de rede nao sobreviveu a troca de cena; posicionamento nao inicia.");
+                StartCoroutine(HandGridWhenNetworked(() => PlacementSync.Instance.OnGridReady(grid, hud, cam, camCtrl, round, planner, tileFx, tuning)));
+        }
+
+        /// <summary>Quem entra com a partida em andamento pode ter a cena pronta antes de os objetos de rede chegarem: espera por eles (2026-12-27).</summary>
+        private static System.Collections.IEnumerator HandGridWhenNetworked(System.Action hand)
+        {
+            for (float t = 20f; t > 0f && PlacementSync.Instance == null; t -= Time.unscaledDeltaTime) yield return null;
+            if (PlacementSync.Instance != null) hand();
+            else Debug.LogError("[GameBootstrap] MP: PlacementSync.Instance NULL na cena Battle — o objeto de rede nao sobreviveu a troca de cena; posicionamento nao inicia.");
         }
 
         /// <summary>
@@ -157,6 +165,7 @@ namespace PangeaSkirmish
         private static MapData PlannedMap()
         {
             bool mp = RuntimeMultiplayerSession.IsMultiplayer;
+            if (SandboxMatch.Active && MapPlanChoice.Forced != PlanKind.None) return BattlePlan.Generate(MapPlanChoice.Forced, BattlePlan.LayerSeed(RuntimeMultiplayerSession.JoinCode, 1));
             if (mp && GameModes.IsCoop) return LayerMap(1);
             int seed = mp ? BattlePlan.LayerSeed(RuntimeMultiplayerSession.JoinCode, 1) : System.Environment.TickCount;
             bool ffa = mp && GameModes.Current == GameModes.PvpFreeForAll;

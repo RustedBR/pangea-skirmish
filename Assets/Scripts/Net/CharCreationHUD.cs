@@ -604,7 +604,7 @@ namespace PangeaSkirmish
             if (it != null) return $"<b>{it.displayName}</b>\n{it.Summary()}";
             var w = WeaponCatalog.Get(id);
             if (w != null) return $"<b>{w.displayName}</b> na mão esquerda\nGolpe extra junto com o ataque: {Tuning.Get().offhandDamageMult * 100:0}% do dano, na forma dela ({AttackShape.Describe(w)}).";
-            return "Nada neste slot. Os itens melhores vêm nas descidas do Coop.";
+            return "Nada neste slot. Os itens melhores vêm nas expedições do Coop.";
         }
 
         /// <summary>Atualiza os rótulos dos slots e o peso. Arma de duas mãos limpa a esquerda.</summary>

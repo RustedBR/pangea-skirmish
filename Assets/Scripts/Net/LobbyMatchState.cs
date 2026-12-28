@@ -49,12 +49,12 @@ namespace PangeaSkirmish
             return list;
         }
 
-        /// <summary>Texto curto da linha da sala: "Em partida · Camada 2 · Round 5".</summary>
+        /// <summary>Texto curto da linha da sala: "Em partida · Node 2 · Round 5".</summary>
         public static string BadgeText(bool inMatch, int layer, int round)
         {
             if (!inMatch) return "";
             string t = "Em partida";
-            if (layer > 0) t += $" · Camada {layer}";
+            if (layer > 0) t += $" · Node {layer}";
             if (round > 0) t += $" · Round {round}";
             return t;
         }

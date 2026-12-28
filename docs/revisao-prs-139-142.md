@@ -16,12 +16,20 @@ As linhas citadas são do `origin/master`. A #141 é só documentação.
   shaders 56 de 56; testes de partida 22 de 23 (só a lista de magias no celular). Compila no editor sem erro.
 - Testes novos no repositório: `Assets/Tests/EditMode/ExploreFixTests.cs`.
 
+Em seguida, no mesmo dia: a votação de descida e as horas do descanso deixaram de esperar por quem caiu (ver "Anterior a
+estas PRs").
+
 Mudanças de comportamento:
 
 - Descer e Descansar zeram preparos e efeitos de round.
 - Jogador caído ocupa o lugar dele na exploração.
 - O Rastro de fogo nasce no centro da explosão, também na batalha.
-- `NetProtocol.Version` 13: os dois lados precisam do build novo.
+- Quem caiu não vota nem segura a votação, e o voto que já tinha dado sai. Voltando antes da decisão, vota de novo.
+- O grupo acampa uma vez por camada também no anfitrião; voto atrasado ou de outra camada é recusado.
+- Montagem do time: quem cai sem ter posicionado é esperado por 60 s (`RejoinPolicy.PlacementSeconds`); depois a partida
+  segue sem ele. Quem entra sem personagem, ou volta depois do prazo, só assiste.
+- Uma queda leva o cliente ao menu, e a reconexão continua sozinha de lá (Marcus, 2026-12-27).
+- `NetProtocol.Version` 15: os dois lados precisam do build novo.
 
 Todo o resto deste relatório, fora os itens citados acima, continua aberto. As tabelas abaixo descrevem o master como estava.
 
@@ -70,7 +78,6 @@ Todo o resto deste relatório, fora os itens citados acima, continua aberto. As 
 - Cache de terreno da IA não invalida quando o mapa desliza (`AI/SoldierAI.cs:26`; somar `MapBuildVersion` à chave).
 - Área cortada não volta igual, ao contrário do que a PR diz; a arena original também pode ser cortada (`MapExpansion.cs:278`).
 - Reconectar no meio de uma andada deixa posição intermediária (`Net/PlacementSync.Explore.cs:101`).
-- As 8 h do descanso não passam se um jogador caiu (`Net/PlacementSync.DayNight.cs:41`).
 - Tutorial ainda ensina "Descansar" como o do grupo (`Tutorial/TutorialScenario.cs:867`).
 - GDD-024 (linhas 14 e 32) e GDD-015 (147 e 179) com trechos antigos.
 - Barra nova em px fixos e botões pequenos no celular (`BattleHUD.uss:1012`).
@@ -79,8 +86,66 @@ Todo o resto deste relatório, fora os itens citados acima, continua aberto. As 
 
 ## Anterior a estas PRs, mas grave
 
-Se um jogador cai, a votação de descer / acampar / recuar espera o voto dele para sempre
-(`Net/PlacementSync.cs:908`). A votação do baú tem prazo; esta não.
+Corrigido em 2026-12-27: se um jogador caía, a votação de descer / acampar / recuar esperava o voto dele para sempre, e as
+8 h do descanso não passavam. Testes: `ExploreFixTests.DescentVote_WaitsForEveryonePresent_AndTheMajorityDecides` no
+repositório e `ZzVotoTests.cs` na cópia de teste (queda antes, durante e depois do voto, volta, acampamento).
+
+### Montagem do time e reconexão (corrigido em 2026-12-27)
+
+- Quem cai sem ter posicionado não trava mais a partida: ela espera 60 s e segue. Voltando antes, ele posiciona com o
+  mesmo nome, time e personagem, também se caiu enquanto a cena carregava.
+- Quem posicionou e caiu antes de a batalha começar abre a votação (esperar ou IA) assim que ela começa.
+- Clique recusado pelo anfitrião (lugar ocupado, por exemplo) avisa o motivo e libera outro clique. Antes o jogador ficava preso.
+- "Jogar de novo" depois de alguém ter voltado: o personagem acompanha a pessoa, e ele consegue posicionar.
+- Reconexão automática: passa pelo menu, espera a cena da partida carregar antes de pedir a reentrada, e cancelar não deixa
+  uma conexão solta na sala.
+- Testes: `ZzPosicionamentoTests.cs` na cópia de teste (P1 a P9). A reconexão em si só foi conferida por leitura: precisa de
+  duas máquinas.
+
+### Outras pontas com queda (achadas lendo o código; não reproduzidas nem corrigidas)
+
+- Nos outros clientes, as unidades de quem voltou continuam com o dono antigo (`RemapOwner` só roda no anfitrião).
+- As rolagens abertas do baú não são reenviadas a quem volta.
+- "Jogar de novo" não devolve o lugar a quem virou espectador.
+- Só atrasam: cair sendo o último que faltava no planejamento gasta o relógio inteiro, e a janela de reação de quem caiu
+  gasta o tempo todo.
+
+## Teleguiado com magias (corrigido em 2026-12-27)
+
+- Com uma carga, a magia que errava porque o alvo saiu do alcance gastava o Teleguiado e não oferecia refazer.
+- Sem clique (fera, ou tempo esgotado), o re-lançamento ia para a célula (0,0). Agora volta no alvo.
+- No re-lançamento, a área saía 2 casas fora do cursor.
+- Clicando no chão entre um aliado e um inimigo colados, a magia de dano podia travar no aliado e se perder.
+- Com Eco, o re-lançamento que errava gastava a carga seguinte; e a magia esquivada, mirada no chão, não gastava nenhuma.
+- A prévia mostrava como teleguiadas magias que já não teriam carga.
+- Testes: `Assets/Tests/EditMode/HomingSpellTests.cs`.
+- Magia mirada no chão também contorna cobertura e gasta a carga, como a flecha (Marcus, 2026-12-28). Mirada num objeto, ela bate nele e a carga fica.
+- Aberto: a fera com pouca Stamina recusa refazer, embora seja de graça (`AI/BeastReactionPolicy.cs:60`).
+
+## Exploração: barra nova, "node" e aperto de mão (2026-12-28)
+
+- A barra usa a doca da batalha: seis ações (teclas 1 a 6), fila "Agora / Depois", voto do grupo e Avançar / Acampar / Recuar.
+  Resolve daqui: barra de ticks por trás, barra refeita que perdia cliques, "Acampar" como "Descansar" no voto, relógio parado,
+  barra em px e botões pequenos no celular.
+- Os textos na tela falam em "node" e "avançar para o próximo node", e não mais em camada e descer.
+- Interagir: baú (abre o do grupo), outro jogador (estende a mão; se ele também interagir, os dois apertam) e objetos do mapa.
+  A mão espera 10 s e se recolhe se um dos dois fizer outra coisa. Pose em `UnitModel3D.Greet.cs`, regra em `PlacementSync.Explore.cs`.
+
+## Magia e recompensas da exploração (2026-12-28)
+
+- Magia: a gaveta, os incrementos, a área de alcance e a prévia do combate (`PlanningController.Explore.cs`). A lista antiga saiu, e com ela os
+  botões fora da tela no celular. Muralha e Visão arcana continuam fora da exploração.
+- A cura vale em outro jogador. As outras magias não acertam companheiros, menos o preparo com Compartilhar.
+- As recompensas do node caem direto no baú do grupo, sem a votação Preciso / Quero / Passo. Quem pegar primeiro leva; atributo e efeito
+  imediato se aplicam em quem usar.
+
+## Sandbox com modos e unidades (2026-12-28)
+
+- O Sandbox agora abre uma partida de verdade só na máquina do jogador, sem internet (`SandboxMatch.cs`, `NetBootstrap.HostSolo`): mesmas
+  regras, IA e exploração do jogo. Modos: Treino livre, Coop, Times, Todos contra todos. Sem XP nem moedas.
+- Até 10 feras ou heróis da IA, inimigos ou aliados, com força de 1 a 5. Entram no próximo planejamento e continuam ao trocar de modo.
+- No Coop, "Vencer e ir para a exploração". Aliados da IA não seguem para o node seguinte.
+- Os cenários de depuração do editor continuam na sala antiga.
 
 ## Para decidir
 

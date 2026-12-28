@@ -77,7 +77,7 @@ namespace PangeaSkirmish
 
         public static string EffectText(string id)
         {
-            if (IsAttr(id)) { var p = id.Split(':'); return $"Soma +{p[2]} em {p[1]} ao ganhar. Vale até o fim da descida."; }
+            if (IsAttr(id)) { var p = id.Split(':'); return $"Soma +{p[2]} em {p[1]} ao ganhar. Vale até o fim da expedição."; }
             if (IsInstant(id)) return $"Ao ganhar, recupera {(Kind(id) == "stamina" ? "toda a" : "metade da")} {ResName(Kind(id))} na hora.";
             if (IsPotion(id)) return $"Guardada na mochila. Usar recupera {(Kind(id) == "stamina" ? "toda a" : "metade da")} {ResName(Kind(id))}.";
             return "";

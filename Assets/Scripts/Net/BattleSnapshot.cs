@@ -280,6 +280,10 @@ namespace PangeaSkirmish
         public List<int> exploreXY = new List<int>();
         /// <summary>Exploração: quem já descansou nesta camada.</summary>
         public List<uint> exploreRested = new List<uint>();
+        public List<uint> voteUnits = new List<uint>();       // votação de descida aberta: quem já escolheu...
+        public List<int> voteChoices = new List<int>();       // ...o quê, na mesma ordem
+        public List<uint> absentUnits = new List<uint>();     // unidades de quem caiu
+        public bool camped;                                   // o grupo já acampou nesta camada
         /// <summary>Blocos de terreno feridos/destruídos (árvores e cristas), em ordem total de id global.</summary>
         public List<TerrainBlockEntry> terrainBlocks = new List<TerrainBlockEntry>();
 

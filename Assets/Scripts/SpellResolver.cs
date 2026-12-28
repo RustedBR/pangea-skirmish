@@ -339,7 +339,7 @@ namespace PangeaSkirmish
             bool curved = Homes(caster, ps);
             if (curved)
             {
-                ps.TargetTile = ps.TargetUnit.anchor;
+                if (ps.TargetUnit != null && !ps.TargetUnit.IsDead) ps.TargetTile = ps.TargetUnit.anchor;
                 caster.SpendCurve();
                 BattleFeedback.Status(caster, "Curva!", new Color(0.55f, 0.85f, 1f));
             }
@@ -459,11 +459,13 @@ namespace PangeaSkirmish
                     if (gapT > reachT) why = $"{ps.TargetUnit.unitName} estava fora do alcance ({gapT} > {reachT}): a magia caiu num ponto vazio";
                 }
                 // 2026-12-04 (Teleguiado para magias): cair num ponto vazio é erro. Guarda o ponto para o re-lançamento de graça.
-                if (caster.curveReady && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport)
+                // 2026-12-27 (Marcus: "Teleguiado com magias não está funcionando"): a magia travada num alvo já gastou a carga lá em cima, e com uma
+                // carga só este erro não contava. O ponto é onde a magia CAIU, não onde o alvo está: dali vale o alcance DEX+INT.
+                if ((curved || caster.curveReady) && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport)
                 {
-                    caster.teleguiadoOrigin = ps.TargetTile;
-                    if (!curved) caster.SpendCurve();   // o erro gasta o Teleguiado: sem isso a flag vazava para a próxima magia
-                    why += " — pode refazer (Teleguiado)";
+                    caster.teleguiadoOrigin = curved ? center : ps.TargetTile;
+                    if (!curved && !NoDodge) caster.SpendCurve();   // o erro gasta o Teleguiado: sem isso a flag vazava para a próxima magia. O re-lançamento não gasta Eco, como o re-tiro
+                    if (!NoDodge) why += caster.CanReact(ReactionKind.HitAgain) ? " — pode refazer (Teleguiado)" : " — sem reação para refazer (Teleguiado)";
                 }
                 log.Add($"{head}: <color=#6f6a5e>{why}</color>");
                 return log;
@@ -486,6 +488,7 @@ namespace PangeaSkirmish
             }
 
             var after = new List<string>();   // os empurrões da Rajada: entram no histórico depois da linha do dano
+            bool slipped = false;   // alguém já esquivou desta magia: a carga do Teleguiado sai uma vez só
             for (int k = 0; k < targets.Count; k++)
             {
                 var t = targets[k];
@@ -521,8 +524,12 @@ namespace PangeaSkirmish
                     BattleFeedback.Dodge(t);
                     log.Add($"{head} -> {t.unitName}: <color=#2456a8>esquivou</color> ({tiles} tiles)");
                     // 2026-12-04 (Teleguiado): esquiva de magia também é erro. O ponto do alvo que esquivou vira a origem.
-                    if ((curved || caster.curveReady) && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport)
+                    if ((curved || slipped || caster.curveReady) && s.range > 0 && s.effect != SpellEffect.Leap && s.effect != SpellEffect.Teleport)
+                    {
                         caster.teleguiadoOrigin = t.anchor;   // "curved" já gastou a flag; ainda vale como erro do Teleguiado
+                        if (!curved && !slipped && !NoDodge) caster.SpendCurve();   // sem alvo travado, a esquiva também gasta (2026-12-27): a próxima saía teleguiada sem preparo
+                        slipped = true;
+                    }
                     continue;
                 }
                 float pierce = SpellCatalog.ArmorPierce(s);
@@ -778,12 +785,33 @@ namespace PangeaSkirmish
             GridManager.FootprintGap(caster.anchor, caster.stats.Footprint, ps.TargetUnit.anchor, ps.TargetUnit.stats.Footprint)
                 <= ReachTo(caster, ps.Def, ps.TargetUnit);
 
-        /// <summary>Esta magia sai teleguiada? (Teleguiado pronto e projétil mirado numa unidade: segue o alvo e contorna obstáculos)</summary>
+        /// <summary>Esta magia sai teleguiada? (Teleguiado pronto e magia mirada numa unidade ou no chão: segue o alvo e contorna obstáculos. No chão desde 2026-12-27, Marcus. Mirada num objeto, não: ela vai bater nele)</summary>
         public static bool Homes(Unit caster, PlannedSpell ps)
         {
             var s = ps.Def;
-            return caster != null && s != null && caster.curveReady && s.range > 0 && ps.TargetUnit != null && !ps.TargetUnit.IsDead
-                   && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
+            if (caster == null || !caster.curveReady || NoDodge || !Follows(s)) return false;   // o re-lançamento de graça não é outro tiro teleguiado
+            return (ps.TargetUnit != null && !ps.TargetUnit.IsDead) || !ObjectAim(caster, ps, out _, out _);
+        }
+
+        /// <summary>O Teleguiado conduz esta magia? As de dano, empurrão e corte de passo, à distância.</summary>
+        public static bool Follows(SpellDef s) => s != null && s.range > 0 &&
+            (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);
+
+        /// <summary>
+        /// Quem a mira trava quando o clique cai no chão embaixo de alguém. Dois corpos colados cobrem o mesmo quadrado: a magia que fere prefere o
+        /// inimigo e a cura prefere o aliado (2026-12-27). Antes valia o primeiro da lista, e a magia de dano travava no aliado e se perdia.
+        /// </summary>
+        public static Unit UnderAim(SpellDef s, Unit caster, IEnumerable<Unit> all, Vector2Int tile, int fp)
+        {
+            Unit first = null;
+            bool hurts = Follows(s) || (s != null && s.effect == SpellEffect.DrainMana), heals = s != null && s.effect == SpellEffect.Heal;
+            foreach (var u in all)
+            {
+                if (u == null || u.IsDead || u == caster || !GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, tile, fp)) continue;
+                if (hurts ? u.IsHostileTo(caster) : !heals || !u.IsHostileTo(caster)) return u;
+                if (first == null) first = u;
+            }
+            return first;
         }
 
         // ---------------- Magia em objeto (2026-12-26, Marcus: "deveria ser possível tentar quebrar objetos com magias") ----------------

@@ -56,7 +56,7 @@ namespace PangeaSkirmish
 
         private void RefreshTouchBar()
         {
-            bool armed = _active && _mode != PlanMode.Idle;
+            bool armed = (_active || ExploreAiming) && _mode != PlanMode.Idle;
             string turn = armed && TouchAim ? TurnText() : null; if (turn != null) turn = "↻ " + turn.Replace(" · girar (R)", "").Replace(" · trocar (R)", "");
             _hud?.SetTouchBar(turn, armed && TouchAim && _hasPending);
         }

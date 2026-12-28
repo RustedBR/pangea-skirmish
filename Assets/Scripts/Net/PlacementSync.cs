@@ -113,6 +113,9 @@ namespace PangeaSkirmish
                 spawn2[kv.Key] = (owner, sp.team, sp.x, sp.y);
             }
             _unitSpawn = spawn2;
+            // Quem já posicionou segue com o id novo (senão, reconectado, pareceria que ainda não posicionou).
+            for (int k = 0; k < _placements.Count; k++)
+                if (_placements[k].clientId == oldOwner) _placements[k] = (newOwner, _placements[k].unitId);
 
             // Trocar ownerId nas unidades vivas.
             foreach (var kv in rootUnits)
@@ -141,6 +144,19 @@ namespace PangeaSkirmish
         public override void OnNetworkSpawn()
         {
             Instance = this;
+            if (!IsServer) AnnounceKeyServerRpc(PlayerKey);
+        }
+
+        /// <summary>
+        /// O host conhece a chave do jogador desde a sala (2026-12-27). Antes só a recebia com a cena da batalha pronta: quem caía durante o
+        /// carregamento voltava sem ser reconhecido. Com a partida em andamento não troca o dono: quem voltou é tratado no pedido de sincronização.
+        /// </summary>
+        [ServerRpc(RequireOwnership = false)]
+        private void AnnounceKeyServerRpc(string playerKey, ServerRpcParams rpc = default)
+        {
+            if (string.IsNullOrEmpty(playerKey)) return;
+            bool lobby = RoomManager.Instance != null && RoomManager.Instance.CurrentPhase == RoomPhase.Lobby;
+            if (lobby || !_ownerByKey.ContainsKey(playerKey)) _ownerByKey[playerKey] = rpc.Receive.SenderClientId;
         }
 
         public override void OnNetworkDespawn()
@@ -172,7 +188,7 @@ namespace PangeaSkirmish
             _choosingLayer = false; _placingLayer = 0; _mapLayer = 1; _layerPlaced.Clear();
             // Descida e exploração também (2026-12-27): sem isto o "Jogar de novo" guardava a última camada que cresceu o mapa, e o
             // "Descer para a camada 2" seguinte não fazia nada.
-            _continuedLayer = 0; _encounter = null; DescentVotes.Clear(); _descentLayer = 0;
+            _continuedLayer = 0; _encounter = null; DescentVotes.Clear(); _descentLayer = 0; _campedLayer = 0; _absent.Clear();
             ExploreReset(); ExploreLayer = 0;
             _controlled = null;
             _allUnits.Clear();
@@ -236,6 +252,14 @@ namespace PangeaSkirmish
         // ---- Host: playerKey → clientId que é dono das unidades dele -------------
         private readonly Dictionary<string, ulong> _ownerByKey = new Dictionary<string, ulong>();
 
+        /// <summary>Host: o jogador com este clientId já posicionou a unidade dele?</summary>
+        public bool HasPlaced(ulong clientId)
+        {
+            for (int i = 0; i < _placements.Count; i++)
+                if (_placements[i].clientId == clientId) return true;
+            return false;
+        }
+
         /// <summary>Host: chave (PlayerId) do jogador que usa este clientId, ou null.</summary>
         public string KeyOf(ulong clientId)
         {
@@ -275,7 +299,11 @@ namespace PangeaSkirmish
                 }
                 _ownerByKey[playerKey] = clientId;
             }
+            HostSendAbsent();   // quem voltou deixa de estar fora, em todas as máquinas
 
+            // Entrou com a montagem do time já em andamento e sem personagem: só assiste.
+            if (RoomManager.Instance != null && RoomManager.Instance.IsLateJoinerInPlacement(clientId))
+                RoomManager.Instance.MarkSpectator(clientId);
             bool inBattle = RoomManager.Instance != null && RoomManager.Instance.CurrentPhase == RoomPhase.Battle
                             && LockstepBattleSync.Instance != null;
             // 2026-12-05: entrou com a partida rodando e não é dono de nenhuma unidade (nem voltou de uma queda): assiste.
@@ -304,6 +332,8 @@ namespace PangeaSkirmish
                 LockstepBattleSync.Instance.HostAsked(clientId, SyncReason.Rejoin);   // agora, se o anfitrião está planejando; senão, no próximo planejamento
                 HostSyncExplore(target);   // pós-batalha em curso: o baú da camada (PlacementSync.Explore)
             }
+            // Por último: se só faltava resolver este jogador, a batalha começa com as unidades já entregues a ele.
+            else RoomManager.Instance?.RecheckPlacement();
         }
 
         /// <summary>Cliente que entrou com a batalha já rodando: pula o posicionamento e entra nela.</summary>
@@ -350,7 +380,7 @@ namespace PangeaSkirmish
         /// <summary>2026-12-05: "Aguardando: <personagens>" — quem ainda não posicionou (pelo nome do personagem).</summary>
         private void RefreshPlacementWaiting()
         {
-            if (!_placementDone || RoomManager.Instance == null) return;
+            if (!_placementDone || _battleJoined || RoomManager.Instance == null || RuntimeMultiplayerSession.IsSpectator) return;
             ulong me = NetworkManager.Singleton != null ? NetworkManager.Singleton.LocalClientId : 0;
             var names = new System.Collections.Generic.List<string>();
             foreach (var slot in RoomManager.Instance.Slots)
@@ -359,9 +389,30 @@ namespace PangeaSkirmish
                 string n = slot.CharName.ToString();
                 names.Add(string.IsNullOrEmpty(n) ? slot.PlayerName.ToString() : n);
             }
+            foreach (var d in RoomManager.Instance.Dropped)
+                names.Add((d.CharName.Length > 0 ? d.CharName : d.PlayerName).ToString() + " (caiu, pode voltar)");
             _hud?.SetWaitingText(names.Count > 0
                 ? $"Você posicionou.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", names)}</b></color>"
                 : "Você posicionou. Aguardando o início da batalha...");
+        }
+
+        /// <summary>O lugar deste jogador está definido: tira a zona da tela e mostra quem ainda falta, atualizando a cada mudança.</summary>
+        private void WaitForOthers()
+        {
+            _placementDone = true;
+            _grid?.ClearHighlight();
+            RefreshPlacementWaiting();
+            if (RoomManager.Instance == null) return;
+            RoomManager.Instance.OnSlotsChanged -= RefreshPlacementWaiting; RoomManager.Instance.OnSlotsChanged += RefreshPlacementWaiting;
+        }
+
+        /// <summary>Espectador: não há lugar para escolher, então a zona e o convite para clicar saem da tela.</summary>
+        public void WatchOnly()
+        {
+            _placementDone = true;
+            if (!_gridReady || _battleJoined) return;
+            _grid?.ClearHighlight();
+            _hud?.SetWaitingText("Você está assistindo.\n<size=80%>A batalha começa quando todos posicionarem</size>");
         }
 
         public override void OnDestroy()
@@ -488,32 +539,41 @@ namespace PangeaSkirmish
         // =========================================================================
         // PlaceUnit
         // =========================================================================
+        /// <summary>Host: a posição não valeu. Avisa só quem tentou, para o cliente soltar o clique e escolher outro lugar.</summary>
+        private void PlaceRefused(ulong sender, string motivo)
+        {
+            PlaceRefusedClientRpc(motivo, new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { sender } } });
+        }
+
         [ServerRpc(RequireOwnership = false)]
         public void PlaceUnitServerRpc(int x, int y, ServerRpcParams rpc = default)
         {
             ulong senderId = rpc.Receive.SenderClientId;
             Debug.Log($"[PlacementSync] PlaceUnitServerRpc (host): clientId={senderId} cell=({x},{y})");
 
-            // Já posicionou?
+            // Já posicionou? (o cliente já sabe: não precisa de aviso)
             for (int i = 0; i < _placements.Count; i++)
                 if (_placements[i].clientId == senderId) { Debug.Log($"[PlacementSync] rejeitado: {senderId} ja posicionou"); return; }
+
+            // Só na montagem do time: um clique atrasado não cria unidade com a batalha rodando.
+            if (RoomManager.Instance == null || RoomManager.Instance.CurrentPhase != RoomPhase.Placement) { Debug.Log("[PlacementSync] rejeitado: fora da montagem do time"); return; }
 
             var anchor = new Vector2Int(x, y);
 
             // Buscar preset do jogador (precisa do Footprint p/ validar 3x3)
             if (!RoomManager.Instance.SubmittedCharacters.TryGetValue(senderId, out var preset))
-            { Debug.LogWarning($"[PlacementSync] sem personagem submetido para {senderId} — posicionamento ignorado"); return; }
+            { Debug.LogWarning($"[PlacementSync] sem personagem submetido para {senderId} — posicionamento ignorado"); PlaceRefused(senderId, "Você não tem personagem nesta partida: só pode assistir."); return; }
             int fp = (preset.stats != null) ? preset.stats.Footprint : AttributeStats.DefaultFootprint;
 
             // Validações (footprint-aware — item A)
-            if (x < 0 || y < 0 || x >= _grid.width || y >= _grid.height) { Debug.Log("[PlacementSync] rejeitado: fora do grid"); return; }
-            if (!_grid.IsAnchorInBounds(anchor, fp)) { Debug.Log($"[PlacementSync] rejeitado: footprint {fp}x{fp} em ({x},{y}) fora dos limites ou em celula void"); return; }
-            if (!IsInSpawnZone(senderId, anchor, fp)) { Debug.Log($"[PlacementSync] rejeitado: ({x},{y}) fora da zona de {senderId}"); return; }
+            if (x < 0 || y < 0 || x >= _grid.width || y >= _grid.height) { Debug.Log("[PlacementSync] rejeitado: fora do grid"); PlaceRefused(senderId, "Esse lugar está fora do mapa. Escolha outro."); return; }
+            if (!_grid.IsAnchorInBounds(anchor, fp)) { Debug.Log($"[PlacementSync] rejeitado: footprint {fp}x{fp} em ({x},{y}) fora dos limites ou em celula void"); PlaceRefused(senderId, "Esse corpo não cabe aqui. Escolha outro lugar."); return; }
+            if (!IsInSpawnZone(senderId, anchor, fp)) { Debug.Log($"[PlacementSync] rejeitado: ({x},{y}) fora da zona de {senderId}"); PlaceRefused(senderId, "Esse lugar está fora da sua área de entrada."); return; }
 
             // Ocupação: TODAS as células do footprint devem estar livres
             var cells = FootprintCells(anchor, fp);
             for (int i = 0; i < cells.Count; i++)
-                if (_occupiedCells.Contains(cells[i])) { Debug.Log($"[PlacementSync] rejeitado: celula {cells[i]} do footprint ocupada"); return; }
+                if (_occupiedCells.Contains(cells[i])) { Debug.Log($"[PlacementSync] rejeitado: celula {cells[i]} do footprint ocupada"); PlaceRefused(senderId, "Esse lugar já está ocupado. Escolha outro."); return; }
 
             // Buscar slot para team
             var slots = RoomManager.Instance.Slots;
@@ -650,6 +710,15 @@ namespace PangeaSkirmish
         }
 
         [ClientRpc]
+        private void PlaceRefusedClientRpc(string motivo, ClientRpcParams target = default)
+        {
+            if (_battleJoined) return;
+            _placementDone = false;   // o clique não valeu: volta a aceitar outro lugar
+            ShowPlacementZone();
+            _hud?.SetWaitingText(motivo);
+        }
+
+        [ClientRpc]
         private void RePlaceRefusedClientRpc(ClientRpcParams target = default)
         {
             if (!_choosingLayer) return;
@@ -671,7 +740,7 @@ namespace PangeaSkirmish
             if (!_choosingLayer || !_placementDone) return;
             var names = new List<string>();
             foreach (var u in _allUnits) if (u != null && !BeastAI.Controls(u) && !_layerPlaced.Contains(UnitRegistry.GetId(u))) names.Add(u.unitName);
-            _hud?.SetWaitingText(names.Count > 0 ? $"Você já escolheu.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", names)}</b></color>" : "Todos prontos. A camada vai começar...");
+            _hud?.SetWaitingText(names.Count > 0 ? $"Você já escolheu.\n<size=80%>Aguardando</size> <color=#EDE6D6><b>{string.Join("</b>, <b>", names)}</b></color>" : "Todos prontos. O node vai começar...");
         }
 
         // ── Cartas da descida (GDD-021 §7): cada jogador escolhe 1 de 3; o host repassa para todos ──
@@ -703,26 +772,8 @@ namespace PangeaSkirmish
         // ── Baú do grupo (GDD-024 etapa B): o host guarda a cópia oficial e valida; todos aplicam na mesma ordem ──
         /// <summary>Itens do grupo nesta máquina (espelho; muda só pelos ClientRpc abaixo).</summary>
         public readonly List<string> Stash = new List<string>();
-        private readonly List<string> _hostStash = new List<string>();
 
-        // ── Votação do baú (2026-11-30, Marcus): cada item novo vai a voto — Preciso / Quero / Passo ──
-        public class LootRoll
-        {
-            public string ItemId;
-            public readonly Dictionary<uint, LootVote> Votes = new Dictionary<uint, LootVote>();
-            public bool Done;
-            public uint Winner;
-        }
-        /// <summary>Itens em votação nesta máquina (espelho; muda só pelos ClientRpc).</summary>
-        public readonly List<LootRoll> Rolls = new List<LootRoll>();
-        /// <summary>Time.realtimeSinceStartup em que a votação fecha sozinha (quem não votou passa).</summary>
-        public float RollsCloseAt { get; private set; }
-        public bool RollsOpen { get { foreach (var r in Rolls) if (!r.Done) return true; return false; } }
-        private readonly List<LootRoll> _hostRolls = new List<LootRoll>();
-        private int _rollSeed;
-        private int _rollGen;
-
-        /// <summary>Host: camada vencida → gera drops + baú e põe cada item em votação.</summary>
+        /// <summary>Host: camada vencida → gera as recompensas e põe todas no baú do grupo (2026-12-28, Marcus; antes cada item ia a voto).</summary>
         public void HostGenerateLoot(int layer)
         {
             if (!IsServer) return;
@@ -734,30 +785,16 @@ namespace PangeaSkirmish
                 else players++;
             }
             var items = Loot.Generate(layer, killed, players, seed);
-            if (layer <= 1) _hostStash.Clear();
-            _hostRolls.Clear();
-            foreach (var id in items) _hostRolls.Add(new LootRoll { ItemId = id });
-            _rollSeed = unchecked(seed * 31 + layer);
-            LootClientRpc(layer, string.Join(",", items), _rollSeed);
-            StartCoroutine(HostCloseRollsAfter(++_rollGen, Loot.RollSeconds));
-        }
-
-        private System.Collections.IEnumerator HostCloseRollsAfter(int gen, float seconds)
-        {
-            yield return new WaitForSecondsRealtime(seconds);
-            if (gen != _rollGen) yield break;
-            for (int i = 0; i < _hostRolls.Count; i++) if (!_hostRolls[i].Done) HostResolveRoll(i);
+            LootClientRpc(layer, string.Join(",", items));
         }
 
         [ClientRpc]
-        private void LootClientRpc(int layer, string csv, int seed)
+        private void LootClientRpc(int layer, string csv)
         {
             if (layer <= 1) Stash.Clear();
-            Rolls.Clear();
-            if (!string.IsNullOrEmpty(csv)) foreach (var id in csv.Split(',')) Rolls.Add(new LootRoll { ItemId = id });
-            _rollSeed = seed;
-            RollsCloseAt = Time.realtimeSinceStartup + Loot.RollSeconds;
-            if (_round != null) _round.OnLootChanged(null, $"baú da camada {layer}: {Rolls.Count} itens para votar");
+            var items = string.IsNullOrEmpty(csv) ? new string[0] : csv.Split(',');
+            Stash.AddRange(items);
+            if (_round != null) _round.OnLootChanged(null, items.Length == 1 ? "1 recompensa no baú do grupo" : $"{items.Length} recompensas no baú do grupo");
         }
 
         /// <summary>Unidades de jogador que votam (vivas ou não: quem caiu também divide o baú).</summary>
@@ -766,68 +803,6 @@ namespace PangeaSkirmish
             var l = new List<uint>();
             foreach (var u in _allUnits) if (u != null && !BeastAI.Controls(u)) l.Add(UnitRegistry.GetId(u));
             return l;
-        }
-
-        [ServerRpc(RequireOwnership = false)]
-        public void LootVoteServerRpc(uint unitId, int rollIndex, int vote, ServerRpcParams rpc = default)
-        {
-            if (!OwnsUnit(unitId, rpc.Receive.SenderClientId, out var u)) return;
-            if (rollIndex < 0 || rollIndex >= _hostRolls.Count || _hostRolls[rollIndex].Done) return;
-            var v = (LootVote)vote;
-            if (v == LootVote.None) return;
-            if (v == LootVote.Need && !Loot.CanNeed(u, _hostRolls[rollIndex].ItemId)) v = LootVote.Greed;
-            _hostRolls[rollIndex].Votes[unitId] = v;
-            LootVoteClientRpc(unitId, rollIndex, (int)v);
-            bool all = true;
-            foreach (var id in Voters()) if (!_hostRolls[rollIndex].Votes.ContainsKey(id)) { all = false; break; }
-            if (all) HostResolveRoll(rollIndex);
-        }
-
-        [ClientRpc]
-        private void LootVoteClientRpc(uint unitId, int rollIndex, int vote)
-        {
-            if (rollIndex < 0 || rollIndex >= Rolls.Count) return;
-            Rolls[rollIndex].Votes[unitId] = (LootVote)vote;
-            if (_round != null) _round.OnLootVotesChanged();
-        }
-
-        private void HostResolveRoll(int i)
-        {
-            var r = _hostRolls[i];
-            if (r.Done) return;
-            r.Done = true;
-            uint w = Loot.ResolveRoll(r.Votes, _rollSeed, i);
-            r.Winner = w;
-            LootRollResultClientRpc(i, w);
-        }
-
-        [ClientRpc]
-        private void LootRollResultClientRpc(int rollIndex, uint winner)
-        {
-            if (rollIndex < 0 || rollIndex >= Rolls.Count || Rolls[rollIndex].Done) return;
-            var r = Rolls[rollIndex];
-            r.Done = true; r.Winner = winner;
-            string name = Loot.NameOf(r.ItemId);
-            if (winner != 0 && Loot.AppliesOnWin(r.ItemId))
-            {
-                var u = UnitRegistry.Get(winner);
-                Loot.ApplyEffect(u, r.ItemId);
-                if (_round != null) _round.OnLootChanged(u, $"usou <b>{name}</b>");
-            }
-            else if (winner != 0)
-            {
-                var u = UnitRegistry.Get(winner);
-                bool bag = Loot.BagAdd(u, r.ItemId, Stash);   // 2026-11-30: ganho vai para a mochila
-                if (_round != null) _round.OnLootChanged(u, $"levou <b>{name}</b>{(bag ? "" : " (mochila cheia: foi para o baú)")}");
-            }
-            else
-            {
-                // Ninguém quis: vira moedas para cada um do grupo (no perfil de quem joga aqui).
-                int price = Loot.SellPrice(r.ItemId);
-                PlayerProfile.AddGold(price);
-                PlayerProfile.Save();
-                if (_round != null) _round.OnLootChanged(null, $"ninguém quis {name}: +{price} moedas para cada um");
-            }
         }
 
         // ── Inventário (2026-11-30): ações da mochila e do baú, validadas no host e aplicadas em todas na mesma ordem ──
@@ -846,7 +821,7 @@ namespace PangeaSkirmish
             switch (a)
             {
                 case InvAction.Take:
-                    return index >= 0 && index < Stash.Count && Stash[index] == itemId && Loot.BagHasRoom(u);
+                    return index >= 0 && index < Stash.Count && Stash[index] == itemId && (Loot.AppliesOnWin(itemId) ? !u.IsDead : Loot.BagHasRoom(u));
                 case InvAction.Unequip:
                     return Loot.BagHasRoom(u) && Loot.IsBagItem(Loot.Current(u, (ItemSlot)index));
                 default:
@@ -888,7 +863,11 @@ namespace PangeaSkirmish
                     what = $"deu {name} para {t.unitName}"; break;
                 }
                 case InvAction.Drop: u.backpack.RemoveAt(index); Stash.Add(itemId); what = $"deixou {name} no baú do grupo"; break;
-                case InvAction.Take: Stash.RemoveAt(index); u.backpack.Add(itemId); what = $"pegou {name} do baú"; break;
+                case InvAction.Take:
+                    Stash.RemoveAt(index);
+                    if (Loot.AppliesOnWin(itemId)) { Loot.ApplyEffect(u, itemId); what = $"usou {name} do baú"; }   // atributo e efeito imediato não vão para a mochila
+                    else { u.backpack.Add(itemId); what = $"pegou {name} do baú"; }
+                    break;
                 case InvAction.Unequip:
                 {
                     string cur = Loot.Current(u, (ItemSlot)index);
@@ -899,26 +878,98 @@ namespace PangeaSkirmish
             if (_round != null) _round.OnLootChanged(u, what);
         }
 
-        // ── Descida por votação (2026-11-30): cada jogador escolhe; quando todos escolheram, o host aplica ──
+        // ── Descida por votação (2026-11-30): cada jogador escolhe; quando todos os presentes escolheram, o host aplica ──
         public enum DescentChoice { None, Descend, Rest, Retreat }
         public readonly Dictionary<uint, DescentChoice> DescentVotes = new Dictionary<uint, DescentChoice>();
         private int _descentLayer;
+        private int _campedLayer;                                        // host: camada em que o grupo já acampou
+        private readonly HashSet<uint> _absent = new HashSet<uint>();   // toda máquina: unidades de quem caiu (o anfitrião avisa)
 
         [ServerRpc(RequireOwnership = false)]
         public void DescentVoteServerRpc(uint unitId, int layer, int choice, ServerRpcParams rpc = default)
         {
             if (!OwnsUnit(unitId, rpc.Receive.SenderClientId, out _)) return;
+            // Só vale a votação desta camada: um clique repetido ou atrasado não reabre o que já foi decidido. Um cliente pode
+            // terminar o último round antes do anfitrião, então o voto dele entra também com o round ainda resolvendo aqui.
+            if (_round == null || layer != _round.Layer || _round.Stage == HostStage.Planning || _round.Stage == HostStage.Over) return;
+            var c = (DescentChoice)choice;
+            if (c == DescentChoice.None || (c == DescentChoice.Rest && _campedLayer == layer)) return;
             DescentVoteClientRpc(unitId, layer, choice);
-            var voters = Voters();
-            foreach (var id in voters) if (!DescentVotes.ContainsKey(id)) return;
-            // Todos escolheram: a maioria decide; empate na ordem Descer > Descansar > Recuar.
-            int d = 0, r = 0, q = 0;
-            foreach (var id in voters) { var c = DescentVotes[id]; if (c == DescentChoice.Descend) d++; else if (c == DescentChoice.Rest) r++; else q++; }
+            HostTryDescent();
+        }
+
+        /// <summary>Host: se todos os presentes já escolheram, aplica o resultado (ExploreRules.DescentTally).</summary>
+        private void HostTryDescent()
+        {
+            if (_round == null || _round.Stage != HostStage.BetweenLayers || _descentLayer != _round.Layer) return;
+            var votes = new List<DescentChoice>();
+            foreach (var id in Voters())
+                if (Present(id)) votes.Add(DescentVotes.TryGetValue(id, out var v) ? v : DescentChoice.None);   // quem caiu não vota nem segura o grupo
+            var result = ExploreRules.DescentTally(votes);
+            if (result == DescentChoice.None) return;
+            int layer = _descentLayer;
             DescentVotes.Clear();
             DescentClearClientRpc();
-            if (q > d && q > r) HostRetreat(layer);
-            else if (r > d) HostRest(layer);
+            if (result == DescentChoice.Retreat) HostRetreat(layer);
+            else if (result == DescentChoice.Rest) HostRest(layer);
             else HostDescend(layer + 1);
+        }
+
+        /// <summary>Host: o dono da unidade está na partida agora?</summary>
+        private bool Present(uint unitId)
+        {
+            var u = UnitRegistry.Get(unitId);
+            return u != null && (LockstepBattleSync.Instance == null || LockstepBattleSync.Instance.IsReachable(u.ownerId));
+        }
+
+        /// <summary>Host: um jogador caiu. O que só esperava por ele é decidido no quadro seguinte, com a queda já tratada pela sala.</summary>
+        public void HostVoterGone()
+        {
+            if (IsServer && IsSpawned) StartCoroutine(HostRecountNextFrame());
+        }
+
+        private System.Collections.IEnumerator HostRecountNextFrame()
+        {
+            yield return null;
+            if (!IsSpawned) yield break;
+            HostSendAbsent();
+            HostTryDescent();     // antes do relógio: se a queda fecha a votação em "Acampar", é o acampamento que passa as horas
+            HostTryRestClock();   // PlacementSync.DayNight
+        }
+
+        /// <summary>Host: avisa todas as máquinas de quem está fora: a tela não espera por eles e o voto deles sai.</summary>
+        private void HostSendAbsent()
+        {
+            var l = new List<uint>();
+            foreach (var id in Voters()) if (!Present(id)) l.Add(id);
+            AbsentVotersClientRpc(l.ToArray());
+        }
+
+        [ClientRpc]
+        private void AbsentVotersClientRpc(uint[] unitIds)
+        {
+            _absent.Clear();
+            foreach (var id in unitIds) { _absent.Add(id); DescentVotes.Remove(id); }
+            if (_round != null) _round.OnDescentVotesChanged();
+        }
+
+        /// <summary>Host: a votação aberta vai no estado, para quem reconecta saber quem já escolheu.</summary>
+        public void StampVotes(StateSnapshot s)
+        {
+            foreach (var kv in DescentVotes) { s.voteUnits.Add(kv.Key); s.voteChoices.Add((int)kv.Value); }
+            s.absentUnits.AddRange(_absent);
+            s.camped = _round != null && _campedLayer == _round.Layer;
+        }
+
+        /// <summary>Recebe a votação do anfitrião.</summary>
+        public void AdoptVotes(StateSnapshot s)
+        {
+            DescentVotes.Clear(); _absent.Clear(); _descentLayer = s.layer;
+            for (int i = 0; i < s.voteUnits.Count && i < s.voteChoices.Count; i++) DescentVotes[s.voteUnits[i]] = (DescentChoice)s.voteChoices[i];
+            foreach (var id in s.absentUnits) _absent.Add(id);
+            if (_round == null) return;
+            if (s.camped) _round.AdoptRested();   // o grupo já acampou: o botão não volta
+            _round.OnDescentVotesChanged();
         }
 
         [ClientRpc]
@@ -936,11 +987,14 @@ namespace PangeaSkirmish
             if (_round != null) _round.OnDescentVotesChanged();
         }
 
+        /// <summary>Quem vota agora: os jogadores do grupo que não caíram, na mesma ordem em todas as máquinas.</summary>
+        public List<uint> DescentVoters() { var l = new List<uint>(); foreach (var id in Voters()) if (!_absent.Contains(id)) l.Add(id); return l; }
+
         /// <summary>Quem ainda não escolheu (para a tela de votação).</summary>
         public List<Unit> DescentPending()
         {
             var l = new List<Unit>();
-            foreach (var id in Voters()) if (!DescentVotes.ContainsKey(id)) { var u = UnitRegistry.Get(id); if (u != null) l.Add(u); }
+            foreach (var id in Voters()) if (!_absent.Contains(id) && !DescentVotes.ContainsKey(id)) { var u = UnitRegistry.Get(id); if (u != null) l.Add(u); }
             return l;
         }
 
@@ -950,75 +1004,13 @@ namespace PangeaSkirmish
             return u != null && !BeastAI.Controls(u) && u.ownerId == sender;
         }
 
-        [ServerRpc(RequireOwnership = false)]
-        public void LootTakeServerRpc(uint unitId, int index, string itemId, ServerRpcParams rpc = default)
-        {
-            if (!OwnsUnit(unitId, rpc.Receive.SenderClientId, out var u)) return;
-            if (index < 0 || index >= _hostStash.Count || _hostStash[index] != itemId) return;   // alguém pegou antes
-            if (!Loot.CanEquip(u, ItemCatalog.Get(itemId), out _)) return;
-            string old = Loot.Current(u, ItemCatalog.Get(itemId).slot);
-            _hostStash.RemoveAt(index);
-            if (ItemCatalog.Get(old) != null) _hostStash.Add(old);
-            LootTakeClientRpc(unitId, index, itemId);
-        }
-
-        [ClientRpc]
-        private void LootTakeClientRpc(uint unitId, int index, string itemId)
-        {
-            var u = UnitRegistry.Get(unitId);
-            if (u == null || index < 0 || index >= Stash.Count || Stash[index] != itemId) return;
-            if (Loot.Take(u, Stash, index) && _round != null)
-                _round.OnLootChanged(u, $"pegou {ItemCatalog.Get(itemId)?.displayName}");
-        }
-
-        [ServerRpc(RequireOwnership = false)]
-        public void LootSellServerRpc(uint unitId, int index, string itemId, ServerRpcParams rpc = default)
-        {
-            if (!OwnsUnit(unitId, rpc.Receive.SenderClientId, out _)) return;
-            if (index < 0 || index >= _hostStash.Count || _hostStash[index] != itemId) return;
-            _hostStash.RemoveAt(index);
-            LootSellClientRpc(unitId, index, itemId);
-        }
-
-        [ClientRpc]
-        private void LootSellClientRpc(uint unitId, int index, string itemId)
-        {
-            var u = UnitRegistry.Get(unitId);
-            if (index < 0 || index >= Stash.Count || Stash[index] != itemId) return;
-            int price = Loot.Sell(Stash, index);
-            // As moedas vão para o perfil de quem vendeu (só na máquina dele).
-            if (u != null && u.ownerId == NetworkManager.Singleton.LocalClientId)
-            {
-                PlayerProfile.AddGold(price);
-                PlayerProfile.Save();
-            }
-            if (_round != null) _round.OnLootChanged(u, $"vendeu {ItemCatalog.Get(itemId)?.displayName} por {price} moedas");
-        }
-
-        [ServerRpc(RequireOwnership = false)]
-        public void LootLeaveServerRpc(uint unitId, int slot, ServerRpcParams rpc = default)
-        {
-            if (!OwnsUnit(unitId, rpc.Receive.SenderClientId, out var u)) return;
-            string cur = Loot.Current(u, (ItemSlot)slot);
-            if (ItemCatalog.Get(cur) == null) return;
-            _hostStash.Add(cur);
-            LootLeaveClientRpc(unitId, slot);
-        }
-
-        [ClientRpc]
-        private void LootLeaveClientRpc(uint unitId, int slot)
-        {
-            var u = UnitRegistry.Get(unitId);
-            string cur = u != null ? Loot.Current(u, (ItemSlot)slot) : "";
-            if (Loot.Leave(u, (ItemSlot)slot, Stash) && _round != null)
-                _round.OnLootChanged(u, $"deixou {ItemCatalog.Get(cur)?.displayName} para o grupo");
-        }
-
         // ── Descanso (2026-11-14): cura tudo, passa o tempo e abre a ficha para somar os pontos de nível ──
         /// <summary>Host: o grupo descansa (uma vez por camada vencida). A descida segue depois, por HostDescend.</summary>
         public void HostRest(int layer)
         {
-            if (!IsServer) return;
+            if (!IsServer || _campedLayer == layer) return;
+            _campedLayer = layer;
+            if (_hostRested.Count > 0) _hostRestClockPassed = true;   // as horas do acampamento já valem para quem tinha ido descansar
             RestClientRpc(layer, DayNight.Wrap(DayNight.Hour + ExploreRules.RestHours));   // 2026-12-27: descansar passa ~8 h
         }
 
@@ -1114,7 +1106,7 @@ namespace PangeaSkirmish
             _hud?.ShowWaitingForPlacement();
             if (_placementDone) { RefreshLayerWaiting(); return; }
             ShowPlacementZone();
-            _hud?.SetWaitingText($"Camada {layer}: escolha onde nascer nas entradas destacadas");
+            _hud?.SetWaitingText($"Node {layer}: escolha onde nascer nas entradas destacadas");
         }
 
         // ── Mapa contínuo (2026-12-27, Marcus): as camadas viram trechos do mesmo mapa ──
@@ -1133,7 +1125,7 @@ namespace PangeaSkirmish
             _choosingLayer = false; _placementDone = true;
             _grid?.ClearHighlight();
             _hud?.ShowWaitingForPlacement();
-            _hud?.SetWaitingText($"Camada {layer}: o grupo segue pela floresta...");
+            _hud?.SetWaitingText($"Node {layer}: o grupo segue pela floresta...");
             if (_grid == null || _continuedLayer == layer) return;
             _continuedLayer = layer;
             var bodies = new List<(Vector2Int, int)>();
@@ -1205,6 +1197,39 @@ namespace PangeaSkirmish
                     int step = (k + 1) / 2 * (fp + 1);
                     yield return new Vector2Int(x, h / 2 - fp / 2 + ((k % 2 == 0) ? step : -step));
                 }
+        }
+
+        /// <summary>Sandbox: põe o personagem do jogador na primeira célula que serve. true quando ele entrou agora.</summary>
+        public bool SandboxPlace()
+        {
+            if (!IsServer || !_gridReady || HasPlaced(LocalId)) return false;
+            foreach (var c in new List<Vector2Int>(_myZoneHighlights)) { PlaceUnitServerRpc(c.x, c.y); if (HasPlaced(LocalId)) return true; }
+            return false;
+        }
+
+        /// <summary>Sandbox: uma fera ou um herói da IA perto do jogador, do lado pedido. Aliado nasce mais perto que inimigo.</summary>
+        public void SandboxSpawn(SandboxMatch.Extra e, Unit me, int team)
+        {
+            if (!IsServer || _grid == null || me == null) return;
+            int budget = Mathf.RoundToInt(GroupAveragePoints());
+            var p = e.Hero >= 0 && e.Hero < QuickBuilds.All.Length ? BeastAI.BuildRivalPreset(QuickBuilds.All[e.Hero], e.Level, budget)
+                                                                    : BeastAI.BuildPreset(0, e.Level, budget, e.Size, BeastAI.FootprintOf(e.Size), 0, e.Role);
+            if (e.Hero >= 0) p.presetName = QuickBuilds.All[e.Hero].Name;
+            p.presetName += e.Ally && team == me.teamId ? " (aliado)" : "";
+            int fp = p.stats.Footprint > 0 ? p.stats.Footprint : AttributeStats.DefaultFootprint; p.stats.Footprint = fp;
+            bool Free(Vector2Int a)
+            {
+                if (!_grid.IsAnchorInBounds(a, fp)) return false;
+                foreach (var u in _allUnits) if (u != null && !u.IsDead && GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, a, fp)) return false;
+                return _grid.GetMoveRoute(me.anchor, a, Mathf.Min(fp, me.stats.Footprint)) != null;   // nada de nascer ilhado atrás de um penhasco
+            }
+            var mid = new Vector2Int(_grid.width / 2, _grid.height / 2) - me.anchor; var dir = new Vector2Int(System.Math.Sign(mid.x), System.Math.Sign(mid.y)); if (dir == Vector2Int.zero) dir = Vector2Int.right;
+            int away = me.stats.Footprint + (team == me.teamId ? 2 : 8);
+            var at = ExploreRules.Nearest(me.anchor + dir * away, 14, Free);
+            if (at == null) { _hud?.LogAction($"<color=#a82c2c>✕</color> Sem lugar para {p.presetName}"); return; }
+            uint id = _nextUnitId++; string json = JsonUtility.ToJson(p);
+            _unitPresets[id] = json; _unitSpawn[id] = (BeastAI.OwnerId, team, at.Value.x, at.Value.y);
+            SpawnUnitClientRpc(id, BeastAI.OwnerId, team, json, at.Value.x, at.Value.y);
         }
 
         public void SpawnBeastsForCoop(int playerCount, int layer)
@@ -1362,7 +1387,11 @@ namespace PangeaSkirmish
                 _controlled = unit;
 
             if (_gridReady && ownerId == LocalId)
+            {
+                // Quem voltou depois de posicionar recebe a unidade pronta: sem isto a zona e o "clique para posicionar" ficavam na tela.
+                if (!_placementDone && !_battleJoined && RoomManager.Instance != null && RoomManager.Instance.CurrentPhase == RoomPhase.Placement) WaitForOthers();
                 _placementDone = true;
+            }
 
             Debug.Log($"[PlacementSync] Unidade {preset.presetName} spawnada em ({x},{y}), team={team}, owner={ownerId}");
             return unit;
@@ -1413,9 +1442,8 @@ namespace PangeaSkirmish
                     _grid.ClearHighlight();
                     _placementDone = true;
                     if (_choosingLayer) { RePlaceServerRpc(cell.x, cell.y); RefreshLayerWaiting(); return; }
+                    WaitForOthers();   // antes do pedido: no anfitrião a recusa responde na hora e não pode ser coberta por este texto
                     PlaceUnitServerRpc(cell.x, cell.y);
-                    RefreshPlacementWaiting();
-                    if (RoomManager.Instance != null) { RoomManager.Instance.OnSlotsChanged -= RefreshPlacementWaiting; RoomManager.Instance.OnSlotsChanged += RefreshPlacementWaiting; }
                 }
             }
         }

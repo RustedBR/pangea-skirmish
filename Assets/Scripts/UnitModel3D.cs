@@ -1373,7 +1373,7 @@ namespace PangeaSkirmish
             // Direção: o pai gira com a câmera (BillboardFace), então fixa o yaw em mundo.
             // No dash o corpo aponta para onde vai de verdade (a guarda só conhece as quatro diagonais).
             bool dashing = _dashT >= 0f && (_dashT < _dashWind + _dashFly || (_dashHit && !_dashLeaving));   // já saiu para a ação seguinte: olha para ela
-            _yaw = Mathf.MoveTowardsAngle(_yaw, dashing ? Mathf.Atan2(_dashDir.x, _dashDir.z) * Mathf.Rad2Deg : _targetYaw, TurnSpeed * (dashing ? 1.5f : 1f) * dt);
+            _yaw = Mathf.MoveTowardsAngle(_yaw, dashing ? Mathf.Atan2(_dashDir.x, _dashDir.z) * Mathf.Rad2Deg : GreetYaw() ?? _targetYaw, TurnSpeed * (dashing ? 1.5f : 1f) * dt);
             _dashStretch = Mathf.MoveTowards(_dashStretch, _dashT >= _dashWind && _dashT < _dashWind + _dashFly ? 1f : 0f, dt * 12f);
             _root.rotation = Quaternion.Euler(0f, _yaw + (_beast != null || (UsesOwnClips && _ownSqueeze != null) ? 0f : 90f * _squeezeK), 0f);   // espremendo: de lado, ombro para a frente (o quadrúpede passa de frente; o clipe próprio já vira o corpo)
             _root.position = transform.position;
@@ -1381,8 +1381,9 @@ namespace PangeaSkirmish
             _root.localScale = new Vector3(baseScale * sqW * (1f - 0.05f * _dashStretch), baseScale * (1f - 0.05f * _dashStretch), baseScale * sqW * (1f + 0.16f * _dashStretch));   // encolhe na largura, sem esticar; no voo do dash estica para a frente
 
             // Caminhada: liga quando a unidade se desloca no chão.
-            Vector3 d = transform.position - _lastPos;
-            _lastPos = transform.position;
+            GreetClock(dt);   // o passo do aperto de mão também conta como andar
+            Vector3 d = transform.position + _greetOffset - _lastPos;
+            _lastPos = transform.position + _greetOffset;
             float speed = dt > 0f ? new Vector2(d.x, d.z).magnitude / dt : 0f;
             _moveSpeed = speed;
             _walkBlend = Mathf.MoveTowards(_walkBlend, speed > 0.2f ? 1f : 0f, dt * 8f);
@@ -1475,7 +1476,7 @@ namespace PangeaSkirmish
                 leapOffset.y += Mathf.Sin(leapT * Mathf.PI) * 0.9f * _scale;
                 pitch += Mathf.Cos(leapT * Mathf.PI) * -18f;
             }
-            _root.position = transform.position + leapOffset;
+            _root.position = transform.position + leapOffset + _greetOffset;
             SkyPose(); FloatPose();   // depois do lugar e do relógio deste quadro: antes a linha de cima desfazia a subida
             if (_beast != null)
             {   // o clipe já faz tudo com o corpo
@@ -1565,6 +1566,7 @@ namespace PangeaSkirmish
                 ApplyBones();
             }
 
+            GreetPose();
             // A alma deixa a cabeça quando o corpo termina de cair.
             if (_deathT >= 0.6f && !_soulReleased)
             {

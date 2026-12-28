@@ -947,7 +947,7 @@ namespace PangeaSkirmish
             if (!RuntimeMultiplayerSession.IsMultiplayer)
                 return team != other.team;
             // Times (PvP Times e Coop) → por teamId; todos contra todos → por dono.
-            if (GameModes.IsTeamBased)
+            if (GameModes.IsTeamBased || SandboxMatch.Active)   // no Sandbox todos contra todos, cada unidade da IA tem o próprio time (o dono é o mesmo)
                 return teamId != other.teamId;
             return ownerId != other.ownerId;
         }

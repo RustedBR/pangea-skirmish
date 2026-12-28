@@ -1085,6 +1085,7 @@ namespace PangeaSkirmish
         /// <summary>Aviso curto no cabeçalho da barra (ex.: sem tick livre para o incremento).</summary>
         public void ShowPlanNote(string text)
         {
+            if (ExploreVisible) { OnExploreNote?.Invoke(text); return; }   // a doca está escondida: o aviso sai na barra da exploração
             _planNote = text; _planNoteUntil = Time.unscaledTime + 3f;
             RefreshHeader();
             RefreshDockStatus();
@@ -2686,6 +2687,8 @@ namespace PangeaSkirmish
             public string Label; public System.Action Act; public bool Enabled = true, On;
             /// <summary>Classe extra do botão (2026-12-24, arte do handoff): ex. bh-inv-btn--go (descer, âmbar) e bh-inv-btn--back (recuar, vermelho).</summary>
             public string Cls;
+            /// <summary>Barra da exploração: segunda linha, ícone, tecla e canto do botão ("8 h").</summary>
+            public string Small, Icon, Key, Badge;
         }
         public class InventoryView
         {
@@ -2710,7 +2713,7 @@ namespace PangeaSkirmish
 
         private static Button InvBtn(InvButton b, string cls)
         {
-            var btn = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); b.Act?.Invoke(); }) { text = b.Label };
+            var btn = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIClick); b.Act?.Invoke(); }) { text = string.IsNullOrEmpty(b.Small) ? b.Label : $"{b.Label} {b.Small}" };
             btn.AddToClassList("bh-inv-btn"); if (cls != null) btn.AddToClassList(cls);
             if (!string.IsNullOrEmpty(b.Cls)) btn.AddToClassList(b.Cls);
             if (b.On) btn.AddToClassList("bh-inv-btn--on");
@@ -2820,98 +2823,6 @@ namespace PangeaSkirmish
         }
 
         public void HideInventory() { if (_invPanel != null) _invPanel.style.display = DisplayStyle.None; }
-
-        // ── Baú do grupo por votação (2026-11-30): cards lado a lado com Preciso / Quero / Passo ──
-        public class LootRollView
-        {
-            public string Name, Rarity, Slot, Details, Votes, Result;
-            public Color RarityColor;
-            public bool CanNeed, Done;
-            public LootVote Mine;
-            public System.Action<LootVote> Vote;
-        }
-        private VisualElement _lootPanel;
-        private Label _lootTimer;
-
-        public void ShowLootRolls(string title, string sub, List<LootRollView> rolls, System.Func<float> secondsLeft, System.Action onDone, string doneLabel)
-        {
-            if (_lootPanel == null)
-            {
-                _lootPanel = new VisualElement { name = "loot-rolls" };
-                _lootPanel.AddToClassList("bh-loot");
-                UI.HudScale.Shrink(_lootPanel, 50, 50);
-                (Root.Q<VisualElement>("root") ?? Root).Add(_lootPanel);
-            }
-            _lootPanel.Clear();
-            var head = new VisualElement(); head.AddToClassList("bh-loot-head");
-            var tcol = new VisualElement();
-            var ttl = new Label(title); ttl.AddToClassList("bh-loot-title");
-            var st = new Label(sub); st.AddToClassList("bh-loot-sub");
-            tcol.Add(ttl); tcol.Add(st); head.Add(tcol);
-            _lootTimer = new Label(""); _lootTimer.AddToClassList("bh-loot-sub"); _lootTimer.AddToClassList("bh-loot-timer");
-            head.Add(_lootTimer);
-            _lootPanel.Add(head);
-
-            var grid = new VisualElement(); grid.AddToClassList("bh-loot-grid");
-            foreach (var r in rolls)
-            {
-                var card = new VisualElement(); card.AddToClassList("bh-loot-card");
-                card.style.borderLeftColor = r.RarityColor;   // raridade na barra da esquerda; o resto é o filete do handout (2026-12-24)
-                var top = new VisualElement(); top.AddToClassList("bh-loot-row");
-                var rar = new Label(r.Rarity.ToUpperInvariant()); rar.AddToClassList("bh-loot-rarity"); rar.style.color = r.RarityColor;
-                var slot = new Label(r.Slot); slot.AddToClassList("bh-loot-sub");
-                top.Add(rar); top.Add(slot); card.Add(top);
-                var nm = new Label(r.Name); nm.AddToClassList("bh-loot-name"); card.Add(nm);
-                var det = new Label(r.Details) { enableRichText = true }; det.AddToClassList("bh-loot-details"); card.Add(det);
-                if (r.Done)
-                {
-                    var res = new Label(r.Result) { enableRichText = true }; res.AddToClassList("bh-loot-result"); card.Add(res);
-                }
-                else
-                {
-                    var btns = new VisualElement(); btns.AddToClassList("bh-loot-btns");
-                    foreach (var (v, label) in new[] { (LootVote.Need, "Preciso"), (LootVote.Greed, "Quero"), (LootVote.Pass, "Passo") })
-                    {
-                        var vv = v; var act = r.Vote;
-                        var b = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); act?.Invoke(vv); }) { text = label };
-                        b.AddToClassList("pg-button"); b.AddToClassList("bh-loot-btn");
-                        if (r.Mine == v) b.AddToClassList("bh-loot-btn--on");
-                        if (v == LootVote.Need && !r.CanNeed) { b.SetEnabled(false); b.tooltip = "Você não pode equipar este item"; }
-                        btns.Add(b);
-                    }
-                    card.Add(btns);
-                }
-                var votes = new Label(r.Votes) { enableRichText = true }; votes.AddToClassList("bh-loot-sub"); card.Add(votes);
-                grid.Add(card);
-            }
-            _lootPanel.Add(grid);
-
-            var foot = new VisualElement(); foot.AddToClassList("bh-loot-head");
-            var rule = new Label("Preciso ganha de Quero. Empate: sorteio. Ninguém quis: vira moedas para cada um."); rule.AddToClassList("bh-loot-sub"); rule.AddToClassList("bh-loot-rule");
-            var done = new Button(() => { AudioManager.I?.Play(AudioManager.I.sfxUIConfirm); onDone?.Invoke(); }) { text = doneLabel };
-            done.AddToClassList("pg-button"); done.AddToClassList("bh-loot-done");
-            foot.Add(rule); foot.Add(done);
-            _lootPanel.Add(foot);
-
-            _lootPanel.style.display = DisplayStyle.Flex;
-            _lootPanel.BringToFront();
-            if (secondsLeft != null)
-            {
-                void Tick()
-                {
-                    if (_lootTimer == null || _lootPanel.style.display == DisplayStyle.None) return;
-                    float s = Mathf.Max(0f, secondsLeft());
-                    _lootTimer.text = s > 0f ? $"Votação fecha em {Mathf.CeilToInt(s)}s" : "";
-                }
-                Tick();
-                _lootPanel.schedule.Execute(Tick).Every(250);
-            }
-        }
-
-        public void HideLootRolls()
-        {
-            if (_lootPanel != null) _lootPanel.style.display = DisplayStyle.None;
-        }
 
         public void ShowChoiceTitled(string title, string text, params (string label, System.Action onPick)[] options)
         {

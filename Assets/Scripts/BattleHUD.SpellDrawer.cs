@@ -30,6 +30,9 @@ namespace PangeaSkirmish
             RefreshActionBar();   // o botão Magia fica aceso enquanto a gaveta está aberta
         }
 
+        /// <summary>Exploração: abre a gaveta para esta unidade, fora do planejamento.</summary>
+        public void OpenSpellsFor(Unit u) { _spellMenuUnit = u; OpenSpellDrawer(); }
+
         public void CloseSpellDrawer()
         {
             if (!SpellDrawerOpen) return;

@@ -16,7 +16,7 @@ namespace PangeaSkirmish
     /// ataques como numa batalha normal [...] mexer no inventário, falar, abrir o baú, interagir com o ambiente vão ser ações que você
     /// pode colocar só durante a exploration"). Valores fixos: vão pela rede como int; novos entram no fim.
     /// </summary>
-    public enum ExploreKind { None = 0, Walk = 1, OpenChest = 2, Attack = 3, Spell = 4, Talk = 5, Interact = 6, Rest = 7, Inventory = 8 }
+    public enum ExploreKind { None = 0, Walk = 1, OpenChest = 2, Attack = 3, Spell = 4, Talk = 5, Interact = 6, Rest = 7, Inventory = 8, Shake = 9 }
 
     /// <summary>Uma ordem do jogador.</summary>
     public struct ExploreOrder
@@ -24,13 +24,16 @@ namespace PangeaSkirmish
         public ExploreKind Kind;
         /// <summary>Walk: âncora pedida (já centrada no clique). OpenChest: âncora do baú. Attack/Spell/Interact: célula mirada.</summary>
         public Vector2Int Target;
-        /// <summary>Talk: índice da frase pronta (<see cref="ExploreRules.Phrases"/>).</summary>
+        /// <summary>Talk: índice da frase pronta (<see cref="ExploreRules.Phrases"/>). Shake: id da unidade do outro jogador. Spell: incrementos (SpellBoosts).</summary>
         public int Param;
         /// <summary>Spell: id do catálogo.</summary>
         public string SpellId;
 
-        public ExploreOrder(ExploreKind kind, Vector2Int target, int param = 0, string spellId = null)
-        { Kind = kind; Target = target; Param = param; SpellId = spellId; }
+        /// <summary>Spell de cura: a unidade do outro jogador mirado (0 = ninguém).</summary>
+        public uint Who;
+
+        public ExploreOrder(ExploreKind kind, Vector2Int target, int param = 0, string spellId = null, uint who = 0)
+        { Kind = kind; Target = target; Param = param; SpellId = spellId; Who = who; }
     }
 
     /// <summary>
@@ -88,7 +91,7 @@ namespace PangeaSkirmish
         public static int RestCost => RestHours;
         /// <summary>Frases prontas da ação Falar (aparecem sobre o personagem para todos).</summary>
         public static readonly string[] Phrases =
-            { "Aqui!", "Vem cá!", "Tem item no baú.", "Vou descansar.", "Vamos descer?", "Boa luta!" };
+            { "Aqui!", "Vem cá!", "Tem item no baú.", "Vou descansar.", "Vamos avançar?", "Boa luta!" };
 
         /// <summary>A ação acontece onde o personagem está (sem andar antes)?</summary>
         public static bool InPlace(ExploreKind k) =>
@@ -133,6 +136,23 @@ namespace PangeaSkirmish
         /// <summary>A célula que foi clicada, a partir do alvo de <see cref="SpellTarget"/>.</summary>
         public static Vector2Int SpellClicked(Vector2Int target, int fp, bool moves) =>
             target + (target - SpellTarget(target, fp, moves));
+
+        /// <summary>
+        /// Votação de descer / acampar / recuar. <paramref name="presentVotes"/>: a escolha de cada jogador que está na partida (None =
+        /// ainda não escolheu); quem caiu não entra. None = falta alguém (ou não há ninguém). A maioria decide; empate na ordem
+        /// Descer > Acampar > Recuar.
+        /// </summary>
+        public static PlacementSync.DescentChoice DescentTally(IReadOnlyList<PlacementSync.DescentChoice> presentVotes)
+        {
+            int d = 0, r = 0, q = 0;
+            foreach (var c in presentVotes)
+                if (c == PlacementSync.DescentChoice.None) return PlacementSync.DescentChoice.None;
+                else if (c == PlacementSync.DescentChoice.Descend) d++;
+                else if (c == PlacementSync.DescentChoice.Rest) r++;
+                else q++;
+            if (d + r + q == 0) return PlacementSync.DescentChoice.None;
+            return q > d && q > r ? PlacementSync.DescentChoice.Retreat : r > d ? PlacementSync.DescentChoice.Rest : PlacementSync.DescentChoice.Descend;
+        }
 
         public static bool Overlaps(Vector2Int a, int an, Vector2Int b, int bn) =>
             a.x < b.x + bn && b.x < a.x + an && a.y < b.y + bn && b.y < a.y + an;
@@ -245,6 +265,7 @@ namespace PangeaSkirmish
                 case ExploreKind.Interact: return "Interagir";
                 case ExploreKind.Rest: return "Descansar";
                 case ExploreKind.Inventory: return "Mexer no inventário";
+                case ExploreKind.Shake: return "Dar a mão";
                 default: return "—";
             }
         }

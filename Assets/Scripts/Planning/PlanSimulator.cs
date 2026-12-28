@@ -77,7 +77,7 @@ namespace PangeaSkirmish
             bodies = PlanPreview.Bodies(units, me, out myIndex);
             var pos = me.PlanStartAnchor; bool walls = me.Grid != null && HasWall(me);
             using var field = walls ? me.Grid.DreamWalls() : null;   // com Muralha na fila, cada passo é conferido no campo que ele vai encontrar
-            int fp = me.stats.Footprint, lastMove = -1, count = upTo < 0 ? me.actionSequence.Count : Mathf.Min(upTo, me.actionSequence.Count); bool curve = me.curveReady, pushed = false;
+            int fp = me.stats.Footprint, lastMove = -1, count = upTo < 0 ? me.actionSequence.Count : Mathf.Min(upTo, me.actionSequence.Count); int curves = CurvesNow(me); bool pushed = false;
             var standing = bodies; Vector2Int Where(Unit u) { int k = 0; foreach (var o in units) { if (o == null || o.IsDead) continue; if (o == u) return standing[k].Anchor; k++; } return u.anchor; }
 
             for (int i = 0; i < count; i++)
@@ -112,12 +112,11 @@ namespace PangeaSkirmish
                     step.Spell = sp.Def;
                     if (Unit.SpellMoveDest(sp).HasValue) Jump(ref step, me, bodies, myIndex, sp, me.PlannedMoveStep(i, pos), walls);
                     else if (step.Spell != null && step.Spell.effect == SpellEffect.Barrier) Wall(ref step, me, sp, field);
-                    else if (step.Spell != null && step.Spell.range > 0) Cast(ref step, me, units, bodies, myIndex, sp, curve);
-                    if (step.Spell != null && step.Spell.effect == SpellEffect.PrepCurve) curve = true;
-                    else if (step.Spell != null && step.Spell.effect != SpellEffect.Barrier && step.Spell.range > 0 && sp.TargetUnit != null) curve = false;   // o Teleguiado vale para uma
+                    else if (step.Spell != null && step.Spell.range > 0) Cast(ref step, me, units, bodies, myIndex, sp, curves > 0);
                 }
                 else if (a.Type == ActionType.Attack && a.Index < me.plannedAttacks.Count)
                     Strike(ref step, me, units, bodies, myIndex, me.plannedAttacks[a.Index]);
+                curves = AfterAction(me, a, curves);
 
                 pos = step.Pos; pushed |= step.Pushes != null;
                 if (step.Moves) lastMove = i;
@@ -137,6 +136,31 @@ namespace PangeaSkirmish
                 }
             }
             return steps;
+        }
+
+        // ---- Teleguiado na fila (2026-12-27): quantos ataques à distância ainda saem conduzidos ----
+        private static int CurvesNow(Unit me) => me.curveReady ? me.curveCharges + 1 : 0;
+
+        /// <summary>Cargas depois desta ação: o preparo repõe (com o Eco dele), a magia num alvo ou no chão e o tiro gastam uma.</summary>
+        private static int AfterAction(Unit me, ScheduledAction a, int curves)
+        {
+            if (a.Type == ActionType.Spell && a.Index < me.plannedSpells.Count)
+            {
+                var sp = me.plannedSpells[a.Index]; var d = sp.Def;
+                if (d != null && d.effect == SpellEffect.PrepCurve) return d.BoostLevel(SpellBoost.Echo) + 1;
+                int half = me.stats.Footprint / 2;
+                bool atObject = sp.TargetUnit == null && me.Grid != null && me.Grid.TryBlockAt(sp.TargetTile + new Vector2Int(half, half), out _);   // no objeto a carga fica guardada
+                return SpellResolver.Follows(d) && !atObject ? Mathf.Max(0, curves - 1) : curves;
+            }
+            return a.Type == ActionType.Attack && me.IsRanged ? Mathf.Max(0, curves - 1) : curves;
+        }
+
+        /// <summary>Cargas de Teleguiado que sobram depois de tudo o que já está na fila.</summary>
+        public static int CurvesAhead(Unit me)
+        {
+            int curves = CurvesNow(me);
+            foreach (var a in me.actionSequence) curves = AfterAction(me, a, curves);
+            return curves;
         }
 
         /// <summary>
@@ -311,7 +335,7 @@ namespace PangeaSkirmish
                 return WithBlocks(s, me, o);
             }
             int reach = on ? SpellResolver.ReachTo(me, s, from, target, size) : SpellResolver.Reach(me, s);   // o alcance só conta na unidade travada
-            bool homes = curve && on && (s.effect == SpellEffect.Damage || s.effect == SpellEffect.Push || s.effect == SpellEffect.CancelMove);   // SpellResolver.Homes
+            bool homes = curve && SpellResolver.Follows(s);   // SpellResolver.Homes
             bool held = !homes && locked != myIndex && me.Grid != null && ShotLine.Blocked(me.Grid, from, fp, target, size, tile: !on).HasValue;
             var p = PlanPreview.Spell(s, from, fp, reach, tile, on ? locked : -1, bodies, myIndex, held, on ? SpellResolver.ClampFrom(me, s, from, center) : (Vector2Int?)null);
             p = s.effect == SpellEffect.Push ? WithPush(s, me, from, p, on ? locked : -1, bodies, myIndex) : s.area > 0 ? WithBlocks(s, me, p) : p;

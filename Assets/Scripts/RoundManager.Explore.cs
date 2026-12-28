@@ -33,9 +33,11 @@ namespace PangeaSkirmish
             public Vector2Int Target;
             /// <summary>Custo em ações (1 ação = <see cref="ExploreRules.ActionSeconds"/>).</summary>
             public int Cost;
-            /// <summary>Falar: índice da frase.</summary>
+            /// <summary>Falar: índice da frase. Magia: incrementos (SpellBoosts).</summary>
             public int Param;
             public string SpellId;
+            /// <summary>Cura mirada em outro jogador: a unidade dele (0 = ninguém).</summary>
+            public uint Who;
         }
 
         private readonly Dictionary<uint, Queue<ExploreRun>> _exploreRuns = new Dictionary<uint, Queue<ExploreRun>>();
@@ -56,6 +58,10 @@ namespace PangeaSkirmish
         /// <summary>Quem já recebeu a cura do Descansar nesta camada (a rotina daqui ou o aviso do anfitrião, o que vier primeiro).</summary>
         private readonly HashSet<uint> _exploreHealed = new HashSet<uint>();
 
+        /// <summary>Quem está com a mão estendida e para quem.</summary>
+        private readonly Dictionary<uint, uint> _exploreHands = new Dictionary<uint, uint>();
+
+        private int _exploreCasting;   // 0 nada, 1 gaveta de magia, 2 mira
         private ExploreRun _myCurrent;
         private float _myCurrentEnds;
         private ExploreKind _myWaitKind;
@@ -64,9 +70,8 @@ namespace PangeaSkirmish
         private float _exploreNoteUntil;
 
         /// <summary>O que o próximo clique no mapa faz.</summary>
-        private enum ExploreAim { Move, Attack, Interact, Spell }
+        private enum ExploreAim { Move, Attack, Interact }
         private ExploreAim _exploreAim = ExploreAim.Move;
-        private string _exploreSpell;
 
         private GameObject _chestGo;
         private readonly List<GameObject> _exploreMarks = new List<GameObject>();
@@ -78,7 +83,7 @@ namespace PangeaSkirmish
         {
             _exploring = true;
             _myCurrent = null; _myWaitKind = ExploreKind.None; _exploreNote = null;
-            _exploreAim = ExploreAim.Move; _exploreSpell = null;
+            _exploreAim = ExploreAim.Move;
             _exploreRested.Clear();
             SpawnChest();
             if (_exploreEarly.Count > 0)
@@ -97,7 +102,7 @@ namespace PangeaSkirmish
             _exploring = false;
             foreach (var c in _exploreWalkers.Values) if (c != null) StopCoroutine(c);
             _exploreWalkers.Clear();
-            _exploreRuns.Clear();
+            _exploreRuns.Clear(); DropAllHands();
             _exploreResolving = 0; _exploreHealed.Clear();
             foreach (var e in _exploreEarly) _exploreLastDest[e.id] = e.run.Dest;
             _exploreEarly.Clear();
@@ -108,9 +113,10 @@ namespace PangeaSkirmish
             _exploreLastDest.Clear();
             if (was) foreach (var u in _units) if (u != null && u.BodyMoving) u.TeleportTo(u.anchor);   // corta qualquer andada que sobrou
             _myCurrent = null; _myWaitKind = ExploreKind.None;
-            _exploreAim = ExploreAim.Move; _exploreSpell = null;
+            _exploreAim = ExploreAim.Move;
             ActionFx.ClearMarks(_exploreMarks);
             if (_chestGo != null) { Destroy(_chestGo); _chestGo = null; }
+            _planner?.EndExploreSpell(); _exploreCasting = 0;
             _hud?.HideExplore();
             if (RuntimeMultiplayerSession.IsHost) PlacementSync.Instance?.ExploreReset();
         }
@@ -160,6 +166,7 @@ namespace PangeaSkirmish
             if (u == null) return;
             _exploreLastDest[unitId] = run.Dest;
             if (run.Kind == ExploreKind.Rest) _exploreRested.Add(unitId);
+            HandsMove(unitId, run);
             if (!_exploreRuns.TryGetValue(unitId, out var q)) { q = new Queue<ExploreRun>(); _exploreRuns[unitId] = q; }
             q.Enqueue(run);
             if (IsLocalUnit(u)) { _myWaitKind = waitKind; _myWaitTarget = waitTarget; }
@@ -185,6 +192,63 @@ namespace PangeaSkirmish
             AudioManager.I?.Play(AudioManager.I.sfxUIClick);
             RefreshExplore();
         }
+
+        // ── Aperto de mão ──
+
+        /// <summary>Esta unidade vai agir: recolhe a mão dela e a de quem a esperava (menos a de quem ela vem cumprimentar).</summary>
+        private void HandsMove(uint unitId, ExploreRun run)
+        {
+            foreach (var u in _units)
+            {
+                if (u == null || u.Model3D == null || !u.Model3D.Greeting) continue;
+                uint id = UnitRegistry.GetId(u);
+                bool waits = _exploreHands.TryGetValue(id, out uint to) && to == unitId && !(run.Kind == ExploreKind.Shake && (uint)run.Param == id);
+                if (id == unitId || waits) { u.Model3D.DropHand(); _exploreHands.Remove(id); }
+            }
+        }
+
+        private void DropAllHands() { foreach (var u in _units) if (u != null) u.Model3D?.DropHand(); _exploreHands.Clear(); }
+
+        /// <summary>O anfitrião: <paramref name="unitId"/> estendeu a mão, ou (<paramref name="both"/>) os dois se cumprimentam agora.</summary>
+        public void OnExploreHand(uint unitId, uint otherId, bool both)
+        {
+            var a = UnitRegistry.Get(unitId); var b = UnitRegistry.Get(otherId);
+            if (!_exploring || a == null || b == null) return;
+            var gold = new Color(0.96f, 0.84f, 0.43f);
+            if (!both)
+            {
+                _exploreHands[unitId] = otherId;
+                a.Model3D?.OfferHand(b.Model3D);
+                BattleFeedback.Status(a, "Estende a mão", gold);
+                _hud.LogAction($"<color=#8f5a0c>◇</color> {a.unitName} estende a mão para {b.unitName}", a);
+                if (IsLocalUnit(b)) { _exploreNote = $"{a.unitName} quer apertar a sua mão: use Interagir nele."; _exploreNoteUntil = Time.unscaledTime + UnitModel3D.GreetHold; RefreshExplore(); }
+                return;
+            }
+            _exploreHands.Remove(unitId); _exploreHands.Remove(otherId);
+            a.Model3D?.ClaspHands(b.Model3D); b.Model3D?.ClaspHands(a.Model3D);
+            _hud.LogAction($"<color=#227446>◆</color> {a.unitName} e {b.unitName} apertam as mãos", a);
+            if (IsLocalUnit(a) || IsLocalUnit(b)) { _exploreNote = null; RefreshExplore(); }
+            StartCoroutine(ClaspBeat(a, b, gold));
+        }
+
+        /// <summary>No toque das mãos: o som e o aviso sobre os dois.</summary>
+        private IEnumerator ClaspBeat(Unit a, Unit b, Color gold)
+        {
+            yield return new WaitForSeconds(UnitModel3D.ClaspAt);
+            if (a == null || b == null || a.Model3D == null || !a.Model3D.Clasping) yield break;
+            AudioManager.I?.PlayNamed("sfx_block", null, 0.35f);
+            BattleFeedback.Status(a, "Aperto de mão!", gold);
+        }
+
+        /// <summary>O outro jogador cujo corpo cobre a célula; null se não há.</summary>
+        private Unit MateAt(Unit mine, Vector2Int cell)
+        {
+            foreach (var u in _units)
+                if (u != null && u != mine && !u.IsDead && !BeastAI.Controls(u) && GridManager.FootprintsOverlap(u.anchor, u.stats.Footprint, cell, 1)) return u;
+            return null;
+        }
+
+        private void AskShake(Unit mine, Unit mate) { SendExploreOrder(mine, ExploreKind.Shake, mate.anchor, (int)UnitRegistry.GetId(mate)); SetAim(ExploreAim.Move); }
 
         // ── Execução (toda máquina) ──
 
@@ -213,6 +277,7 @@ namespace PangeaSkirmish
                         case ExploreKind.Interact:
                             if (r.Final) { Examine(u, r.Target); yield return new WaitForSeconds(ExploreRules.ActionSeconds); }
                             break;
+                        case ExploreKind.Shake: if (r.Final) yield return new WaitForSeconds(0.15f); break;   // a mão estendida ou o aperto vêm do anfitrião (OnExploreHand)
                         case ExploreKind.Attack: yield return ExploreAttack(u, r); break;
                         case ExploreKind.Spell: yield return ExploreSpell(u, r); break;
                         case ExploreKind.Talk:
@@ -276,13 +341,15 @@ namespace PangeaSkirmish
         private IEnumerator ExploreSpell(Unit u, ExploreRun r)
         {
             float total = ExploreRules.ActSeconds(r.Cost);
-            var d = SpellCatalog.Get(r.SpellId);
+            var d = SpellBoosts.Apply(SpellCatalog.Get(r.SpellId), r.Param);
             if (d == null) { yield return new WaitForSeconds(total); yield break; }
             u.currentMana = Mathf.Max(0, u.currentMana - d.ManaPart);
             u.currentStamina = Mathf.Max(0, u.currentStamina - d.StaminaPart);
             bool aimed = PlacementSync.ExploreSpellAimed(d);
-            var sp = new PlannedSpell { SpellId = r.SpellId, TargetTile = aimed ? r.Target : u.anchor, TargetUnit = aimed ? null : u };
-            var only = new List<Unit> { u };
+            var mate = r.Who != 0 ? UnitRegistry.Get(r.Who) : null; if (mate != null && mate.IsDead) mate = null;
+            var sp = new PlannedSpell { SpellId = r.SpellId, Boosts = r.Param, TargetTile = aimed ? r.Target : u.anchor, TargetUnit = mate != null ? mate : aimed ? null : u };
+            // Preparo com Compartilhar alcança quem está colado. As outras só o mapa e quem conjura: o corpo de quem anda em outra máquina não está no mesmo lugar.
+            var only = new List<Unit> { u }; if (SpellResolver.IsPrep(d.effect)) foreach (var o in _units) if (o != null && o != u && !BeastAI.Controls(o)) only.Add(o);
             try { ActionFx.MarkSpell(_grid, u, sp, only); ActionFx.PlaySpell(u, sp, _grid, only); }
             catch (System.Exception ex) { Debug.LogError($"[Exploração] falha no VISUAL de {r.SpellId}: {ex}"); }
             float windup = Mathf.Min(0.5f, total * 0.5f);
@@ -292,7 +359,7 @@ namespace PangeaSkirmish
             List<string> lines;
             bool defer = SpellResolver.DeferPushes;
             SpellResolver.DeferPushes = false;
-            try { lines = SpellResolver.Resolve(u, sp, only, _grid, _spellField); }
+            try { lines = mate != null ? HealMate(u, mate, sp) : SpellResolver.Resolve(u, sp, only, _grid, _spellField); }
             catch (System.Exception ex)
             {
                 Debug.LogError($"[Exploração] falha ao RESOLVER {r.SpellId} de {u.unitName}: {ex}");
@@ -305,6 +372,15 @@ namespace PangeaSkirmish
             if (!u.BodyMoving) u.SnapToAnchor();   // Dash e Passo do vento mudam o lugar do corpo
             _hud.RefreshUnitInfo();
             yield return new WaitForSeconds(Mathf.Max(0f, total - windup));
+        }
+
+        /// <summary>Cura em outro jogador: vale inteira, porque o anfitrião já conferiu o alcance no começo da ação. Pela posição, cada máquina daria um valor.</summary>
+        private List<string> HealMate(Unit u, Unit mate, PlannedSpell sp)
+        {
+            int before = mate.currentHP; mate.currentHP = Mathf.Min(mate.stats.MaxHP, before + SpellResolver.AmountFor(u, sp));
+            mate.burningTicks = 0; mate.soakedRounds = 0;
+            BattleFeedback.Status(mate, $"+{mate.currentHP - before}", new Color(0.50f, 0.79f, 0.48f));
+            return new List<string> { $"<color=#227446>✚</color> {u.unitName}: {sp.Def.displayName} cura {mate.currentHP - before} de {mate.unitName}" };
         }
 
         /// <summary>Descansar ("8 horas"): o personagem fica parado, recupera vida, Mana e Stamina e soma os pontos de nível.</summary>
@@ -369,9 +445,17 @@ namespace PangeaSkirmish
             if (ps == null || mine == null) return;
 
             var kb = Keyboard.current;
-            if (kb != null && kb.iKey.wasPressedThisFrame && !_rollsVisible) { ToggleInventory(); return; }
+            if (kb != null && kb.iKey.wasPressedThisFrame) { ToggleInventory(); return; }
+            if (kb != null && !SandboxLauncher.MenuOpen)
+                for (int n = 0; n < 6; n++)
+                    if (kb[Key.Digit1 + n].wasPressedThisFrame || kb[Key.Numpad1 + n].wasPressedThisFrame) { _hud.PressExplore(n); return; }
+            // Gaveta ou mira abriu ou fechou: a barra acende o botão e troca a dica. A mira cuida do próprio clique (PlanningController.Explore).
+            int casting = _planner == null ? 0 : _planner.ExploreAiming ? 2 : _planner.ExploreCasting ? 1 : 0;
+            if (casting != _exploreCasting) { _exploreCasting = casting; RefreshExplore(); }
+            if (_planner != null && _planner.ExploreTookClick) return;
+            if (casting == 1 && PointerInput.BackThisFrame) { _planner.EndExploreSpell(); return; }
             if (PointerInput.BackThisFrame && _exploreAim != ExploreAim.Move) { SetAim(ExploreAim.Move); return; }
-            if (mine.IsDead || _rollsVisible || SandboxLauncher.MenuOpen) return;   // a votação do baú cobre o mapa: o clique é dela
+            if (mine.IsDead || SandboxLauncher.MenuOpen) return;
             if (_cam == null || _grid == null || !PointerInput.Available) return;
 
             if (PointerInput.RightClickThisFrame && !PointerOverUI())
@@ -382,6 +466,12 @@ namespace PangeaSkirmish
             }
             if (!PointerInput.ClickThisFrame || PointerOverUI()) return;   // o inventário de lado e a barra pegam os próprios cliques
             if (_exploreAim == ExploreAim.Move && UnitUnderMouse() != null) return;   // clique numa unidade = ver a ficha
+
+            if (_exploreAim == ExploreAim.Interact)
+            {   // o corpo em pé cobre células atrás dele: vale quem foi clicado, não o chão por baixo do cursor
+                var over = UnitUnderMouse();
+                if (over != null && over != mine && !over.IsDead && !BeastAI.Controls(over)) { AskShake(mine, over); return; }
+            }
 
             var screen = PointerInput.Position;
             bool chestHit = ps.ExploreHasChest && _chestGo != null && Physics.Raycast(_cam.ScreenPointToRay(screen), out var hit, 1000f)
@@ -402,13 +492,11 @@ namespace PangeaSkirmish
                     SendExploreOrder(mine, ExploreKind.Attack, cell);
                     SetAim(ExploreAim.Move);
                     return;
-                case ExploreAim.Spell:
-                    var moves = PlacementSync.ExploreSpellMoves(SpellCatalog.Get(_exploreSpell));
-                    SendExploreOrder(mine, ExploreKind.Spell, ExploreRules.SpellTarget(cell, mine.stats.Footprint, moves), 0, _exploreSpell);
-                    SetAim(ExploreAim.Move);
-                    return;
                 case ExploreAim.Interact:
-                    SendExploreOrder(mine, ExploreKind.Interact, ObjectNear(cell));
+                    var mate = MateAt(mine, cell);
+                    if (mate != null) { AskShake(mine, mate); return; }
+                    if (chestHit || (ps.ExploreHasChest && ps.ExploreLayer == Layer && ExploreRules.IsChestClick(cell, ps.ExploreChest))) SendExploreOrder(mine, ExploreKind.OpenChest, ps.ExploreChest);
+                    else SendExploreOrder(mine, ExploreKind.Interact, ObjectNear(cell));
                     SetAim(ExploreAim.Move);
                     return;
             }
@@ -425,18 +513,18 @@ namespace PangeaSkirmish
             return hit ?? cell;
         }
 
-        private void SendExploreOrder(Unit mine, ExploreKind kind, Vector2Int target, int param = 0, string spellId = null)
+        private void SendExploreOrder(Unit mine, ExploreKind kind, Vector2Int target, int param = 0, string spellId = null, uint who = 0)
         {
             var ps = PlacementSync.Instance;
             if (ps == null || mine == null) return;
             AudioManager.I?.Play(AudioManager.I.sfxUIClick);
-            ps.ExploreOrderServerRpc(UnitRegistry.GetId(mine), Layer, (int)kind, target.x, target.y, param, spellId ?? "");
+            ps.ExploreOrderServerRpc(UnitRegistry.GetId(mine), Layer, (int)kind, target.x, target.y, param, spellId ?? "", who);
         }
 
         private void SetAim(ExploreAim aim)
         {
             _exploreAim = aim;
-            if (aim != ExploreAim.Spell) _exploreSpell = null;
+            if (aim != ExploreAim.Move) _planner?.EndExploreSpell();
             RefreshExplore();
         }
 
@@ -460,32 +548,25 @@ namespace PangeaSkirmish
         /// <summary>Cheguei do lado do baú: abre o inventário na aba do baú do grupo.</summary>
         private void OpenChestFromMap()
         {
-            if (_rollsVisible) return;   // a votação do baú está aberta: ela vem antes
             _invTab = 1; _invSel = -1; _invEqSel = -1;
             ShowInventory();
         }
 
-        /// <summary>Lista de magias da exploração (as mesmas da batalha, sem Muralha e Visão arcana).</summary>
-        private void ShowExploreSpells(Unit mine)
+        /// <summary>Magia: a gaveta e a mira do combate; o que sair delas vira uma ordem da exploração.</summary>
+        private void ToggleExploreMagic(Unit mine)
         {
-            var opts = new List<(string, System.Action)>();
-            foreach (var d in SpellCatalog.All())
+            if (_planner == null) return;
+            if (_exploreAim != ExploreAim.Move) SetAim(ExploreAim.Move);
+            _hud.HideReactionMenu(); _hud.OnExploreNote = NoteExplore;
+            _planner.ToggleExploreSpell(mine, ps =>
             {
-                if (!PlacementSync.ExploreSpellAllowed(d)) continue;
-                var def = d;
-                bool can = mine.currentMana >= d.ManaPart && mine.currentStamina >= d.StaminaPart;
-                int cost = Mathf.Max(1, d.ticksBase);
-                string tag = $"{cost} {(cost == 1 ? "ação" : "ações")} · {d.CostText}" + (ExploreRules.Locks(cost) ? " · prende" : "");
-                opts.Add(((can ? def.displayName : $"<color=#8a8070>{def.displayName}</color>") + $"  <size=12>({tag})</size>", () =>
-                {
-                    _hud.HideReactionMenu();
-                    if (PlacementSync.ExploreSpellAimed(def)) { _exploreSpell = def.id; SetAim(ExploreAim.Spell); }
-                    else SendExploreOrder(mine, ExploreKind.Spell, mine.anchor, 0, def.id);
-                }));
-            }
-            opts.Add(("Cancelar", () => _hud.HideReactionMenu()));
-            _hud.ShowChoiceTitled("MAGIA", $"Mana {mine.currentMana}/{mine.stats.MaxMana} · Stamina {mine.currentStamina}/{mine.stats.MaxStamina}. Magias acertam o mapa e você, não os outros jogadores.", opts.ToArray());
+                uint who = ps.Def != null && ps.Def.effect == SpellEffect.Heal && ps.TargetUnit != null && ps.TargetUnit != mine ? UnitRegistry.GetId(ps.TargetUnit) : 0;
+                SendExploreOrder(mine, ExploreKind.Spell, ps.TargetTile, ps.Boosts, ps.SpellId, who);
+            }, d => PlacementSync.ExploreSpellAllowed(d) ? null : "não vale na exploração");
+            RefreshExplore();
         }
+
+        private void NoteExplore(string text) { _exploreNote = text; _exploreNoteUntil = Time.unscaledTime + 3f; RefreshExplore(); }
 
         private void ShowExplorePhrases(Unit mine)
         {
@@ -505,11 +586,11 @@ namespace PangeaSkirmish
         {
             switch (r.Kind)
             {
-                case ExploreKind.Walk: return "▶ andando";
-                case ExploreKind.OpenChest: return "▶ indo ao baú";
-                case ExploreKind.Interact: return "▶ indo interagir";
-                case ExploreKind.Spell: { var d = SpellCatalog.Get(r.SpellId); return "▶ " + (d != null ? d.displayName : "magia"); }
-                default: return "▶ " + ExploreRules.Label(r.Kind).ToLower();
+                case ExploreKind.Walk: return "Andar";
+                case ExploreKind.OpenChest: return "Abrir o baú";
+                case ExploreKind.Interact: return "Interagir";
+                case ExploreKind.Spell: { var d = SpellCatalog.Get(r.SpellId); return d != null ? d.displayName : "Magia"; }
+                default: return ExploreRules.Label(r.Kind);
             }
         }
 
@@ -523,64 +604,81 @@ namespace PangeaSkirmish
             if (ps == null || mine == null) { _hud.HideExplore(); return; }   // quem só assiste fica com o aviso de espera
 
             _shownClock = DayNight.Label(DayNight.ShownHour);
-            var v = new BattleHUD.ExploreView
-            {
-                Clock = _shownClock,
-                Title = $"Exploração · camada {Layer} vencida",
-            };
+            var v = new BattleHUD.ExploreView { Clock = _shownClock };
+            uint myId = UnitRegistry.GetId(mine);
             int free = LevelPointsFree();
-            bool rested = _exploreRested.Contains(UnitRegistry.GetId(mine));
-            if (mine.IsDead) v.Queue = "<color=#e89a7a>Você caiu.</color> Volta de pé na próxima camada; enquanto isso, vote com o grupo.";
-            else
+            bool rested = _exploreRested.Contains(myId), alive = !mine.IsDead;
+            bool locked = _myCurrent != null && _myCurrentEnds > 0f && ExploreRules.Locks(_myCurrent.Cost);
+            if (_myCurrent != null)
             {
-                string first = "parado";
-                bool locked = false;
-                if (_myCurrent != null)
-                {
-                    first = ExploreRunLabel(_myCurrent);
-                    if (_myCurrentEnds > 0f)
-                    {
-                        float left = Mathf.Max(0f, _myCurrentEnds - Time.time);
-                        locked = ExploreRules.Locks(_myCurrent.Cost);
-                        first += $" ({left:0} s{(locked ? ", preso até acabar" : "")})";
-                    }
-                    else if (!_myCurrent.Final && _myWaitKind == ExploreKind.None) first += " (continua até o destino)";
-                }
-                string second = locked ? "bloqueada" : _myWaitKind == ExploreKind.None ? "livre" : ExploreRules.Label(_myWaitKind);
-                v.Queue = $"<b>1.</b> {first}   <b>2.</b> {second}";
-                if (_exploreAim != ExploreAim.Move)
-                {
-                    string what = _exploreAim == ExploreAim.Attack ? "Atacar: clique no alvo"
-                                : _exploreAim == ExploreAim.Interact ? "Interagir: clique no objeto"
-                                : $"{(SpellCatalog.Get(_exploreSpell)?.displayName ?? "Magia")}: clique no alvo";
-                    v.Queue += $"   <color=#f2b544>{what} (Esc cancela)</color>";
-                }
-                if (!string.IsNullOrEmpty(_exploreNote)) v.Queue += $"   <color=#e89a7a>{_exploreNote}</color>";
-                if (free > 0)
-                    v.Queue += rested
-                        ? $"\n<color=#f2b544>★ {free} ponto{(free == 1 ? "" : "s")} para somar.</color>"
-                        : $"\n<color=#f2b544>★ Você pode subir de nível: descanse para somar {free} ponto{(free == 1 ? "" : "s")}.</color>";
-                v.Hint = PointerInput.IsMobile
-                    ? "Toque no chão para andar e no baú para abrir. Duas ações: a que está acontecendo e a próxima. Ação de mais de 3 ações prende."
-                    : "Clique no chão para andar e no baú para abrir. Duas ações: a que está acontecendo e a próxima; um clique novo troca a próxima, o botão direito a limpa. Ação de mais de 3 ações prende até acabar.";
-
-                v.Buttons.Add(new BattleHUD.InvButton { Label = "Atacar", On = _exploreAim == ExploreAim.Attack,
-                    Act = () => SetAim(_exploreAim == ExploreAim.Attack ? ExploreAim.Move : ExploreAim.Attack) });
-                v.Buttons.Add(new BattleHUD.InvButton { Label = "Magia", On = _exploreAim == ExploreAim.Spell, Act = () => ShowExploreSpells(mine) });
-                v.Buttons.Add(new BattleHUD.InvButton { Label = "Falar", Act = () => ShowExplorePhrases(mine) });
-                v.Buttons.Add(new BattleHUD.InvButton { Label = "Interagir", On = _exploreAim == ExploreAim.Interact,
-                    Act = () => SetAim(_exploreAim == ExploreAim.Interact ? ExploreAim.Move : ExploreAim.Interact) });
-                v.Buttons.Add(new BattleHUD.InvButton { Label = rested ? "Já descansou" : $"Descansar ({ExploreRules.RestHours} h)", Enabled = !rested,
-                    Act = () => SendExploreOrder(mine, ExploreKind.Rest, mine.anchor) });
-                v.Buttons.Add(new BattleHUD.InvButton
-                {
-                    Label = "Limpar a próxima", Enabled = _myWaitKind != ExploreKind.None,
-                    Act = () => SendExploreOrder(mine, ExploreKind.None, Vector2Int.zero),
-                });
+                v.Now = ExploreRunLabel(_myCurrent); v.NowIcon = ExploreIcon(_myCurrent.Kind);
+                if (_myCurrentEnds > 0f) v.NowLeft = $"faltam {Mathf.Max(0f, _myCurrentEnds - Time.time):0} s";
+                else if (!_myCurrent.Final && _myWaitKind == ExploreKind.None) v.NowLeft = "até o destino";
             }
-            v.Buttons.Add(new BattleHUD.InvButton { Label = _invVisible ? "Fechar inventário (I)" : "Inventário (I)", On = _invVisible, Act = ToggleInventory });
-            v.Status = FillDescentVote(ps, UnitRegistry.GetId(mine), v.Descent);
+            if (locked) v.NextNote = "presa até acabar";
+            else if (_myWaitKind != ExploreKind.None)
+            {
+                v.Next = ExploreRules.Label(_myWaitKind); v.NextIcon = ExploreIcon(_myWaitKind);
+                v.ClearNext = () => SendExploreOrder(mine, ExploreKind.None, Vector2Int.zero);
+            }
+
+            // Uma linha só: o aviso do momento, a mira armada ou como jogar.
+            if (!alive) { v.Hint = "Você caiu. Volta de pé no próximo node; enquanto isso, vote com o grupo."; v.Warn = true; }
+            else if (!string.IsNullOrEmpty(_exploreNote)) { v.Hint = _exploreNote; v.Warn = true; }
+            else if (_planner != null && _planner.ExploreAiming) { v.Hint = $"{_planner.ExploreSpellName}: escolha o alvo na área marcada"; v.Cancel = () => { _planner.EndExploreSpell(); RefreshExplore(); }; }
+            else if (_exploreAim != ExploreAim.Move)
+            {
+                v.Hint = _exploreAim == ExploreAim.Attack ? "Atacar: clique no alvo"
+                       : "Interagir: baú, outro jogador, árvore ou pedra";
+                v.Cancel = () => SetAim(ExploreAim.Move);
+            }
+            else if (_myWaitKind != ExploreKind.None && !locked) v.Hint = PointerInput.IsMobile ? "Um toque novo troca a próxima ação." : "Um clique novo troca a próxima ação. O botão direito limpa.";
+            else v.Hint = PointerInput.IsMobile ? "Toque no chão para andar ou no baú para abrir." : "Clique no chão para andar ou no baú para abrir.";
+
+            if (alive && free > 0) v.Points = $"★ {free} ponto{(free == 1 ? "" : "s")}{(rested ? " para somar" : ": descanse para somar")}";
+            // À noite as próximas feras são mais fortes (orçamento × DayNight.BeastMult): o grupo decide sabendo disso.
+            if (NightExtra() is int extra) v.Danger = $"Próximas feras {extra}% mais fortes";
+
+            void Slot(string name, string icon, bool on, bool enabled, System.Action act, string badge = null) => v.Buttons.Add(new BattleHUD.InvButton
+                { Label = name, Icon = icon, Key = (v.Buttons.Count + 1).ToString(), Badge = badge, On = on, Enabled = enabled, Act = act });
+            Slot("Atacar", "act_attack", _exploreAim == ExploreAim.Attack, alive, () => SetAim(_exploreAim == ExploreAim.Attack ? ExploreAim.Move : ExploreAim.Attack));
+            Slot("Magia", "act_spell", _planner != null && _planner.ExploreCasting, alive, () => ToggleExploreMagic(mine));
+            Slot("Interagir", "act_hand", _exploreAim == ExploreAim.Interact, alive, () => SetAim(_exploreAim == ExploreAim.Interact ? ExploreAim.Move : ExploreAim.Interact));
+            Slot("Falar", "act_talk", false, alive, () => ShowExplorePhrases(mine));
+            Slot("Descansar", "moon", false, alive && !rested, () => SendExploreOrder(mine, ExploreKind.Rest, mine.anchor), rested ? "feito" : $"{ExploreRules.RestHours:0} h");
+            Slot("Inventário", "act_bag", _invVisible, true, ToggleInventory, PointerInput.IsMobile ? null : "I");
+
+            FillDescentVote(ps, myId, v.Descent);
+            var voters = ps.DescentVoters();
+            if (voters.Count > 1)
+                foreach (var id in voters)
+                {
+                    var u = UnitRegistry.Get(id); ps.DescentVotes.TryGetValue(id, out var c); string name = u != null ? u.unitName : "?";
+                    if (c == PlacementSync.DescentChoice.None) v.Missing.Add(name);
+                    if (id != myId) v.Votes.Add((name, c == PlacementSync.DescentChoice.None ? null : DescentName(c)));
+                }
             _hud.ShowExplore(v);
+        }
+
+        private static string ExploreIcon(ExploreKind k)
+        {
+            switch (k)
+            {
+                case ExploreKind.Attack: return "act_attack";
+                case ExploreKind.Spell: return "act_spell";
+                case ExploreKind.Interact: case ExploreKind.OpenChest: case ExploreKind.Shake: return "act_hand";
+                case ExploreKind.Talk: return "act_talk";
+                case ExploreKind.Rest: return "moon";
+                case ExploreKind.Inventory: return "act_bag";
+                default: return "act_move";
+            }
+        }
+
+        /// <summary>Quanto as feras do próximo node vêm mais fortes por causa da hora, em %; null de dia.</summary>
+        private static int? NightExtra()
+        {
+            int phase = DayNight.Current; if (phase == DayNight.Day) return null;
+            return Mathf.RoundToInt((DayNight.BeastMult(phase) - 1f) * 100f);
         }
 
         /// <summary>Marcas no chão: onde a minha unidade vai parar agora e onde fica a próxima andada.</summary>
@@ -603,7 +701,7 @@ namespace PangeaSkirmish
             float restH = ExploreRules.RestHours, after = DayNight.Wrap(DayNight.Hour + restH);
             string status;
             if (myChoice == PlacementSync.DescentChoice.None)
-                status = $"Camada {Layer} vencida · {DayNight.Label(DayNight.Hour)}. Escolha o próximo passo do grupo.";
+                status = $"Node {Layer} vencido · {DayNight.Label(DayNight.Hour)}. Escolha o próximo passo do grupo.";
             else
             {
                 var parts = new List<string>();
@@ -615,15 +713,10 @@ namespace PangeaSkirmish
             descent.Add(new BattleHUD.InvButton { Label = "Recuar", Cls = "bh-inv-btn--back", On = myChoice == PlacementSync.DescentChoice.Retreat, Act = () => Vote(PlacementSync.DescentChoice.Retreat) });
             // O descanso do GRUPO (cura todos, levanta os caídos e o tempo passa) virou "Acampar": o "Descansar" da barra é de cada um.
             if (!_restedThisLayer)
-                descent.Add(new BattleHUD.InvButton { Label = $"Acampar: todos ({restH:0} h, até {DayNight.Clock(after)})", On = myChoice == PlacementSync.DescentChoice.Rest, Act = () => Vote(PlacementSync.DescentChoice.Rest) });
-            // À noite a próxima camada tem feras mais fortes (orçamento × DayNight.BeastMult): o grupo decide sabendo disso.
-            int phase = DayNight.Current;
-            if (phase != DayNight.Day)
-            {
-                int extra = Mathf.RoundToInt((DayNight.BeastMult(phase) - 1f) * 100f);
-                status += $"\n<color=#9fb4ff>{DayNight.Icon(phase)} {DayNight.NameAt(DayNight.Hour)}: as feras da próxima camada vêm {extra}% mais fortes.</color>";
-            }
-            descent.Add(new BattleHUD.InvButton { Label = $"Descer para a camada {Layer + 1}", Cls = "bh-inv-btn--go", On = myChoice == PlacementSync.DescentChoice.Descend, Act = () => Vote(PlacementSync.DescentChoice.Descend) });
+                descent.Add(new BattleHUD.InvButton { Label = "Acampar", Small = $"{restH:0} h, até {DayNight.Clock(after)}", On = myChoice == PlacementSync.DescentChoice.Rest, Act = () => Vote(PlacementSync.DescentChoice.Rest) });
+            if (NightExtra() is int extra)
+                status += $"\n<color=#9fb4ff>{DayNight.Icon(DayNight.Current)} {DayNight.NameAt(DayNight.Hour)}: as feras do próximo node vêm {extra}% mais fortes.</color>";
+            descent.Add(new BattleHUD.InvButton { Label = "Avançar", Small = "para o próximo node", Cls = "bh-inv-btn--go", On = myChoice == PlacementSync.DescentChoice.Descend, Act = () => Vote(PlacementSync.DescentChoice.Descend) });
             return status;
         }
 

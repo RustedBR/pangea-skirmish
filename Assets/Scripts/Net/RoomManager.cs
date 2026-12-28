@@ -180,6 +180,7 @@ namespace PangeaSkirmish
             Instance = this;
 
             _slots.OnListChanged += _ => OnSlotsChanged?.Invoke();
+            _dropped.OnListChanged += _ => OnSlotsChanged?.Invoke();   // na montagem do time, "aguardando" mostra também quem caiu
             _phase.OnValueChanged += (_, newVal) => OnPhaseChanged?.Invoke(newVal);
             _config.OnValueChanged += (_, newVal) =>
             {
@@ -254,6 +255,7 @@ namespace PangeaSkirmish
         private void SpectatorClientRpc(ClientRpcParams target = default)
         {
             RuntimeMultiplayerSession.IsSpectator = true;
+            PlacementSync.Instance?.WatchOnly();
             OnChatMessage?.Invoke("Sistema", "Você entrou como espectador: a partida já está em andamento.");
         }
 
@@ -265,41 +267,101 @@ namespace PangeaSkirmish
             _protocolOk.Remove(clientId);
             LockstepBattleSync.Instance?.HostClientGone(clientId);   // o round não espera o hash de quem caiu
             // Recusado por versão: nunca jogou — sai sem vaga, votação nem eliminação.
-            if (_protocolRejected.Remove(clientId)) { RemoveSlot(clientId); _spectators.Remove(clientId); return; }
+            if (_protocolRejected.Remove(clientId)) { RemoveSlot(clientId); _spectators.Remove(clientId); CheckAllPlaced(); return; }
             if (_takenOver.Remove(clientId)) { MpDiag.Log("RoomManager", $"Id antigo {clientId} solto após reassumir."); return; }
             if (_spectators.Remove(clientId)) { MpDiag.Log("RoomManager", $"Espectador {clientId} saiu."); RemoveSlot(clientId); return; }
             // Obter nome antes de remover o slot
             string playerName = $"Jogador({clientId})";
             string charName = "";
-            for (int i = 0; i < _slots.Count; i++)
-                if (_slots[i].ClientId == clientId) { playerName = _slots[i].PlayerName.ToString(); charName = _slots[i].CharName.ToString(); break; }
+            int at = FindSlot(clientId);
+            if (at >= 0) { var gone = _slots[at]; playerName = gone.PlayerName.ToString(); charName = gone.CharName.ToString(); _left[clientId] = gone; }
 
             RemoveSlot(clientId);
 
             // Toast/chat para todos
             PlayerDisconnectedClientRpc(playerName);
 
+            if (_phase.Value == RoomPhase.Placement) HoldPlacement(clientId, playerName, charName);
+
             // Durante batalha: NÃO elimina na hora — dá uma janela de graça para o
             // jogador reconectar (ReconnectController). Se ele voltar dentro da janela,
             // as unidades dele são preservadas e o estado é re-entregue.
-            if (_phase.Value == RoomPhase.Battle && LockstepBattleSync.Instance != null)
+            if (_phase.Value == RoomPhase.Battle && LockstepBattleSync.Instance != null) OpenBattleDrop(clientId, playerName, charName);
+        }
+
+        /// <summary>Host: vaga aberta, votação (esperar ou IA) e prazo de eliminação para quem não está mais na batalha.</summary>
+        private void OpenBattleDrop(ulong clientId, string playerName, string charName)
+        {
+            MpDiag.Log("RoomManager", $"Cliente {clientId} saiu — aguardando {RejoinPolicy.GraceSeconds}s p/ reconexão antes de eliminar unidades.");
+            OpenDroppedSlot(clientId, playerName, charName);
+            LockstepBattleSync.Instance.HostBeginDropVote(clientId, playerName);   // etapa 5: esperar ou IA assume
+            var co = StartCoroutine(EliminateAfterGrace(clientId));
+            if (_pendingElimination.ContainsKey(clientId)) StopCoroutine(_pendingElimination[clientId]);
+            _pendingElimination[clientId] = co;
+        }
+
+        // ---- Queda na montagem do time (2026-12-27) ---------------------------
+        // Host: o slot que cada um tinha ao cair. Quem volta (com outro clientId) recupera nome, time e personagem.
+        private readonly Dictionary<ulong, PlayerSlot> _left = new Dictionary<ulong, PlayerSlot>();
+        // Host: caiu sem ter posicionado e ainda está no prazo. A partida não começa enquanto houver alguém aqui.
+        private readonly HashSet<ulong> _awaitingBack = new HashSet<ulong>();
+        /// <summary>Prazo da montagem, em segundos (os testes encurtam).</summary>
+        public static int PlacementWaitSeconds = RejoinPolicy.PlacementSeconds;
+
+        /// <summary>Host: alguém caiu com a montagem aberta. Sem ter posicionado, a partida o espera um pouco; se já posicionou, a unidade fica e a votação abre com a batalha.</summary>
+        private void HoldPlacement(ulong clientId, string playerName, string charName)
+        {
+            bool placed = PlacementSync.Instance != null && PlacementSync.Instance.HasPlaced(clientId);
+            if (!placed && _submittedChars.ContainsKey(clientId))
             {
-                MpDiag.Log("RoomManager", $"Cliente {clientId} saiu — aguardando {RejoinPolicy.GraceSeconds}s p/ reconexão antes de eliminar unidades.");
-                OpenDroppedSlot(clientId, playerName, charName);
-                LockstepBattleSync.Instance.HostBeginDropVote(clientId, playerName);   // etapa 5: esperar ou IA assume
-                var co = StartCoroutine(EliminateAfterGrace(clientId));
-                if (_pendingElimination.ContainsKey(clientId)) StopCoroutine(_pendingElimination[clientId]);
-                _pendingElimination[clientId] = co;
+                _awaitingBack.Add(clientId);
+                OpenDroppedSlot(clientId, playerName, charName, PlacementWaitSeconds);
+                StartCoroutine(StopAwaiting(clientId));
+                MpDiag.Log("RoomManager", $"Cliente {clientId} caiu sem posicionar — a partida espera {PlacementWaitSeconds}s.");
             }
+            CheckAllPlaced();
+        }
+
+        /// <summary>Host: a montagem recomeça: ninguém é esperado, e as vagas abertas por ela saem da tela.</summary>
+        private void ForgetAwaiting()
+        {
+            foreach (var id in _awaitingBack) CloseDroppedSlot(id);
+            _awaitingBack.Clear();
+        }
+
+        private IEnumerator StopAwaiting(ulong clientId)
+        {
+            long deadline = NowUnix + PlacementWaitSeconds;
+            while (NowUnix < deadline)
+            {
+                yield return new WaitForSecondsRealtime(0.5f);
+                if (!_awaitingBack.Contains(clientId)) yield break;   // voltou, ou a partida recomeçou
+            }
+            if (!_awaitingBack.Remove(clientId)) yield break;
+            CloseDroppedSlot(clientId);
+            MpDiag.Log("RoomManager", $"Cliente {clientId} não voltou a tempo — a partida segue sem ele.");
+            CheckAllPlaced();
+        }
+
+        /// <summary>Host: quem posicionou e caiu antes de a batalha começar ganha a mesma votação de quem cai nela. Espera o lockstep ter as unidades: sem elas não há quem vote.</summary>
+        private IEnumerator OpenDropsOfPlacement()
+        {
+            var gone = new List<ulong>();
+            foreach (var id in _left.Keys) if (PlacementSync.Instance != null && PlacementSync.Instance.HasPlaced(id)) gone.Add(id);
+            if (gone.Count == 0) yield break;
+            for (float t = 20f; t > 0f && (LockstepBattleSync.Instance == null || !LockstepBattleSync.Instance.HasUnits); t -= Time.unscaledDeltaTime) yield return null;
+            foreach (var id in gone)
+                if (_phase.Value == RoomPhase.Battle && LockstepBattleSync.Instance != null && _left.TryGetValue(id, out var s))   // fora de _left = já voltou
+                    OpenBattleDrop(id, s.PlayerName.ToString(), s.CharName.ToString());
         }
 
         // Armazena a corrotina pendente de eliminação por clientId (cancela se voltar).
         private readonly Dictionary<ulong, Coroutine> _pendingElimination = new Dictionary<ulong, Coroutine>();
 
-        /// <summary>Host: registra a vaga aberta (visível a todos) com prazo de RejoinPolicy.GraceSeconds no relógio do host.</summary>
-        private void OpenDroppedSlot(ulong oldId, string playerName, string charName)
+        /// <summary>Host: registra a vaga aberta (visível a todos) com o prazo no relógio do host.</summary>
+        private void OpenDroppedSlot(ulong oldId, string playerName, string charName, int seconds = RejoinPolicy.GraceSeconds)
         {
-            long exp = NowUnix + RejoinPolicy.GraceSeconds;
+            long exp = NowUnix + seconds;
             var key = PlacementSync.Instance != null ? PlacementSync.Instance.KeyOf(oldId) : null;
             if (!string.IsNullOrEmpty(key)) _expireByKey[key] = exp;
             CloseDroppedSlot(oldId);
@@ -393,19 +455,37 @@ namespace PangeaSkirmish
             _takenOver.Add(oldId);
             if (_pendingElimination.TryGetValue(oldId, out var co) && co != null) StopCoroutine(co);
             _pendingElimination.Remove(oldId);
+            // O slot antigo ainda pode estar na lista: numa queda silenciosa o host demora a notar.
+            PlayerSlot before = default; int was = FindSlot(oldId);
+            bool had = was >= 0; if (had) before = _slots[was]; else had = _left.TryGetValue(oldId, out before);
+            _left.Remove(oldId); _awaitingBack.Remove(oldId);
             CloseDroppedSlot(oldId);
             RemoveSlot(oldId);
-            for (int i = 0; i < _slots.Count; i++)
-            {
-                if (_slots[i].ClientId != newId) continue;
-                var s = _slots[i];
-                if (team >= 0) s.Team = team;
-                s.ReadyChar = true;
-                s.Placed = true;
-                _slots[i] = s;
-                return;
-            }
+
+            // O personagem segue a pessoa, não o clientId. Quem saiu e entrou de novo pela sala já escolheu outro: vale o de agora.
+            bool chose = _submittedChars.ContainsKey(newId);
+            if (!chose && _submittedChars.TryGetValue(oldId, out var preset)) _submittedChars[newId] = preset;
+            _submittedChars.Remove(oldId);
+
+            int idx = FindSlot(newId);
+            if (idx < 0) return;
+            var s = _slots[idx];
+            if (!chose && had) { s.PlayerName = before.PlayerName; s.CharName = before.CharName; s.Team = before.Team; }
+            if (team >= 0) s.Team = team;
+            // Na batalha o slot só existe para quem joga. Na montagem, quem caiu antes de posicionar volta para posicionar.
+            bool battle = _phase.Value == RoomPhase.Battle;
+            s.ReadyChar = battle || _submittedChars.ContainsKey(newId);
+            s.Placed = battle || (PlacementSync.Instance != null && PlacementSync.Instance.HasPlaced(newId));
+            _slots[idx] = s;
         }
+
+        /// <summary>Host: está na montagem do time sem personagem (entrou depois do início): só assiste.</summary>
+        public bool IsLateJoinerInPlacement(ulong clientId) =>
+            IsServer && _phase.Value == RoomPhase.Placement && clientId != NetworkManager.ServerClientId
+            && FindSlot(clientId) >= 0 && !_submittedChars.ContainsKey(clientId);
+
+        /// <summary>Host: confere de novo se todos posicionaram, depois que alguém entrou ou voltou e já recebeu as unidades.</summary>
+        public void RecheckPlacement() { if (IsServer) CheckAllPlaced(); }
 
         [ClientRpc]
         private void PlayerDisconnectedClientRpc(string playerName)
@@ -612,6 +692,9 @@ namespace PangeaSkirmish
             RuntimeMultiplayerSession.CurrentConfig.tuningJson = json;
             SyncTuningClientRpc(json);
 
+            _left.Clear(); ForgetAwaiting();
+            for (int i = 0; i < _slots.Count; i++) { var s = _slots[i]; if (s.Placed) { s.Placed = false; _slots[i] = s; } }
+
             Debug.Log($"[MP] Partida iniciada: modo={GameModes.Name(_config.Value.GameMode)}, {_slots.Count} jogador(es), tuning {json.Length} bytes");
             _phase.Value = RoomPhase.Placement;
             if (NetworkManager.Singleton.SceneManager != null)
@@ -661,6 +744,8 @@ namespace PangeaSkirmish
                 slot.Placed = false;
                 _slots[i] = slot;
             }
+
+            ForgetAwaiting();
 
             // O lockstep da batalha anterior guarda rodada, planos e hashes: sai junto com ela.
             // CheckAllPlaced cria um novo quando todos posicionarem de novo.
@@ -721,6 +806,15 @@ namespace PangeaSkirmish
             }
         }
 
+        /// <summary>Sandbox: o personagem do anfitrião entra como está, mesmo com pontos por gastar.</summary>
+        public void HostSoloCharacter(CharacterPreset preset)
+        {
+            if (!IsServer || !SandboxMatch.Active || preset == null) return;
+            ulong me = NetworkManager.LocalClientId; int i = FindSlot(me); if (i < 0) return;
+            _submittedChars[me] = JsonUtility.FromJson<CharacterPreset>(JsonUtility.ToJson(preset));
+            var s = _slots[i]; s.ReadyChar = true; s.CharName = preset.presetName ?? ""; _slots[i] = s;
+        }
+
         [ClientRpc]
         private void CharacterRejectedClientRpc(string reason, ClientRpcParams target = default)
         {
@@ -752,7 +846,8 @@ namespace PangeaSkirmish
 
         private void CheckAllPlaced()
         {
-            if (_slots.Count == 0) return;
+            if (_phase.Value != RoomPhase.Placement || _slots.Count == 0 || _awaitingBack.Count > 0) return;
+            if (NetworkManager.Singleton == null || NetworkManager.Singleton.ShutdownInProgress) return;   // sala fechando: as quedas em série não começam partida
             int placedCount = 0;
             for (int i = 0; i < _slots.Count; i++) if (_slots[i].Placed) placedCount++;
             Debug.Log($"[RoomManager] posicionados {placedCount}/{_slots.Count}");
@@ -787,6 +882,7 @@ namespace PangeaSkirmish
             // e a votação de quem caiu não abria.
             _phase.Value = RoomPhase.Battle;
             StartBattleClientRpc(seed);
+            StartCoroutine(OpenDropsOfPlacement());
         }
 
         [ClientRpc]

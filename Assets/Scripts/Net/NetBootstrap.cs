@@ -389,6 +389,7 @@ namespace PangeaSkirmish
         // -------------------------------------------------------------------------
         public async Task<string> HostRelayAsync()
         {
+            UseNetwork();
             MpDiag.Log("HostRelay", "ConfigureHostAsync...");
             await _strategy.ConfigureHostAsync(_transport);
             MpDiag.Log("HostRelay", "ConfigureHostAsync OK. StartHost()...");
@@ -406,6 +407,7 @@ namespace PangeaSkirmish
         // -------------------------------------------------------------------------
         public async Task JoinRelayAsync(string joinCode)
         {
+            UseNetwork();
             MpDiag.Log("JoinRelay", "ConfigureClientAsync...");
             await _strategy.ConfigureClientAsync(_transport, joinCode);
             MpDiag.Log("JoinRelay", "ConfigureClientAsync OK. StartClient()...");
@@ -420,8 +422,29 @@ namespace PangeaSkirmish
         // -------------------------------------------------------------------------
         // Loopback local (sem UGS) — para testes no Editor
         // -------------------------------------------------------------------------
+        /// <summary>Sandbox: anfitrião sem ninguém do outro lado e sem abrir porta. Na web o UnityTransport não pode ser anfitrião; este pode.</summary>
+        public void HostSolo(string code)
+        {
+            var solo = GetComponent<Unity.Netcode.Transports.SinglePlayer.SinglePlayerTransport>();
+            if (solo == null) solo = gameObject.AddComponent<Unity.Netcode.Transports.SinglePlayer.SinglePlayerTransport>();
+            _networkManager.NetworkConfig.NetworkTransport = solo;
+            _networkManager.StartHost();
+            RuntimeMultiplayerSession.IsMultiplayer = true;
+            RuntimeMultiplayerSession.IsHost = true;
+            RuntimeMultiplayerSession.JoinCode = code;
+            RuntimeMultiplayerSession.LocalClientId = _networkManager.LocalClientId;
+            SpawnRoomManager();
+        }
+
+        /// <summary>Volta ao transporte de rede (o Sandbox usa outro).</summary>
+        private void UseNetwork() => _networkManager.NetworkConfig.NetworkTransport = _transport;
+
+        /// <summary>Nada rodando nem se desligando: pode abrir outra partida.</summary>
+        public bool Idle => _networkManager == null || (!_networkManager.IsListening && !_networkManager.ShutdownInProgress);
+
         public void HostLoopback()
         {
+            UseNetwork();
             _transport.UseWebSockets = false;
             _transport.SetConnectionData(LoopbackAddress, LoopbackPort);
             _networkManager.StartHost();
@@ -434,6 +457,7 @@ namespace PangeaSkirmish
 
         public void JoinLoopback()
         {
+            UseNetwork();
             _transport.UseWebSockets = false;
             _transport.SetConnectionData(LoopbackAddress, LoopbackPort);
             _networkManager.StartClient();
