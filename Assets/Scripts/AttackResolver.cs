@@ -262,6 +262,40 @@ namespace PangeaSkirmish
             return log != null ? "<color=#2456a8>◎ Hit Again</color> " + log : null;
         }
 
+        /// <summary>
+        /// O Hit Again sairia nesta mira e pegaria <paramref name="target"/>? A mesma conta de alcance de <see cref="ResolveHitAgain"/> (do ponto do erro com
+        /// DEX+INT no Teleguiado; senão <see cref="CanAim"/>) e a forma da arma em cima do corpo dele. Só consulta.
+        /// </summary>
+        public static bool HitAgainLands(Unit attacker, Vector2Int aim, Unit target, IEnumerable<Unit> all)
+        {
+            if (attacker == null || target == null || target.IsDead || !target.IsHostileTo(attacker)) return false;
+            int fp = attacker.stats.Footprint; bool tele = attacker.teleguiadoOrigin.HasValue;
+            if (tele ? GridManager.FootprintGap(attacker.teleguiadoOrigin.Value, fp, aim, 1) > Mathf.Max(1, Mathf.RoundToInt(attacker.stats.DEX + attacker.stats.INT)) : !CanAim(attacker, aim, all)) return false;
+            if (AttackShape.TilesOn(CellsFor(attacker, aim), target.anchor, target.stats.Footprint) <= 0) return false;
+            return tele || Catches(attacker, attacker.anchor, target.anchor, target.stats.Footprint);   // o re-tiro do Teleguiado volta do ponto do erro e não mede a altura
+        }
+
+        /// <summary>
+        /// Mira do Hit Again de quem não clica (fera, IA): o meio de quem escapou, se o golpe chega nele; senão o meio de outro inimigo ao alcance, o mais perto
+        /// do ponto de onde o golpe sai (empate: menor id). null = o re-golpe não pegaria ninguém, e a fera guarda a reação (2026-12-30, Marcus: "alguns mobs
+        /// usaram o hit again do teleguiado mas não conseguiram usar direito": a mira ia para o ponto vazio do erro ou para onde o alvo já tinha saído).
+        /// Determinística: só lê estado de regra.
+        /// </summary>
+        public static Vector2Int? AutoHitAgainAim(Unit attacker, Unit escaped, IEnumerable<Unit> all)
+        {
+            if (attacker == null || attacker.IsDead) return null;
+            if (escaped != null && HitAgainLands(attacker, AttackShape.Center(escaped.anchor, escaped.stats.Footprint), escaped, all)) return AttackShape.Center(escaped.anchor, escaped.stats.Footprint);
+            var from = attacker.teleguiadoOrigin ?? attacker.anchor; Unit best = null; int bestGap = int.MaxValue;
+            foreach (var u in Sorted(all))
+            {
+                if (u == null || u == escaped || u == attacker || u.IsDead || !u.IsHostileTo(attacker)) continue;
+                var c = AttackShape.Center(u.anchor, u.stats.Footprint); if (!HitAgainLands(attacker, c, u, all)) continue;
+                int gap = GridManager.FootprintGap(from, attacker.stats.Footprint, u.anchor, u.stats.Footprint);
+                if (gap < bestGap) { best = u; bestGap = gap; }   // Sorted já vem por id: o primeiro empate fica
+            }
+            return best != null ? AttackShape.Center(best.anchor, best.stats.Footprint) : (Vector2Int?)null;
+        }
+
         /// <summary>Células que o golpe planejado pega, da posição atual de quem ataca.</summary>
         public static List<Vector2Int> CellsFor(Unit attacker, Vector2Int aim) =>
             AttackShape.Cells(WeaponCatalog.Get(attacker.weaponId), AttackShape.Center(attacker.anchor, attacker.stats.Footprint), aim, attacker.swingVertical);

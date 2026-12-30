@@ -3794,6 +3794,10 @@ namespace PangeaSkirmish
                     && (BeastAI.Controls(u) || (!RuntimeMultiplayerSession.IsMultiplayer && u.team == Team.Enemy)))
                 {
                     var k = AutoPickReaction(u, o);
+                    // Hit Again da fera (2026-12-30): só se o re-golpe pega alguém. Antes a mira ia para o ponto vazio do erro, ou para onde o alvo
+                    // já tinha saído, e a fera gastava a reação à toa. Sem mira boa, ela não reage. Determinístico: só estado de regra.
+                    Vector2Int? autoAim = null;
+                    if (k == ReactionKind.HitAgain) { autoAim = AutoHitAgainAim(u); if (!autoAim.HasValue) k = ReactionKind.None; }
                     if (!crowd)
                     {
                         float beat = Mathf.Max(0.5f, T.reactionAiBeat);
@@ -3802,7 +3806,7 @@ namespace PangeaSkirmish
                         _hud.HideReactionMenu(); _hud.UpdateBonusTimer(0f);
                     }
                     SlowMotion.End(slow); Music(MusicState.ReacaoFim);
-                    if (k == ReactionKind.HitAgain) _hitAgainAim = HitAgainFallback();
+                    if (k == ReactionKind.HitAgain) _hitAgainAim = autoAim;
                     DoApply(u, k, trigger);
                     ShowReactionChoice(u, k);
                     EndSpotlight(spot);
@@ -3926,6 +3930,43 @@ namespace PangeaSkirmish
         public void OnReactionHover(int seq, uint unitId, int index)
         {
             if (seq == _curReactSeq && !_curReactLocalChooser) _hud.SetReactionHover(index);
+        }
+
+        /// <summary>
+        /// Mira do Hit Again de quem não clica (fera ou inimigo da IA). Golpe: <see cref="AttackResolver.AutoHitAgainAim"/>. Re-lançamento de magia (Teleguiado):
+        /// a mira de sempre (<see cref="SpellAgainAim"/>) se ela cabe em DEX+INT do ponto do erro e a área pega um inimigo; senão o meio ou a célula mais perto
+        /// do corpo de outro inimigo que caiba, o mais perto do ponto do erro. null = não pega ninguém: a fera não reage.
+        /// </summary>
+        private Vector2Int? AutoHitAgainAim(Unit u)
+        {
+            if (u == null || u.IsDead) return null;
+            if (!_reAimSpell.HasValue) return AttackResolver.AutoHitAgainAim(u, _hitAgainTarget, _units);
+            var sp = _reAimSpell.Value; var origin = _reAimOrigin; int reach = Mathf.Max(1, Mathf.RoundToInt(u.stats.DEX + u.stats.INT));
+            bool Lands(Vector2Int aim)
+            {
+                if (GridManager.FootprintGap(origin, 1, aim, 1) > reach) return false;
+                var cells = SpellResolver.PreviewCells(u, WithTarget(u, sp, aim));
+                foreach (var h in _units)
+                    if (h != null && h != u && !h.IsDead && h.IsHostileTo(u))
+                        foreach (var c in cells) if (GridManager.FootprintsOverlap(h.anchor, h.stats.Footprint, c, 1)) return true;
+                return false;
+            }
+            if (_hitAgainEmptyAim is Vector2Int first && Lands(first)) return first;
+            Vector2Int? best = null; int bestGap = int.MaxValue;
+            var foes = _units.FindAll(h => h != null && h != u && !h.IsDead && h.IsHostileTo(u));
+            foes.Sort((a, b) => UnitRegistry.GetId(a).CompareTo(UnitRegistry.GetId(b)));
+            foreach (var h in foes)
+            {
+                int fp = h.stats.Footprint; var mid = AttackShape.Center(h.anchor, fp);
+                var near = new Vector2Int(Mathf.Clamp(origin.x, h.anchor.x, h.anchor.x + fp - 1), Mathf.Clamp(origin.y, h.anchor.y, h.anchor.y + fp - 1));
+                foreach (var aim in new[] { mid, near })
+                {
+                    int gap = GridManager.FootprintGap(origin, 1, aim, 1);
+                    if (gap >= bestGap || !Lands(aim)) continue;
+                    best = aim; bestGap = gap;
+                }
+            }
+            return best;
         }
 
         private Vector2Int HitAgainFallback() =>

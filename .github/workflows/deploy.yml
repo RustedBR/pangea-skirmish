@@ -19,11 +19,14 @@ name: Build & Deploy WebGL
 on:
   push:
     branches: [master]
+  # PR para o master (2026-12-30): só builda, para conferir que compila antes do merge. Não publica nada.
+  pull_request:
+    branches: [master]
   workflow_dispatch: {}   # permite rodar manualmente na aba Actions
 
-# Evita dois deploys simultâneos (o último vence; não cancela um build em curso).
+# Evita dois deploys simultâneos (o último vence; não cancela um build em curso). O build de PR tem fila própria.
 concurrency:
-  group: gh-pages-deploy
+  group: ${{ github.event_name == 'pull_request' && format('pr-build-{0}', github.ref) || 'gh-pages-deploy' }}
   cancel-in-progress: false
 
 permissions:
@@ -104,6 +107,7 @@ jobs:
       # guarda dos 100MB/arquivo e publica como commit órfão (gh-pages sempre 1 commit).
       # O set-url com GITHUB_TOKEN dá autenticação pro push do script dentro do CI.
       - name: Deploy to gh-pages
+        if: github.event_name != 'pull_request'   # PR só builda; publica só no push do master ou na execução manual
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

@@ -384,7 +384,7 @@ public class WindStepTests
     public void Aim_TheWaveAgainstTheSpikes_SaysTheDamage()
     {
         Map(); var me = Put("maga", V(14, 20), Team.Player, 12); var foe = Put("Fera", V(24, 20), Team.Enemy); foe.TeleportTo(V(40, 40)); Cast(me, new PlannedSpell { SpellId = "Rampart", Boosts = SpellBoosts.WithLevel(0, SpellBoost.Element, 2), TargetTile = V(30, 20), WallAct = (int)WallAct.Pillars, Pieces = new List<Vector2Int> { V(30, 20) } }); foe.TeleportTo(V(24, 20)); me.plannedAnchor = me.anchor;
-        using var s = new Screen(this, me); int hp = foe.currentHP; var p = s.Jump(SpellBoosts.Apply(SpellCatalog.Get("WindStep"), Boosts(0, 2)), V(20, 20), out _); Cast(me, Step(V(20, 20), 0, 2)); Assert.AreEqual(V(26, 20), foe.anchor); int hurt = hp - foe.currentHP; Assert.Greater(hurt, 0); StringAssert.EndsWith($" · a Onda empurra Fera 2 casas (+{hurt} dos espinhos)", p.Label);
+        using var s = new Screen(this, me); int hp = foe.currentHP; var p = s.Jump(SpellBoosts.Apply(SpellCatalog.Get("WindStep"), Boosts(0, 2)), V(20, 20), out _); Cast(me, Step(V(20, 20), 0, 2)); Assert.AreEqual(V(26, 20), foe.anchor); int hurt = hp - foe.currentHP; Assert.AreEqual(4, hurt, "2 dos espinhos e 2 da batida (2026-12-30)"); StringAssert.EndsWith($" · a Onda empurra Fera 2 casas (+{hurt} da batida e dos espinhos)", p.Label);
     }
 
     /// <summary>A mira de verdade (PlanningController), sem cena.</summary>

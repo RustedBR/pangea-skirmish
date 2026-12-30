@@ -214,7 +214,8 @@ namespace PangeaSkirmish
 
         /// <summary>
         /// Onda do Passo do vento, caindo em <paramref name="land"/>: para onde vai cada inimigo encostado. A mesma conta de SpellResolver.Wave e Shove (WindRule.Away e
-        /// PushFit, em ordem de id, cada um já vendo o anterior no lugar novo). Ninguém "bate": só os espinhos de uma Muralha ferem. null = a magia não tem Onda; não mexe em <paramref name="bodies"/>.
+        /// PushFit, em ordem de id, cada um já vendo o anterior no lugar novo). Parou contra algo (objeto, parede, borda, corpo) = batida (2026-12-30), que vai em
+        /// Crash já como dano (SpellResolver.CrashDamage); os espinhos de uma Muralha somam. null = a magia não tem Onda; não mexe em <paramref name="bodies"/>.
         /// </summary>
         public static List<PushMove> Wave(SpellDef s, Unit me, Vector2Int land, List<PlanBody> bodies, int myIndex)
         {
@@ -225,16 +226,17 @@ namespace PangeaSkirmish
             var moves = new List<PushMove>();
             foreach (int i in near)
             {
-                int n = bodies[i].Size, code = SqueezeRule.FitFull; Vector2Int start = at[i], cur = start, end = start, into = start, dir = WindRule.Away(land, fp, start, n); var path = new List<Vector2Int>();
+                int n = bodies[i].Size, code = SqueezeRule.FitFull; Vector2Int start = at[i], cur = start, end = start, into = start, dir = WindRule.Away(land, fp, start, n); var path = new List<Vector2Int>(); var stop = PushStop.Done;
                 bool Taken(Vector2Int a) { for (int o = 0; o < at.Count; o++) if (o != i && GridManager.FootprintsOverlap(at[o], bodies[o].Size, a, n)) return true; return false; }
                 for (int k = 0; k < cells && dir != Vector2Int.zero; k++)
                 {
                     var next = cur + dir; int fit = g == null ? SqueezeRule.FitFull : g.PushFit(start, cur, code, next, n);
-                    if (fit == SqueezeRule.FitNo || Taken(next)) { into = next; break; }
+                    if (fit == SqueezeRule.FitNo || Taken(next)) { into = next; stop = Taken(next) || g == null || g.PushStepAt(start, cur, next, n) == PushStep.Hit ? (Taken(next) ? PushStop.Body : PushStop.Wall) : PushStop.Edge; break; }
                     cur = next; code = fit; path.Add(cur); if (fit == SqueezeRule.FitFull) end = cur;   // meio corpo na beira só passa, não para
                 }
                 path.RemoveRange(ReachSearch.Chebyshev(start, end), path.Count - ReachSearch.Chebyshev(start, end));
-                at[i] = end; moves.Add(new PushMove { Who = i, Struck = -1, Fp = n, From = start, To = end, Into = into, Path = path });
+                int crash = stop == PushStop.Wall || stop == PushStop.Body ? SpellResolver.CrashDamage(cells - ReachSearch.Chebyshev(start, end)) : 0;
+                at[i] = end; moves.Add(new PushMove { Who = i, Struck = -1, Fp = n, From = start, To = end, Into = into, Path = path, Stop = stop, Crash = crash });
             }
             return moves;
         }

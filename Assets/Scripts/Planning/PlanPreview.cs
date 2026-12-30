@@ -546,7 +546,8 @@ namespace PangeaSkirmish
             var far = new List<string>(); var down = new List<string>(); var stuck = new List<string>();
             foreach (var m in pushes)
             {
-                string who = bodies[m.Who].Name, hurt = spikes(m) is int d && d > 0 ? $" (+{d} dos espinhos)" : "";
+                int sp = spikes(m), d = sp + m.Crash;   // m.Crash da Onda já é dano (PlanSimulator.Wave)
+                string who = bodies[m.Who].Name, hurt = d <= 0 ? "" : $" (+{d} {(m.Crash > 0 && sp > 0 ? "da batida e dos espinhos" : m.Crash > 0 ? "da batida" : "dos espinhos")})";
                 if (m.Cells == 0) stuck.Add(who + hurt); else if (off(m) is string top) down.Add($"{who} d{top}{hurt}"); else far.Add($"{who} {m.Cells} casa{(m.Cells == 1 ? "" : "s")}{hurt}");
             }
             var parts = new List<string>(); if (far.Count > 0) parts.Add("empurra " + JoinE(far)); if (down.Count > 0) parts.Add("derruba " + JoinE(down));

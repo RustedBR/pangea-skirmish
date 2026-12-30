@@ -132,6 +132,8 @@ namespace PangeaSkirmish
         public float spellValueMult = 1f;
         [Tooltip("Multiplicador do dano por ação (Queimando, Magma).")]
         public float spellTickDamageMult = 1f;
+        [Tooltip("Batida de quem é empurrado e para contra algo (árvore, rocha, parede, Muralha, borda do mapa ou outro corpo): dano por casa que faltava andar. Vale para o Dash, o Bloquear, o Interpor, a Explosão, a Onda do Passo do vento e a Muralha arrastada. A Rajada já tinha a própria batida (1 por casa). 0 = sem batida.")]
+        public int pushCrashDamagePerCell = 1;   // 2026-12-30 (Marcus: "qualquer coisa que empurra deveria dar dano se bater num objeto")
         [Tooltip("Alcance em células = alcance da magia × este valor + INT × spellRangePerINT. Uma unidade ocupa 3 células: sem isto o alcance 3 do Magma era corpo a corpo.")]
         public float spellRangeMult = 6f;   // 2026-11-29: alcance = 6 + INT × 1
         [Tooltip("Células de alcance ganhas por ponto de INT.")]

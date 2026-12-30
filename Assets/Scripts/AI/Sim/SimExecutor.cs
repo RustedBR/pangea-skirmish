@@ -1441,12 +1441,19 @@ namespace PangeaSkirmish
                     return;
                 }
                 case SpellEffect.ZoneLava: case SpellEffect.ZoneMud: case SpellEffect.ZoneSteam: case SpellEffect.ZoneSandstorm:
-                    S.Field.Add(new SimZone
+                {
+                    var nz = new SimZone
                     {
                         Kind = s.effect, X0 = center.x - radius, Y0 = center.y - radius, X1 = center.x + radius, Y1 = center.y + radius,
                         TicksLeft = SimRules.DurationTicks(c, s), TickDamage = SimRules.TickDamage(c, s), CasterIdx = ci,
-                    });
+                    };
+                    S.Field.Add(nz);
+                    // SpellResolver.LavaLanding: o Magma fere quem já está embaixo, uma ação, ao cair (menos quem conjurou).
+                    if (nz.Kind == SpellEffect.ZoneLava && nz.TickDamage > 0)
+                        for (int i = 0; i < S.Count; i++)
+                            if (!S.Units[i].IsDead && i != ci && nz.Touches(S.Units[i].Anchor, S.Units[i].Fp)) TakeDamage(i, nz.TickDamage * 100, 0, ci);
                     return;
+                }
                 case SpellEffect.Barrier:
                 {
                     ResolveWall(ci, it, s);
@@ -1623,14 +1630,21 @@ namespace PangeaSkirmish
         private void PushDir(int i, Vector2Int dir, int tiles)
         {
             if (dir == Vector2Int.zero) return; dir = new Vector2Int(System.Math.Sign(dir.x), System.Math.Sign(dir.y));
-            var t = S.Units[i]; var start = t.Anchor; Vector2Int end = start, cur = start; int code = SqueezeRule.FitFull, spikes = 0;
+            var t = S.Units[i]; var start = t.Anchor; Vector2Int end = start, cur = start; int code = SqueezeRule.FitFull, spikes = 0; bool bumped = false;
             for (int k = 0; k < tiles; k++)
             {
                 var next = cur + dir; int fit = S.Field.WallBars(start, next, t.Fp) ? SqueezeRule.FitNo : Sh.Terrain.PushFit(start, cur, code, next, t.Fp);
-                if (fit == SqueezeRule.FitNo || !Vacant(i, next)) { if (Sh.Terrain.WallBars(start, next, t.Fp) || S.Field.WallBars(start, next, t.Fp)) { t.Anchor = end; spikes = SpikesOn(i); } break; }   // os espinhos contam de onde ele parou, como em SpellResolver.Shove
+                bool vacant = Vacant(i, next);
+                if (fit == SqueezeRule.FitNo || !vacant)
+                {
+                    if (Sh.Terrain.WallBars(start, next, t.Fp) || S.Field.WallBars(start, next, t.Fp)) { t.Anchor = end; spikes = SpikesOn(i); }   // os espinhos contam de onde ele parou, como em SpellResolver.Shove
+                    bumped = !vacant || SimPush.Step(S, start, cur, next, t.Fp) == PushStep.Hit;   // batida (2026-12-30): parede, Muralha, objeto, borda ou corpo; a beira não
+                    break;
+                }
                 cur = next; code = fit; if (fit == SqueezeRule.FitFull) end = cur;
             }
-            t.Anchor = end; if (spikes > 0) _spiked.Add((i, spikes));   // jogado contra a Muralha com espinhos
+            t.Anchor = end; int crash = bumped ? Mathf.Max(0, tiles - ReachSearch.Chebyshev(start, end)) * C.PushCrashPerCell : 0;
+            if (spikes + crash > 0) _spiked.Add((i, spikes + crash));   // contra a Muralha com espinhos e/ou a batida: dói no contato (SpellResolver.Land). O corpo em que bateu não entra aqui
             ShiftQueue(i, start);
         }
 
