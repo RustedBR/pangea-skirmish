@@ -23,6 +23,8 @@ namespace PangeaSkirmish
         public int ReactCostDodge, ReactCostBlock, ReactCostCounter, ReactCostIntercept, ReactCostHitAgain, ReactCostDefault;
         public bool UnitsOverlapInAction, PassiveRegen, PushStandingInAction;
         public int MaxStepClimb;
+        /// <summary>GameTuning.pushCrashDamagePerCell: batida por casa que faltava no empurrão sem Rajada (Dash, Bloquear, Explosão, Onda, Muralha).</summary>
+        public int PushCrashPerCell;
         public float OneHandDamageMult, OffhandDamageMult;
         public int BaseAttackRange;
         /// <summary>HP (em %) abaixo do qual a fera recua: um Dash que afasta é fuga (AiDash).</summary>
@@ -56,7 +58,7 @@ namespace PangeaSkirmish
                 ReactCostDodge = t.reactCostDodge, ReactCostBlock = t.reactCostBlock, ReactCostCounter = t.reactCostCounter,
                 ReactCostIntercept = t.reactCostIntercept, ReactCostHitAgain = t.reactCostTrueAim, ReactCostDefault = t.staminaReaction,
                 UnitsOverlapInAction = t.unitsOverlapInAction, PassiveRegen = t.passiveRegen, PushStandingInAction = t.pushStandingInAction,
-                MaxStepClimb = t.maxStepClimb,
+                MaxStepClimb = t.maxStepClimb, PushCrashPerCell = Mathf.Max(0, t.pushCrashDamagePerCell),
                 OneHandDamageMult = t.oneHandDamageMult, OffhandDamageMult = t.offhandDamageMult,
                 BaseAttackRange = t.baseAttackRange,
                 ReactionStaminaReserve = Mathf.Max(0, t.aiReactionStaminaReserve),

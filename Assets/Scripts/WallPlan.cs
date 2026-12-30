@@ -108,6 +108,9 @@ namespace PangeaSkirmish
             return a;
         }
 
+        /// <summary>Batida de quem a parede arrastou e algo segurou (2026-12-30): as casas que faltavam do arrasto, no mínimo 1. Jogo e simulador usam esta.</summary>
+        public static int DragBump(Vector2Int from, Vector2Int end, int n) => Math.Max(1, n - Math.Max(Math.Abs(end.x - from.x), Math.Abs(end.y - from.y)));
+
         /// <summary>
         /// Onde quem sobe com a parede fica: no próprio lugar, se já cabe inteiro em cima; senão, encaixado no bloco que mais o cobre (empate: a
         /// ordem dos blocos). null = não cabe (corpo maior que o bloco ou lugar ocupado).

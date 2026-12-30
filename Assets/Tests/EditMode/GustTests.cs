@@ -133,11 +133,12 @@ public class GustTests
         var ps = At(foe); StringAssert.Contains("empurra 2 casas e bate contra a Muralha: +2 de dano", Aim(me, ps).Label); var sim = SimPush.Moves(SimState.Capture(_units, _grid, 1, 1), 0, me.anchor, Def, 1).Single(); Assert.AreEqual((V(16, 20), 2, PushStop.Wall), (sim.To, sim.Crash, sim.Stop)); string log = Cast(me, ps); Assert.AreEqual((V(16, 20), Floor + 2), (foe.anchor, Lost(foe)), log);
     }
 
+    /// <summary>2026-12-30 (Marcus: "qualquer coisa que empurra deveria dar dano se bater num objeto"): os outros empurrões também batem, 1 por casa que faltava (tuning pushCrashDamagePerCell).</summary>
     [Test]
-    public void OtherPushes_DoNotHurt()
+    public void OtherPushes_HurtToo_WhenSomethingHoldsThem()
     {
-        Map(m => m.props.Add(new PropPlacement("GiantTree", 15, 20))); var me = Put("maga", V(4, 20), Team.Player, 3); var foe = Put("Fera", V(11, 20), Team.Enemy); Cast(me, new PlannedSpell { SpellId = "WaterJet", Boosts = SpellBoosts.WithLevel(0, SpellBoost.Element, 2), TargetUnit = foe, TargetTile = foe.anchor }); Assert.AreEqual((V(11, 20), Floor), (foe.anchor, Lost(foe)));
-        SpellResolver.PushAway(foe, me, SpellResolver.PushStrong, me, _units, _grid, _field); Assert.AreEqual((V(11, 20), Floor), (foe.anchor, Lost(foe)));
+        Map(m => m.props.Add(new PropPlacement("GiantTree", 15, 20))); var me = Put("maga", V(4, 20), Team.Player, 3); var foe = Put("Fera", V(11, 20), Team.Enemy); string log = Cast(me, new PlannedSpell { SpellId = "WaterJet", Boosts = SpellBoosts.WithLevel(0, SpellBoost.Element, 2), TargetUnit = foe, TargetTile = foe.anchor }); Assert.AreEqual((V(11, 20), Floor + 2), (foe.anchor, Lost(foe)), log); StringAssert.Contains("batida", log);
+        SpellResolver.PushAway(foe, me, SpellResolver.PushStrong, me, _units, _grid, _field); Assert.AreEqual((V(11, 20), Floor + 2 + 3), (foe.anchor, Lost(foe)));
     }
 
     // ------------------------------------------------------------------ incrementos
@@ -243,8 +244,10 @@ public class GustTests
                 var r2 = Enumerable.Range(0, s.Count).Select(i => (s.Units[i].Anchor, s.Units[i].IsDead, s.Units[i].IsDead ? 0 : s.Units[i].Hp / 100)).ToArray(); TearDown(); SetUp(); return r2;
             }
             SpellResolver.DeferPushes = how == 1; string log = Cast(me, ps); SpellResolver.DeferPushes = false;
-            if (how == 1) { Assert.AreEqual(V(24, 20), foe.anchor); Assert.AreEqual(hp, foe.currentHP, "ela ainda está no céu\n" + log); var o = SpellResolver.PendingPushes.Single(x => x.Unit == foe); Assert.AreEqual((V(wall, 20), 2, 0), (o.To, o.Hurt, o.StruckHurt)); Play(); }
-            Assert.AreEqual(V(wall, 20), foe.anchor); Assert.AreEqual(dies ? 0 : hp - 2, Mathf.Max(0, foe.currentHP)); var r = _units.Select(u => (u.anchor, u.IsDead, u.IsDead ? 0 : u.currentHP)).ToArray(); TearDown(); SetUp(); return r;
+            // 2026-12-30: além dos espinhos (2), a batida da Onda (4 casas) contra a Muralha: 1 por casa que faltava.
+            int crash = 4 - (wall - 24);
+            if (how == 1) { Assert.AreEqual(V(24, 20), foe.anchor); Assert.AreEqual(hp, foe.currentHP, "ela ainda está no céu\n" + log); var o = SpellResolver.PendingPushes.Single(x => x.Unit == foe); Assert.AreEqual((V(wall, 20), 2 + crash, crash), (o.To, o.Hurt, o.StruckHurt)); Play(); }
+            Assert.AreEqual(V(wall, 20), foe.anchor); Assert.AreEqual(dies ? 0 : hp - 2 - crash, Mathf.Max(0, foe.currentHP)); var r = _units.Select(u => (u.anchor, u.IsDead, u.IsDead ? 0 : u.currentHP)).ToArray(); TearDown(); SetUp(); return r;
         }
         var direct = Run(0); CollectionAssert.AreEqual(direct, Run(1), "animado"); CollectionAssert.AreEqual(direct, Run(2), "simulador");
     }

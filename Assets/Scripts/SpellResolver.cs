@@ -430,6 +430,7 @@ namespace PangeaSkirmish
                         z.Cells.Add(center + new Vector2Int(dx, dy));
                     field?.Add(z, grid);
                     log.Add($"{head}: zona de {z.Cells.Count} células por {DurationText(s)}");
+                    log.AddRange(LavaLanding(z, all));
                     return log;
                 }
 
@@ -588,6 +589,25 @@ namespace PangeaSkirmish
                 log.Add($"{head} -> {t.unitName}: {dmg}{tileTag}{extra}  ({hp})");
             }
             log.AddRange(after);
+            return log;
+        }
+
+        /// <summary>
+        /// Magma ao cair (2026-12-30, Marcus: "Magma não está dando dano quando cai no chão, somente quando passam em cima"): quem já está
+        /// embaixo leva o dano de uma ação na hora, menos quem conjurou, como a lava a cada ação depois. Antes só os ticks feriam, e a magia
+        /// que saía no fim da fila (round em cascata) não contava tick nenhum naquele round: no seguinte o alvo já tinha saído.
+        /// </summary>
+        public static List<string> LavaLanding(SpellZone z, List<Unit> all)
+        {
+            var log = new List<string>();
+            if (z == null || z.Kind != SpellEffect.ZoneLava || z.TickDamage <= 0 || all == null) return log;
+            foreach (var u in all)
+            {
+                if (u == null || u.IsDead || u == z.Caster || !z.Touches(u)) continue;
+                u.TakeDamage(z.TickDamage);
+                BattleFeedback.Status(u, "Lava!", new Color(1f, 0.45f, 0.12f));
+                log.Add($"  ↳ 🌋 {u.unitName} pego pela lava: {z.TickDamage}  ({(u.IsDead ? "MORTO" : u.currentHP + "/" + u.stats.MaxHP + " HP")})");
+            }
             return log;
         }
 
@@ -1235,26 +1255,38 @@ namespace PangeaSkirmish
         }
 
         /// <summary>
-        /// O empurrão sem batida (Dash, bloqueio, Explosão, ondas): anda até 'cells' células na direção 'dir', parando antes de
-        /// obstáculo, unidade ou borda. Com DeferPushes só agenda (o RoundManager anima); senão teleporta.
-        /// Encostado (empurrador a 1 célula ou menos) = o empurrador entra um pouco no alvo ao empurrar.
+        /// O empurrão da Rajada tem conta própria (PushRule); este é o dos outros (Dash, bloqueio, Interpor, Explosão, ondas): anda até
+        /// 'cells' células na direção 'dir', parando antes de obstáculo, unidade ou borda. Com DeferPushes só agenda (o RoundManager anima);
+        /// senão teleporta. Encostado (empurrador a 1 célula ou menos) = o empurrador entra um pouco no alvo ao empurrar.
+        /// Batida (2026-12-30, Marcus: "qualquer coisa que empurra deveria dar dano se bater num objeto"): parou antes do fim contra árvore,
+        /// rocha, parede, Muralha, borda do mapa ou outro corpo = <see cref="CrashDamage"/> por casa que faltava, no contato, sem defesa,
+        /// como a batida da Rajada. Inimigo de quem empurra em que ele bateu leva o mesmo; aliado só segura. Beira (só desce) não dói.
         /// </summary>
         private static int Shove(Unit t, Vector2Int dir, int cells, Unit pusher, List<Unit> all, GridManager grid, SpellField field)
         {
             if (t == null || t.IsDead || dir == Vector2Int.zero || cells <= 0) return 0;
             dir = new Vector2Int(System.Math.Sign(dir.x), System.Math.Sign(dir.y));
             var start = Where(t); int n = t.stats.Footprint, code = SqueezeRule.FitFull;
-            Vector2Int end = start, cur = start; int spikes = 0;
+            Vector2Int end = start, cur = start; int spikes = 0; bool bumped = false; Unit struck = null;
             for (int i = 0; i < cells; i++)
             {   // respeita altura e parede como uma andada; meio corpo na beira do alto só passa, não para
                 var next = cur + dir; int fit = grid == null ? SqueezeRule.FitFull : grid.PushFit(start, cur, code, next, n);
-                if (fit == SqueezeRule.FitNo || !Vacant(t, next, all)) { if (grid != null && grid.WallBars(start, next, n)) spikes = SpikesOn(t, end, grid); break; }
+                bool vacant = Vacant(t, next, all);
+                if (fit == SqueezeRule.FitNo || !vacant)
+                {
+                    if (grid != null && grid.WallBars(start, next, n)) spikes = SpikesOn(t, end, grid);
+                    if (!vacant) { bumped = true; struck = BodyIn(t, next, pusher, all); }
+                    else bumped = grid.PushStepAt(start, cur, next, n) == PushStep.Hit;   // parede, Muralha, árvore, rocha, borda; a beira não
+                    break;
+                }
                 cur = next; code = fit; if (fit == SqueezeRule.FitFull) end = cur;
             }
             int moved = Mathf.Max(Mathf.Abs(end.x - start.x), Mathf.Abs(end.y - start.y));
-            if (moved == 0 && spikes == 0) return 0;
+            int crash = bumped ? CrashDamage(cells - moved) : 0;
+            if (moved == 0 && spikes == 0 && crash == 0) return 0;
             // Jogado contra a Muralha com espinhos: fura uma vez, no contato, mesmo sem ter andado (2026-12-27: antes sangrava com o corpo ainda no lugar).
-            var o = new PushOrder { Unit = t, Pusher = pusher, From = start, To = end, Dir = dir, Hurt = spikes };
+            var o = new PushOrder { Unit = t, Pusher = pusher, From = start, To = end, Dir = dir, Hurt = crash + spikes, StruckHurt = crash,
+                                    Struck = crash > 0 && struck != null && pusher != null && struck.IsHostileTo(pusher) ? struck : null };
             if (DeferPushes)
             {
                 o.Lunge = moved > 0 && pusher != null && GridManager.FootprintGap(pusher.anchor, pusher.stats.Footprint, start, t.stats.Footprint) <= 1;
@@ -1266,8 +1298,24 @@ namespace PangeaSkirmish
                 t.TeleportTo(end);
                 ShiftQueuedMoves(t, start, grid);
             }
-            if (spikes > 0) _spiked.Add(o);
+            if (o.Hurt > 0) _spiked.Add(o);
             return moved;
+        }
+
+        /// <summary>Batida do empurrão que não é da Rajada: <c>pushCrashDamagePerCell</c> (tuning, padrão 1) por casa que faltava andar. 0 casas = nada.</summary>
+        public static int CrashDamage(int missingCells) => missingCells <= 0 ? 0 : missingCells * Mathf.Max(0, Tuning.Get().pushCrashDamagePerCell);
+
+        /// <summary>O corpo que segura o empurrado em <paramref name="a"/>: inimigo de quem empurra primeiro, depois o de menor id (igual em toda máquina).</summary>
+        private static Unit BodyIn(Unit t, Vector2Int a, Unit pusher, List<Unit> all)
+        {
+            Unit best = null; int fp = t.stats.Footprint;
+            foreach (var o in all)
+            {
+                if (o == null || o == t || o.IsDead || !GridManager.FootprintsOverlap(a, fp, Where(o), o.stats.Footprint)) continue;
+                bool foe = pusher != null && o.IsHostileTo(pusher), bestFoe = best != null && pusher != null && best.IsHostileTo(pusher);
+                if (best == null || (foe != bestFoe ? foe : UnitRegistry.GetId(o) < UnitRegistry.GetId(best))) best = o;
+            }
+            return best;
         }
     }
 }

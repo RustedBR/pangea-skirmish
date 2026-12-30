@@ -173,7 +173,7 @@ namespace PangeaSkirmish
             var bs = ReusedWall(caster, ps, s, grid, out string why); if (bs.Count == 0) { BattleFeedback.Status(caster, why, WallTint); log.Add($"{head}: <color=#6f6a5e>{why}</color>"); return; }
             var at = CellsAt(bs); var dir = WallPlan.Dir(ps.WallDir); int n = WallPlan.Slide(at, dir, (p, q) => grid.CanShiftWall(p, q, ps.WallId)), crush = WallCrush(caster), hurt = 0; var was = WallFx.Where(ordered);
             // Todos os destinos são decididos antes de alguém sair do lugar; se alguém não tem para onde ir, a parede para uma célula antes.
-            List<(Unit u, Vector2Int to, bool front)> plan = null;
+            List<(Unit u, Vector2Int to, bool front, int bump)> plan = null;
             for (; n > 0 && plan == null; n--)
             {
                 grid.MoveWalls(bs, dir * n); plan = PushPlan(at, dir, n, ps.WallId, ordered, grid);
@@ -181,20 +181,25 @@ namespace PangeaSkirmish
             }
             if (plan == null) { BattleFeedback.Status(caster, "A Muralha está presa", WallTint); log.Add($"{head}: <color=#6f6a5e>algo segura a parede e ela não sai do lugar</color>"); return; }
             foreach (var b in bs) if (b.zone != null) { b.zone.Cells.Clear(); b.zone.Cells.AddRange(BlockCells(b.x, b.y)); }
-            foreach (var (u, to, front) in plan)
+            int bumped = 0;
+            foreach (var (u, to, front, bump) in plan)
             {
                 var from = u.anchor; if (to != from) { u.TeleportTo(to); moved.Add((u, from)); } else u.SnapToAnchor();
                 if (!front || !u.IsHostileTo(caster)) continue;
-                u.TakeDamage(crush); hurt++; BattleFeedback.Status(u, "Arrastado pela Muralha", WallTint);
+                // Batida (2026-12-30): arrastado contra algo que o segura (árvore, rocha, parede, borda, outro corpo), soma a batida dos empurrões ao esmagamento.
+                int crash = CrashDamage(bump);
+                u.TakeDamage(crush + crash); hurt++; BattleFeedback.Status(u, crash > 0 ? "Esmagado contra o obstáculo" : "Arrastado pela Muralha", WallTint);
+                if (crash > 0) { bumped++; log.Add($"  ↳ batida: {u.unitName} −{crash} contra o que segurou o arrasto ({(u.IsDead ? "MORTO" : $"{u.currentHP}/{u.stats.MaxHP} HP")})"); }
             }
             WallFx.Pushed(bs, was, dir * n);
-            log.Add($"{head}: empurra a parede {n} célula(s)" + (hurt > 0 ? $"; {hurt} arrastado(s) (−{crush})" : ""));
+            log.Insert(log.Count - bumped, $"{head}: empurra a parede {n} célula(s)" + (hurt > 0 ? $"; {hurt} arrastado(s) (−{crush})" : ""));
         }
 
-        /// <summary>Para onde vai cada corpo com a parede já <paramref name="n"/> células adiante: primeiro quem está na frente, do mais adiantado para trás; depois quem está em cima. null = alguém não tem lugar.</summary>
-        private static List<(Unit u, Vector2Int to, bool front)> PushPlan(List<Vector2Int> at, Vector2Int dir, int n, int wallId, List<Unit> ordered, GridManager grid)
+        /// <summary>Para onde vai cada corpo com a parede já <paramref name="n"/> células adiante: primeiro quem está na frente, do mais adiantado para trás; depois quem está em cima. null = alguém não tem lugar.
+        /// bump = casas que faltavam quando quem está na frente não conseguiu sair do caminho da parede (algo o segurou): é a batida.</summary>
+        private static List<(Unit u, Vector2Int to, bool front, int bump)> PushPlan(List<Vector2Int> at, Vector2Int dir, int n, int wallId, List<Unit> ordered, GridManager grid)
         {
-            var final = at.ConvertAll(p => p + dir * n); var plan = new List<(Unit u, Vector2Int to, bool front)>(); var spots = new List<(Vector2Int a, int fp)>();
+            var final = at.ConvertAll(p => p + dir * n); var plan = new List<(Unit u, Vector2Int to, bool front, int bump)>(); var spots = new List<(Vector2Int a, int fp)>();
             var riders = ordered.FindAll(u => WallPlan.Touches(at, u.anchor, u.stats.Footprint)); var front = ordered.FindAll(u => !riders.Contains(u) && WallPlan.Touches(final, u.anchor, u.stats.Footprint));
             foreach (var u in ordered) if (!riders.Contains(u) && !front.Contains(u)) spots.Add((u.anchor, u.stats.Footprint));
             bool Empty(Vector2Int a, int fp) { foreach (var (b, bfp) in spots) if (GridManager.FootprintsOverlap(a, fp, b, bfp)) return false; return true; }
@@ -205,14 +210,14 @@ namespace PangeaSkirmish
             foreach (var u in front)
             {
                 int fp = u.stats.Footprint; var end = WallPlan.Drag(u.anchor, fp, dir, n, final, (a, b) => Step(a, b, fp), out bool free);
-                Vector2Int? to = free && Empty(end, fp) ? end : Beside(u, end); if (!to.HasValue) return null;
-                plan.Add((u, to.Value, true)); spots.Add((to.Value, fp));
+                bool clear = free && Empty(end, fp); Vector2Int? to = clear ? end : Beside(u, end); if (!to.HasValue) return null;
+                plan.Add((u, to.Value, true, clear ? 0 : WallPlan.DragBump(u.anchor, end, n))); spots.Add((to.Value, fp));
             }
             foreach (var u in riders)
             {
                 int fp = u.stats.Footprint; var want = u.anchor + dir * n; bool Ok(Vector2Int a) => grid.IsAnchorInBounds(a, fp) && Empty(a, fp);
                 Vector2Int? to = Ok(want) ? want : WallPlan.Seat(want, fp, final, Ok) ?? Beside(u, want); if (!to.HasValue) return null;
-                plan.Add((u, to.Value, false)); spots.Add((to.Value, fp));
+                plan.Add((u, to.Value, false, 0)); spots.Add((to.Value, fp));
             }
             return plan;
         }

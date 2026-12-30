@@ -74,17 +74,17 @@ namespace PangeaSkirmish
             {
                 var plan = PushPlan(ci, at, dir, n, zs); if (plan == null) continue;
                 foreach (int z in zs) { ref var w = ref S.Field.Zones[z]; w.X0 += dir.x * n; w.X1 += dir.x * n; w.Y0 += dir.y * n; w.Y1 += dir.y * n; w.InTerrain = false; }
-                var from = plan.ConvertAll(m => S.Units[m.i].Anchor); foreach (var (i, to, _) in plan) S.Units[i].Anchor = to;
-                foreach (var (i, _, front) in plan) if (front && Sh.Hostile(i, ci)) TakeDamage(i, crush * 100, 0, ci);
+                var from = plan.ConvertAll(m => S.Units[m.i].Anchor); foreach (var (i, to, _, _) in plan) S.Units[i].Anchor = to;
+                foreach (var (i, _, front, bump) in plan) if (front && Sh.Hostile(i, ci)) TakeDamage(i, (crush + bump * C.PushCrashPerCell) * 100, 0, ci);   // + a batida de quem algo segurou (SpellResolver.PushWall)
                 for (int k = 0; k < plan.Count; k++) if (!S.Units[plan[k].i].IsDead && plan[k].i != ci) ShiftQueue(plan[k].i, from[k]);
                 return;
             }
         }
 
         /// <summary>SpellResolver.PushPlan. O terreno capturado ainda tem a parede no lugar velho, então aqui só o chão livre fora dela é conferido.</summary>
-        private List<(int i, Vector2Int to, bool front)> PushPlan(int ci, List<Vector2Int> at, Vector2Int dir, int n, List<int> zs)
+        private List<(int i, Vector2Int to, bool front, int bump)> PushPlan(int ci, List<Vector2Int> at, Vector2Int dir, int n, List<int> zs)
         {
-            var final = at.ConvertAll(p => p + dir * n); var plan = new List<(int i, Vector2Int to, bool front)>(); var spots = new List<(Vector2Int a, int fp)>(); var riders = new List<int>(); var front = new List<int>();
+            var final = at.ConvertAll(p => p + dir * n); var plan = new List<(int i, Vector2Int to, bool front, int bump)>(); var spots = new List<(Vector2Int a, int fp)>(); var riders = new List<int>(); var front = new List<int>();
             for (int i = 0; i < S.Count; i++)
             {
                 var u = S.Units[i]; if (u.IsDead) continue;
@@ -98,13 +98,13 @@ namespace PangeaSkirmish
             foreach (int i in front)
             {
                 var u = S.Units[i]; int fp = u.Fp; var end = WallPlan.Drag(u.Anchor, fp, dir, n, final, (a, b) => T.InBounds(b, fp) && !T.OnWall(b, fp) && T.CanStep(a, b), out bool free);
-                var to = free && Empty(end, fp) ? end : Beside(i, end); if (!to.HasValue) return null;
-                plan.Add((i, to.Value, true)); spots.Add((to.Value, fp));
+                bool clear = free && Empty(end, fp); var to = clear ? end : Beside(i, end); if (!to.HasValue) return null;
+                plan.Add((i, to.Value, true, clear ? 0 : WallPlan.DragBump(u.Anchor, end, n))); spots.Add((to.Value, fp));
             }
             foreach (int i in riders)
             {
                 var u = S.Units[i]; int fp = u.Fp; var want = u.Anchor + dir * n; Vector2Int? to = Empty(want, fp) ? want : WallPlan.Seat(want, fp, final, a => Empty(a, fp)) ?? Beside(i, want);
-                if (!to.HasValue) return null; plan.Add((i, to.Value, false)); spots.Add((to.Value, fp));
+                if (!to.HasValue) return null; plan.Add((i, to.Value, false, 0)); spots.Add((to.Value, fp));
             }
             return plan;
         }
